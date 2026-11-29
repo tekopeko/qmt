@@ -1,0 +1,145 @@
+# Staff: the two views, the admin's lists, acting as a member, a member's status
+
+Read this before touching what a trainer or the owner sees differently from a member:
+the admin bar, the lists of members, "Gledaj kao član", the guard in front of every
+route, or the status colours.
+
+## Who is who
+
+- **The owner** is the `OWNER_EMAIL` account, by env var, never handed over in the app.
+  He alone manages roles (`/korisnici`), sees `/statistika` and the record of acting as a
+  member (`/kao/zapisi`): `_require_owner`.
+- **A trainer** is an account with `is_trainer`, granted by the owner on `/korisnici`.
+- **Staff** is either (`app._is_staff`; a template asks `can_edit_copy`). Every decision
+  about what a viewer sees or may do as staff asks that, never `is_trainer` alone. Staff
+  routes go through `_require_trainer`. The owner is never a member
+  (`db.memberships_overview` leaves him out).
+
+## Routes
+
+| Route | Who | What |
+|---|---|---|
+| `POST /pogled` | staff | switches the account between its admin and member view |
+| `GET /kao`, `POST /kao/{user_id}` | staff | "Gledaj kao član": the list; into a member's account, the whole app |
+| `POST /kao/izlaz`, `GET /kao/izlaz?kamo=…` | anyone | "Izađi"; a bar link out of a tab's view |
+| `GET /kao/zapisi` | owner | "Radnje u ime članova", the record |
+| `GET /kartoni` | staff | the admin's list of members → one member's karton (`POST /karton/clan`) |
+| `GET /dvoranski/clanovi` | staff | the admin's list → one member's Dvoranski treninzi (`POST /dvoranski/clan`); "Predlošci treninga →" |
+| `GET /korisnici`, `POST /korisnici/{id}/trainer`, `GET /statistika` | owner | `docs/booking.md` |
+
+## The two views of a staff account
+
+- A staff account has an **admin view** and a **member view**, kept in its session
+  (`view`). After a login it is in the admin view. The avatar's menu switches it
+  ("Pogled člana" / "Admin pogled", `POST /pogled`, landing on `/`).
+- **The bar follows the page.** Every GET route is classed as an admin page, a member
+  page or a shared one (`app._PAGE_KINDS`, read by `_page_kind`; `tests/test_nav.py`
+  fails for a route nobody classed). A page of either side that is asked for as a page
+  (`_page_asked`: a navigation, not a fetch, not a prefetch) takes the view along
+  (`_staff_view`); a shared page (`/`, `/raspored`, `/prehrana`, `/profil`, the login
+  pages) keeps the view it was opened in.
+- The view decides which bar is drawn and how `/raspored` renders for staff. Nothing
+  else: every route keeps who may open it.
+- **The admin view's bar**: Početna, then three menus: **Članovi** (Kartoni, Trenutne
+  članarine, Gledaj kao član, the owner's Korisnici), **Treninzi** (Raspored, Termini,
+  Dvoranski treninzi, Online treninzi, Vježbe), **Sadržaj** (Tekstovi, Upitnik, Vodič),
+  and the owner's **Statistika**. **The member view's bar** is a member's with every plan
+  (staff count as holding every plan and book none).
+- No tab opens its page in edit mode: every page opens in normal mode, the ✎ pill there
+  to press (`docs/copy.md`).
+
+## The admin's lists of members
+
+`/kao`, `/kartoni` and `/dvoranski/clanovi` are one template (`kao.html`, the other two
+with their own words) over one list (`app._kao_members`: every account that is neither a
+trainer nor the owner, in the alphabet's order, read in one batch whatever its size) and
+one route body (`app._members_list`). A row: the name in his status's colour, the email,
+his running plans ("bez članarine" for none), and its entry, a small form.
+
+- A search filters as it is typed (name or email, folded; `?q=` followed).
+- **Four chips**, one chosen: Svi · Dvorana · Online · Bez članarine, each with the whole
+  list's count. The groups are derived, never stored (`app._member_groups`, the same rule
+  the two tabs ask): Dvorana while a plan of `SESSION_KINDS` runs, Online while the
+  online plan runs, both when both, Bez članarine when neither. `?grupa=` in the address;
+  `/kao` and Kartoni open on Svi, Dvoranski treninzi on Dvorana. Without JS each chip is
+  a link and the server draws the group.
+
+## Staff act as a member
+
+While a staff account is "in" a member's account, `current_user(request)` IS that member,
+so every page and route behaves exactly as for him: his plans and gates, his forms, every
+staff route refused. The staff account is the actor beside him (`request.state.actor`,
+`app._acting` / `_actor`). The session holds `as_user_id`, `as_seen`, `as_back`, and in a
+tab's view `as_scope`. Only staff act, only as a member (neither a trainer nor the
+owner).
+
+**Two ways in:**
+
+1. **The whole app** (`app._enter_member`): Članovi → Gledaj kao član; a termin's
+   roster's "Kao član →" (landing on his gym training of that termin); the read-only
+   karton's "Otvori kao član".
+2. **One tab's view** (`as_scope`): from Kartoni ("Otvori karton →") and the admin's
+   Dvoranski treninzi ("Otvori treninge →"). The request is the member's on his two areas
+   alone (`/karton…`, `/dvoranski…`, `/media/…`; `app._in_member_tab`), read and write.
+   Any other request ends the view before it runs: a page asked for is sent on to its own
+   address with one flash ("Izašao/la si iz pregleda člana."); a write that still carries
+   the member's marker runs nothing. A browser's prefetch ends nothing (a 503, the
+   session untouched). The bar over a tab's view is the staff account's own admin bar,
+   and each of its links leaves the view first (`GET /kao/izlaz?kamo=…`).
+
+**What holds either way:**
+
+- **The strip** (`.kao-bar`) over every page: "Gledaš kao: Ivan Horvat" (the name in his
+  status's colour) and "Izađi", back to where the view was entered.
+- **It ends** at "Izađi", at logout, and after `ACT_AS_IDLE_MINUTES` (30) with no
+  request: the first request after that, GET or POST, runs NOTHING and goes back to the
+  picker. The same when the member is gone or has become staff.
+- **A write goes only to the identity its page was drawn for**: a page drawn while acting
+  carries `<body data-kao="<id>">`, and base.html adds `?kao=<id>` to every form that
+  posts and `X-QMT-Kao` to every fetch that is no GET. The guard checks it before every
+  route (`app._acting_guard`, a pure ASGI middleware inside the session's): acting with
+  the marker absent or another member's → nothing runs; not acting with a marker present
+  → nothing runs. So acting needs JavaScript; a member's own forms carry no marker.
+- **Closed while acting**: the three `/placanje` routes ("Plaćanje karticom pokreće član
+  sam.") and `POST /upitnik` (the consent must be his).
+- **The record** (`ActingLog`): a row for the entry and for every write that runs while
+  acting (the exit too; none for a GET): when, who, as whom, the method, the path, the
+  status. Writing it never fails the request. The owner reads it on `/kao/zapisi`.
+- **The session's password marker** (`pw`, `app._session_user`) is the staff account's:
+  a member's own password reset ends no staff view; a reset of the staff account's
+  password ends its other sessions, a view with them.
+- While staff act as a member the karton's and the tab's titles name him ("Karton — Ivan
+  Horvat"), and his karton shows the questionnaire's staff-only parts under "Vidi samo
+  trener".
+- On his Dvoranski treninzi staff may prepare any later booked termin's training and plan
+  a counted training outside a termin (`docs/gym-training.md`, rules 1 and 15).
+
+## A member's status, one colour
+
+`models.member_status` over his membership rows and a day:
+
+- **grace** (amber): a plan of his runs and its payment is due (`Membership.is_due`:
+  running and today ≥ `next_payment`; the same test as the chip "dospijeva" on Moja
+  članarina, so the two never disagree);
+- else **active** (green) while one runs;
+- else **lapsed** (red) when he holds a row and none runs;
+- else **none** (grey): he never had a plan.
+
+A staff account is **admin** (indigo) in the admin view and in a tab's view, and
+**active** in its member view (`app._status_of`). It is one class, `st-<status>`: the
+avatar's fill, and a member's name wherever he is shown (`_status.html`'s `st.name`, with
+an unseen label for a screen reader; never a visible word). A list reads its members'
+statuses at once (`db.member_statuses`, or the rows it has already), never a query per
+row. The tokens (`--st-*`, `--admin*`) and where a name is coloured: `docs/shell.md`.
+Every way into a member's account wears the admin's tint (`.act-kao`). Amber keeps its
+other meanings (the karton's flags, "Nisam bio/la", the trust note).
+
+## Data, code, tests
+
+`models.py`: `User.is_trainer`, `ActingLog`, `member_status`. `db.py`: "staff acting as a
+member: the record", `member_statuses`, `memberships_overview`. `app.py`: "the two views
+of a staff account", "staff act as a member" (`_ActingGuard`, `_acting_guard`,
+`_acting_check`, `_enter_member`, `_find_member`, `_kao_members`, `_member_groups`,
+`_members_list`), `_ctx` (`bar_*`, `kao`, `kao_tab`). Templates: `kao.html`,
+`kartoni.html`, `dvoranski_clanovi.html`, `kao_zapisi.html`, `_status.html`, base.html's
+bar and strip. Tests: `tests/test_kao.py`, `test_nav.py`, `test_status.py`.

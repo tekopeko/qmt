@@ -13,7 +13,7 @@ data-confirm, data-confirm-title, data-confirm-cta: a value inside them is
 an expression, stripped), is a template's literal text. Every fragment that
 holds a letter must be a copy slot (src/qmt/copy.py, printed with c.t,
 c.opt or copy_text) or be in ALLOWED, the fragments that stay code, each
-group with its reason (CLAUDE.md, "Every member-facing text"). An allowed
+group with its reason (docs/copy.md, "Every member-facing text"). An allowed
 fragment the template no longer prints goes from the list too: it stays
 short and true.
 
@@ -146,7 +146,7 @@ ALLOWED: dict[str, set[str]] = {
         "Admin račun ne rezervira termine.",
     },
     "karton.html": {
-        # the karton's own build (25.11.2026, CLAUDE.md "The karton's texts"):
+        # the karton's own build (25.11.2026; docs/karton.md, "Texts"):
         # its value sentences, the confirms that name a value, the fields
         # whose label says a size in MB, the crumb, the editor's panel
         "@data-confirm: Unos", "@data-confirm: kg", "@data-confirm: od", "@data-confirm: i njegov dokument bit će trajno obrisani.",

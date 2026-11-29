@@ -6,6 +6,31 @@ potential code simplifications in the whole repository."
 
 This is the report. STATUS.md says what of it has been fixed and when.
 
+## Where it stands (29.11.2026, evening)
+
+Everything marked **batch 1**, **batch 2** or **Build 3 / Build 4** below is done on the
+dev copy and committed; nothing is deployed. The tables keep their original wording.
+
+| Commit | What |
+|---|---|
+| `a09e10b` | batch 1: the questionnaire on an iPhone, one send per form, the error pages, the timetable's prune and pause, the held termin, the Stanica's shape, the tick in flight, the image cap, the mail failures, the small ones; the Kružni set's short captions; the audit's "word broken across lines" |
+| `5186303` | batch 2: the login's throttle, a reset ends other sessions, the headers, the reminders' hours, the prefetch, the upserts, the exercise deletion and prepared stations, the 400 page, the routes off the event loop, the pool, the lock file and the image's layers, the dead scripts and functions, the seed's guard, the tests deaf to live keys, WebKit as a test flag |
+| `0ee05be` | build 3 (D1, D2): "Poništi zadnju uplatu", the confirm before an uplata, Trenutne članarine on a phone, its search, one statement for the trust counts, the corrected sentences |
+| this commit | build 4 (simplification 1): CLAUDE.md is 175 lines; each area's rules are in `docs/` |
+| `../webhost` `7313831` | A5: the build cache cleared (75 % → 30 %) and kept to 2 GB by `deploy.sh` |
+
+The whole suite: 821 tests. The design audit, every width and both themes: 0 new findings.
+
+**Still open, all the owner's**: A1 (the sign-up mode), A2 (the demo accounts), A3 (a way
+to delete an account), A4 (production's keys in the laptop's `.env`), A6 (DMARC), A7 (the
+server's firewall, Caddy's body limit, a Cloudflare rate limit), A8's second half (the
+laptop's environment on production's versions), A9 (privacy), A10 (the Stop hook), C4
+(the origin check on POSTs), D4 (a prepared training when its booking is cancelled), D5,
+D6, section E's remaining items, simplifications 2–7. **And the deploy itself**: it will
+run one migration (three nullable columns on `payments`) and build the image from
+`requirements.lock` for the first time (a failed build leaves the running version as it
+is).
+
 ## Verdict
 
 The foundations are sound. Six reviewers read the whole repository and none found a way for

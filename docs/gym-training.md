@@ -1,0 +1,193 @@
+# The gym training ("Dvoranski treninzi")
+
+Read this before touching `/dvoranski`, a gym training's page, its blocks or the
+templates. A member's training in the gym is a record of its own: not the online days and
+passes (`docs/online.md`). Code comments cite the rules below by number: keep the numbers.
+
+## Routes
+
+| Route | Who | What |
+|---|---|---|
+| `GET /dvoranski` | a member with a running gym plan; staff (their own); staff acting as a member | the tab: the open trainings, "Trening izvan termina" |
+| `POST /dvoranski/trening` | as above | makes a training outside a termin |
+| `GET /dvoranski/termin/{session_id}` | the termin's member (or staff acting as him) | makes that termin's training the first time (rule 2) and leads to its page |
+| `GET /dvoranski/trening/{id}` | its member | the training's page |
+| `GET/POST /dvoranski/trening/{id}/osvrt` | its member | its osvrt ("Završi trening") |
+| `POST /dvoranski/trening/{id}/predlozak`, `…/blok`, `…/blok/{bid}/obrisi`, `…/stanica`, `…/odradeno`, `…/ocjena`, `…/plan`, `…/krug/{n}`, `…/krugovi`, `…/isprazni`, `…/datum`, `…/obrisi` | its member | the writes (below) |
+| `GET /dvoranski/predlosci`, `GET /dvoranski/predlosci/{id}` and their POSTs (`…/naziv`, `…/pomak`, `…/obrisi`, `…/blok`, `…/blok/{bid}`, `…/blok/{bid}/pomak`, `…/blok/{bid}/obrisi`) | staff | the templates |
+| `GET /dvoranski/clanovi`, `POST /dvoranski/clan` | staff | the admin's list of members and the entry into one member's tab (`docs/staff.md`) |
+
+A gym plan is a running plan of `SESSION_KINDS` (`app._has_gym`). A member with none gets
+the gate's one sentence on the tab ("Dvoranski treninzi su dio članarine za dvoranu."); a
+training already there stays reachable by its links. "Its member" is the effective user:
+every function matches the training's id AND its member (another's is a 404).
+
+## The shape
+
+`GymTraining` (the member; the termin, or none; `title` and `starts_at` the termin's when
+made; `held_on`; the osvrt `effort` / `feeling` / `note`, `finished_at`; `plan`, rule 15)
+→ its **blocks** `GymTrainingBlock`, in their places, `kind` `stanica` or `kruzni`
+(a Kružni set's `rounds`, its Krug, 1–20, and `rest_seconds`, the pause after a Krug; the
+block's `effort`, its rating 1–10) → their **items** `GymTrainingItem` (`exercise_id`
+SET NULL beside `exercise_name`; what was asked: `sets`, `reps`, `seconds`, `kg`,
+`rest_seconds`, `note`; what was done: `done`, a JSON list of saved sets, a Kružni set's
+each carrying its `round`; `hint`, the word an empty item's picker starts from). A Stanica
+holds exactly one item; a Kružni set its rows. An item with no exercise and no name is
+empty (`is_slot`).
+
+## The rules
+
+1. **Whose and when.** A training is its member's alone. A termin's is his to write from
+   its booking's cancel deadline (`db.cancel_deadline`: `CANCEL_CUTOFF_HOURS` before the
+   termin, the moment it can no longer be cancelled) until the end of the day after it
+   (`db.gym_window`). A training outside a termin, always. Staff acting as him, at any
+   time, before the window and after it. `db.gym_can_write(training, now, staff)` is
+   asked by every write, under the training's row FOR UPDATE (`_gym_locked`,
+   `_gym_block_locked`); refused: `GYM_CLOSED`, nothing changed.
+2. **Made lazily.** `db.gym_training_for(user, session, staff)`: INSERT … ON CONFLICT DO
+   NOTHING on the partial unique index (user, session), holding no block. Refusals: no
+   booking, the termin cancelled, and for a member the window not open yet or shut.
+3. **A cancelled booking takes it along** (`db.cancel_booking`, one transaction): the
+   training goes when nothing was done in it (no set saved, no osvrt:
+   `GymTraining.has_record`); one that holds a record stays, let go of its termin
+   (`session_id` NULL), its title and start kept. The two kinds with no session are told
+   apart by the title: one made outside a termin has none (`GymTraining.outside`).
+4. **A tick saves.** `db.save_gym_done` writes a Stanica's ticked rows whole.
+5. **No load next time.** A Stanica's rows start from what was asked; a Krug's from what
+   that Krug saved, else what the Krug before did, else what was asked. The rating is
+   stored and printed only.
+6. **What counts where.** Its saved sets count for the karton's history and maxes at
+   once, no osvrt needed (`db._logged_sets`, source "dvorana").
+7. `/media` shows a member the clip of an exercise in one of his trainings, whatever his
+   plans (`db.gym_clip`).
+8. **The login's osvrt prompt** (`db.pending_feedback`) owes a termin only while its
+   training's window is open, once it has ended, until its osvrt is saved.
+9. **Templates** (`GymTemplate` / `GymTemplateBlock`: a title of 80 characters, its
+   place, its blocks; a Kružni set's `slots` 1–12, `rounds` 1–20, `rest_seconds`; no
+   exercise, no numbers of a Stanica): staff's, at most 12, each write under the
+   templates table's lock. A member's chooser offers those that hold a block.
+   `db.apply_gym_template` copies a template's blocks, empty, into a training ONLY while
+   no set is ticked in it (`GYM_STARTED` after); the training keeps its copy whatever
+   happens to the template later.
+10. **Blocks**: "+ Stanica" (one empty item) or "+ Kružni set" (4 empty rows, 4 Krug, no
+    pause) after the last, at any time, at most 40 (`GYM_MAX_BLOCKS`); any block can be
+    removed at any time, its sets with it (the page asks while it holds one);
+    "Isprazni trening" removes every block.
+11. **A Stanica** (`db.set_gym_station`, "Kreni" / "Spremi" / "Uredi", one write): its
+    exercise (needed) and Serije, Ponavljanja, Opterećenje (kg), Pauza (s), Vrijeme (s),
+    Komentar. The exercise changes only while it holds no tick (`STATION_TICKED`), and so
+    does its sets' shape (reps-and-kg, seconds, reps-and-seconds: `db.set_fields`;
+    `STATION_SHAPE`), or the next tick would rewrite the saved sets in other columns. Its
+    other numbers at any time. Done when every planned set is ticked.
+12. **A Kružni set** (`db.save_gym_circuit`): its rows, each an exercise with
+    Ponavljanja, Opterećenje (kg), Vrijeme (s); no Serije and no pause between the
+    exercises of a Krug. A row's exercise and its shape change only while it holds no set
+    (`ROW_SHAPE`); rows are added (at most 12) and removed at any time; Krugova 1–20,
+    never below a saved Krug. **A Krug** (`db.save_gym_round`): every row in one write,
+    each row done its set of that Krug; saved again it replaces itself alone. The set is
+    done when every Krug is.
+13. **The rating**: one per block, 1–10 or none (`db.rate_gym_block`).
+14. **The record.** A block that holds no exercise is in no record (the diary, the
+    read-only page, the history, the maxes) and is never deleted for that. A training
+    "holds anything" when it has an exercise or its osvrt.
+15. **Planned and counted.** Staff acting as a member make him a training outside a
+    termin up to 60 days ahead (`GYM_PLAN_DAYS`), at a time of day or none, only while a
+    gym plan of his runs, and it counts against the gym plan they name
+    (`GymTraining.plan`), as a booked termin does (`db._cycle_used`). Under his
+    membership row FOR UPDATE; refused when the plan is none of his running gym plans
+    ("Odaberi članarinu."), the day is after its dospijeće, or a tiered plan's cycle is
+    full. Deleting it gives its place back. A counted training's day and its deletion are
+    staff's alone (`GYM_STAFFS`); the member writes it, ticks it and gives its osvrt. A
+    member's own training outside a termin counts nothing and is dated today at the
+    latest.
+
+**When an exercise is deleted from the library** (`db.delete_exercise`): an item that
+holds a saved set keeps the exercise by name (`gone`); an item with no saved set becomes
+empty, its hint the old name, its numbers and comment kept, so the page offers it to pick
+again. The trainings that hold the exercise are locked first.
+
+## The tab (`/dvoranski`)
+
+Its title (while staff act as the member, "Dvoranski treninzi — Ivan Horvat"), then:
+
+- **"Otvoreni treninzi"**, one card each, in one order by when they are: his booked
+  termini whose training he may write now (`db.gym_open_termini`), with "Upiši trening"
+  while it holds no block and "Nastavi trening" after; his trainings outside a termin
+  still open (no osvrt; made outside a termin and dated yesterday or later, or let go of
+  its termin and held today or yesterday), one staff counted saying "Broji se u
+  članarinu: Grupni trening."; and, for staff acting as him alone, every later booked
+  termin however far ahead (`db.gym_later_termini`), each with when it opens for him and
+  "Pripremi trening". None: his next termin and when its training opens.
+- **"Trening izvan termina"**: Datum and "Dodaj trening". For staff acting as the member
+  also Vrijeme (neobavezno) and Članarina (rule 15).
+- At the foot "Svi tvoji treninzi su u kartonu →".
+
+Staff acting as a member with no running gym plan get his gate and one sentence of their
+own under it.
+
+## The training's page
+
+The online player's layout (`karton_trening.html`): a segmented strip, a piece per block;
+"← Natrag" (the tab; the karton for a member who has no tab), the clock (from the
+training's first tick, shown while that is at most 4 h old; stored nowhere) and "Završi
+trening"; the head; then the main card beside (from 1000 px) or above the overview.
+
+- **The main card** is one block (`?blok=<id>`, else the first not done). No block at
+  all: the template chooser. Every block done: the "what next" card.
+- **An empty Stanica**: one form (the library's picker with its tag chips, the numbers),
+  then "Kreni" (the page back at it, started) and "Spremi" (written, the next empty block
+  opens: how a training is prepared). **Started**: its name, what was asked, "Kako se
+  izvodi", the set table (a row per planned set, three with none given; the round ✓ saves
+  the ticked rows by fetch and starts the pause bar), the rating's ten buttons, "Nastavi
+  trening" and "Završi trening", quiet "Uredi" and "Ukloni stanicu".
+- **A Kružni set being set up**: a box per row (the picker; three numbers under the
+  short captions PON. · KG · SEK., the Krug's own; each input's accessible name the whole
+  word), "+ vježba", Krugova, "Pauza nakon kruga (s)", "Kreni". **Started**: "Krug 2 od
+  4", each Krug a `<details>`: a saved one folded to its line, the one on screen open
+  with its rows' inputs and ONE button "Krug 2 odrađen", which saves and starts the pause
+  after a Krug.
+- **The overview** (`#pregled`): every block, a link each, with its mark ("✓", "2/6").
+- **A save on its way is not lost**: the tick's and the rating's fetches are `keepalive`,
+  and while one is in flight a tap on one of the page's own links waits for it (4 s at
+  most).
+- **The pause bar** is the player's (`_rest_bar.html`), and a pause survives a reload of
+  the same training's page.
+- **Read only** (a member after the window): the head, the overview with each block's
+  record as text, the saved osvrt; no form.
+- A form's word comes back to the main card or the chooser, never to the page's top.
+
+**The osvrt** (`…/osvrt`): Napor (needed, 1–10), Osjećaj, Komentar; "Spremi trening" →
+the tab. `finished_at` is its first save.
+
+## Templates (`/dvoranski/predlosci`)
+
+Admin pages under Treninzi → Dvoranski treninzi. The list: a row per template in the
+chooser's order, its facts ("6 stanica", "1 stanica · kružni set · 4 kruga"; one with no
+block "prazan — članovi ga ne vide"), Uredi, ↑ / ↓, ✕ (asks); "+ Novi predložak" (not at
+12). The editor: Naziv; its blocks, a Stanica with nothing to set, a Kružni set with its
+three numbers (Vježbi, Krugova, Pauza nakon kruga); "+ Stanica", "+ Kružni set" (not at
+40); "Obriši predložak". The two that came with the migration: "Stanični trening" (six
+Stanica) and "Kružni trening" (a Stanica, then a Kružni set); `copy.GYM_TEMPLATES` and
+`db.reset_gym_templates` put them back for the dev seed and the tests.
+
+## Texts
+
+Every text of the tab, the page and the osvrt is a slot (`gym.*`, on `/tekstovi` under
+"Trening u dvorani"); where the words do the player's job, the player's slots print
+(`player.*`, `dan.*`, `kraj.*`). Staff's own words (the forms only staff acting as a
+member see, the templates' pages) are literals.
+
+## Numbers (code, no env var)
+
+40 blocks a training, 12 rows a Kružni set, 1–20 Krug (4 to start), 12 templates, 60 days
+ahead for staff, the clock's 4 h (`app.GYM_CLOCK_HOURS`). The window's start is the
+booking's cancel cutoff (`CANCEL_CUTOFF_HOURS`).
+
+## Data, code, tests
+
+`models.py`: `GymTraining`, `GymTrainingBlock`, `GymTrainingItem`, `GymLine`,
+`GymTemplate`, `GymTemplateBlock`. `db.py`: "the gym training", "Amir's templates".
+`app.py`: "the gym training", "the tab Dvoranski treninzi", "Amir's templates".
+Templates: `dvoranski.html`, `karton_trening.html`, `karton_trening_osvrt.html`,
+`dvoranski_predlosci.html`, `dvoranski_predlozak.html`, `_rest_bar.html`. Tests:
+`tests/test_gym.py`, `test_dvoranski.py`, `test_predlosci.py`.

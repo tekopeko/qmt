@@ -24,4 +24,5 @@ createdb qmt_test   # jednom
 pytest -q
 ```
 
-Detalji arhitekture i konvencije: [CLAUDE.md](CLAUDE.md).
+Konvencije i kako se ovdje radi: [CLAUDE.md](CLAUDE.md). Pravila po područjima (rezervacije, karton,
+dvoranski treninzi, online, osoblje, tekstovi, ljuska stranice): [docs/](docs/).

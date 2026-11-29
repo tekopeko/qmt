@@ -1,6 +1,6 @@
 # Where the last session left off — 29.11.2026.
 
-Read `CLAUDE.md` first; this file only carries what isn't obvious from the code.
+Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
 ## 29.11.2026 — Trenutne članarine: "Poništi zadnju uplatu", a confirm before an uplata, the page on a phone, a search (Opus draft, reviewed)
 

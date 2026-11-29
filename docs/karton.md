@@ -1,0 +1,148 @@
+# The karton, the profile, a member's files
+
+Read this before touching `/karton`, `/profil`, the uploads or `/media`. The gym
+training's own pages and rules are in `docs/gym-training.md`; the questionnaire itself in
+`docs/online.md`; how staff reach a member's karton in `docs/staff.md`.
+
+## Routes
+
+| Route | Who | What |
+|---|---|---|
+| `GET /karton` | any logged-in account | his own karton (a staff account's too: its own diary, maxes, body card, photos) |
+| `GET /karton/{user_id}` | staff | the read-only karton of a member (an admin page under Članovi → Kartoni), with "Otvori kao član" |
+| `POST /karton/clan` | staff | a row of the admin's Kartoni list: enters a tab's view of the member (`docs/staff.md`); `GET /karton/clan` leads to `/karton` |
+| `POST /karton/visina` | own | the height |
+| `POST /karton/masa`, `POST /karton/masa/{id}/obrisi` | own | an entry of "Tjelesna kompozicija" (multipart) |
+| `POST /karton/ogranicenja`, `…/ogranicenja/dokument`, `…/dokument/{id}/obrisi` | own | limitations: the text, a document |
+| `POST /karton/slika`, `POST /karton/slika/{id}/obrisi` | own | the month's photo |
+| `POST /karton/absent/{session_id}` | own | "Nisam bio/la" for a termin |
+| `POST /karton/log/{id}/edit`, `…/delete` | own | an old `TrainingLog` row's napor, osjećaj, komentar (and date, outside a termin) |
+| `GET /karton/termin/{id}/trening`, `/karton/trening/{id}`, `…/osvrt` | anyone | the gym training's first addresses: each 303s to its `/dvoranski` one |
+| `GET/POST /profil` | any | the basic data |
+| `GET /media/{name}` | by the file | stored files, never public |
+
+"Own" is the effective user: the member himself, or the member staff act as (every write
+then recorded: `docs/staff.md`). A member never reaches another member's karton.
+
+## The page
+
+One column: the cards, then the diary last. From 1000 px the cards above the diary flow
+in two equal columns (`.k-cards`); the questionnaire's block, "Povijest vježbe" and the
+termini span both. Its cards, in order:
+
+1. **The head**: "Moj karton" (while staff act as the member, and on the read-only
+   karton, "Karton — Ivan Horvat", the name in his status's colour), then the head line
+   "Visina 178 cm · Masa 82,5 kg (12.11.)", each part only when known (`app._body_line`).
+2. **The questionnaire's block** (not on a staff account's own karton: staff never fill
+   it): the razina ramp, part 1's answers as chips, the score "6,4 / 10", the pain
+   sentence when `pain_high`. Staff see more, on the read-only karton and on the member's
+   own karton while they act as him (there under the small caption "Vidi samo trener"):
+   a red "Zahtijeva pregled" (`needs_review`), an amber "Bolovi N/10 · where"
+   (`pain_level` ≥ `PAIN_ASK` 4), and under "Odgovori" every answer the response holds,
+   under its question as worded now, a conditional one indented, a deleted question's
+   under "(pitanje uklonjeno)". Nothing is pruned. A version-1 response keeps its own
+   reading (`QUESTIONS_V1`) and says "Stari upitnik — ispuni novi.".
+3. **"Ograničenja i bolovi"**: the member's own text (`User.limitations`, 2000
+   characters, `db.set_limitations`), and its **documents**: at most ten
+   (`db.MAX_LIMITATION_FILES`, held under the member's row lock), each a PDF or an image
+   up to 15 MB with an optional name (80 characters; else the upload's own file name).
+   Staff read both; the card's head carries an amber "Ograničenja" for them while it
+   holds anything.
+4. **"Tjelesna kompozicija"** (`#masa`): the height (`POST /karton/visina`, 100–250 cm),
+   and entries, one a day: a mass (20–300 kg, "82,5" or "82.5"), a document, or both
+   (`db.set_weight`: a second save that day replaces what it gives and keeps what it does
+   not). Not in the future, not before 2020-01-01. The newest twelve, the rest under
+   "prikaži sve".
+5. **"Napredak — fotografije"**: one photo a month (`ProgressPhoto`,
+   `uq_progress_photos_user_month`); the month it is OF is chosen among this one and the
+   eleven before; a month's new photo replaces its old.
+6. **"Procijenjeni maksimumi"** (`db.estimated_maxes`): per exercise the best estimated
+   one-rep max by Epley's formula (kg × (1 + reps / 30)) for 1–12 reps, to the nearest
+   0.5 kg; an exercise with no weight shows its most reps; a set that holds seconds never
+   counts. From gym trainings, old logs and finished online passes alike. A row's name
+   links to its history.
+7. **"Povijest vježbe"** (`#povijest-vjezbe`): a picker over the exercises this karton
+   holds (`db.logged_exercises`), and with `?vjezba=<id>` every time it was done, newest
+   first (`db.exercise_history`: the newest ten, `app.HISTORY_SHOWN`, the rest folded).
+   An exercise deleted from the library is kept by name under a negative key
+   (`db.gone_key`). An id the karton does not hold: "Ta vježba nije u ovom kartonu.".
+8. **"Nadolazeći termini"** (a member's own and the read-only karton; a staff account
+   books none).
+9. **"Dnevnik treninga"** (`app._diary_rows`), newest first:
+   - a termin's **gym training** that holds anything: its title, day and time, napor and
+     osjećaj, its comment, "3 vježbe" and "Serije" folded block by block
+     (`GymTraining.lines`), and "Otvori trening" while he may write it;
+   - a booked termin that has ended with none: "Trening još nije upisan." with "Upiši
+     trening" and "Nisam bio/la" inside its window, "Trening nije upisan." after it;
+   - a training outside a termin, a row of its own;
+   - every finished **online pass** ("Online trening", "6 od 8 vježbi · 38 min", its sets
+     folded); a pass in progress is not there, and nothing here edits a pass;
+   - every old **`TrainingLog`** row (the osvrt of a termin from before the gym training
+     existed, an absence): listed with its "Serije", its napor, osjećaj and komentar
+     edited in place, deletable. Nothing writes a new one but "Nisam bio/la"
+     (`db.mark_session_absent`).
+
+The member's sets are read once per view (`db._logged_sets`, handed to the maxes, the
+picker and the history), and his plans once per request (`app._member_plans`).
+
+## Uploads
+
+- Spooled to disk up to the cap (`_spool_upload`, `IMAGE_MB` 15), then:
+  - **a photo** (`_shrink_image`): must be JPEG, PNG or WebP by what Pillow finds, not
+    by its name; refused over `IMAGE_MAX_PIXELS` (40 MP) before anything decodes it
+    ("Slika je prevelika — najviše 40 megapiksela."); turned upright, shrunk to 1600 px
+    on its long side, saved as a progressive JPEG with no EXIF.
+  - **a document** (`_store_document`): a PDF by its name AND its first bytes (`%PDF-`),
+    stored as it came; an image as above but at `DOC_PX` 2400, so a photographed printout
+    stays legible. Anything else: "Nepodržan format — dozvoljeno: pdf, jpg, png, webp.".
+- Stored names are the server's: `napredak-<user id>-<YYYYMM>-<hex>.jpg`,
+  `nalaz-<user id>-<hex>.<ext>`, `sastav-<user id>-<YYYYMMDD>-<hex>.<ext>`. No flash and
+  no log line names a file. A replaced or deleted row's file is deleted after the row.
+- Storage is local disk, or Cloudflare R2 when the four `R2_*` variables are set
+  (production: on; `storage.py`).
+- Every save or refusal comes back to its card (`#masa`, `#ogranicenja`, `#napredak`),
+  never to the page's top.
+
+## `/media/{name}`
+
+The only way to a stored file; nothing is served from a public folder (the landing's
+announcement photos are the exception: `/slika/{name}`, `docs/copy.md`).
+
+- **A member's files** (photos, limitation documents, composition documents): the member
+  whose file it is and staff, nobody else, whatever his plans (`db.file_owner`; 403
+  "Ovo nije tvoj sadržaj."). `Cache-Control: private`, typed by the stored name's
+  extension, `X-Content-Type-Options: nosniff`, a PDF `Content-Disposition: inline` under
+  its stored name.
+- **An exercise's clip or a day's intro video**: staff any; a member one whose exercise
+  is in a day of a programme matched to him (or a swap target of one), or in one of his
+  gym trainings whatever his plans (`db.gym_clip`).
+- With R2 the answer is a 307 to a presigned link.
+
+## `/profil`
+
+Ime, Prezime (120 characters each), Datum rođenja (1900 to today), **Spol
+(neobavezno)** ("Ne želim navesti", Žensko, Muško: `users.sex`, read by the app's grammar
+alone, `docs/copy.md`), Mobitel (40 characters; the phone reminder's link focuses it:
+`#p-phone`). Under it the Račun card (the email, "Registriran/a od …") and a member's
+link to `/moja-clanarina`. The email and the password are not changed here (a password:
+"forgot password"). The height is the karton's.
+
+## Texts
+
+Every static text of the karton is a slot, `karton.<area>.<name>`, on a member's own
+karton, a staff account's own and the read-only karton (their variants `karton.staff.*`).
+At the bottom of a staff account's own karton, in edit mode only, the panel "Svi tekstovi
+kartona" lists them all, so the texts only a member sees are in reach. The rules of slots:
+`docs/copy.md`.
+
+## Data and code
+
+`models.py`: `User` (`height_cm`, `limitations`, `sex`), `Weight`, `LimitationFile`,
+`ProgressPhoto`, `TrainingLog`, `OnboardingResponse`. `db.py`: the sections "karton",
+"the estimated maxes", "an exercise's history on the karton", "the karton's body facts
+and photos". `app.py`: `_render_karton`, `_diary_rows`, "the karton's body and photos",
+`/media`. Templates: `karton.html`, `profil.html`.
+
+## Tests
+
+`tests/test_karton.py`, `test_spol.py` (the profile's "Spol" and the grammar).

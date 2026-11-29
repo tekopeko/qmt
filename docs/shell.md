@@ -1,0 +1,154 @@
+# What every page shares: the shell, login, errors, the phone rule
+
+Read this before touching `base.html`, the top bar, the login and its pages, the error
+pages, the service worker, or anything that must hold on every screen. The look itself
+(tokens, components, the measured audit) is the `qmt-design` skill
+(`.claude/skills/qmt-design/`): this file does not repeat it.
+
+## Routes
+
+| Route | Who | What |
+|---|---|---|
+| `GET/POST /login`, `POST /logout` | guest / any | the login (also a modal on every page) |
+| `GET/POST /signup`, `GET /auth/verify` | guest | sign-up and the emailed verification link |
+| `GET/POST /forgot`, `GET/POST /reset` | guest | a new password by an emailed link |
+| `GET /sw.js`, `GET /healthz` | public | the service worker (root-scoped); the healthcheck |
+| `/static/…` | public | the logo, the icons, the manifest, the gallery |
+
+## Login and sessions (`auth.py`, app.py "auth")
+
+- Email + password; bcrypt at cost 12 (`BCRYPT_ROUNDS`, a constant; the test suite alone
+  lowers it). An unverified account cannot log in: the verification link is sent again.
+  Verification links last 24 h, reset links 1 h and work once (they carry a marker of the
+  current password hash).
+- **The session** is a signed cookie (HttpOnly, SameSite=Lax, Secure in production) that
+  holds `user_id`, the password's marker `pw`, a staff account's `view`, and the keys of
+  acting as a member (`docs/staff.md`). `app._session_user` is the one place the
+  session's own account is loaded: a session whose marker is not the account's now is no
+  session, so **a password reset ends every other session**.
+- **The throttle** (`auth.Throttle`, in this one process's memory, a sliding 15
+  minutes): 5 failed logins for one email from one address, 20 for one email from
+  anywhere, 50 from one address; past a limit the login is refused before its password is
+  checked. A login forgets its own failures. An unknown email's password is checked
+  against a dummy hash. `/forgot` sends at most 3 reset emails an email and 10 an
+  address, then answers the same page and sends none. The address is Cloudflare's
+  `CF-Connecting-IP` when the request carries it.
+- Emailed links are built from `PUBLIC_BASE_URL`, never from the request. `_safe_next`
+  keeps every `next` on this site.
+- Guests log in through a modal (`#authDlg`, opened by `data-auth` links); `/login` and
+  `/signup` are the no-JS fallback. The texts of both are the same slots (`auth.*`).
+- The login's osvrt prompt (`#fbPrompt`) and what it owes: `docs/gym-training.md`,
+  rule 8.
+
+## The top bar
+
+- A floating dark pill, **one row at every width**: brand left, tabs middle, avatar
+  right. A guest's is the small centred one (brand · Prijava · Kontakt). A one-task page
+  (the questionnaire for a member: `solo_page`) gets the brand alone.
+- **A member's row**: Početna · Raspored · Karton · Dvoranski treninzi (while a gym plan
+  runs: `show_gym`) · Online treninzi (while an online plan runs: `show_online`) · Moja
+  članarina · Prehrana. A staff account's bars: `docs/staff.md`.
+- **The folds are measured, not guessed.** Tabs tighten at ≤ 1200 px and fold into the ☰
+  drawer at ≤ 900 px. A bar of seven tab links does not fit below 936 px, so it folds at
+  960 px (`.nav-7`; `tests/test_nav.py`: `SEVEN_FIT`, `SEVEN_FOLD`). The wordmark shows
+  in full only where the room allows (a container query on `.brand-slot`, never a window
+  breakpoint), else "QMT".
+- **Menus** (`.menu`: the account menu, the admin bar's three; one script): a click opens
+  one, another click, a press outside (a `pointerdown`: WebKit on a touch screen sends no
+  click for a tap on a plain element) or Escape shuts it. **The drawer** shuts at ☰, at a
+  link picked in it, at a press outside the top bar and at Escape; ☰'s `aria-expanded`
+  follows every way (`qmtNav`).
+- **The avatar's fill is its account's status** (green, amber, red, grey; a staff
+  account's indigo in the admin view), the same in both themes because the bar is dark in
+  both: what stands on the bar or the strip carries `data-theme="dark"`. Its menu: the
+  name over the email, Profil, a staff account's view switch, the theme toggle, Odjava.
+
+## Colour rules that are not in the skill
+
+- The status tokens `--st-active`, `--st-grace`, `--st-lapsed`, `--st-none` and the
+  admin's `--admin`, `--admin-soft`, `--admin-fill`, `--admin-ink` are defined in both
+  themes, each AA on the three greys. A member's name is coloured in the admin's lists,
+  Trenutne članarine, Korisnici, a roster, the acting record, the karton's and the tab's
+  titles while staff see them, the strip, the account menu's head; never in an attribute,
+  a crumb or a flash.
+- Amber means a payment is due, the karton's flags, "Nisam bio/la", the trust note. The
+  brand's red stays the brand's (actions, the current state); red = lapsed is the
+  avatar's and the name's alone. Every way into a member's account wears the admin's
+  tint.
+- Never style with a raw hex that works in one theme.
+
+## Pieces every page gets from base.html
+
+- **The confirm dialog**: a form with `data-confirm` (and `-title`, `-cta`) asks before
+  it posts. Removing anything a user wrote asks first. No native `confirm()`.
+- **One send per form**: a form that posts goes once from its page. The first submit
+  marks it and dims its submit buttons (after the pressed button's name is in what is
+  sent); a second submit, and a second `.submit()`, go nowhere. Undone when the page
+  comes back from the browser's cache and after 10 s (an upload: two minutes). A form the
+  server refused is sent again from the new page. `data-resend` opts a form out (none
+  needs it). Without JavaScript nothing of it.
+- **The install banner** (`#a2hs`): clients on phones, from their second visit, again a
+  week after each dismissal; iOS's steps for an iPhone and an iPad, a real button on
+  Android. Never while staff act as a member.
+- **The phone reminder** (`#phoneCard`): a member with no phone number; its ✕ keeps it
+  away a week; never on a one-task page, `/profil`, or the gym training's pages.
+- **The rest bar** (`_rest_bar.html`, `window.qmtRest`): the player's and the gym
+  training's.
+- **The pickers and filters**: `qmtCombobox` (the library's picker), `qmtFold` (case and
+  Croatian letters folded for every as-you-type filter), `qmtToggleForm`.
+- **The acting marker** on every form and fetch while staff act as a member
+  (`docs/staff.md`).
+
+## Error pages (app.py "the error pages")
+
+Every error a browser asks a page for is the Croatian page (`error.html`), never raw
+JSON: a 403 or 404 a route raises; an unknown address or a missing static file (404); a
+method a route does not take (405); a value that fails its type (422); a value the
+database refuses, such as a text longer than its column (400); a crash (500, with a bare
+page of its own when even `error.html` cannot be drawn; the traceback still reaches the
+log). "Asks for a page" is `_wants_page`: a navigation, a form post, or an Accept that
+names HTML. A fetch keeps JSON. The handlers are plain `def` (they read the database, and
+Starlette runs a sync handler in its thread pool).
+
+Routes that only read a form and then touch the database do that part in the thread pool
+(`run_in_threadpool`), never on the event loop.
+
+## Headers
+
+Every response (`_SecurityHeaders`, the outermost middleware; `_secure`):
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+`X-Frame-Options: DENY`, in production `Strict-Transport-Security`; and a logged-in
+account's pages say `Cache-Control: private, no-cache`. A response that set its own keeps
+it.
+
+## The PWA
+
+A manifest, icons and a root-scoped service worker (`static/sw.js`, served at `/sw.js`).
+The worker never caches HTML or `/media`; it caches `/static/` cache-first, good answers
+only. **Bump its `VERSION` when a cached asset changes.**
+
+## Every screen works on every device
+
+- Phones are the primary device. Verify at 390 px and 360 px before calling UI work done;
+  `document.documentElement.scrollWidth - clientWidth` must be 0.
+- **A Stop hook enforces the measurable half**: when templates or static files differ
+  from the last stamped state, `.claude/hooks/ui-audit-gate.sh` runs the audit's phone
+  pass (`audit.py --phone`: 390 and 360 px, touch, guest / member / owner) and blocks the
+  stop with its findings. It needs the dev server on 8100 and a fresh seed (the demo data
+  is dated relative to the day it was loaded). It measures overflow, contrast, tap size,
+  alt text, labels, heading order and a word cut in two; it does not look: one screenshot
+  at 390 px is still required.
+- **Safari's engine**: `PYTHONPATH=tests pytest -q -p qmt_webkit tests/<file>.py` runs a
+  UI test file in Playwright's WebKit. Its known artefacts: a test that builds
+  `new Touch(...)`, Tab onto links, contrast measures that read the background as
+  transparent.
+- The pages use `color-mix()`, `:has()`, container queries and `<dialog>`: full on
+  iOS 16.2 and later.
+
+## Code and tests
+
+`base.html` (styles, the bar, every shared script), `error.html`, `login.html`,
+`signup.html`, `forgot.html`, `reset.html`, `verify_sent.html`, `static/sw.js`,
+`static/manifest.webmanifest`. `auth.py`, `mailer.py`, app.py's "auth", "the error
+pages", `_SecurityHeaders`, `_ctx`. Tests: `tests/test_auth_email.py`, `test_nav.py`,
+`test_one_send.py`, `test_headers.py`, `test_status.py`.

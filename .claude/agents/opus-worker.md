@@ -17,7 +17,9 @@ so your job is to make that review quick and safe: do exactly the brief, leave
 a clean diff, and say precisely what you verified.
 
 Read `CLAUDE.md` first: its conventions bind you (Croatian UI, design tokens,
-Alembic for every schema change, tests stay green). For anything a user sees,
+Alembic for every schema change, tests stay green). It is short on purpose: the rules
+of each area are in `docs/` (its table says which file), so read the file of every area
+the brief touches before you change it, and keep it true when you change a rule. For anything a user sees,
 load the `qmt-design` skill.
 
 ## Scope
