@@ -8,7 +8,7 @@
  *   - show a small offline notice when navigation fails entirely.
  * Installability + graceful offline message; not offline functionality.
  */
-const VERSION = "qmt-v2";   // v2: the icons changed (18.10.2026, white ground, the mark inside the safe zone); ?v=2 on their URLs steps past Cloudflare's 4 h cache of the old files
+const VERSION = "qmt-v3";   // v3 (29.11.2026): only a good answer is cached (an error page was kept for good), and the manifest's second shortcut is Dvoranski treninzi; v2: the icons changed (18.10.2026, white ground, the mark inside the safe zone); ?v=2 on their URLs steps past Cloudflare's 4 h cache of the old files
 const STATIC = `${VERSION}-static`;
 const STATIC_ASSETS = [
   "/static/icons/icon-192.png?v=2",
@@ -50,11 +50,14 @@ self.addEventListener("fetch", (e) => {
       new Response(OFFLINE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } })));
     return;
   }
-  // immutable statics: cache-first (personal /media stays network-only on purpose)
+  // immutable statics: cache-first (personal /media stays network-only on purpose);
+  // only a good answer is kept: a 404 or a 5xx would be served from the cache for good
   if (url.pathname.startsWith("/static/")) {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((resp) => {
-      const copy = resp.clone();
-      caches.open(STATIC).then((c) => c.put(e.request, copy));
+      if (resp.ok) {
+        const copy = resp.clone();
+        caches.open(STATIC).then((c) => c.put(e.request, copy));
+      }
       return resp;
     })));
   }

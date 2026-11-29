@@ -108,7 +108,7 @@ targets; do not introduce new uses.
 | element | rule |
 |---|---|
 | `input, select, textarea` | 12px radius, 1.5px hairline, `--surface`, 10px/13px; focus → accent border, no outline |
-| `label` | uppercase .76rem `--muted`, letter-spacing .06em — **every label**, so override it (`text-transform: none`) when a `<label>` is a pill, e.g. `.tiers label` on /moja-clanarina |
+| `label` | uppercase .76rem `--muted`, letter-spacing .06em — **every label**, so override it (`text-transform: none`) when a `<label>` is a pill, e.g. `.tiers label` on /moja-clanarina. **A label in a column narrower than its longest word gets the short caption, never a broken word** (29.11.2026: a Kružni set's three number columns, 69–92px on a phone, read "PONAVLJAN / JA" under the copy rule's `overflow-wrap: anywhere`; they print the set log's PON. · KG · SEK. since, the same slots as a Krug's inputs, each input's `aria-label` the whole word). The audit's WORD BROKEN ACROSS LINES finds such a word |
 | `.field` | 14px bottom margin |
 | radio/checkbox pills | `.tiers` on /moja-clanarina (`_tiers.html`): `label:has(input:checked)` → accent border + tint, `--accent-tint-ink` text; `accent-color: var(--accent)` |
 | confirm | form with `data-confirm` / `-title` / `-cta` → `#confirmDlg` opens before submit |

@@ -10,16 +10,24 @@ from . import config, grammar
 
 
 def _send(to: str, subject: str, html: str) -> bool:
+    """One email through Resend; True when it took it. A timeout or a
+    network error is a failed send too (29.11.2026: it raised, a 500 on
+    /forgot, /signup and an unverified login, and in the reminders a claim
+    kept and the pass stopped), so every caller's failure path runs."""
     if not config.email_enabled():
         return False
     import httpx
 
-    r = httpx.post(
-        "https://api.resend.com/emails",
-        headers={"Authorization": f"Bearer {config.RESEND_API_KEY}"},
-        json={"from": config.EMAIL_FROM, "to": [to], "subject": subject, "html": html},
-        timeout=15,
-    )
+    try:
+        r = httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {config.RESEND_API_KEY}"},
+            json={"from": config.EMAIL_FROM, "to": [to], "subject": subject, "html": html},
+            timeout=15,
+        )
+    except httpx.HTTPError as e:
+        print(f"[mail] the send failed: {type(e).__name__}")
+        return False
     return r.status_code in (200, 201)
 
 
@@ -86,10 +94,14 @@ def send_membership_reminder(to: str, plan_label: str, dospijece) -> bool:
 
 
 def send_termin_reminder(to: str, termini: list[tuple[str, str]]) -> bool:
-    """Day-before nudge: (title, "pon 8.9. 18:00") pairs, one mail per client."""
+    """Day-before nudge: (title, "pon 8.9. 18:00") pairs, one mail per client.
+    The title escaped (29.11.2026): the trainer's text, "Pilates & <core>",
+    lands in the member's mail client as HTML."""
+    import html as _html
+
     rows = "".join(
         f'<tr><td style="padding:4px 14px 4px 0;font-weight:700;white-space:nowrap">{when}</td>'
-        f"<td style=\"padding:4px 0\">{title}</td></tr>"
+        f"<td style=\"padding:4px 0\">{_html.escape(title)}</td></tr>"
         for title, when in termini)
     plural = "termin" if len(termini) == 1 else "termine"
     return _send(to, "Podsjetnik — sutra imaš trening", f"""

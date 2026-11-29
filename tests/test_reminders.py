@@ -136,3 +136,47 @@ def test_disabled_mailer_claims_nothing(outbox, monkeypatch):
     # nothing was claimed, so enabling email later still sends
     monkeypatch.setattr(config, "email_enabled", lambda: True)
     assert reminders.run_once()["clanarina"] == 1
+
+
+def test_a_send_the_network_fails_is_a_failed_send_and_the_pass_goes_on(monkeypatch):
+    """mailer._send (29.11.2026): a timeout or a network error (httpx
+    raises) is a failed send, False, never an exception (it was a 500 on
+    /forgot, /signup and an unverified login): a reminder pass releases the
+    claim and goes on to the next member, whose mail goes; the next pass
+    tries the first again."""
+    import httpx
+
+    from qmt import mailer
+    monkeypatch.setattr(config, "email_enabled", lambda: True)
+    sent, down = [], {"ivan@test.local"}
+
+    def post(url, **kwargs):
+        to = kwargs["json"]["to"][0]
+        if to in down:
+            raise httpx.ConnectTimeout("timed out")
+        sent.append(to)
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx, "post", post)
+    assert mailer._send("ivan@test.local", "Naslov", "<p>x</p>") is False
+    assert mailer.send_password_reset_email("ivan@test.local", "https://x/reset") is False   # /forgot's failure path
+
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    expiring_membership(ivan)
+    expiring_membership(ana)
+    assert reminders.run_once() == {"clanarina": 1, "termin": 0, "failed": 1}
+    assert sent == ["ana@test.local"]
+    down.clear()                                           # the network back: his claim was released
+    assert reminders.run_once() == {"clanarina": 1, "termin": 0, "failed": 0}
+    assert sent == ["ana@test.local", "ivan@test.local"]
+
+
+def test_the_termin_reminder_escapes_its_title(monkeypatch):
+    """The day-before email puts the termin's title, the trainer's text, in
+    its HTML escaped (29.11.2026): "Pilates & <core>" reads as typed and
+    makes no tag."""
+    from qmt import mailer
+    sent = []
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, html: sent.append(html) or True)
+    assert mailer.send_termin_reminder("ivan@test.local", [("Pilates & <core>", "pon 8.9. 18:00")])
+    assert "Pilates &amp; &lt;core&gt;" in sent[0] and "<core>" not in sent[0]

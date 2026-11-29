@@ -284,6 +284,68 @@ def test_a_client_goes_through_the_questionnaire_one_screen_at_a_time(server):
     assert not problems, f"{len(problems)} problems, listed above"
 
 
+def test_a_tap_goes_on_whatever_its_click_says_and_space_only_marks(server):
+    """A choice and a scale go on after a tap, whatever the click's detail
+    (29.11.2026): WebKit gives the click a label hands on to its radio as
+    detail 0 (Chromium 1), so on an iPhone a tapped answer was marked and
+    the step never moved, a choice's step having no Dalje. What decides is
+    the last thing pressed, a pointer or a key: a pointerdown on the label
+    and then the radio's click() (detail 0, as WebKit hands it on) go on, on
+    a choice and on a scale; Space on a focused radio, a key, only marks,
+    and Enter goes on. At 390px, touch."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    make_user("ivan@test.local")
+    problems: list[str] = []
+    # a press on the label, then the click it hands on, as WebKit does it: the click's detail is returned
+    FORWARD = """([sel, n]) => { const label = document.querySelectorAll(sel)[n], input = label.querySelector('input');
+      label.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'touch'}));
+      let detail = null; input.addEventListener('click', e => { detail = e.detail; }, {once: true});
+      input.click(); return detail; }"""
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        ctx, pg, errors = open_page(browser, server, "ivan@test.local", 390, path="/upitnik?od=1")
+        wait_for(pg, "step-q1")
+        check(pg.evaluate(FORWARD, ["#step-q1 .opt", 1]) == 0, "the forwarded click's detail is not 0")
+        try:
+            wait_for(pg, "step-q2")
+        except Exception:
+            problems.append(f"a choice did not go on: {shown(pg)}")
+        for q in ("q2", "q3", "q4"):                                      # on to the first scale, by taps
+            nxt = f"q{int(q[1:]) + 1}"
+            press(pg, True, f"#step-{q} .opt", 1); wait_for(pg, f"step-{nxt}")
+        check(pg.evaluate(FORWARD, ["#step-q5 .sc", 6]) == 0, "the scale's forwarded click's detail is not 0")
+        try:
+            wait_for(pg, "step-q6")
+        except Exception:
+            problems.append(f"a scale did not go on: {shown(pg)}")
+        pg.focus("#step-q6 input[value='3']")
+        pg.keyboard.press("Space")
+        pg.wait_for_timeout(600)
+        check(shown(pg) == ["step-q6"] and pg.locator("#step-q6 input[value='3']").is_checked(),
+              f"Space did not only mark: {shown(pg)}")
+        pg.keyboard.press("Enter")
+        try:
+            wait_for(pg, "step-q7")
+        except Exception:
+            problems.append(f"Enter did not go on: {shown(pg)}")
+        press(pg, True, "#step-q7 .sc", 4)                                # a finger again: it goes on
+        try:
+            wait_for(pg, "step-q8")
+        except Exception:
+            problems.append(f"a tap after the keyboard did not go on: {shown(pg)}")
+        problems += errors
+        ctx.close()
+        browser.close()
+    print("\n".join(problems))
+    assert not problems, f"{len(problems)} problems, listed above"
+
+
 # ---------- the trainer's edit mode ----------
 
 # every step shown, one under the other, each one's content 16px in a

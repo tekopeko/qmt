@@ -42,9 +42,9 @@
 <form method="post" action="/profil" class="card p-form" style="max-width:560px; padding:18px 20px; margin-bottom:26px;">
   <div class="p-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
     <div class="field"><label for="p-name">{{ c.t("profil.form.name") }}</label>
-      <input id="p-name" type="text" name="name" value="{{ user.name or '' }}" required></div>
+      <input id="p-name" type="text" name="name" value="{{ user.name or '' }}" maxlength="{{ name_max }}" required></div>
     <div class="field"><label for="p-last">{{ c.t("profil.form.last") }}</label>
-      <input id="p-last" type="text" name="last_name" value="{{ user.last_name or '' }}" required></div>
+      <input id="p-last" type="text" name="last_name" value="{{ user.last_name or '' }}" maxlength="{{ name_max }}" required></div>
     <div class="field"><label for="p-born">{{ c.t("profil.form.born") }}</label>
       <input id="p-born" type="date" name="birth_date"
              value="{{ user.birth_date.isoformat() if user.birth_date else '' }}"></div>
@@ -62,7 +62,7 @@
       {{ c.opt("profil.form.sex_hint", "p", ' class="hint p-sex-hint" id="p-sex-hint"') }}</div>
     {% set placeholder = copy_text("profil.form.phone_placeholder", copy_texts) %}
     <div class="field"><label for="p-phone">{{ c.t("profil.form.phone") }}</label>
-      <input id="p-phone" type="tel" name="phone" value="{{ user.phone or '' }}"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}></div>
+      <input id="p-phone" type="tel" name="phone" value="{{ user.phone or '' }}" maxlength="{{ phone_max }}"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}></div>
     {# (the height, a field here from 23.11.2026, is the karton's since
        26.11.2026: its "Tjelesna kompozicija") #}
   </div>

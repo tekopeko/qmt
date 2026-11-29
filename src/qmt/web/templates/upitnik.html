@@ -401,10 +401,14 @@
   // length; a hidden question, .is-off on the editor's page, never), and
   // a step not asked has its inputs disabled, so nothing of it is sent. A
   // choice or a scale goes on ~250 ms after a tap or a click; one made with
-  // the keyboard (the arrows, Space: the click has no detail) is only
-  // marked, and Enter goes on. A multi (several options) is ticked row by
-  // row and goes on with Dalje, which waits for one tick at least
-  // (aria-disabled until then); a free text goes on with Dalje, once it is
+  // the keyboard (the arrows, Space) is only marked, and Enter goes on. Which
+  // it was is the last thing pressed (29.11.2026): a key (a keydown on the
+  // form) or a pointer (a pointerdown), never the click's detail, which
+  // WebKit gives as 0 for the click a label hands on to its radio (Safari:
+  // a tapped answer was marked and the step never moved). A multi (several
+  // options) is ticked row by row and goes on with Dalje, which waits for
+  // one tick at least (aria-disabled until then); a free text goes on with
+  // Dalje, once it is
   // written. Nazad goes back, the answer kept: the inputs hold it. The
   // guide through the training (29.10.2026, #step-vodic) is the first step,
   // a step with no answer: its button is a .q-next, question 1's Nazad
@@ -422,7 +426,11 @@
     var steps = [].slice.call(form.querySelectorAll(".q-step"));
     var bar = form.querySelector(".q-bar"), fill = bar ? bar.firstElementChild : null;
     var guide = document.getElementById("step-vodic");
-    var at = null, timer = null;
+    var at = null, timer = null, byKey = false;
+    // the last thing pressed: a key, or a finger / the mouse (capture: before
+    // the radio's own click below)
+    form.addEventListener("keydown", function () { byKey = true; }, true);
+    form.addEventListener("pointerdown", function () { byKey = false; }, true);
     form.classList.add("js");
     form.noValidate = true;                 // asked step by step here; the server asks again
     if (bar) bar.hidden = false;
@@ -520,7 +528,7 @@
       if (t.matches('input[type="checkbox"]')) { fit(); sync(); draw(); return; }
       if (t.matches('input[type="radio"]')) {
         sync(); draw();                       // an answer decides whether the questions asked after it are
-        if (e.detail > 0) later();            // a tap or a click goes on; the keyboard only marks
+        if (!byKey) later();                  // a tap or a click goes on; the keyboard only marks
       }
     });
     form.addEventListener("keydown", function (e) {

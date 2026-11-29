@@ -1026,6 +1026,72 @@ def test_a_circuits_rows_and_plan_are_one_write():
         db.add_gym_row(s, ivan)
 
 
+SHAPE = ("Stanica već ima upisane serije — ponavljanja i vrijeme više se ne mogu zamijeniti; "
+         "ukloni je pa dodaj novu.")
+ROW_SHAPE = ("Vježba već ima upisane krugove — ponavljanja i vrijeme više se ne mogu zamijeniti; "
+             "ukloni je pa dodaj novu.")
+
+
+def test_the_sets_a_station_or_a_row_holds_keep_their_shape():
+    """Rules 11 and 12, the shape (29.11.2026): while a Stanica holds a saved
+    set, a save that would change its sets' shape (db.set_fields: reps and
+    kg, seconds alone, reps and seconds; its set table's columns follow it,
+    so the next tick posted "10 × 20 kg" as 10 reps and 0 seconds, its
+    kilograms gone) is refused, "Stanica već ima upisane serije —
+    ponavljanja i vrijeme više se ne mogu zamijeniti; ukloni je pa dodaj
+    novu.", in the card, its form open again, nothing changed; its other
+    numbers (Serije, the values, kg, Pauza, Komentar) still save, and a
+    Stanica with no set changes its shape freely. A Kružni set's row that
+    holds a set the same, in a sentence of its own ("Vježba već ima upisane
+    krugove — …"); another row, empty or with no set, is free."""
+    ivan = make_user("ivan@test.local")
+    ex = library("Goblet čučanj", "Plank", "Sklekovi", "Mrtvi kukac")
+    tid = db.add_gym_outside(ivan, config.today())
+    goblet = station(tid, ivan, ex["Goblet čučanj"], 3, 10, kg=20, rest=60)
+    db.save_gym_done(goblet, ivan, [{"reps": 10, "kg": 20.0}])
+    for reps, seconds in ((10, 30), (None, 30)):                       # reps and seconds; seconds alone
+        with pytest.raises(ValueError, match=f"^{SHAPE}$"):
+            db.set_gym_station(goblet, ivan, ex["Goblet čučanj"], 3, reps, seconds, 20, 60)
+    ci = client_for("ivan@test.local")
+    r = ci.post(f"/dvoranski/trening/{tid}/blok/{goblet}/stanica",
+                data={"exercise_id": str(ex["Goblet čučanj"]), "sets": "3", "reps": "10", "seconds": "30", "kg": "20",
+                      "uredi": "1"}, follow_redirects=False)
+    assert location(r) == f"/dvoranski/trening/{tid}?blok={goblet}&uredi=1&error={SHAPE}#glavno"
+    it = item_of(goblet)
+    assert (it.sets, it.reps, it.seconds, it.kg, it.done_sets) == (3, 10, None, Decimal("20.0"), [{"reps": 10, "kg": 20.0}])
+    db.set_gym_station(goblet, ivan, None, None, None, None, None)     # no number given: the same shape, reps and kg
+    db.set_gym_station(goblet, ivan, ex["Goblet čučanj"], 4, 12, None, 22.5, 90, "Polako.")   # the numbers alone
+    it = item_of(goblet)
+    assert (it.sets, it.reps, it.seconds, it.kg, it.rest_seconds, it.note) == (4, 12, None, Decimal("22.5"), 90, "Polako.")
+    plank = station(tid, ivan, ex["Plank"], 2, seconds=30)
+    db.save_gym_done(plank, ivan, [{"seconds": 30}])
+    for reps, seconds in ((10, None), (5, 30)):                         # reps and kg; reps and seconds
+        with pytest.raises(ValueError, match=f"^{SHAPE}$"):
+            db.set_gym_station(plank, ivan, None, 2, reps, seconds)
+    db.set_gym_station(plank, ivan, None, 3, None, 45)
+    assert (item_of(plank).sets, item_of(plank).seconds, item_of(plank).reps) == (3, 45, None)
+    free = station(tid, ivan, ex["Sklekovi"], 3, 10)                    # no set: its shape is free
+    db.set_gym_station(free, ivan, None, 3, 10, 30)
+    assert (item_of(free).reps, item_of(free).seconds) == (10, 30)
+
+    bid, (r1, r2, r3, r4) = circuit(tid, ivan, [(ex["Goblet čučanj"], 10, 16, None), (ex["Plank"], None, None, 30),
+                                                (ex["Sklekovi"], 12, None, None)])
+    db.save_gym_round(bid, ivan, 1, {r1: {"reps": 10, "kg": 16.0}, r2: {"seconds": 30}, r3: None})
+    rows = {r1: (ex["Goblet čučanj"], 10, "16", None), r2: (ex["Plank"], None, None, 30),
+            r3: (ex["Sklekovi"], 12, None, None), r4: (None, None, None, None)}
+    for changed in ({r1: (ex["Goblet čučanj"], 10, "16", 30)}, {r2: (ex["Plank"], 5, None, 30)},
+                    {r2: (ex["Plank"], 5, None, None)}):
+        r = plan(ci, tid, bid, {**rows, **changed}, rounds="4")
+        assert location(r) == f"/dvoranski/trening/{tid}?blok={bid}&uredi=1&error={ROW_SHAPE}#glavno", changed
+    assert [(it.reps, it.kg, it.seconds) for it in block(bid).items] == [
+        (10, Decimal("16.0"), None), (None, None, 30), (12, None, None), (None, None, None)]
+    r = plan(ci, tid, bid, {**rows, r1: (ex["Goblet čučanj"], 8, "18", None), r2: (ex["Plank"], None, None, 45),
+                            r3: (ex["Sklekovi"], 12, None, 30), r4: (ex["Mrtvi kukac"], 5, None, 30)}, rounds="4")
+    assert location(r) == f"/dvoranski/trening/{tid}?blok={bid}&ok=Spremljeno.#glavno"
+    assert [(it.reps, it.kg, it.seconds) for it in block(bid).items] == [
+        (8, Decimal("18.0"), None), (None, None, 45), (12, None, 30), (5, None, 30)]
+
+
 def test_krug_plus_and_minus():
     """"+ krug" one more, to 20; "− krug" the last one less, to 1, never a
     saved one ("Zadnji krug je već upisan — ne može se ukloniti."); past
@@ -1806,8 +1872,12 @@ def test_a_circuit_set_up_and_started():
     assert '<button type="submit" hidden name="kreni" value="1"></button>' in form
     assert form.count('class="gt-prow"') == 4
     assert f'<input type="hidden" id="gt-r{r2}" name="vjezba_{r2}" value="" data-hint="core">' in form
+    # its three numbers' captions a Krug's (29.11.2026: the whole words broke inside in three columns
+    # on a phone), each input its whole word for a screen reader, after the row's number
     assert [re.sub(r"<[^>]+>", "", x) for x in re.findall(rf'<label for="gt-r{r1}(?:-\w+)?">(.*?)</label>', form)] == [
-        "Vježba", "Ponavljanja", "Opterećenje (kg)", "Vrijeme (s)"]
+        "Vježba", "Pon.", "Kg", "Sek."]
+    assert re.findall(rf'id="gt-r{r1}-\w+"[^>]*aria-label="([^"]+)"', form) == [
+        "Vježba 1: Ponavljanja", "Vježba 1: Opterećenje (kg)", "Vježba 1: Vrijeme (s)"]
     assert f'<button type="submit" name="ukloni" value="{r1}" class="act act-quiet gt-px" formnovalidate' in form
     assert ('<button type="submit" name="dodaj" value="1" class="act gt-padd" formnovalidate><span class="t">+ vježba'
             in form)
@@ -2291,11 +2361,13 @@ def server():
 OVERFLOW = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
 
 
-def _phone(pw, server: str, email: str = "ivan@test.local"):
+def _phone(pw, server: str, email: str = "ivan@test.local", **context):
     """A 390px touch browser logged in as `email` (no install banner, no
-    phone reminder): (browser, context, page, errors)."""
+    phone reminder): (browser, context, page, errors). `context` goes to the
+    browser context (service_workers="block": the page's own requests reach
+    a route, which the app's service worker would take)."""
     browser = pw.chromium.launch()
-    ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, **context)
     pg = ctx.new_page()
     errors: list[str] = []
     pg.on("pageerror", lambda e: errors.append(f"page error: {e}"))
@@ -2550,5 +2622,117 @@ def test_kruzni_trening_on_a_phone(server):
         pg.goto(server + page_url(past))
         pg.wait_for_load_state("networkidle")
         wide("the read-only page")
+        browser.close()
+    assert not problems and not errors, problems + errors
+
+
+def test_a_tick_on_its_way_is_saved_when_the_member_taps_on(server):
+    """A tick's save still on its way when the member taps "Nastavi
+    trening" (29.11.2026): the page holds the tap until the save settles (4 s
+    at most; the tick's fetch keepalive too), then goes, and the set is
+    saved. Here the tick's POST is held 700 ms in the browser (Playwright's
+    route) and the tap comes at once: the page is still the station's while
+    it is held, the next station's once it went; until then the tap left at
+    once and the held save was lost with the page."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    ivan = make_user("ivan@test.local")
+    ex = library("Goblet čučanj", "Plank")
+    tid = db.add_gym_outside(ivan, config.today())
+    first = station(tid, ivan, ex["Goblet čučanj"], 3, 10, kg=20)
+    second = station(tid, ivan, ex["Plank"], 2, seconds=30)
+    held, problems = [], []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    with sync_playwright() as pw:
+        browser, ctx, pg, errors = _phone(pw, server, service_workers="block")    # its requests the route's
+        pg.goto(server + page_url(tid, blok=first))
+        pg.wait_for_load_state("networkidle")
+        pg.route("**/odradeno", lambda route: held.append(route))
+        pg.locator("#gt-log tbody tr").nth(0).locator(".pl-done").tap()
+        pg.locator(".gt-go a.btn").first.tap()                              # Nastavi trening, at once
+        pg.wait_for_timeout(700)
+        check(len(held) == 1, f"{len(held)} tick saves held")
+        check(f"blok={first}" in pg.url, f"the tap left while the save was on its way: {pg.url}")
+        for route in held:
+            route.continue_()
+        pg.wait_for_url(lambda url: f"blok={second}" in url, timeout=10000)
+        pg.wait_for_load_state("networkidle")
+        browser.close()
+    check(done_of(item_of(first).id) == [{"reps": 10, "kg": 20.0}], f"saved {done_of(item_of(first).id)}")
+    assert not problems and not errors, problems + errors
+
+
+# each word of the labels `sel` names whose Range sits on more than one line (a word cut in two)
+SPLIT_WORDS = r"""sel => { const out = [];
+  for (const label of document.querySelectorAll(sel)) {
+    if (!label.getClientRects().length) continue;
+    const walk = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const words = /\S+/g; let m;
+      while ((m = words.exec(n.textContent))) {
+        const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+        const tops = [...r.getClientRects()].filter(x => x.width && x.height).map(x => x.top);
+        if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 2) out.push(m[0]);
+      } } }
+  return out; }"""
+# the rows `sel` names whose inputs are not level (their tops apart)
+NOT_LEVEL = r"""sel => [...document.querySelectorAll(sel)].filter(row => row.getClientRects().length)
+  .map(row => [...row.querySelectorAll('input:not([type=hidden])')].map(i => Math.round(i.getBoundingClientRect().top)))
+  .filter(tops => tops.length !== 3 || new Set(tops).size > 1)"""
+
+
+def test_the_number_fields_labels_never_break_inside_a_word(server):
+    """A Kružni set's three numbers, its setup's and its "Uredi"'s
+    (29.11.2026, the owner's screenshot: "PONAVLJAN / JA", "OPTEREĆEN / JE
+    (KG)" in three columns of 69–92px), carry a Krug's own captions, PON. ·
+    KG · SEK.: at 320, 360 and 390px, touch, no word of a label is cut
+    across two lines, the three inputs of a row are level, and each input's
+    accessible name is its whole word after the row ("Vježba 1:
+    Ponavljanja", a row that holds a set by its exercise's name). A
+    Stanica's form keeps its whole words, two columns on a phone, and none
+    of them breaks either."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    ivan = make_user("ivan@test.local")
+    ex = library("Goblet čučanj", "Plank")
+    tid = db.add_gym_outside(ivan, config.today())
+    setup, _ = circuit(tid, ivan)
+    started, rows = circuit(tid, ivan, [(ex["Goblet čučanj"], 10, 16, None), (ex["Plank"], None, None, 30)])
+    db.save_gym_round(started, ivan, 1, {rows[0]: {"reps": 10, "kg": 16.0}, rows[1]: {"seconds": 30}})
+    empty = station(tid, ivan)
+    problems: list[str] = []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    with sync_playwright() as pw:
+        browser, ctx, pg, errors = _phone(pw, server)
+        for w in (320, 360, 390):
+            pg.set_viewport_size({"width": w, "height": 800})
+            for where, url in (("the setup", page_url(tid, blok=setup)), ("Uredi", page_url(tid, blok=started, uredi=1))):
+                pg.goto(server + url)
+                pg.wait_for_load_state("networkidle")
+                split = pg.evaluate(SPLIT_WORDS, ".gt-pnums label")
+                check(not split, f"{where} at {w}px: words cut in two: {split}")
+                check(pg.locator(".gt-pnums label").count() >= 6, f"{where} at {w}px: no row's labels")
+                uneven = pg.evaluate(NOT_LEVEL, ".gt-pnums")
+                check(not uneven, f"{where} at {w}px: a row's inputs not level: {uneven}")
+                check([t.strip().upper() for t in pg.locator(".gt-pnums").first.locator("label").all_inner_texts()]
+                      == ["PON.", "KG", "SEK."], f"{where} at {w}px: the captions")
+                first = "Goblet čučanj" if where == "Uredi" else "Vježba 1"
+                for word in ("Ponavljanja", "Opterećenje (kg)", "Vrijeme (s)"):
+                    named = pg.get_by_role("spinbutton", name=f"{first}: {word}", exact=True).count()
+                    check(named == 1, f"{where} at {w}px: {named} inputs named {first}: {word}")
+            pg.goto(server + page_url(tid, blok=empty))
+            pg.wait_for_load_state("networkidle")
+            split = pg.evaluate(SPLIT_WORDS, ".gt-nums label")
+            check(not split, f"the Stanica's form at {w}px: words cut in two: {split}")
+            check([t.strip().upper() for t in pg.locator(".gt-nums label").all_inner_texts()][:3]
+                  == ["SERIJE", "PONAVLJANJA", "OPTEREĆENJE (KG)"], f"the Stanica's form at {w}px: its words")
         browser.close()
     assert not problems and not errors, problems + errors

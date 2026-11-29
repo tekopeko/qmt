@@ -13,7 +13,8 @@ hook knows these exact files were checked on a phone.
 
 Reports: page + element horizontal overflow, WCAG-AA contrast failures, tap
 targets under 32px, images without alt, unlabelled form controls, heading
-order. Needs the dev server up and the demo seed loaded (scripts/seed_demo.py).
+order, and (29.11.2026) a word broken across two lines. Needs the dev server
+up and the demo seed loaded (scripts/seed_demo.py).
 Backgrounds are alpha-composited down to the page, so text on a tinted chip is
 measured against what it really sits on; the reported ratio is the real one.
 """
@@ -135,7 +136,7 @@ FIND_PROGRAM_EDIT = """t => { const row = [...document.querySelectorAll('main tr
 
 CHECKS = r"""
 () => {
-  const out = {overflow: [], contrast: [], tap: [], alt: [], label: [], head: [], inner: []};
+  const out = {overflow: [], contrast: [], tap: [], alt: [], label: [], head: [], inner: [], broken: []};
   const px = v => parseFloat(v) || 0;
   const de = document.documentElement;
   if (de.scrollWidth - de.clientWidth > 0) out.overflow.push(de.scrollWidth - de.clientWidth);
@@ -230,6 +231,51 @@ CHECKS = r"""
     for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++)
       by = Math.max(by, Math.min(kids[i].right, kids[j].right) - Math.max(kids[i].left, kids[j].left));
     if (by > 0.5) out.inner.push({tag: 'header', cls: 'topbar', by: Math.round(by)});
+  }
+  // A word cut in two (29.11.2026): the copy rule's overflow-wrap: anywhere
+  // (main, the dialogs, the install banner and the phone reminder) lets a
+  // word too long for its box break inside itself, which no overflow measure
+  // sees: a Kružni set's labels read "PONAVLJAN / JA" at 320–390px (the
+  // owner's screenshot). For every visible element there with a text node of
+  // its own, each word of that text (split on white space; a URL or an
+  // email address not), measured part by part at the places a word may
+  // break: after a hyphen (- ‐ –), a slash or a soft hyphen, each part with
+  // its separator ("sportsko-" | "medicinski"), so a break right after one
+  // is no finding and one before it is. A part whose Range's client rects
+  // sit on more than one line is a finding. Not measured: text inside an
+  // element (or an ancestor) that clamps its lines (-webkit-line-clamp) or
+  // cuts with an ellipsis (text-overflow: ellipsis, white-space: nowrap):
+  // its cut is deliberate and shows "…" (the raspored's phone rows).
+  const URLISH = /^(https?:|www\.)|@/i, PART = /[^\-‐–\/­]+[\-‐–\/­]*/g;
+  const clamped = el => {
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      const cs = getComputedStyle(n), lines = cs.webkitLineClamp || cs.lineClamp || 'none';
+      if (lines !== 'none' || (cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap')) return true;
+      if (n.tagName === 'MAIN') break;
+    }
+    return false;
+  };
+  for (const el of document.querySelectorAll('main *, dialog *, #a2hs *, #phoneCard *')) {
+    if (!vis(el) || ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) || clamped(el)) continue;
+    for (const node of el.childNodes) {
+      if (node.nodeType !== 3 || !node.textContent.trim()) continue;
+      const words = /\S+/g;
+      let m;
+      while ((m = words.exec(node.textContent))) {
+        if (URLISH.test(m[0])) continue;
+        let p, cut = false;
+        PART.lastIndex = 0;
+        while (!cut && (p = PART.exec(m[0]))) {
+          if (p[0].replace(/[\-‐–\/­]/g, '').length < 2) continue;
+          const range = document.createRange();
+          range.setStart(node, m.index + p.index);
+          range.setEnd(node, m.index + p.index + p[0].length);
+          const tops = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0).map(r => r.top);
+          cut = tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 2;
+        }
+        if (cut) out.broken.push({t: m[0].slice(0, 30), cls: (el.className || '').toString().slice(0, 28), tag: el.tagName.toLowerCase()});
+      }
+    }
   }
   return out;
 }
@@ -414,7 +460,7 @@ def run(pg, routes, who, theme, width, findings):
             pg.keyboard.press("Escape")
         res = pg.evaluate(CHECKS)
         findings["_onphoto"].append(res.get("onPhoto", 0))
-        for k in ("overflow", "contrast", "tap", "alt", "label", "inner"):
+        for k in ("overflow", "contrast", "tap", "alt", "label", "inner", "broken"):
             if k == "tap" and width >= 500:
                 continue                      # tap size is a touch concern only
             for item in res[k]:
@@ -466,7 +512,7 @@ def main():
     for k, label in (("overflow", "PAGE OVERFLOW"), ("inner", "ELEMENT OVERFLOW"),
                      ("contrast", "CONTRAST BELOW WCAG AA"), ("tap", "TAP TARGET < 32px"),
                      ("alt", "IMG WITHOUT ALT"), ("label", "UNLABELLED FORM CONTROL"),
-                     ("head", "HEADINGS")):
+                     ("broken", "WORD BROKEN ACROSS LINES"), ("head", "HEADINGS")):
         seen = {}
         for where, item in findings[k]:
             sig = k + "|" + (json.dumps(item, sort_keys=True) if isinstance(item, dict) else str(item))

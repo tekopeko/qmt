@@ -599,6 +599,44 @@ def test_malformed_week_param_falls_back():
     assert c.get("/raspored?week=9999-99-99").status_code == 200
 
 
+def test_a_week_far_out_and_a_paket_that_is_no_number_are_no_crash():
+    """?week= outside 2020-01-01 … 2100-01-01 is today's week, as a garbage
+    one is (29.11.2026: 0001-01-01 and 9999-12-31 were a 500, the week
+    before or after them no date), for a client and the trainer alike; the
+    two ends themselves are weeks. ?paket= that is no ASCII number names no
+    paket ("²".isdigit() is true and int("²") raised: a 500)."""
+    make_user("ivan@test.local")
+    make_user("trener@test.local", is_trainer=True)
+    this = config.today() - timedelta(days=config.today().weekday())
+    for who in ("ivan@test.local", "trener@test.local"):
+        c = client_for(who)
+        for week in ("0001-01-01", "9999-12-31", "2019-12-31", "2100-01-02"):
+            r = c.get(f"/raspored?week={week}")
+            assert r.status_code == 200 and f'data-week="{this.isoformat()}"' in r.text, (who, week)
+        for week, monday in (("2020-01-01", "2019-12-30"), ("2100-01-01", "2099-12-28")):
+            assert f'data-week="{monday}"' in c.get(f"/raspored?week={week}").text, (who, week)
+    c = client_for("ivan@test.local")
+    day = (config.today() + timedelta(days=7)).isoformat()
+    for paket in ("²", "３", "-1", "12a"):
+        r = c.get(f"/raspored?paket={paket}&skipped={day}:popunjen&booked=")
+        assert r.status_code == 200 and 'id="seriesDlg"' in r.text, paket          # the skipped date, no paket
+        assert "Paket od" not in r.text.split('id="seriesDlg"')[1].split("</dialog>")[0], paket
+    assert 'id="seriesDlg"' not in c.get("/raspored?paket=²").text                 # nothing left out: no dialog
+
+
+def test_the_booking_gate_counts_only_the_plans_that_book_termini():
+    """The booking gate's line under the termini ("Nemaš aktivnu članarinu —
+    bez nje rezervacija nije moguća.") asks for a plan that books termini
+    (SESSION_KINDS; 29.11.2026: any running plan until then, so a member
+    with only the online plan, or only prehrana, was never told)."""
+    gate = "Nemaš aktivnu članarinu — bez nje rezervacija nije moguća."
+    for email, plans, told in (("ivan@test.local", ("online",), True), ("ana@test.local", ("prehrana",), True),
+                               ("sara@test.local", (), True), ("luka@test.local", ("individualni",), False),
+                               ("marko@test.local", ("online", "grupni"), False)):
+        make_user(email, plans=plans)
+        assert (gate in client_for(email).get("/raspored").text) is told, plans
+
+
 # ---------- template editing (the trainer reshapes the schedule at will) ----------
 
 def _materialized_next_week():
@@ -669,6 +707,129 @@ def test_template_delete_prunes_unbooked_keeps_booked():
         rows = s.scalars(select(TrainingSession)).all()
     assert len(rows) == 1 and rows[0].id == sid_booked
     assert rows[0].template_id is None   # orphaned but alive, bookings intact
+
+
+def _slot_sessions(tid: int) -> list[tuple[int, date, bool]]:
+    """Template `tid`'s sessions as stored: (id, its Zagreb date, canceled), by date."""
+    from sqlalchemy import select
+    with db.session_scope() as s:
+        rows = s.scalars(select(TrainingSession).where(TrainingSession.template_id == tid)
+                         .order_by(TrainingSession.starts_at)).all()
+    return [(r.id, r.starts_at.astimezone(config.TZ).date(), r.canceled) for r in rows]
+
+
+def test_a_cancelled_termin_survives_an_edit_and_a_pause_still_cancelled():
+    """The prune never takes a cancelled termin (29.11.2026): its row is what
+    keeps that date cancelled (uq_session_template_start: a week view
+    materializes nothing where one stands). An edit of its slot and a pause,
+    which prune the unbooked rest, leave it cancelled, and its week, viewed
+    again (activated again too), gets no second termin there; until then
+    the edit pruned it and the next week view made the date a live termin."""
+    tid = db.add_template("Grupni", 0, 18 * 60, 60, 8, None)
+    monday = _materialized_next_week()
+    [(sid, day, _)] = _slot_sessions(tid)
+    db.set_session_canceled(sid, True)
+    assert db.update_template(tid, "Grupni večernji", 0, 18 * 60, 60, 10, None)       # an edit: its title, its places
+    _materialized_next_week()
+    assert _slot_sessions(tid) == [(sid, day, True)]
+    assert db.set_template_active(tid, False)                                        # a pause
+    assert _slot_sessions(tid) == [(sid, day, True)]
+    assert db.set_template_active(tid, True)                                         # and running again
+    db.materialize_week(monday)
+    assert _slot_sessions(tid) == [(sid, day, True)]
+    make_user("ivan@test.local")
+    week = client_for("ivan@test.local").get(f"/raspored?week={monday}").text
+    assert week.count(f'/book/{sid}"') == 0 and len(_slot_sessions(tid)) == 1        # still one, offered to nobody
+
+
+def test_a_paused_slot_takes_its_unbooked_termini_and_keeps_the_booked():
+    """Pauziraj (POST /admin/templates/<id>/toggle, db.set_template_active,
+    29.11.2026; until then it only flipped the flag, so the weeks already
+    opened stayed bookable): the slot's future termini nobody booked are
+    gone at once, as on an edit, its booked one stays, and the week views
+    make none new; Aktiviraj brings them back as the weeks are viewed. The
+    toggle says which: "Stavka je pauzirana. Budući termini bez rezervacija
+    su uklonjeni; rezervirani ostaju." / "Stavka je ponovno aktivna."; a
+    slot that is gone, the page with no word."""
+    from urllib.parse import unquote
+    uid = make_user("ivan@test.local")
+    make_user("trener@test.local", is_trainer=True)
+    ct, ci = client_for("trener@test.local"), client_for("ivan@test.local")
+    tid = db.add_template("Grupni", 0, 18 * 60, 60, 8, None)
+    monday = _materialized_next_week()
+    after = monday + timedelta(days=7)
+    db.materialize_week(after)
+    [(booked_sid, booked_day, _), (free_sid, free_day, _)] = _slot_sessions(tid)
+    db.book(uid, booked_sid)
+
+    r = ct.post(f"/admin/templates/{tid}/toggle", data={"active": "0"}, follow_redirects=False)
+    assert unquote(r.headers["location"]) == ("/admin?ok=Stavka je pauzirana. Budući termini bez rezervacija su "
+                                              "uklonjeni; rezervirani ostaju.")
+    assert _slot_sessions(tid) == [(booked_sid, booked_day, False)]
+    for week in (monday, after):                                  # a client's week views: none new
+        assert ci.get(f"/raspored?week={week}").status_code == 200
+    assert _slot_sessions(tid) == [(booked_sid, booked_day, False)]
+    assert db.user_booking_ids(uid, [booked_sid]) == {booked_sid}
+
+    r = ct.post(f"/admin/templates/{tid}/toggle", data={"active": "1"}, follow_redirects=False)
+    assert unquote(r.headers["location"]) == "/admin?ok=Stavka je ponovno aktivna."
+    ci.get(f"/raspored?week={after}")
+    assert [(d, c) for _, d, c in _slot_sessions(tid)] == [(booked_day, False), (free_day, False)]
+    r = ct.post("/admin/templates/987654/toggle", data={"active": "0"}, follow_redirects=False)
+    assert r.headers["location"] == "/admin"
+
+
+def _lock_waiters() -> int:
+    """How many client connections to the test database wait on a lock now
+    (tests/test_programs.py's), asked afresh."""
+    from sqlalchemy import text as sa_text
+    with db.engine.connect() as conn:
+        return conn.execute(sa_text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                                    "AND backend_type = 'client backend' AND wait_event_type = 'Lock'")).scalar_one()
+
+
+def test_a_booking_in_flight_survives_an_edit_of_its_slot():
+    """book() holds the termin's row FOR UPDATE while its booking is not yet
+    committed. An edit of the slot (its prune, 29.11.2026: the template's
+    future rows FOR UPDATE first, then a DELETE of its own) waits for it and
+    then sees the booking: the termin and its booking stay. Until then one
+    DELETE … NOT IN (SELECT …) read the bookings as it began, waited for the
+    row, deleted it, and the cascade took the fresh booking with it."""
+    import time
+    from sqlalchemy import text as sa_text
+    uid = make_user("ivan@test.local")
+    tid = db.add_template("Grupni", 0, 18 * 60, 60, 8, None)
+    _materialized_next_week()
+    [(sid, day, _)] = _slot_sessions(tid)
+    errors = []
+
+    def edit():
+        try:
+            db.update_template(tid, "Grupni", 0, 18 * 60, 60, 10, None)
+        except Exception as e:                                              # pragma: no cover - reported below
+            errors.append(e)
+
+    conn = db.engine.connect()
+    tx = conn.begin()
+    conn.execute(sa_text("SELECT id FROM training_sessions WHERE id = :sid FOR UPDATE"), {"sid": sid})   # book()'s lock
+    conn.execute(sa_text("INSERT INTO bookings (user_id, session_id) VALUES (:uid, :sid)"), {"uid": uid, "sid": sid})
+    editing = threading.Thread(target=edit)
+    editing.start()
+    try:
+        for _ in range(100):                                                # the edit waits on the termin's row
+            if _lock_waiters():
+                break
+            time.sleep(0.05)
+        assert _lock_waiters() == 1
+    finally:
+        tx.commit()
+        conn.close()
+    editing.join(timeout=10)
+    assert not editing.is_alive() and not errors, errors
+    assert _slot_sessions(tid) == [(sid, day, False)] and db.user_booking_ids(uid, [sid]) == {sid}
+    with db.session_scope() as s:
+        assert s.get(TrainingSession, sid).capacity == 8                    # booked: untouched, as ever
+    assert db.get_template(tid).capacity == 10
 
 
 def test_landing_offers_only_what_the_visitor_can_actually_do():
@@ -1264,6 +1425,35 @@ def test_unlimited_plans_are_untouched_by_quota():
     assert db.cycle_usage(uid, "grupni") is None
     page = client_for("ivan@test.local").get("/raspored").text
     assert "u ovom ciklusu" not in page
+
+
+def test_a_termin_he_holds_says_so_before_the_paket_and_the_places():
+    """A second booking of a termin he holds (a second POST, a double tap)
+    says "Već si rezervirao/la ovaj termin." (29.11.2026: _refusal asks it
+    right after the paid period, before the paket and the places, which his
+    own booking fills): on a termin's last place, where it said "Termin je
+    popunjen.", and on his paket's last trening, where it said the paket was
+    spent. Another member's is "popunjen" still, another termin "paket"."""
+    from urllib.parse import unquote
+    held = "Već si rezervirao/la ovaj termin."
+    uid, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    last = future_session(hours_from_now=48, capacity=1)                 # one place: his
+    db.book(uid, last)
+    with pytest.raises(db.BookingError, match=f"^{held}$"):
+        db.book(uid, last)
+    with pytest.raises(db.BookingError, match="^Termin je popunjen.$"):
+        db.book(ana, last)
+    r = client_for("ivan@test.local").post(f"/book/{last}", data={"week": ""}, follow_redirects=False)
+    assert held in unquote(r.headers["location"]) and "popunjen" not in unquote(r.headers["location"])
+
+    db.record_payment(ana, "grupni", sessions_per_cycle=1)              # a paket of one
+    mine = future_session(hours_from_now=50)
+    db.book(ana, mine)
+    with pytest.raises(db.BookingError, match=f"^{held}$"):
+        db.book(ana, mine)
+    with pytest.raises(db.BookingError, match="^Iskoristio/la si svih 1 treninga u ciklusu"):
+        db.book(ana, future_session(hours_from_now=52))
+    assert db.cycle_usage(ana, "grupni")["used"] == 1
 
 
 def test_cycle_is_anchored_on_the_due_date_not_the_payment():
@@ -2135,3 +2325,135 @@ def test_the_switch_is_for_clients_and_the_trainer_keeps_the_week():
         page = tr.get(path).text
         assert SWITCH not in page and MONTH not in page, path
         assert 'data-selected="' in page and "← prošli tjedan</span></a>" in page, path   # the week page (his: the editor's span)
+
+
+# ---------- the error pages (29.11.2026) ----------
+
+# what a browser sends for a page it navigates to, a form post's too (app._wants_page)
+BROWSER = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document",
+           "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+
+
+def test_an_unknown_address_a_wrong_method_and_a_bad_value_answer_the_croatian_page():
+    """A browser asking for a page gets error.html, never raw English JSON:
+    an unknown address (Starlette's own 404, a guest's and a member's alike,
+    a missing static file too), a GET on a route that only posts (405, "Ova
+    radnja ovdje nije dostupna.", its Allow kept), a path or form value that
+    fails its type (/karton/abc, a weekday that is no number: 422,
+    "Neispravan zahtjev — vrati se i pokušaj ponovno.", nothing made). A
+    fetch keeps the JSON it got (Accept application/json, or */* with no
+    navigation), and a 403 or 404 a route raises is the page as before."""
+    make_user("ivan@test.local")
+    make_user("trener@test.local", is_trainer=True)
+    guest, ci, ct = TestClient(app), client_for("ivan@test.local"), client_for("trener@test.local")
+    for c in (guest, ci):
+        for path in ("/nema-ove-stranice", "/static/nema.css"):
+            r = c.get(path, headers=BROWSER)
+            assert (r.status_code, r.headers["content-type"].split(";")[0]) == (404, "text/html"), path
+            assert "<h1" in r.text and "Stranica ne postoji." in r.text and "← Na raspored" in r.text, path
+    r = ci.get("/logout", headers=BROWSER)
+    assert (r.status_code, r.headers["allow"]) == (405, "POST") and "Ova radnja ovdje nije dostupna." in r.text
+    r = ct.get("/karton/abc", headers=BROWSER)
+    assert r.status_code == 422 and "Neispravan zahtjev — vrati se i pokušaj ponovno." in r.text and "<h1" in r.text
+    r = ct.post("/admin/templates", data={"title": "Grupni", "weekday": "pon", "time": "18:00"}, headers=BROWSER)
+    assert r.status_code == 422 and "Neispravan zahtjev" in r.text and db.list_templates() == []
+
+    r = guest.get("/nema-ove-stranice", headers={"Accept": "application/json"})
+    assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
+    r = ci.get("/nema-ove-stranice", headers={"Accept": "*/*", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"})
+    assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
+    r = ci.get("/logout")                                               # a client that names no page
+    assert (r.status_code, r.json()) == (405, {"detail": "Method Not Allowed"})
+    r = ct.get("/karton/abc", headers={"Accept": "application/json"})
+    assert r.status_code == 422 and r.json()["detail"][0]["loc"] == ["path", "user_id"]
+    r = ci.get("/admin")                                                # a route's 403: the page for anyone, as before
+    assert r.status_code == 403 and "Nemaš ovlasti za ovu stranicu." in r.text
+
+
+def test_a_crash_answers_the_croatian_page_and_a_bare_one_when_even_that_fails(monkeypatch):
+    """An unhandled exception (29.11.2026; Starlette's plain "Internal
+    Server Error" until then): a page asked for gets error.html, 500, "Nešto
+    je pošlo po zlu. Pokušaj ponovno; ako se ponovi, javi treneru."; when
+    error.html cannot be drawn either (its _ctx reads the database: here
+    copy_texts fails too) the bare page with the same sentence; a fetch the
+    plain text, as before. Starlette raises the exception again once the
+    answer is sent, so it reaches the server's log: a test client that
+    raises the server's exceptions gets it, the answer sent."""
+    sentence = "Nešto je pošlo po zlu. Pokušaj ponovno; ako se ponovi, javi treneru."
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the database is gone")
+
+    monkeypatch.setattr(db, "announcements", broken)                    # the landing's cards: the route fails, _ctx not
+    c = TestClient(app, raise_server_exceptions=False)
+    r = c.get("/", headers=BROWSER)
+    assert r.status_code == 500 and sentence in r.text and '<header class="topbar' in r.text   # error.html, the app's frame
+    r = c.get("/")
+    assert (r.status_code, r.text) == (500, "Internal Server Error")
+    with pytest.raises(RuntimeError, match="^the database is gone$"):
+        TestClient(app).get("/", headers=BROWSER)
+    monkeypatch.setattr(db, "copy_texts", broken)                       # and the page's own frame fails as well
+    r = c.get("/", headers=BROWSER)
+    assert (r.status_code, r.headers["content-type"].split(";")[0]) == (500, "text/html")
+    assert sentence in r.text and '<a href="/raspored">← Na raspored</a>' in r.text and "topbar" not in r.text
+
+
+# ---------- small hardenings (29.11.2026) ----------
+
+def test_korisnici_says_each_registration_on_its_zagreb_day():
+    """/korisnici's date of each account is its Zagreb day, as /profil's
+    Račun card says it: an account made at 23:30 UTC on 28.11.2026 was made
+    on 29.11. in Zagreb. Read through a connection in UTC, as production's
+    database runs (the dev and test databases run in Europe/Zagreb, where
+    the column read right by chance)."""
+    from datetime import timezone
+
+    from sqlalchemy import event
+    uid = make_user("ivan@test.local")
+    make_user("trener@test.local")                                      # the owner (OWNER_EMAIL)
+    with db.session_scope() as s:
+        s.get(User, uid).created_at = datetime(2026, 11, 28, 23, 30, tzinfo=timezone.utc)
+
+    def utc(dbapi_conn, record):
+        cur = dbapi_conn.cursor()
+        cur.execute("SET TIME ZONE 'UTC'")
+        cur.close()
+        dbapi_conn.commit()
+
+    event.listen(db.engine, "connect", utc)
+    db.engine.dispose()
+    try:
+        page = client_for("trener@test.local").get("/korisnici").text
+        assert db.get_user(uid).created_at.utcoffset() == timedelta(0)  # read in UTC indeed
+    finally:
+        event.remove(db.engine, "connect", utc)
+        db.engine.dispose()
+    row = next(r for r in page.split("<tr")[1:] if "ivan@test.local" in r)
+    assert ">29.11.2026.</td>" in row and "28.11.2026." not in row
+
+
+def test_profil_refuses_a_name_or_a_phone_past_its_column():
+    """POST /profil: a name or a last name over 120 characters, a phone over
+    40, the columns' lengths (29.11.2026: a 500 until then), come back to
+    the page saying so, "Najviše 120 znakova." / "Najviše 40 znakova.",
+    nothing saved; the fields carry the same maxlength; at the limit it
+    saves."""
+    from urllib.parse import unquote
+    uid = make_user("ivan@test.local")
+    c = client_for("ivan@test.local")
+    page = c.get("/profil").text
+    assert 'name="name" value="ivan" maxlength="120" required>' in page
+    assert 'name="last_name" value="Test" maxlength="120" required>' in page
+    assert 'name="phone" value="" maxlength="40"' in page
+    form = {"name": "Ivan", "last_name": "Horvat", "birth_date": "1990-01-01", "phone": ""}
+    for field, value, sentence in (("name", "x" * 121, "Najviše 120 znakova."),
+                                   ("last_name", " " + "y" * 121, "Najviše 120 znakova."),
+                                   ("phone", "1" * 41, "Najviše 40 znakova.")):
+        r = c.post("/profil", data={**form, field: value}, follow_redirects=False)
+        assert unquote(r.headers["location"]).replace("+", " ") == f"/profil?error={sentence}", field
+    u = db.get_user(uid)
+    assert (u.name, u.last_name, u.phone) == ("ivan", "Test", None)
+    r = c.post("/profil", data={**form, "name": " " + "x" * 120 + " ", "phone": "1" * 40}, follow_redirects=False)
+    assert r.headers["location"] == "/profil?ok=Podaci+su+spremljeni."
+    u = db.get_user(uid)
+    assert (u.name, u.last_name, u.phone) == ("x" * 120, "Horvat", "1" * 40)

@@ -13,12 +13,15 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
+                               StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from contextlib import asynccontextmanager
 from jinja2 import pass_context
 
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import auth, config, copy, db, grammar, mailer, payments, reminders, storage, upitnik
@@ -1041,6 +1044,12 @@ _IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
 # that carries a second picture (a depth map), Pillow's name for it
 _IMAGE_FORMATS = ("JPEG", "MPO", "PNG", "WEBP")
 _IMAGE_UNSUPPORTED = "Nepodržan format — dozvoljeno: jpg, png, webp."
+# the most pixels an image may decode to (29.11.2026): the container has
+# 512 MB, and a one-colour PNG or WebP of 13 000 × 13 000, a few hundred kB
+# under the 15 MB cap, decodes whole to hundreds of MB (draft shrinks a
+# JPEG alone: a phone's 48 or 200 MP photo decodes at a quarter or less,
+# far under this)
+IMAGE_MAX_PIXELS = 40_000_000
 
 
 def _shrink_image(raw: Path, px: int = IMAGE_PX) -> bytes:
@@ -1049,8 +1058,10 @@ def _shrink_image(raw: Path, px: int = IMAGE_PX) -> bytes:
     rotation in EXIF), shrunk to `px` on its long side (IMAGE_PX, 1600, by
     default; never enlarged) and saved as a progressive JPEG with no EXIF
     at all (the camera, the place and the time stay out of it); its bytes.
-    ValueError: no image Pillow can read, a broken one, or one of a kind
-    not in _IMAGE_FORMATS, whatever its name says. An announcement's photo
+    ValueError: no image Pillow can read, a broken one, one of a kind not
+    in _IMAGE_FORMATS, whatever its name says, or (29.11.2026) one over
+    IMAGE_MAX_PIXELS once its draft is set, refused before anything decodes
+    it. An announcement's photo
     (copy_image_upload) and, since 23.11.2026, a member's monthly photo on
     the karton (karton_photo); since 25.11.2026 a karton document that is an
     image, at DOC_PX (_store_document)."""
@@ -1067,6 +1078,8 @@ def _shrink_image(raw: Path, px: int = IMAGE_PX) -> bytes:
             # sixteenth of the memory
             scale = min(1, px / max(im.size))
             im.draft("RGB", (max(1, round(im.width * scale)), max(1, round(im.height * scale))))
+            if im.width * im.height > IMAGE_MAX_PIXELS:      # the header's size, nothing decoded yet
+                raise ValueError(f"too many pixels: {im.width} × {im.height}")
             photo = ImageOps.exif_transpose(im).convert("RGB")
     except Exception as e:                               # not an image Pillow can read, or a broken one
         raise ValueError("not a photo") from e
@@ -1522,6 +1535,12 @@ def _iso_day(value: str | None) -> date | None:
         return None
 
 
+# the weeks /raspored's ?week= may name (29.11.2026): one outside them is
+# today's week, as a garbage value is (0001-01-01, 9999-12-31: the week
+# before or after it is no date, an OverflowError)
+WEEKS_FROM, WEEKS_UNTIL = date(2020, 1, 1), date(2100, 1, 1)
+
+
 def _month_start(value: str | None, today: date) -> date:
     """?month=YYYY-MM as that month's 1st. Missing or garbage is today's
     month; so is a year the grid could not step past (1, 9999)."""
@@ -1588,7 +1607,8 @@ def _read_series_report(booked: str | None, skipped: str | None, paket: str | No
         when = _iso_day(when)
         if when and key in SKIP_KEYS.values():
             misses.append((when, key))
-    quota = int(paket) if paket and paket.isdigit() and 0 < int(paket) < 1000 else None
+    # ASCII digits alone: "²".isdigit() is true and int("²") raises
+    quota = int(paket) if paket and paket.isascii() and paket.isdigit() and 0 < int(paket) < 1000 else None
     return {"booked": dates, "skipped": misses, "quota": quota} if misses or quota else None
 
 
@@ -1626,9 +1646,12 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         monday, days = _monday_of(selected_day), []
     else:
         try:
-            monday = _monday_of(date.fromisoformat(week)) if week else _monday_of(today)
+            asked = date.fromisoformat(week) if week else today
         except ValueError:
-            monday = _monday_of(today)               # garbage ?week= falls back to now
+            asked = today                            # garbage ?week= falls back to now
+        if not WEEKS_FROM <= asked <= WEEKS_UNTIL:   # so does a week whose neighbours overflow (0001, 9999)
+            asked = today
+        monday = _monday_of(asked)
         db.materialize_week(monday)
 
         beyond_window = not staff and monday > last_monday
@@ -1769,8 +1792,10 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         series_report=None if staff else _read_series_report(booked, skipped, paket),
         mine_days=mine_days, next_booking=next_booking, cutoff_hours=config.CANCEL_CUTOFF_HOURS,
         # with no plan running a client is told booking needs one (the plans
-        # themselves are on /moja-clanarina since 18.10.2026)
-        has_active_plan=any(m.is_active(today) for m in plans),
+        # themselves are on /moja-clanarina since 18.10.2026): a plan that
+        # books termini (SESSION_KINDS; 29.11.2026: online or prehrana alone
+        # never said so)
+        has_active_plan=any(m.plan in SESSION_KINDS and m.is_active(today) for m in plans),
         view="month" if month_view else "week", **overview,
     ))
 
@@ -2076,11 +2101,12 @@ def _asks_for_page(request: Request) -> bool:
 
 def _with_flash(request: Request, text: str) -> str:
     """The very address asked for (its path and its query, an `ok` of its
-    own left out) with `text` as its ok flash."""
+    own left out) with `text` as its ok flash. Its leading slashes one
+    (29.11.2026): "//evil.com/x" would be another site's address."""
     from urllib.parse import quote, urlencode
 
     pairs = [(k, v) for k, v in request.query_params.multi_items() if k != "ok"] + [("ok", text)]
-    return quote(request.url.path) + "?" + urlencode(pairs)
+    return quote("/" + request.url.path.lstrip("/")) + "?" + urlencode(pairs)
 
 
 def _clock() -> float:
@@ -2492,11 +2518,19 @@ def delete_template(request: Request, template_id: int):
 
 @app.post("/admin/templates/{template_id}/toggle")
 def toggle_template(request: Request, template_id: int, active: str = Form("")):
+    """Pauziraj / Aktiviraj a weekly slot. Pausing prunes its future termini
+    nobody booked (db.set_template_active, 29.11.2026), and the flash says
+    so; a slot gone meanwhile, the page with no word."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    db.set_template_active(template_id, active == "1")
-    return RedirectResponse("/admin", status_code=303)
+    if not db.set_template_active(template_id, active == "1"):
+        return RedirectResponse("/admin", status_code=303)
+    from urllib.parse import quote
+
+    msg = ("Stavka je ponovno aktivna." if active == "1" else
+           "Stavka je pauzirana. Budući termini bez rezervacija su uklonjeni; rezervirani ostaju.")
+    return RedirectResponse("/admin?ok=" + quote(msg), status_code=303)
 
 
 @app.get("/admin/session/{session_id}", response_class=HTMLResponse)
@@ -2554,6 +2588,11 @@ def add_oneoff(request: Request, title: str = Form(...), day: str = Form(...),
 
 # ---------- profil (basic info, prompted after signup) ----------
 
+# the longest name, last name and phone the profile takes: the columns'
+# (users.name / last_name String(120), phone String(40))
+PROFILE_NAME_MAX, PROFILE_PHONE_MAX = 120, 40
+
+
 @app.get("/profil", response_class=HTMLResponse)
 def profil_page(request: Request):
     user = current_user(request)
@@ -2562,9 +2601,11 @@ def profil_page(request: Request):
         return RedirectResponse(f"/login?next={quote('/profil')}", status_code=303)
     # the person's own data only: plans, uplate and računi are /moja-clanarina's
     # (tz: the Račun card's registration date, in the studio's time zone;
-    # sexes: "Spol"'s options after its none, 27.11.2026)
+    # sexes: "Spol"'s options after its none, 27.11.2026; the fields'
+    # maxlength the columns', 29.11.2026)
     return templates.TemplateResponse(request, "profil.html", _ctx(
-        request, user, first_login="dopuni" in request.query_params, tz=config.TZ, sexes=SEXES))
+        request, user, first_login="dopuni" in request.query_params, tz=config.TZ, sexes=SEXES,
+        name_max=PROFILE_NAME_MAX, phone_max=PROFILE_PHONE_MAX))
 
 
 @app.post("/profil")
@@ -2593,6 +2634,11 @@ async def profil_save(request: Request, name: str = Form(...), last_name: str = 
             return RedirectResponse("/profil?error=Neispravan+datum+rođenja.", status_code=303)
     if not name.strip() or not last_name.strip():
         return RedirectResponse("/profil?error=Ime+i+prezime+su+obavezni.", status_code=303)
+    # the columns' lengths (29.11.2026: past them the save was a 500), as stored: stripped
+    if len(name.strip()) > PROFILE_NAME_MAX or len(last_name.strip()) > PROFILE_NAME_MAX:
+        return RedirectResponse(f"/profil?error=Najviše+{PROFILE_NAME_MAX}+znakova.", status_code=303)
+    if len(phone.strip()) > PROFILE_PHONE_MAX:
+        return RedirectResponse(f"/profil?error=Najviše+{PROFILE_PHONE_MAX}+znakova.", status_code=303)
     try:
         if sex is not None and not isinstance(sex, str):
             raise ValueError(db.BAD_SEX)                          # a file where a choice goes
@@ -6342,18 +6388,98 @@ def clanarine_ukloni(request: Request, user_id: int, plan: str = Form(...)):
     return RedirectResponse("/clanarine?ok=Članarina+je+uklonjena.", status_code=303)
 
 
-@app.exception_handler(HTTPException)
-async def croatian_http_errors(request: Request, exc: HTTPException):
-    """403/404 as small Croatian pages, not raw English JSON."""
-    if exc.status_code in (403, 404):
-        msg = "Nemaš ovlasti za ovu stranicu." if exc.status_code == 403 else "Stranica ne postoji."
-        return templates.TemplateResponse(
-            request, "error.html",
-            _ctx(request, current_user(request), code=exc.status_code, message=msg),
-            status_code=exc.status_code)
-    from fastapi.exception_handlers import http_exception_handler
+# ---------- the error pages ----------
+#
+# Every error a browser asks a page for is a small Croatian page
+# (error.html), never raw English JSON or "Internal Server Error": since
+# 29.11.2026 an unknown address, a missing static file and a method a route
+# does not take too (Starlette's own 404 and 405), a path or form value that
+# fails its type (422) and a crash (500). A fetch keeps what it got:
+# FastAPI's JSON, Starlette's plain text.
+ERROR_PAGES = {403: "Nemaš ovlasti za ovu stranicu.", 404: "Stranica ne postoji.",
+               405: "Ova radnja ovdje nije dostupna.",
+               422: "Neispravan zahtjev — vrati se i pokušaj ponovno.",
+               500: "Nešto je pošlo po zlu. Pokušaj ponovno; ako se ponovi, javi treneru."}
+# the 500's own page when even error.html cannot be drawn (its _ctx reads
+# the database, which may be what failed): no template, no database
+ERROR_500_BARE = (
+    '<!doctype html><html lang="hr"><head><meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><title>500 — QMT</title>'
+    "<style>:root{color-scheme:light dark}body{margin:0;padding:10vh 16px 0;font-family:system-ui,sans-serif;"
+    "text-align:center;background:Canvas;color:CanvasText}main{max-width:420px;margin:0 auto}"
+    "p{line-height:1.5}a{color:inherit}</style></head><body><main><h1>500</h1>"
+    f"<p>{ERROR_PAGES[500]}</p><p><a href=\"/raspored\">{copy.SLOTS['app.error.back'].default}</a></p>"
+    "</main></body></html>")
 
-    return await http_exception_handler(request, exc)
+
+def _wants_page(request: Request) -> bool:
+    """Whether an error is answered with the Croatian page: a request a
+    browser makes for a page, a navigation or a form post
+    (_asks_for_page), or one whose Accept names HTML. A fetch (Accept
+    application/json, or */* with no navigation) is not."""
+    return _asks_for_page(request) or "text/html" in request.headers.get("accept", "")
+
+
+def _error_page(request: Request, code: int, headers=None):
+    """error.html for `code`, its sentence ERROR_PAGES'."""
+    return templates.TemplateResponse(
+        request, "error.html", _ctx(request, current_user(request), code=code, message=ERROR_PAGES[code]),
+        status_code=code, headers=headers)
+
+
+# The three handlers are plain functions (29.11.2026): the page reads the
+# database (_ctx), and Starlette runs a sync handler in its thread pool,
+# where an async one would hold the one event loop while it waits. A fetch's
+# answer is FastAPI's own, built here as its async handlers build it.
+
+@app.exception_handler(StarletteHTTPException)
+def croatian_http_errors(request: Request, exc: StarletteHTTPException):
+    """403, 404 and 405 as the Croatian page (405 since 29.11.2026: "Ova
+    radnja ovdje nije dostupna."), registered for Starlette's class, which
+    covers FastAPI's and Starlette's own (the router's 404 and 405, a
+    missing static file), for a request that wants a page (_wants_page); a
+    fetch keeps FastAPI's JSON. A 403 or 404 a route raises (FastAPI's
+    HTTPException, the one this handler took until then) is the page for
+    every request, as it was. Any other status as before."""
+    headers = getattr(exc, "headers", None)
+    raised_here = isinstance(exc, HTTPException) and exc.status_code in (403, 404)   # a route's, as before
+    if exc.status_code in (403, 404, 405) and (raised_here or _wants_page(request)):
+        return _error_page(request, exc.status_code, headers)
+    from fastapi.responses import Response
+
+    if exc.status_code < 200 or exc.status_code in (204, 205, 304):                   # no body allowed
+        return Response(status_code=exc.status_code, headers=headers)
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=headers)
+
+
+@app.exception_handler(RequestValidationError)
+def croatian_validation_errors(request: Request, exc: RequestValidationError):
+    """A path or form value that fails its type (/karton/abc, effort=x,
+    29.11.2026): for a request that wants a page the Croatian page, 422;
+    else FastAPI's JSON, as before."""
+    if _wants_page(request):
+        return _error_page(request, 422)
+    from fastapi.encoders import jsonable_encoder
+
+    return JSONResponse({"detail": jsonable_encoder(exc.errors())}, status_code=422)
+
+
+@app.exception_handler(Exception)
+def croatian_server_errors(request: Request, exc: Exception):
+    """A crash (29.11.2026): for a request that wants a page the Croatian
+    page, 500; else Starlette's plain "Internal Server Error", as before.
+    It never raises: when error.html cannot be drawn (_ctx reads the
+    database, which may be what failed) its own bare page with the same
+    sentence (ERROR_500_BARE). Starlette's ServerErrorMiddleware, which
+    calls it, sends this and then raises the exception again, so the
+    traceback still reaches the server's log (tests/test_booking.py holds
+    it)."""
+    try:
+        if not _wants_page(request):
+            return PlainTextResponse("Internal Server Error", status_code=500)
+        return _error_page(request, 500)
+    except Exception:
+        return HTMLResponse(ERROR_500_BARE, status_code=500)
 
 
 @app.get("/statistika", response_class=HTMLResponse)
@@ -6381,12 +6507,14 @@ def users_page(request: Request):
     # each name's colour (28.11.2026, build 3 of the admin view): a member's
     # status from the rows read above, a staff account's the admin's
     statuses = {u.id: member_status(plans_map.get(u.id, []), today) for u in users}
+    # tz: each account's registration date in the studio's time zone, as
+    # /profil's (29.11.2026: the database's zone until then, UTC on prod)
     return templates.TemplateResponse(request, "korisnici.html", _ctx(
         request, user, users=users,
         owner_email=config.OWNER_EMAIL,
         plans_map=plans_map,
         status_of={u.id: _status_of(u, statuses) for u in users},
-        plan_labels=PLAN_LABELS, plan_abbr=PLAN_ABBR, today=today))
+        plan_labels=PLAN_LABELS, plan_abbr=PLAN_ABBR, today=today, tz=config.TZ))
 
 
 @app.post("/korisnici/{user_id}/trainer")

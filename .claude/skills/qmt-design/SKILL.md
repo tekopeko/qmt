@@ -170,7 +170,20 @@ Before calling any UI work done:
    anon / client / owner, both themes at 1280px and 390px plus 360px in dark (the
    narrowest phone, where overflow shows first), and reports overflow,
    WCAG-AA contrast, tap targets under 32px, unlabelled controls, missing alt,
-   order. Backgrounds are alpha-composited down to the page, so a chip on a 12%
+   order, and since 29.11.2026 a word cut in two (WORD BROKEN ACROSS LINES:
+   in `main`, the dialogs and the fixed cards, each word of an element's own
+   text, measured part by part at the places a word may break, after a
+   hyphen, a slash or a soft hyphen, each part with its separator, so
+   "sportsko-" | "medicinski" is no finding and a break inside a part is;
+   a URL or an email address not measured, nor text that clamps its lines
+   or cuts with an ellipsis, `-webkit-line-clamp` or `text-overflow:
+   ellipsis` with `white-space: nowrap`, on it or an ancestor: that cut is
+   deliberate and shows "…", the raspored's phone rows). The copy rule's
+   `overflow-wrap: anywhere` keeps a long word from widening the page by
+   breaking it, which no overflow measure sees: a Kružni set's labels read
+   "PONAVLJAN / JA" on every phone until the owner's screenshot. A label in a
+   column narrower than its longest word gets the short caption, never a
+   broken word. Backgrounds are alpha-composited down to the page, so a chip on a 12%
    tint is measured against what it really sits on. It compares against
    `references/audit-baseline.json` — the findings already reviewed — and
    reports only what is **new**. Overflow must be 0 and new

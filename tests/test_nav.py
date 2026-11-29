@@ -871,6 +871,79 @@ def test_the_admin_bar_its_menus_and_its_drawer_in_a_browser(server):
     assert not problems, f"{len(problems)} problems, listed above"
 
 
+def test_a_tap_on_the_page_shuts_the_account_menu_and_the_drawer(server):
+    """A client at 390px, touch, on /profil (29.11.2026): a tap on the page's
+    content, a plain text in a card, shuts the open account menu (WebKit on a
+    touch screen sends no click for a tap on a plain element, so the menus'
+    click outside never came there: a pointerdown outside them does) and
+    shuts the ☰ drawer (until then only ☰ and a link did); Escape shuts the
+    drawer and gives the focus back to ☰; and every way of shutting it says
+    so on ☰, aria-expanded "false" (a link picked in it, the account menu
+    opened, left "true"). The same in Safari's engine (the night's WebKit
+    run). No page errors."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    make_user("ivan@test.local", plans=("grupni",))
+    problems: list[str] = []
+    STATE = """() => ({menu: document.getElementById('userMenu').classList.contains('open'),
+                      avatar: document.getElementById('avatarBtn').getAttribute('aria-expanded'),
+                      drawer: document.getElementById('mainNav').classList.contains('open'),
+                      burger: document.querySelector('.nav-burger').getAttribute('aria-expanded'),
+                      focus: document.activeElement ? document.activeElement.className : ''})"""
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        ctx, pg, errors = open_page(browser, server, "ivan@test.local", 390, "/profil")
+        box = pg.locator(".acct .mail").bounding_box()
+        x, y = box["x"] + 12, box["y"] + box["height"] / 2               # a plain text in a card
+
+        def tap_the_page(where: str) -> None:
+            hit = pg.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('.acct')", [x, y])
+            check(hit, f"{where}: the point is not on the card")
+            pg.touchscreen.tap(x, y)
+            pg.wait_for_timeout(150)
+
+        pg.tap("#avatarBtn")
+        s = pg.evaluate(STATE)
+        check(s["menu"] and s["avatar"] == "true", f"the account menu did not open: {s}")
+        tap_the_page("the account menu")
+        s = pg.evaluate(STATE)
+        check(not s["menu"] and s["avatar"] == "false", f"a tap on the page left the account menu open: {s}")
+
+        pg.tap(".nav-burger")
+        s = pg.evaluate(STATE)
+        check(s["drawer"] and s["burger"] == "true", f"the drawer did not open: {s}")
+        tap_the_page("the drawer")
+        s = pg.evaluate(STATE)
+        check(not s["drawer"] and s["burger"] == "false", f"a tap on the page left the drawer open: {s}")
+
+        pg.tap(".nav-burger")
+        pg.keyboard.press("Escape")
+        s = pg.evaluate(STATE)
+        check(not s["drawer"] and s["burger"] == "false" and "nav-burger" in s["focus"],
+              f"Escape did not shut the drawer and give the focus back to ☰: {s}")
+
+        pg.tap(".nav-burger")
+        pg.evaluate("() => document.querySelector('#mainNav a').addEventListener('click', e => e.preventDefault(), {once: true})")
+        pg.tap("#mainNav a >> nth=0")                                    # a link picked (kept from going, to look)
+        s = pg.evaluate(STATE)
+        check(not s["drawer"] and s["burger"] == "false", f"a link left the drawer open or ☰ expanded: {s}")
+
+        pg.tap(".nav-burger")
+        pg.tap("#avatarBtn")                                             # the account menu shuts the drawer
+        s = pg.evaluate(STATE)
+        check(s["menu"] and not s["drawer"] and s["burger"] == "false", f"the account menu and the drawer: {s}")
+        problems += errors
+        ctx.close()
+        browser.close()
+    print("\n".join(problems))
+    assert not problems, f"{len(problems)} problems, listed above"
+
+
 # The bar's tabs as shown, in order, and the ones whose label is cut (its
 # content wider than its box)
 SHOWN_TABS = r"""() => {

@@ -1395,6 +1395,21 @@ def test_off_the_two_areas_a_request_ends_the_view_before_it_runs():
     assert rows == [], rows                                             # nothing of it is the member's record
 
 
+def test_a_page_asked_with_two_leading_slashes_is_sent_on_to_this_site():
+    """The page a tab's view ends at is the very address asked for
+    (app._with_flash), its leading slashes one (29.11.2026): "//evil.com/x"
+    asked in the view went on to Location "//evil.com/x?ok=…", another
+    site's address; it is "/evil.com/x?…" now, on this site, its query
+    kept."""
+    coach, owner, ivan, ana, sara = people()
+    c = client_for("coach@test.local")
+    for path in ("//evil.com/x", "///evil.com/x"):
+        enter_tab(c, ivan)
+        r = c.get(f"http://testserver{path}?y=1", headers=PAGE, follow_redirects=False)
+        assert r.status_code == 303 and keys(c) == {}, path
+        assert location(r) == f"/evil.com/x?y=1&ok={LEFT}", path
+
+
 def test_the_staff_routes_under_the_two_areas_are_staffs_and_end_the_view():
     """The areas (app._in_member_tab) are the member's, every route under
     /karton and /dvoranski and /media, but those only staff may use (their

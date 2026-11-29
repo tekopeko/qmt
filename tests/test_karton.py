@@ -1221,6 +1221,37 @@ def test_a_monthly_photo_is_shrunk_bare_and_one_a_month():
                                 follow_redirects=False).headers["location"] == "/login"
 
 
+def test_an_image_of_too_many_pixels_is_refused_before_it_decodes():
+    """_shrink_image (29.11.2026): an image over IMAGE_MAX_PIXELS (40 MP)
+    once its draft is set is refused, before anything decodes it: a
+    one-colour PNG of 7000 × 7000 (49 MP), which Pillow writes in a few kB,
+    far under the 15 MB cap, and which decoded whole would have taken
+    hundreds of MB of the container's 512, comes back to the photos' card
+    with its sentence, nothing stored. A phone's photo still goes in: a
+    JPEG decodes at the scale its draft sets, small."""
+    from qmt.web import app as web
+    ivan = make_user("ivan@test.local")
+    ci = client_for("ivan@test.local")
+    this = db.photo_months()[0]
+    assert web.IMAGE_MAX_PIXELS == 40_000_000
+    buf = io.BytesIO()
+    Image.new("1", (7000, 7000), 1).save(buf, "PNG")
+    assert len(buf.getvalue()) < 15 * 1024 * 1024
+
+    def send(name: str, data: bytes, kind: str):
+        return ci.post("/karton/slika", data={"mjesec": this.strftime("%Y-%m")}, files={"slika": (name, data, kind)},
+                       follow_redirects=False)
+
+    r = send("velika.png", buf.getvalue(), "image/png")
+    assert location(r) == "/karton?error=Nepodržan format — dozvoljeno: jpg, png, webp.#napredak"
+    assert db.photos(ivan) == [] and stored_files() == []
+    r = send("IMG_0002.JPG", picture(4000, 3000), "image/jpeg")
+    assert location(r) == "/karton?ok=Fotografija je spremljena.#napredak"
+    [photo] = db.photos(ivan)
+    with Image.open(config.MEDIA_DIR / photo.image) as im:
+        assert im.size == (1600, 1200)
+
+
 def test_media_shows_a_photo_to_its_member_and_staff_only(monkeypatch):
     """/media/<a progress photo>: the member whose photo it is (200, a JPEG,
     Cache-Control private), staff, the owner and a trainer alike (200),

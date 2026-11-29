@@ -520,6 +520,12 @@
                  border-color: color-mix(in srgb, var(--text) 40%, transparent); }
     .act-quiet { background: none; color: var(--muted); }
     .act-quiet:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+    /* a form already sent from this page (29.11.2026, the one-send script
+       below): its submit buttons wait for the answer in the app's disabled
+       look, a multi's "Dalje" waiting and a disabled ↑ / ↓ (.45, no glow,
+       no lift), whatever their class */
+    button[data-sending], input[data-sending] { opacity: .45; box-shadow: none; cursor: default; }
+    button[data-sending]:hover, input[data-sending]:hover { transform: none; }
     /* ===== the admin's colour = someone else's account (since 28.11.2026,
        build 3 of the admin view; amber from 26.11.2026, build 4, the owner:
        "The button to open as another user should also be in amber", until
@@ -2055,9 +2061,23 @@
     // it and turns edit mode on: the editor lands where he was. (Until then
     // the tab kept edit mode on at every load, and ?uredi=1 opened a page
     // in it.)
+    // WebKit on a touch screen (an iPhone, an iPad) sends no click for a tap
+    // on a plain element (a span.ed in a paragraph) unless it or an ancestor
+    // ELEMENT has a click listener of its own; the document's below does not
+    // count (measured in Playwright's WebKit, 29.11.2026: a tap opened
+    // nothing, cursor: pointer did not help, an empty listener on <main> did).
+    // So the first time edit mode is on, every element child of <body> gets
+    // an empty one, once.
+    var tappable = false;
+    function letTap() {
+      if (tappable) return;
+      tappable = true;
+      [].forEach.call(document.body.children, function (el) { el.addEventListener("click", function () {}); });
+    }
     function setMode(on) {
       end(false);
       mode = !!on; document.body.classList.toggle("editing", mode);
+      if (mode) letTap();
       raw(mode);                                     // the slash forms: stored words in edit mode, resolved outside it
       tog.setAttribute("aria-pressed", mode ? "true" : "false"); tog.textContent = mode ? "✓ Gotovo" : "✎ Uredi tekstove";
     }
@@ -2225,15 +2245,29 @@
     qmtApplyIcon();
   }
   qmtApplyIcon();
+  // The ☰ drawer open or shut, ☰'s aria-expanded with it, whichever way
+  // (29.11.2026: a link or the account menu shut it and left ☰ "true").
+  // It shuts at ☰, at a link picked in it, when the account menu opens, at
+  // a press anywhere outside the topbar (a pointerdown: WebKit on a touch
+  // screen sends no click for a tap on a card or a text) and at Escape,
+  // which gives the focus back to ☰ (the menus' keydown below).
+  function qmtNav(open) {
+    var nav = document.getElementById("mainNav"), burger = document.querySelector(".nav-burger");
+    if (!nav) return;
+    nav.classList.toggle("open", open);
+    if (burger) burger.setAttribute("aria-expanded", open ? "true" : "false");
+  }
   function qmtToggleNav() {
     var nav = document.getElementById("mainNav");
-    var open = nav.classList.toggle("open");
-    document.querySelector(".nav-burger").setAttribute("aria-expanded", open ? "true" : "false");
+    qmtNav(!(nav && nav.classList.contains("open")));
   }
   // picking a destination closes the drawer (nav absent on auth pages)
   var _nav = document.getElementById("mainNav");
   if (_nav) _nav.addEventListener("click", function (e) {
-    if (e.target.closest("a")) this.classList.remove("open");
+    if (e.target.closest("a")) qmtNav(false);
+  });
+  document.addEventListener("pointerdown", function (e) {
+    if (_nav && _nav.classList.contains("open") && !(e.target.closest && e.target.closest(".topbar"))) qmtNav(false);
   });
 
   // ---- the topbar's menus (.menu: the account menu, the admin bar's three) ----
@@ -2242,6 +2276,9 @@
   // account menu closes the ☰ drawer (both hang off the topbar). A click
   // anywhere else, or Escape, dismisses it — a menu you can't close is a
   // trap; Escape puts the focus back on its button when it was in the menu.
+  // Since 29.11.2026 a press anywhere else too (a pointerdown outside the
+  // menus and their buttons): WebKit on a touch screen sends no click for a
+  // tap on a plain element, a card, a text, so a tap there shut nothing.
   var MENU_BTN = ".menu-wrap > button[aria-controls]";
   function qmtMenu(btn, open) {
     var m = document.getElementById(btn.getAttribute("aria-controls"));
@@ -2271,13 +2308,25 @@
     if (b) {
       var open = b.getAttribute("aria-expanded") !== "true";
       qmtCloseMenus(b); qmtMenu(b, open);
-      if (open && _nav && !_nav.contains(b)) _nav.classList.remove("open");
+      if (open && _nav && !_nav.contains(b)) qmtNav(false);
     } else if (!e.target.closest(".menu")) qmtCloseMenus();
+  });
+  document.addEventListener("pointerdown", function (e) {
+    if (!document.querySelector(".menu.open") || !e.target.closest) return;
+    if (!e.target.closest(".menu, " + MENU_BTN)) qmtCloseMenus();
   });
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape") return;
     var m = document.querySelector(".menu.open");
-    if (!m) return;
+    if (!m) {
+      // no menu open: the ☰ drawer shuts, the focus back on ☰
+      if (_nav && _nav.classList.contains("open")) {
+        qmtNav(false);
+        var burger = document.querySelector(".nav-burger");
+        if (burger) burger.focus();
+      }
+      return;
+    }
     var b = document.querySelector(MENU_BTN + '[aria-controls="' + m.id + '"]'), inside = m.contains(document.activeElement);
     qmtCloseMenus();
     if (inside && b) b.focus();
@@ -2319,6 +2368,80 @@
     });
     d.addEventListener("click", function (e) { if (e.target === d) qmtConfirmClose(); });
     d.addEventListener("close", function () { _cf = null; });
+  })();
+
+  // ---- one send per form (29.11.2026) ----
+  // A form that posts goes once from this page: a double tap sent it twice
+  // ("Evidentiraj uplatu": two uplate and two months; "Dodaj u raspored":
+  // two weekly slots; staff's "Dodaj trening" for a member: two trainings
+  // in his paket; "Rezerviraj" on the last place: the second's refusal
+  // shown, the first's booking in). Heard on the window, as the submit
+  // bubbles, after every other listener: one that stopped it (the confirm
+  // dialog's first pass, a form a script sends itself, a check that
+  // refused) leaves it be. The first send marks the form (data-sent) and,
+  // once the browser has taken the pressed button's name and value into
+  // what it sends (a timeout of 0), dims its submit buttons, those inside it
+  // and those that name it with form= (disabled, aria-disabled,
+  // data-sending: the look above). A later submit of it from this page goes
+  // nowhere, and so does a second .submit() of it (patched below: the
+  // confirm dialog's go, the editor's delete), which fires no submit event.
+  // All undone when the page comes back from the browser's cache (pageshow,
+  // persisted) and 10 s after a send whose answer never came (an upload: two minutes). A form sent
+  // again from the same page with no reload, legitimately, says so:
+  // data-resend (none needs it so far). Without JavaScript nothing of it.
+  (function () {
+    // an upload (a multipart form: a photo, a document, a clip) is still going
+    // out long after 10 s on a slow connection: its buttons wait two minutes,
+    // or a second tap would start it over
+    var AGAIN_MS = 10000, UPLOAD_MS = 120000, held = [];
+    function posts(form, by) {
+      var m = (by && by.getAttribute("formmethod")) || form.getAttribute("method") || "get";
+      return m.toLowerCase() === "post" && !form.hasAttribute("data-resend");
+    }
+    function submits(form) {
+      return [].filter.call(form.elements, function (x) {
+        return x.type === "submit" && (x.tagName === "BUTTON" || x.tagName === "INPUT");
+      });
+    }
+    function release(form) {
+      clearTimeout(form._qmtAgain);
+      delete form.dataset.sent;
+      submits(form).forEach(function (b) {
+        if (!b.hasAttribute("data-sending")) return;      // disabled by its page, not here: left as it is
+        b.disabled = false; b.removeAttribute("aria-disabled"); b.removeAttribute("data-sending");
+      });
+    }
+    function hold(form) {
+      form.dataset.sent = "1";
+      if (held.indexOf(form) < 0) held.push(form);
+      setTimeout(function () {
+        if (!form.dataset.sent) return;
+        submits(form).forEach(function (b) {
+          if (b.disabled) return;
+          b.disabled = true; b.setAttribute("aria-disabled", "true"); b.setAttribute("data-sending", "");
+        });
+      }, 0);
+      clearTimeout(form._qmtAgain);
+      form._qmtAgain = setTimeout(function () { release(form); },
+                                  form.enctype === "multipart/form-data" ? UPLOAD_MS : AGAIN_MS);
+    }
+    window.addEventListener("submit", function (e) {
+      var form = e.target;
+      if (e.defaultPrevented || !form || !form.elements || !posts(form, e.submitter)) return;
+      if (form.dataset.sent) { e.preventDefault(); return; }
+      hold(form);
+    });
+    var send = HTMLFormElement.prototype.submit;
+    HTMLFormElement.prototype.submit = function () {
+      if (posts(this, null)) {
+        if (this.dataset.sent) return;
+        hold(this);
+      }
+      return send.call(this);
+    };
+    window.addEventListener("pageshow", function (e) {
+      if (e.persisted) held.splice(0).forEach(release);
+    });
   })();
 
   // ---- auth modal ----
@@ -2704,7 +2827,8 @@
       localStorage.setItem("qmt-loads", String(loads));
     } catch (e) {}
     if (!coarse || standalone || dismissed || loads < 2 || _phoneShown) return;   // the phone reminder first
-    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    // an iPad says "Macintosh" (iPadOS 13 on), a Mac has no touch points: iOS's steps (29.11.2026)
+    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     window.addEventListener("beforeinstallprompt", function (e) {
       e.preventDefault(); _a2hsDeferred = e;              // Chrome/Android: a real install button
       document.getElementById("a2hsInstall").hidden = false;

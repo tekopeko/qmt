@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time as dtime, timedelta
 from decimal import Decimal
 from fractions import Fraction
+from types import SimpleNamespace
 from typing import Iterator
 
 from sqlalchemy import and_, create_engine, delete as sa_delete, func, or_, select, text as sa_text, union_all
@@ -756,13 +757,29 @@ def _prune_future_unbooked(s, template_id: int) -> None:
     stay) nor yank sessions people already booked (those stay too — the trainer
     cancels them explicitly if needed). Unbooked future ones are just cache, and
     lazy materialization recreates them from the template's new values.
+
+    Never a cancelled one (29.11.2026): its row is what keeps that date
+    cancelled (uq_session_template_start: a week view materializes nothing
+    where one stands), so pruning it brought the termin back, live, at the
+    next week view.
+
+    Two statements (29.11.2026): the template's future sessions are locked
+    FOR UPDATE first, then the ones with no booking deleted. book() holds the
+    row of the session it books while its insert is not yet committed, so
+    the lock waits for it and the DELETE, a statement of its own, sees that
+    booking. One DELETE … NOT IN (SELECT …) read the bookings as it began,
+    waited for the row, then deleted it, the cascade taking the fresh
+    booking with it. In starts_at order, the order book_series() locks a
+    template's dates in (unique per template), so an edit and a series never
+    wait on each other in a circle.
     """
     now = datetime.now(config.TZ)
-    booked = select(Booking.session_id)
+    future = (TrainingSession.template_id == template_id, TrainingSession.starts_at > now)
+    s.scalars(select(TrainingSession.id).where(*future)
+              .order_by(TrainingSession.starts_at, TrainingSession.id).with_for_update()).all()
     s.execute(sa_delete(TrainingSession).where(
-        TrainingSession.template_id == template_id,
-        TrainingSession.starts_at > now,
-        ~TrainingSession.id.in_(booked),
+        *future, ~TrainingSession.canceled,
+        ~select(Booking.id).where(Booking.session_id == TrainingSession.id).exists(),
     ))
 
 
@@ -789,11 +806,21 @@ def delete_template(template_id: int) -> bool:
         return True
 
 
-def set_template_active(template_id: int, active: bool) -> None:
+def set_template_active(template_id: int, active: bool) -> bool:
+    """Pause a weekly slot (`active` False) or run it again; False for no
+    such slot. Pausing prunes its future termini that nobody booked and the
+    trainer did not cancel (_prune_future_unbooked, as an edit does), so
+    the weeks already opened offer none of it, as the others do not
+    (29.11.2026: until then it only flipped the flag); a booked one stays,
+    as on an edit. Active again, its weeks materialize as ever."""
     with session_scope() as s:
         t = s.get(SessionTemplate, template_id)
-        if t is not None:
-            t.active = active
+        if t is None:
+            return False
+        t.active = active
+        if not active:
+            _prune_future_unbooked(s, template_id)
+        return True
 
 
 def _materialize(s, t: SessionTemplate, day: date) -> datetime:
@@ -965,7 +992,9 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
     BOOKING_WEEKS - 1 more) and the plan's paid period with its grace week
     (dospijeće). In order: canceled, started, closed (an empty termin
     CLOSE_EMPTY_HOURS before it starts), past the window, no plan, past
-    dospijeće, a spent paket, full, already held."""
+    dospijeće, already held, a spent paket, full. Held before the paket and
+    the capacity (29.11.2026): a second POST for a termin he holds, its
+    last place or his paket's last, said "popunjen" or "paket"."""
     if sess is None or sess.canceled:
         return "otkazan", BookingError("Termin ne postoji ili je otkazan.")
     if sess.starts_at <= now:
@@ -986,6 +1015,9 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
     if day > m.dospijece:
         return "razdoblje", BookingError(
             f"Članarina vrijedi do {m.dospijece:%-d.%-m.} — za kasnije termine treba nova uplata.")
+    # his own already: said so, before his booking counts in the paket and the places
+    if _holds(s, user_id, sess.id):
+        return "već rezervirano", BookingError("Već si rezervirao/la ovaj termin.")
     # tiered plan: this termin's cycle must still have a trening left
     if m.sessions_per_cycle:
         start, end = m.cycle_bounds(day)
@@ -996,8 +1028,6 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
                 "otkaži neki termin ili pričekaj sljedeći ciklus.")
     if taken >= sess.capacity:
         return "popunjen", BookingError("Termin je popunjen.")
-    if _holds(s, user_id, sess.id):
-        return "već rezervirano", BookingError("Već si rezervirao/la ovaj termin.")
     return None
 
 
@@ -1216,9 +1246,7 @@ def book_series(user_id: int, session_id: int) -> dict:
                 s.flush()                    # counted by the next date's quota check
                 booked.append(day)
                 continue
-            reason, err = refused
-            if reason in ("paket", "popunjen") and _holds(s, user_id, occ.id):
-                reason = "već rezervirano"   # spent or full with their own booking in it
+            reason, err = refused             # a date of their own is "već rezervirano" (_refusal asks it first)
             if reason == "paket":
                 stopped = "paket"
                 break
@@ -3870,6 +3898,12 @@ GYM_CHANGED = "Trening se u međuvremenu promijenio — provjeri vježbu i sprem
 NO_TEMPLATE = "Odaberi predložak s popisa."
 GYM_STARTED = "Trening je već započet — predložak se više ne može zamijeniti."
 STATION_TICKED = "Stanica već ima upisane serije — ukloni je pa dodaj novu."
+# a save that would change the shape of the sets a Stanica (or a Kružni
+# set's row) holds (set_fields: reps and kg, seconds, reps and seconds)
+STATION_SHAPE = ("Stanica već ima upisane serije — ponavljanja i vrijeme više se ne mogu zamijeniti; "
+                 "ukloni je pa dodaj novu.")
+ROW_SHAPE = ("Vježba već ima upisane krugove — ponavljanja i vrijeme više se ne mogu zamijeniti; "
+             "ukloni je pa dodaj novu.")
 LAST_ROUND_SAVED = "Zadnji krug je već upisan — ne može se ukloniti."
 GYM_MAX_BLOCKS = 40                    # a training's blocks at most
 TOO_MANY_BLOCKS = f"Najviše {GYM_MAX_BLOCKS} stanica i kružnih setova."
@@ -4441,6 +4475,19 @@ def delete_gym_block(block_id: int, user_id: int, staff: bool = False, training_
         return True
 
 
+def _shape_kept(item: GymTrainingItem, reps, seconds, row: bool = False) -> None:
+    """Rules 11 and 12, the sets' shape (29.11.2026): while `item` holds a
+    saved set, a save whose Ponavljanja and Vrijeme (s) would change its
+    shape (set_fields: reps and kg, seconds alone, reps and seconds; the set
+    table's columns and a Krug's inputs follow it) is refused,
+    STATION_SHAPE: the next tick or Krug would post the saved sets in the
+    new shape, "10 × 20 kg" as 10 reps and 0 seconds, its kilograms gone.
+    The numbers themselves stay free. `row`: a Kružni set's row, whose
+    sentence names it (ROW_SHAPE)."""
+    if item.done_sets and set_fields(SimpleNamespace(reps=reps, seconds=seconds)) != set_fields(item):
+        raise ValueError(ROW_SHAPE if row else STATION_SHAPE)
+
+
 def set_gym_station(block_id: int, user_id: int, exercise_id: int | None, sets: int | None = None,
                     reps: int | None = None, seconds: int | None = None, kg=None, rest_seconds: int | None = None,
                     note: str = "", staff: bool = False, training_id: int | None = None) -> bool:
@@ -4451,7 +4498,9 @@ def set_gym_station(block_id: int, user_id: int, exercise_id: int | None, sets: 
     (None) within ITEM_LIMITS (BAD_NUMBER), a comment up to ITEM_NOTE_MAX
     (COMMENT_TOO_LONG). Its exercise may change only while it holds no tick
     (STATION_TICKED, "Stanica već ima upisane serije — ukloni je pa dodaj
-    novu."); its numbers at any time, its sets as saved. The exercise's row
+    novu."), and so may its sets' shape (STATION_SHAPE, _shape_kept: a
+    change of Ponavljanja or Vrijeme (s) that would ask other columns,
+    29.11.2026); its numbers at any time, its sets as saved. The exercise's row
     FOR KEY SHARE first (add_day_item's order), then the training's. False
     for a block that is no member's. ValueError with the sentence to show
     (UNKNOWN_EXERCISE for one not in the library, deleted meanwhile too;
@@ -4480,6 +4529,7 @@ def set_gym_station(block_id: int, user_id: int, exercise_id: int | None, sets: 
                 if it.done_sets:
                     raise ValueError(STATION_TICKED)
                 it.exercise_id, it.exercise_name = e.id, e.name[:160]
+            _shape_kept(it, reps, seconds)
             it.sets, it.reps, it.seconds, it.rest_seconds, it.note = sets, reps, seconds, rest_seconds, note
             it.kg = None if kg is None else _checked_item_kg(kg)
             t.updated_at = func.now()
@@ -4548,7 +4598,8 @@ def save_gym_circuit(block_id: int, user_id: int, rows: dict, rounds: int | None
     "seconds"} for exactly its rows (the page's own; another set of ids
     GYM_CHANGED); each row's exercise set, changed or cleared (an empty row
     is let be) only while it holds no set (else GYM_CHANGED: the page shows
-    it fixed), its numbers at any time (ITEM_LIMITS, BAD_NUMBER; no Serije,
+    it fixed), and so its sets' shape (ROW_SHAPE, _shape_kept,
+    29.11.2026), its numbers at any time (ITEM_LIMITS, BAD_NUMBER; no Serije,
     no pause: there is none between the exercises of a Krug); its Krug
     (`rounds`, 1–20, BAD_NUMBER; never below a saved one, LAST_ROUND_SAVED)
     and its pause after a Krug (0–3600 or None, BAD_NUMBER). The rows'
@@ -4587,6 +4638,7 @@ def save_gym_circuit(block_id: int, user_id: int, rows: dict, rounds: int | None
                         raise ValueError(GYM_CHANGED)
                     it.exercise_id = want
                     it.exercise_name = found_ex[want].name[:160] if want is not None else ""
+                _shape_kept(it, r.get("reps"), r.get("seconds"), row=True)
                 it.reps, it.seconds = r.get("reps"), r.get("seconds")
                 it.kg = None if r.get("kg") is None else _checked_item_kg(r["kg"])
             b.rounds, b.rest_seconds = rounds, rest_seconds

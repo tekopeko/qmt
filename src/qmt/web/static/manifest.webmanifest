@@ -17,6 +17,6 @@
   ],
   "shortcuts": [
     { "name": "Raspored", "url": "/raspored", "description": "Rezerviraj termin" },
-    { "name": "Treninzi", "url": "/treninzi", "description": "Tvoji dodijeljeni treninzi" }
+    { "name": "Dvoranski treninzi", "url": "/dvoranski", "description": "Upiši trening u dvorani" }
   ]
 }

@@ -488,13 +488,20 @@
       <div class="field"><label for="{{ p }}">{{ c.t("gym.form.exercise") }}</label>
         <input type="hidden" id="{{ p }}" name="vjezba_{{ it.id }}" value="{{ it.exercise_id or '' }}" data-hint="{{ it.hint }}"></div>
       {% endif %}
+      {#- its three numbers (29.11.2026): the short captions a Krug's inputs
+         carry, the set log's PON. · KG · SEK. (the same slots), never the
+         Stanica's whole words, which three columns of 69–92px on a phone
+         broke inside ("PONAVLJAN / JA", the owner's screenshot); each input
+         its whole word for a screen reader, after the row's exercise when it
+         is fixed, else its number (aria-labels are code) #}
+      {%- set who = it.name if held else "Vježba " ~ loop.index %}
       <div class="gt-pnums">
-        <div><label for="{{ p }}-reps">{{ c.t("gym.form.reps") }}</label>
-          <input id="{{ p }}-reps" type="number" name="reps_{{ it.id }}" inputmode="numeric" min="1" max="999" value="{{ it.reps if it.reps is not none else '' }}"></div>
-        <div><label for="{{ p }}-kg">{{ c.t("gym.form.weight") }}</label>
-          <input id="{{ p }}-kg" type="number" name="kg_{{ it.id }}" inputmode="decimal" min="0.5" max="500" step="0.5" value="{{ it.kg|kg_value }}"></div>
-        <div><label for="{{ p }}-sec">{{ c.t("gym.form.time") }}</label>
-          <input id="{{ p }}-sec" type="number" name="sec_{{ it.id }}" inputmode="numeric" min="1" max="3600" value="{{ it.seconds if it.seconds is not none else '' }}"></div>
+        <div><label for="{{ p }}-reps">{{ c.t("player.col.reps") }}</label>
+          <input id="{{ p }}-reps" type="number" name="reps_{{ it.id }}" inputmode="numeric" min="1" max="999" value="{{ it.reps if it.reps is not none else '' }}" aria-label="{{ who }}: Ponavljanja"></div>
+        <div><label for="{{ p }}-kg">{{ c.t("player.col.kg") }}</label>
+          <input id="{{ p }}-kg" type="number" name="kg_{{ it.id }}" inputmode="decimal" min="0.5" max="500" step="0.5" value="{{ it.kg|kg_value }}" aria-label="{{ who }}: Opterećenje (kg)"></div>
+        <div><label for="{{ p }}-sec">{{ c.t("player.col.sec") }}</label>
+          <input id="{{ p }}-sec" type="number" name="sec_{{ it.id }}" inputmode="numeric" min="1" max="3600" value="{{ it.seconds if it.seconds is not none else '' }}" aria-label="{{ who }}: Vrijeme (s)"></div>
       </div>
       <button type="submit" name="ukloni" value="{{ it.id }}" class="act act-quiet gt-px" formnovalidate aria-label="Ukloni vježbu{% if not it.is_slot %}: {{ it.name }}{% endif %}"
         {%- if it.done_sets %} data-ask-title="{{ copy_text('gym.confirm.remove_title', copy_texts) }}" data-ask="{{ copy_text('gym.confirm.remove_text', copy_texts) }}" data-ask-cta="{{ copy_text('gym.confirm.remove_cta', copy_texts) }}"{% endif %}>✕</button>
@@ -842,6 +849,32 @@
     }
     if (timer && timer.getAttribute("data-started")) clockGo(Date.parse(timer.getAttribute("data-started")));
 
+    // A save on its way is not lost to a tap that leaves the page
+    // (29.11.2026): a tick's and a rating's fetch are keepalive (one in
+    // flight goes on after the page goes), and while one is queued or in
+    // flight (begun / ended) a tap on one of the page's own links (inside
+    // .pl, this site's: "Nastavi trening", "Završi trening", an overview
+    // row, "← Natrag") waits for them to settle, 4 s at most, then goes.
+    var saving = 0, idle = [];
+    function begun() { saving++; }
+    function ended() {
+      saving = Math.max(0, saving - 1);
+      if (!saving) idle.splice(0).forEach(function (go) { go(); });
+    }
+    document.addEventListener("click", function (e) {
+      if (!saving || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      var a = e.target.closest ? e.target.closest(".pl a[href]") : null;
+      if (!a || a.target === "_blank" || a.getAttribute("href").charAt(0) === "#") return;
+      var url;
+      try { url = new URL(a.href, location.href); } catch (x) { return; }
+      if (url.origin !== location.origin) return;
+      e.preventDefault();
+      var gone = false;
+      function go() { if (!gone) { gone = true; location.href = url.href; } }
+      idle.push(go);
+      setTimeout(go, 4000);
+    });
+
     // the pause bar survives a reload of this training's page: its end kept
     // in sessionStorage (qmtRest.keep), picked up while it lies ahead; a
     // pause the page comes with (?odmor=, a Krug saved) starts here and
@@ -974,6 +1007,7 @@
         return [].every.call(row.querySelectorAll("input"), function (i) { return !i.value.trim(); });
       }
       function send(row, quiet) {
+        begun();
         queue = queue.then(function () {
           var fd = new FormData(), rows = ticked();
           fd.append("polja", form.elements.polja.value);
@@ -981,7 +1015,8 @@
           rows.forEach(function (r, k) {
             [].forEach.call(r.querySelectorAll("input"), function (i) { fd.append(i.name.replace(/_\d+$/, "_" + (k + 1)), i.value); });
           });
-          return fetch(form.action, {method: "POST", body: fd, credentials: "same-origin", headers: {"Accept": "application/json"}})
+          return fetch(form.action, {method: "POST", body: fd, credentials: "same-origin", keepalive: true,
+                                     headers: {"Accept": "application/json"}})
             .then(function (r) {
               return r.json().catch(function () { return {}; }).then(function (j) { return {ok: r.ok && j.ok, error: j.error, mark: j.mark, done: j.done, heard: true}; });
             })
@@ -1006,7 +1041,7 @@
               asks();
               said(res.error || NOT_SAVED);
             });
-        });
+        }).then(ended, ended);
       }
       form.addEventListener("click", function (e) {
         var b = e.target.closest(".pl-done");
@@ -1057,10 +1092,13 @@
       f.addEventListener("change", function (e) {
         if (e.target.name !== "effort") return;
         var fd = new FormData(); fd.append("effort", e.target.value);
-        fetch(f.action, {method: "POST", body: fd, credentials: "same-origin", headers: {"Accept": "application/json"}})
+        begun();
+        fetch(f.action, {method: "POST", body: fd, credentials: "same-origin", keepalive: true,
+                         headers: {"Accept": "application/json"}})
           .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return r.ok && j.ok ? "" : (j.error || NOT_SAVED); }); })
           .catch(function () { return NOT_SAVED; })
-          .then(function (msg) { why.textContent = msg; why.hidden = !msg; });
+          .then(function (msg) { why.textContent = msg; why.hidden = !msg; })
+          .then(ended, ended);
       });
     });
   })();
