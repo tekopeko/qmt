@@ -2,6 +2,19 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 29.11.2026 — CLAUDE.md cut to 175 lines; each area's rules in `docs/` (Fable, direct)
+
+The owner, of the code check's first simplification: "I agree lets simplify CLAUDE.md". The file was 324 KB (about 1 600 lines), loaded whole into every session and every helper agent, most of it each rule's history. Commit `bb8eab6`.
+
+- **CLAUDE.md** now: what the app is, who is who, the commands, the code's map, the conventions that bind every change, how work is delegated ("Models", "Who runs what": the rules as they were, in fewer words), the gotchas, the roadmap, and **a table saying which `docs/` file to read before touching which area**.
+- **`docs/`**: `booking.md`, `karton.md`, `gym-training.md` (rules 1–15 keep their numbers: code comments cite them), `online.md`, `staff.md`, `copy.md`, `shell.md`, 139–212 lines each: the rules as they are now, the routes, the data, the code and the tests of each area. No history, no dated "until / since": that is this file's and git's (`git show 0ee05be:CLAUDE.md` is the long version, the commit before).
+- **What did not move**: the pixel-level description of each page, the names of every message constant and limit, and each rule's dated history with the owner's words. The code's docstrings carry the first two; this file and git the third. A check of the old file's 190 named constants: every table and every route is named in the new files; 133 constants (sentences, limits) are named only in the code now.
+- **Pointers followed**: the `opus-worker` agent file (read the `docs/` file of every area a brief touches, keep it true), the skill's components.md, two comments in `tests/test_copy_rule.py`, README.md, this file's opening line. The hooks name sections that still exist ("Commands", "Models").
+- **Written by Fable directly, not delegated**: the implementer's five-hour limit had stopped the day's pipeline twice, and a stopped agent does not wake the session; the drafts were written while build 3 ran.
+- **A brief from now on** says "read `docs/<area>.md`" where it said "read CLAUDE.md's rows".
+
+**The day's last checks, on `bb8eab6`**: the whole suite `820 passed` before two small edits, then the touched files green (821 tests in all); the design audit at every width and in both themes `new findings: 0`; the gym-side UI files in WebKit `409 passed, 5 failed`, the five all known and none a member's: the raspored test's synthetic `new Touch()`, the admin bar's keyboard Tab (Safari skips links), and three tests of the questionnaire's EDITOR page, which is 1–17 px too wide at 360 px in edit mode in WebKit (staff's page; open).
+
 ## 29.11.2026 — Trenutne članarine: "Poništi zadnju uplatu", a confirm before an uplata, the page on a phone, a search (Opus draft, reviewed)
 
 The owner, 29.11., of the code check's finding that a wrong uplata could not be corrected: "fix the 'evidentiraj uplatu' problem, the 'Poništi zadnju uplatu' is a button for the admins only right?" Yes: staff only, on `/clanarine`. Brief `brief-3-clanarine-uplata.md`.
