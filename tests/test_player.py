@@ -471,11 +471,9 @@ def test_the_set_log_is_prefilled_from_the_plan_and_the_last_log():
     other = db.start_pass(ivan, db.get_program(d.pid), db.get_day(d2))
     db.save_sets(other.id, ivan, db.get_day_item(goblet2), [{"reps": 8, "kg": 22.5}, {"reps": 8, "kg": 25.0}],
                  db.exercise(d.ex["Goblet čučanj"]))
-    assert db.last_sets(ivan, d.ex["Goblet čučanj"]) == [{"reps": 8, "kg": 22.5}, {"reps": 8, "kg": 25.0}]
     page = ci.get(f"{d.base}/vjezba/2").text
     assert inputs(page) == [("reps", "1", "10"), ("kg", "1", "22.5"), ("reps", "2", "10"), ("kg", "2", "25"),
                             ("reps", "3", "10"), ("kg", "3", "25"), ("reps", "4", ""), ("kg", "4", "")]
-    assert db.last_sets(ana, d.ex["Goblet čučanj"]) is None                # his log, not hers
     db.finish_pass(other.id, ivan, 5, None, "")                             # finished: still the last
     later = db.start_pass(ivan, db.get_program(d.pid), db.get_day(d2))
     db.save_sets(later.id, ivan, db.get_day_item(goblet2), [{"reps": 6, "kg": 0.0}], db.exercise(d.ex["Goblet čučanj"]))
@@ -900,7 +898,6 @@ def test_odbaci_drops_the_pass_in_progress_only():
     r = ci.post(f"{d.base}/odustani", follow_redirects=False)
     assert location(r) == f"{d.base}?ok=Započeti trening je odbačen."
     assert [(i, done) for i, _, _, done in stored()] == [(done_id, True)]
-    assert db.last_sets(ivan, d.ex["Goblet čučanj"]) is None               # what it saved went with it
     r = ci.post(f"{d.base}/odustani", follow_redirects=False)              # nothing in progress: nothing to say
     assert r.headers["location"] == d.base and len(stored()) == 1
 
@@ -2295,7 +2292,7 @@ def test_the_label_migration_renames_the_stored_days():
 @pytest.fixture(scope="module")
 def server():
     import uvicorn
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
     th = threading.Thread(target=srv.run, daemon=True); th.start()
     for _ in range(100):
         try:

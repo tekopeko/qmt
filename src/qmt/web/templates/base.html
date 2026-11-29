@@ -1600,7 +1600,7 @@
       {% if not signup_open %}{{ c.opt("auth.signup.invite", "p", ' class="hint auth-note"') }}{% endif %}
       {% set _ph = copy_text("auth.signup.name_placeholder", copy_texts) %}
       <div class="field"><label for="as-name">{{ c.t("auth.signup.name") }}</label>
-        <input id="as-name" type="text" name="name" autocomplete="name"{% if _ph %} placeholder="{{ _ph }}"{% endif %}></div>
+        <input id="as-name" type="text" name="name" autocomplete="name" maxlength="120"{% if _ph %} placeholder="{{ _ph }}"{% endif %}></div>
       <div class="field"><label for="as-email">{{ c.t("auth.email") }}</label>
         <input id="as-email" type="email" name="email" autocomplete="email" required></div>
       <div class="field"><label for="as-pass">{{ c.t("auth.signup.password") }}</label>
@@ -2389,6 +2389,9 @@
   // persisted) and 10 s after a send whose answer never came (an upload: two minutes). A form sent
   // again from the same page with no reload, legitimately, says so:
   // data-resend (none needs it so far). Without JavaScript nothing of it.
+  // The page back from the cache forgets the confirms it answered too
+  // (data-confirmed, the confirm dialog's mark on a form it let through,
+  // 29.11.2026): after Back the same form asks again.
   (function () {
     // an upload (a multipart form: a photo, a document, a clip) is still going
     // out long after 10 s on a slow connection: its buttons wait two minutes,
@@ -2440,7 +2443,9 @@
       return send.call(this);
     };
     window.addEventListener("pageshow", function (e) {
-      if (e.persisted) held.splice(0).forEach(release);
+      if (!e.persisted) return;
+      held.splice(0).forEach(release);
+      [].forEach.call(document.querySelectorAll("form[data-confirmed]"), function (f) { delete f.dataset.confirmed; });
     });
   })();
 
@@ -2576,18 +2581,11 @@
   // Returns {input, fail, focus}, or null without a value or a form; focus()
   // (25.11.2026, the day editor's "+ Dodaj vježbu u ovaj dio" and the page
   // back after an add) puts the focus in the input with the list shut, as a
-  // pick leaves it: typing or a tap opens it.
-  // Its words are the library's by default; a list of something else gives
-  // its own (26.11.2026, build 4: the Karton tab's members): opts.placeholder
-  // the input's, opts.listLabel the list's aria-label, opts.missing the
-  // sentence with nothing picked, opts.noMatch the line when nothing
-  // matches. A given row may carry `find`, what it matches by besides its
-  // name, in place of its tags (a member's email, not the plans his line
-  // shows). opts.onPick(row) (27.11.2026, the Karton tab's search, whose
-  // pick opens the member's karton: it sends the form) is called after a
-  // pick; with it, Enter while the list is open, no row highlighted and
-  // nothing picked says the missing sentence (the list shut) instead of
-  // doing nothing, as Enter with the list shut does through the submit.
+  // pick leaves it: typing or a tap opens it. Its words are the library's
+  // (29.11.2026: the options that gave a list of members its own words, the
+  // Karton tab's search's until 28.11.2026, went; its callers, the day
+  // editor, the karton's history and a gym training's page, pass only form,
+  // tagbar and submit).
   function qmtCombobox(src, opts) {
     opts = opts || {};
     var given = !!(src && Array.isArray(src.rows));            // rows given, the value a hidden input's
@@ -2596,7 +2594,7 @@
     if (!sel || !form) return null;
     var id = sel.id, MAX = 60, rows = [], byId = {};
     if (given) src.rows.forEach(function (r) {
-      if (r.fname == null) { r.fname = qmtFold(r.name); r.ftags = qmtFold(r.find != null ? r.find : (r.tags || "")); }
+      if (r.fname == null) { r.fname = qmtFold(r.name); r.ftags = qmtFold(r.tags || ""); }
       rows.push(r); byId[r.id] = r;
     });
     else [].forEach.call(sel.options, function (o) {
@@ -2610,11 +2608,11 @@
     var input = document.createElement("input"), list = document.createElement("ul"), err = document.createElement("p");
     wrap.className = "cbx";
     input.type = "text"; input.id = id + "-q"; input.autocomplete = "off";
-    input.placeholder = opts.placeholder || "Upiši dio naziva ili oznaku…";
+    input.placeholder = "Upiši dio naziva ili oznaku…";
     [["role", "combobox"], ["aria-expanded", "false"], ["aria-controls", id + "-list"],
      ["aria-autocomplete", "list"], ["aria-describedby", id + "-err"]].forEach(function (a) { input.setAttribute(a[0], a[1]); });
     list.id = id + "-list"; list.className = "cbx-list"; list.hidden = true;
-    list.setAttribute("role", "listbox"); list.setAttribute("aria-label", opts.listLabel || "Vježbe iz baze");
+    list.setAttribute("role", "listbox"); list.setAttribute("aria-label", "Vježbe iz baze");
     err.id = id + "-err"; err.className = "cbx-err"; err.setAttribute("aria-live", "polite");
     wrap.appendChild(input); wrap.appendChild(list);
     sel.parentNode.insertBefore(wrap, sel); sel.parentNode.insertBefore(err, sel);
@@ -2668,7 +2666,7 @@
         var note = document.createElement("li");
         note.className = "cbx-note"; note.setAttribute("role", "presentation");
         note.textContent = found.length ? "… još " + (found.length - MAX) + " — nastavi tipkati"
-                                        : opts.noMatch || "Nijedna vježba ne odgovara traženju.";
+                                        : "Nijedna vježba ne odgovara traženju.";
         list.appendChild(note);
       }
       list.scrollTop = 0;
@@ -2681,9 +2679,8 @@
       sel.value = r.id; input.value = r.name; close(); syncTags();
       err.textContent = ""; input.removeAttribute("aria-invalid");
       picking = true; input.focus(); picking = false;          // the focus stays, the list stays shut
-      if (opts.onPick) opts.onPick(r);
     }
-    function fail() { err.textContent = opts.missing || "Odaberi vježbu s popisa."; input.setAttribute("aria-invalid", "true"); }
+    function fail() { err.textContent = "Odaberi vježbu s popisa."; input.setAttribute("aria-invalid", "true"); }
     input.addEventListener("focus", function () { if (!picking) open(); });
     input.addEventListener("click", function () { if (list.hidden) open(); });
     input.addEventListener("input", function () { sel.value = ""; open(); });
@@ -2700,7 +2697,6 @@
         e.preventDefault();                                    // the list is open: Enter picks, never sends
         var li = options()[active];
         if (li) pick(li);
-        else if (opts.onPick && !sel.value) { close(); fail(); }   // nothing highlighted, nothing picked: say so
       } else if (e.key === "Escape" && !list.hidden) {
         e.preventDefault(); close();
       } else if (e.key === "Tab") close();

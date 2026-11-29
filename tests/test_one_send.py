@@ -63,7 +63,7 @@ def clean_db(tmp_path, monkeypatch):
 @pytest.fixture(scope="module")
 def server():
     import uvicorn
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
     th = threading.Thread(target=srv.run, daemon=True)
     th.start()
     for _ in range(100):
@@ -311,6 +311,49 @@ def test_the_confirm_dialogs_form_goes_once(server, monkeypatch):
         browser.close()
     assert asked and len(sent) == 1, (asked, sent)
     assert db.active_plan_kinds(ivan) == set() and not errors, errors
+
+
+def test_a_confirm_answered_asks_again_after_back(server):
+    """The confirm dialog marks a form it let through (data-confirmed, so
+    its .submit() goes past the question); that mark went with the page
+    into the browser's back/forward cache, and after Back the same form went
+    with no question. Since 29.11.2026 a page the cache brings back
+    (pageshow, persisted) forgets it, where the one-send guard releases its
+    forms: /clanarine's "Ukloni" asks, is confirmed, its POST cut off (the
+    page stays, as after Back), the page comes back from the cache, and a
+    tap on "Ukloni" asks again; nothing was removed."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    make_user("trener@test.local", "Amir", is_trainer=True)
+    ivan = make_user("ivan@test.local", "Ivan", plans=("grupni",))
+    form = f'form[action="/clanarine/{ivan}/ukloni"]'
+    STATE = """f => { const x = document.querySelector(f);
+                      return [x.hasAttribute('data-confirmed'), x.hasAttribute('data-sent'),
+                              document.getElementById('confirmDlg').open]; }"""
+    with sync_playwright() as pw:
+        browser, pg, errors = phone(pw, server, "trener@test.local", service_workers="block")
+        pg.goto(server + "/clanarine")
+        pg.wait_for_load_state("networkidle")
+        cut = []
+        pg.route("**/ukloni", lambda route: (cut.append(1), route.abort("aborted")) if route.request.method == "POST"
+                 else route.continue_())
+        pg.locator(f"{form} button[type=submit]").tap()
+        asked = pg.evaluate(STATE, form)
+        pg.locator("#confirmGo").tap()
+        pg.wait_for_timeout(300)
+        answered = pg.evaluate(STATE, form)
+        pg.evaluate("() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+        back = pg.evaluate(STATE, form)
+        pg.locator(f"{form} button[type=submit]").tap()
+        again = pg.evaluate(STATE, form)
+        pg.unroute("**/ukloni")
+        browser.close()
+    assert asked == [False, False, True], asked
+    assert cut == [1] and answered == [True, True, False], (cut, answered)
+    assert back == [False, False, False], back
+    assert again == [False, False, True], again                        # asked again, not sent
+    assert db.active_plan_kinds(ivan) == {"grupni"}
+    assert not [e for e in errors if "ERR_ABORTED" not in e and "Failed to load" not in e], errors
 
 
 def test_the_pressed_buttons_name_still_reaches_the_server(server):

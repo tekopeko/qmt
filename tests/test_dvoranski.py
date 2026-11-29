@@ -1296,7 +1296,7 @@ def test_every_text_of_the_tab_is_a_slot_with_its_words():
 @pytest.fixture(scope="module")
 def server():
     import uvicorn
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
     th = threading.Thread(target=srv.run, daemon=True)
     th.start()
     for _ in range(100):

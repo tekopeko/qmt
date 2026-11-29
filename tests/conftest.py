@@ -1,6 +1,16 @@
 """Suite-wide environment, set before any test module imports the app."""
 import os
 
+# The suite never sees the laptop's live keys (29.11.2026): the dev .env holds
+# a live Resend key and production's R2 bucket, and config.py loads it. Set
+# here, before anything imports qmt, each to empty: load_dotenv never
+# overrides a variable that is set, even to "" (tests/test_auth_email.py's
+# test_the_suite_sees_no_live_key holds it). The modules' own R2 fixtures
+# stay as they were.
+for _key in ("RESEND_API_KEY", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET",
+             "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"):
+    os.environ[_key] = ""
+
 import pytest
 
 # The suite opens accounts through /signup, the way invited members did before
@@ -24,6 +34,21 @@ def _cheap_password_hashes():
     from qmt import auth
 
     auth.BCRYPT_ROUNDS = 4
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _no_login_throttle_between_tests():
+    """The login's throttle (auth.THROTTLE, 29.11.2026) counts in this
+    process's memory, the browser tests' server threads' too, and the suite
+    logs in thousands of times from one address ("testclient", 127.0.0.1):
+    emptied before every test, so no test meets another's counts. Within a
+    test only a wrong password (or an email with no account) counts, a right
+    one taking its count back, and no test fails five logins of one email
+    but the throttle's own (tests/test_auth_email.py)."""
+    from qmt import auth
+
+    auth.THROTTLE.clear()
     yield
 
 

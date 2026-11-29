@@ -23,10 +23,11 @@ ENV = os.environ.get("ENV", "development").strip().lower()
 IS_PROD = ENV == "production"
 
 def _normalize_db_url(url: str) -> str:
-    """Managed hosts (Railway, Heroku, …) inject `postgres://` or `postgresql://`,
-    which SQLAlchemy maps to the psycopg2 dialect — but we install psycopg 3.
-    Same lesson macro_tracker's config already encodes; forgetting it crashed
-    the very first Railway deploy at `alembic upgrade head`."""
+    """A URL written `postgres://` or `postgresql://` (as managed hosts inject
+    it; the box's env file names `+psycopg` itself) maps in SQLAlchemy to the
+    psycopg2 dialect — but we install psycopg 3. Same lesson macro_tracker's
+    config already encodes; forgetting it crashed the very first deploy (on
+    Railway, the host until 24.10.2026) at `alembic upgrade head`."""
     for scheme in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
         if url.startswith(scheme):
             return "postgresql+psycopg://" + url[len(scheme):]
@@ -44,7 +45,8 @@ if IS_PROD and SECRET_KEY == _DEV_SECRET:
 
 
 def _env_email(name: str) -> str:
-    # Railway's raw editor stores values WITH surrounding quotes; strip them.
+    # a value may come WITH surrounding quotes (Railway's raw editor stored
+    # them so until 24.10.2026; an env file's line may carry them too): strip them.
     return os.environ.get(name, "").strip().strip("\"'").strip().lower()
 
 
@@ -78,7 +80,8 @@ def signup_mode() -> str:
     shown only to people who already have an account until the price list carries a
     prior price beside the current one, the way shop shelves do. So the members' price list (/moja-clanarina) is
     members-only and no new accounts are opened; existing accounts log in as
-    always. Reopening is SIGNUP_MODE=invite on Railway, no code change.
+    always. Reopening is SIGNUP_MODE=invite in the box's env file
+    (../webhost/env/qmt.env, then a deploy), no code change.
     """
     mode = os.environ.get("SIGNUP_MODE", "").strip().strip("\"'").lower()
     return mode if mode in SIGNUP_MODES else "closed"
@@ -139,7 +142,8 @@ REMINDER_DAYS_BEFORE = int(os.environ.get("REMINDER_DAYS_BEFORE", "3"))
 
 # Cloudflare R2 (S3-compatible) media storage. All four set => uploads go to
 # the bucket and /media redirects to presigned URLs; any missing => local disk
-# (data/uploads — fine in dev, EPHEMERAL on Railway).
+# (data/uploads — fine in dev; a container keeps nothing across a deploy, so
+# on the box all four are set).
 R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "").strip()
 R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
 R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()

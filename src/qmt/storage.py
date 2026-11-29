@@ -1,8 +1,10 @@
 """Media storage — local disk by default, Cloudflare R2 when configured.
 
-Railway's filesystem is ephemeral: everything under data/uploads dies on the
-next deploy, which is fatal the day the trainer records real exercise videos.
-With the four R2_* env vars set, uploads land in the bucket instead and
+A container keeps nothing across a deploy: everything under data/uploads on
+the box (../webhost: the qmt container) dies with the next image, which is
+fatal for the exercises' clips and the members' photos and documents. With
+the four R2_* env vars set (on the box they are), uploads land in the bucket
+instead and
 /media/{name} redirects to a short-lived presigned URL — the auth gate stays
 in the app, the bytes (and R2's free egress) come from Cloudflare.
 

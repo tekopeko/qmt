@@ -1,9 +1,13 @@
-"""Reminder pass: who gets mailed, exactly once per occasion, retried on failure."""
+"""Reminder pass: who gets mailed, exactly once per occasion, retried on failure.
+Since 29.11.2026 by the Zagreb clock (reminders.run_once's `now`, given here):
+nothing from 21:00 to 08:00, the membership mails from 09:00, tomorrow's
+termini from 17:00; the passes below that test who is mailed run at 18:00
+today (evening), when both kinds go."""
 
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 os.environ["DATABASE_URL"] = "postgresql+psycopg:///qmt_test"
 os.environ["ALLOWED_EMAILS"] = "ivan@test.local,ana@test.local"
@@ -66,20 +70,30 @@ def session_tomorrow(hour: int = 18) -> int:
     return db.add_oneoff_session("Grupni trening", at, 60, 8, None)
 
 
+def at(hour: int, minute: int = 0) -> datetime:
+    """Today at that Zagreb hour: a pass's clock."""
+    return datetime.combine(config.today(), time(hour, minute), tzinfo=config.TZ)
+
+
+def evening() -> datetime:
+    """18:00 today: a pass at which both kinds go."""
+    return at(18)
+
+
 def test_membership_reminder_once_per_cycle(outbox):
     ivan = make_user("ivan@test.local")
     expiring_membership(ivan, days_to_dospijece=2)
 
-    assert reminders.run_once()["clanarina"] == 1
+    assert reminders.run_once(evening())["clanarina"] == 1
     assert outbox["clanarina"][0][0] == "ivan@test.local"
-    assert reminders.run_once()["clanarina"] == 0          # same cycle: silent
+    assert reminders.run_once(evening())["clanarina"] == 0          # same cycle: silent
 
     # a new uplata starts a new cycle — when IT nears dospijeće, remind again
     db.record_payment(ivan, "grupni")
     with db.session_scope() as s:
         m = s.query(Membership).filter_by(user_id=ivan, plan="grupni").one()
         m.next_payment = config.today() - timedelta(days=Membership.GRACE_DAYS - 1)
-    assert reminders.run_once()["clanarina"] == 1
+    assert reminders.run_once(evening())["clanarina"] == 1
 
 
 def test_membership_outside_window_is_silent(outbox):
@@ -87,7 +101,7 @@ def test_membership_outside_window_is_silent(outbox):
     expiring_membership(ivan, days_to_dospijece=15)        # far away
     ana = make_user("ana@test.local")
     expiring_membership(ana, days_to_dospijece=-2)         # already lapsed
-    assert reminders.run_once()["clanarina"] == 0
+    assert reminders.run_once(evening())["clanarina"] == 0
 
 
 def test_termin_reminder_day_before_once(outbox):
@@ -96,17 +110,17 @@ def test_termin_reminder_day_before_once(outbox):
     with db.session_scope() as s:
         s.add(Booking(user_id=ivan, session_id=s1))
 
-    assert reminders.run_once()["termin"] == 1
+    assert reminders.run_once(evening())["termin"] == 1
     to, termini = outbox["termin"][0]
     assert to == "ivan@test.local" and len(termini) == 1
     assert "Grupni trening" in termini[0][0]
-    assert reminders.run_once()["termin"] == 0             # not twice
+    assert reminders.run_once(evening())["termin"] == 0             # not twice
 
     # a second booking made AFTER the first pass still gets reminded
     s2 = session_tomorrow(19)
     with db.session_scope() as s:
         s.add(Booking(user_id=ivan, session_id=s2))
-    assert reminders.run_once()["termin"] == 1
+    assert reminders.run_once(evening())["termin"] == 1
     assert len(outbox["termin"][1][1]) == 1                # only the new one
 
 
@@ -116,26 +130,26 @@ def test_canceled_session_not_reminded(outbox):
     with db.session_scope() as s:
         s.add(Booking(user_id=ivan, session_id=sid))
     db.set_session_canceled(sid, True)
-    assert reminders.run_once()["termin"] == 0
+    assert reminders.run_once(evening())["termin"] == 0
 
 
 def test_failed_send_is_retried(outbox):
     ivan = make_user("ivan@test.local")
     expiring_membership(ivan)
     outbox["fail"] = True
-    assert reminders.run_once() == {"clanarina": 0, "termin": 0, "failed": 1}
+    assert reminders.run_once(evening()) == {"clanarina": 0, "termin": 0, "failed": 1}
     outbox["fail"] = False
-    assert reminders.run_once()["clanarina"] == 1          # claim was released
+    assert reminders.run_once(evening())["clanarina"] == 1          # claim was released
 
 
 def test_disabled_mailer_claims_nothing(outbox, monkeypatch):
     monkeypatch.setattr(config, "email_enabled", lambda: False)
     ivan = make_user("ivan@test.local")
     expiring_membership(ivan)
-    assert reminders.run_once() == {"clanarina": 0, "termin": 0, "failed": 0}
+    assert reminders.run_once(evening()) == {"clanarina": 0, "termin": 0, "failed": 0}
     # nothing was claimed, so enabling email later still sends
     monkeypatch.setattr(config, "email_enabled", lambda: True)
-    assert reminders.run_once()["clanarina"] == 1
+    assert reminders.run_once(evening())["clanarina"] == 1
 
 
 def test_a_send_the_network_fails_is_a_failed_send_and_the_pass_goes_on(monkeypatch):
@@ -164,10 +178,10 @@ def test_a_send_the_network_fails_is_a_failed_send_and_the_pass_goes_on(monkeypa
     ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
     expiring_membership(ivan)
     expiring_membership(ana)
-    assert reminders.run_once() == {"clanarina": 1, "termin": 0, "failed": 1}
+    assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 0, "failed": 1}
     assert sent == ["ana@test.local"]
     down.clear()                                           # the network back: his claim was released
-    assert reminders.run_once() == {"clanarina": 1, "termin": 0, "failed": 0}
+    assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 0, "failed": 0}
     assert sent == ["ana@test.local", "ivan@test.local"]
 
 
@@ -180,3 +194,78 @@ def test_the_termin_reminder_escapes_its_title(monkeypatch):
     monkeypatch.setattr(mailer, "_send", lambda to, subject, html: sent.append(html) or True)
     assert mailer.send_termin_reminder("ivan@test.local", [("Pilates & <core>", "pon 8.9. 18:00")])
     assert "Pilates &amp; &lt;core&gt;" in sent[0] and "<core>" not in sent[0]
+
+
+# ---------- the hours (29.11.2026, the owner's decision) ----------
+
+def _both_due() -> tuple[int, int]:
+    """ivan with a membership due in 2 days and a termin tomorrow at 18:00
+    (each a mail when its hour allows): (his id, the termin's)."""
+    ivan = make_user("ivan@test.local")
+    expiring_membership(ivan)
+    sid = session_tomorrow(18)
+    with db.session_scope() as s:
+        s.add(Booking(user_id=ivan, session_id=sid))
+    return ivan, sid
+
+
+def test_nothing_goes_from_nine_in_the_evening_to_eight_in_the_morning(outbox):
+    """From QUIET_FROM (21:00) to QUIET_UNTIL (08:00) nothing is sent at
+    all, nor claimed: at 21:00, 02:00 and 07:59 a pass sends none, and the
+    next pass at 18:00 sends both."""
+    _both_due()
+    assert (reminders.QUIET_FROM, reminders.QUIET_UNTIL) == (21, 8)
+    for when in (at(21), at(2), at(7, 59), at(23, 59), at(0)):
+        assert reminders.run_once(when) == {"clanarina": 0, "termin": 0, "failed": 0}, when
+    assert outbox["clanarina"] == outbox["termin"] == []
+    assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 1, "failed": 0}
+
+
+def test_the_membership_mails_go_from_nine(outbox):
+    """The membership's "dospijeva" goes from MEMBERSHIP_FROM (09:00): not
+    at 08:30, at 09:00; the termin not before 17:00 (the morning's pass
+    sends no "tomorrow" for the day after)."""
+    _both_due()
+    assert reminders.MEMBERSHIP_FROM == 9
+    assert reminders.run_once(at(8, 30)) == {"clanarina": 0, "termin": 0, "failed": 0}
+    assert reminders.run_once(at(9)) == {"clanarina": 1, "termin": 0, "failed": 0}
+    assert reminders.run_once(at(12)) == {"clanarina": 0, "termin": 0, "failed": 0}       # once, as ever
+
+
+def test_tomorrows_termini_go_from_five_and_a_late_evening_booking_is_reminded(outbox):
+    """"Sutra imaš trening" for tomorrow's termini from TERMIN_FROM (17:00):
+    not at 16:59, at 17:00 and at 20:59; a booking for tomorrow made at
+    20:30 is reminded by the 20:59 pass, the same evening; one made at
+    21:10 by none (the night is quiet, and tomorrow morning's pass has no
+    "tomorrow" for it)."""
+    ivan, first = _both_due()
+    assert reminders.TERMIN_FROM == 17
+    assert reminders.run_once(at(16, 59))["termin"] == 0
+    assert reminders.run_once(at(17))["termin"] == 1 and len(outbox["termin"]) == 1
+    late = session_tomorrow(19)                                    # booked at 20:30
+    with db.session_scope() as s:
+        s.add(Booking(user_id=ivan, session_id=late))
+    assert reminders.run_once(at(20, 59))["termin"] == 1
+    assert [len(t) for _, t in outbox["termin"]] == [1, 1]          # the first one not again
+    later = session_tomorrow(20)                                   # booked at 21:10
+    with db.session_scope() as s:
+        s.add(Booking(user_id=ivan, session_id=later))
+    assert reminders.run_once(at(21, 10))["termin"] == 0
+    for hour in (0, 3, 7, 8, 12, 16):                              # tomorrow's passes: no "tomorrow" for it
+        assert reminders.run_once(at(hour) + timedelta(days=1))["termin"] == 0
+
+
+def test_a_forced_pass_sends_whatever_the_hour_and_the_loop_ticks_hourly(outbox):
+    """scripts/send_reminders.py forces a pass (force=True): at 03:00 both
+    go. The app's loop runs a pass every hour (reminders.TICK_SECONDS),
+    the script a forced one."""
+    _both_due()
+    assert reminders.run_once(at(3)) == {"clanarina": 0, "termin": 0, "failed": 0}
+    assert reminders.run_once(at(3), force=True) == {"clanarina": 1, "termin": 1, "failed": 0}
+    assert reminders.TICK_SECONDS == 3600
+    from pathlib import Path
+
+    from qmt.web import app as web
+    assert "await asyncio.sleep(reminders.TICK_SECONDS)" in Path(web.__file__).read_text()
+    script = (Path(__file__).parents[1] / "scripts" / "send_reminders.py").read_text()
+    assert "print(reminders.run_once(force=True))" in script

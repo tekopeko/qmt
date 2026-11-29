@@ -2398,6 +2398,59 @@ def test_a_crash_answers_the_croatian_page_and_a_bare_one_when_even_that_fails(m
     assert sentence in r.text and '<a href="/raspored">← Na raspored</a>' in r.text and "topbar" not in r.text
 
 
+def test_a_programmes_title_past_its_column_is_refused_on_both_forms():
+    """"Novi program" and "Uredi program" (29.11.2026): a title over 160
+    characters, the column's (programs.title, a 500 until then), comes back
+    to its form's page saying so, "Najviše 160 znakova.", nothing made or
+    changed; both inputs carry the maxlength; at 160 it saves."""
+    from urllib.parse import unquote
+    make_user("trener@test.local", is_trainer=True)
+    ct = client_for("trener@test.local")
+    assert 'id="np-title" type="text" name="title" placeholder="npr. Gornji dio tijela — tjedan 2" maxlength="160" required' in (
+        ct.get("/programi").text)
+    form = {"intro": "", "level": "pocetna", "goal": "cijelo"}
+    r = ct.post("/treninzi", data={**form, "title": " " + "P" * 161}, follow_redirects=False)
+    assert unquote(r.headers["location"]).replace("+", " ") == "/programi?error=Najviše 160 znakova."
+    assert db.all_programs() == []
+    r = ct.post("/treninzi", data={**form, "title": "P" * 160}, follow_redirects=False)
+    [(p, *_)] = db.all_programs()
+    assert r.headers["location"] == f"/treninzi/{p.id}/uredi" and p.title == "P" * 160
+    assert 'name="title" value="' + "P" * 160 + '" maxlength="160" required' in ct.get(f"/treninzi/{p.id}/uredi").text
+    r = ct.post(f"/treninzi/{p.id}/edit", data={**form, "title": "Q" * 161}, follow_redirects=False)
+    assert unquote(r.headers["location"]).replace("+", " ") == f"/treninzi/{p.id}/uredi?error=Najviše 160 znakova."
+    assert db.get_program(p.id).title == "P" * 160
+    r = ct.post(f"/treninzi/{p.id}/edit", data={**form, "title": "Q" * 160}, follow_redirects=False)
+    assert r.headers["location"] == f"/treninzi/{p.id}/uredi?ok=Spremljeno." and db.get_program(p.id).title == "Q" * 160
+
+
+def test_a_value_the_database_refuses_answers_the_croatian_page_or_json(monkeypatch, capsys):
+    """The net under every form a route does not check itself (29.11.2026):
+    a value the database refuses (sqlalchemy's DataError, here a slot's
+    title longer than its column, the route's db call made to raise it)
+    answers a page with error.html, 400, "Uneseni tekst je predug ili
+    neispravan — vrati se i skrati ga.", a fetch JSON with the sentence; the
+    server's log says which route and the database's words, never the
+    values."""
+    from sqlalchemy.exc import DataError
+    make_user("trener@test.local", is_trainer=True)
+    ct = client_for("trener@test.local")
+    sentence = "Uneseni tekst je predug ili neispravan — vrati se i skrati ga."
+
+    def too_long(*args, **kwargs):
+        raise DataError("INSERT INTO session_templates …", {"title": "Tajni naslov"},
+                        Exception("value too long for type character varying(120)"))
+
+    monkeypatch.setattr(db, "add_template", too_long)
+    form = {"title": "Tajni naslov", "weekday": "0", "time": "18:00"}
+    r = ct.post("/admin/templates", data=form, headers=BROWSER)
+    assert r.status_code == 400 and sentence in r.text and "<h1" in r.text and "← Na raspored" in r.text
+    r = ct.post("/admin/templates", data=form, headers={"Accept": "application/json"})
+    assert (r.status_code, r.json()) == (400, {"detail": sentence})
+    log = capsys.readouterr().out
+    assert "[db] POST /admin/templates: refused, value too long for type character varying(120)" in log
+    assert "Tajni naslov" not in log
+
+
 # ---------- small hardenings (29.11.2026) ----------
 
 def test_korisnici_says_each_registration_on_its_zagreb_day():

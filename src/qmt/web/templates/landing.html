@@ -307,7 +307,6 @@
      every width, where one card is seen at a time (.evs, above). Edit mode
      hides the announcements' and the gym's: their cards stack. */
   .dots { display: none; justify-content: center; }
-  .dots[hidden] { display: none; }
   .dots button { width: 32px; height: 32px; padding: 0; border: none; background: none; box-shadow: none;
                  display: grid; place-items: center; }
   .dots button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line);
@@ -411,8 +410,6 @@
   }
   @media (max-width: 420px) { .offer .price b { font-size: 1.8rem; } }
   .offer .price.quiet { font: 600 .9rem/2.1rem var(--font-body); color: var(--muted); }
-  /* a tier carries a monthly and a yearly price; the switch shows one */
-  .offer .price[hidden] { display: none; }
   /* A gym card's other plans' prices (Individualno's), one muted line under
      its own. Every gym card without such a line holds the same room, so the
      prices and buttons stay level: since the line is the owner's text (the

@@ -96,10 +96,45 @@ def upsert_user(email: str, name: str, password: str, is_trainer: bool) -> None:
         u.email_verified = True   # dev accounts skip the email round-trip
 
 
+REFUSED_PROD = "ODBIJENO: seed je dev RESET (briše rezervacije i treninge) — nikad na produkciju."
+REFUSED_NOT_DEV = ("ODBIJENO: seed je dev RESET i briše cijelu bazu — samo lokalna razvojna baza qmt, bez lozinke "
+                   "(QMT_ALLOW_RESET=1 za drugu).")
+
+
+def reset_refused(database_url: str, is_prod: bool, allow: str | None) -> str | None:
+    """Why this run may not reset the database it points at (the refusal's
+    sentence), or None. Never in production (ENV=production, inside the
+    production container; a Railway URL as before, harmless). Since
+    29.11.2026 only the dev database too, unless QMT_ALLOW_RESET is "1": a
+    URL whose host is empty (the local socket), localhost or 127.0.0.1,
+    whose database is exactly `qmt` and which carries no password. Until
+    then a DATABASE_URL that reached production's Postgres through a tunnel,
+    ENV unset, would have wiped it; and a tunnel's URL is localhost too, to
+    a database production names `qmt` as well, but always with the qmt
+    role's password (DEPLOY.md, section 3), which the dev database, reached
+    through its socket, has none of."""
+    if is_prod or "railway" in database_url or "rlwy.net" in database_url:
+        return REFUSED_PROD
+    if allow == "1":
+        return None
+    from sqlalchemy.engine import make_url
+
+    try:
+        url = make_url(database_url)
+    except Exception:
+        return REFUSED_NOT_DEV
+    if (url.host or "") not in ("", "localhost", "127.0.0.1") or url.database != "qmt" or url.password:
+        return REFUSED_NOT_DEV
+    return None
+
+
 def main() -> None:
+    import os
+
     from qmt import config
-    if config.IS_PROD or "railway" in config.DATABASE_URL or "rlwy.net" in config.DATABASE_URL:
-        sys.exit("ODBIJENO: seed je dev RESET (briše rezervacije i treninge) — nikad na produkciju.")
+    refused = reset_refused(config.DATABASE_URL, config.IS_PROD, os.environ.get("QMT_ALLOW_RESET"))
+    if refused:
+        sys.exit(refused)
     print("users:")
     upsert_user(*TRAINER)
     for c in CLIENTS:

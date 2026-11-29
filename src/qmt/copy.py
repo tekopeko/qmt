@@ -210,8 +210,8 @@ edits, is always the text with its slashes: a span resolved for an editor
 carries the stored text (data-raw), which edit mode shows and edits.
 
 The price slots (18.10.2026) are plain Slots with one job: every price the
-site shows, whether or not Stripe is configured (app.py, reference_prices
-and _offer_prices). No Stripe Price overrides them (the owner's call, the
+site shows, whether or not Stripe is configured (the landing's and
+/moja-clanarina's templates print them, c.t). No Stripe Price overrides them (the owner's call, the
 same day: his friend's numbers are the truth); Stripe's Prices are to be
 aligned to them in one place when card payments return, and until then only
 the tier picker inside the checkout forms (_tiers.html) and a subscriber's
@@ -306,7 +306,7 @@ ONLINE_POINTS = ("Program po tvojoj razini", "Video upute za svaku vježbu",
 # Online is a monthly plan. (amount text, unit). Since 18.10.2026 they are
 # the defaults of the price slots (price.<plan>.*, in SLOTS below), which
 # the gym owner edits in place: the pages print the slots and nothing else,
-# a Stripe Price neither (app.py, reference_prices), so this table is what
+# a Stripe Price neither (the templates print the slots alone), so this table is what
 # they say until someone edits. The shop's notes under two of them ("8, 12
 # ili 16 treninga", "paketi od 5 i 10 tretmana") were price.<plan>.note
 # slots until 21.10.2026: lines of those plans' texts since (PLAN_TEXTS).

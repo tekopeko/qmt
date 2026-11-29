@@ -21,19 +21,24 @@ from fastapi.templating import Jinja2Templates
 from contextlib import asynccontextmanager
 from jinja2 import pass_context
 
+from sqlalchemy.exc import DataError
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import auth, config, copy, db, grammar, mailer, payments, reminders, storage, upitnik
 from ..models import (FEELING_LABELS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PAYMENT_METHODS, PLAN_ABBR,
-                      PLAN_LABELS, PLAN_TYPES, SECTIONS, SESSION_KINDS, SEXES, WEEKDAYS as DAY_WEEKDAYS,
+                      PLAN_LABELS, PLAN_TYPES, SECTIONS, SESSION_KINDS, SEXES, WEEKDAYS as DAY_WEEKDAYS, WEEKDAYS_SHORT,
                       add_month, alpha_key, duration_text, effort_of, fold, matches, member_status, plural, sub_month)
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    """A daily job without cron infra: a background loop ticks every 6 hours.
-    run_once() is claim-idempotent, so extra ticks and restarts are free, and a
-    second replica racing this one is harmless."""
+    """A daily job without cron infra: a background loop ticks every hour
+    (reminders.TICK_SECONDS; every 6 hours until 29.11.2026, counted from the
+    start, so the mails went at hours that moved with each deploy), and the
+    pass decides by the Zagreb clock what may go (reminders.run_once: none
+    from 21:00 to 08:00). run_once() is claim-idempotent, so extra ticks and
+    restarts are free, and a second replica racing this one is harmless."""
     import asyncio
 
     async def _tick():
@@ -45,7 +50,7 @@ async def _lifespan(app: FastAPI):
                     print(f"[reminders] {sent}")
             except Exception as e:                 # never kill the app over email
                 print(f"[reminders] failed: {e}")
-            await asyncio.sleep(6 * 3600)
+            await asyncio.sleep(reminders.TICK_SECONDS)
 
     task = asyncio.create_task(_tick())
     yield
@@ -64,12 +69,65 @@ class _ActingGuard:
         await _acting_guard(self.app, scope, receive, send)
 
 
+# The security headers (29.11.2026): every response the app sends carries
+# them, set only where the response has not set the header itself.
+SECURITY_HEADERS = (("x-content-type-options", "nosniff"), ("referrer-policy", "strict-origin-when-cross-origin"),
+                    ("x-frame-options", "DENY"))
+HSTS = "max-age=31536000"            # production only (config.IS_PROD): it is served over https alone
+
+
+def _secure(scope, headers) -> None:
+    """The security headers onto a response's `headers` (a MutableHeaders),
+    each where the response has none of its own: SECURITY_HEADERS, HSTS in
+    production, and on a page (text/html) for a request whose session holds
+    a user `Cache-Control: private, no-cache`, so no shared cache and no
+    "cache everything" rule at the proxy ever keeps one member's page (a
+    response that says its own, /slika's year, /media's private, /sw.js's,
+    keeps it)."""
+    for name, value in SECURITY_HEADERS:
+        if name not in headers:
+            headers[name] = value
+    if config.IS_PROD and "strict-transport-security" not in headers:
+        headers["strict-transport-security"] = HSTS
+    if ("cache-control" not in headers and headers.get("content-type", "").startswith("text/html")
+            and (scope.get("session") or {}).get("user_id") is not None):
+        headers["cache-control"] = "private, no-cache"
+
+
+class _SecurityHeaders:
+    """_secure on every response (29.11.2026): a pure ASGI middleware, the
+    outermost of the app's own, so the static files, the redirects, the
+    acting guard's answers and the error pages pass through it (the 500
+    page is Starlette's ServerErrorMiddleware's, outside every middleware:
+    its handler calls _secure itself). The session it reads is the one the
+    request ends with (SessionMiddleware, inside it, keeps it in the
+    scope)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        from starlette.datastructures import MutableHeaders
+
+        async def headed(message) -> None:
+            if message["type"] == "http.response.start":
+                _secure(scope, MutableHeaders(scope=message))
+            await send(message)
+
+        await self.app(scope, receive, headed)
+
+
 app = FastAPI(title="QMT", lifespan=_lifespan)
 # The guard is added FIRST: a middleware added later wraps the ones before
 # it, so SessionMiddleware is outside the guard and the session (its
-# scope["session"]) is there when the guard runs.
+# scope["session"]) is there when the guard runs; the security headers last,
+# around both (29.11.2026).
 app.add_middleware(_ActingGuard)
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, https_only=config.IS_PROD)
+app.add_middleware(_SecurityHeaders)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.globals["COPY"] = copy.SLOTS      # the editable texts and their limits (_copy.html)
 templates.env.globals["copy_items"] = copy.items_for   # a list slot's items (_copy.html, points)
@@ -159,7 +217,6 @@ templates.env.globals["GYM_BASE_OF"] = copy.GYM_CARD_BASE_OF
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
 WEEKDAYS = ["Ponedjeljak", "Utorak", "Srijeda", "Četvrtak", "Petak", "Subota", "Nedjelja"]
-WEEKDAYS_SHORT = ["pon", "uto", "sri", "čet", "pet", "sub", "ned"]
 # the month view's label, "listopad 2026." (the nominative: it stands alone)
 MONTHS = ["siječanj", "veljača", "ožujak", "travanj", "svibanj", "lipanj",
           "srpanj", "kolovoz", "rujan", "listopad", "studeni", "prosinac"]
@@ -182,26 +239,9 @@ PLAN_LINKS = {
 # copy.MOJIMAKROSI_ADDON, the shop's numbers. They are every price a page
 # shows: no Stripe Price overrides them (the owner's call, 18.10.2026: his
 # friend's numbers are the truth, and Stripe's Prices are to be aligned to
-# them). Code reads them through these two, over the edited texts
-# (db.copy_texts(), the dict _ctx puts in a template as copy_texts); a
-# template prints the same slots with c.t(), so an editor can open them.
-
-def reference_prices(texts: dict[str, str]) -> dict[str, tuple[str, str]]:
-    """Plan -> (amount, unit), the monthly price as the site says it: the
-    edited price.<plan>.* slots, else their defaults. No note: the
-    price.<plan>.note slots left the registry on 21.10.2026 (a row one of
-    them left in site_copy is never read)."""
-    def text(key: str) -> str:
-        return texts.get(key, copy.SLOTS[key].default)
-    return {plan: (text(f"price.{plan}.amount"), text(f"price.{plan}.unit")) for plan in copy.REFERENCE_PRICES}
-
-
-def addon_amounts(texts: dict[str, str]) -> dict[str, str]:
-    """Where ("dvorana", "online") -> the MojiMakrosi add-on's amount in €:
-    the edited addon.<where> slot, else its default."""
-    return {where: texts.get(f"addon.{where}", copy.SLOTS[f"addon.{where}"].default)
-            for where in copy.MOJIMAKROSI_ADDON}
-
+# them). The templates print them with c.t() (the landing, /moja-clanarina),
+# so an editor can open them; no code reads them besides (its two readers,
+# never called by a page, went on 29.11.2026).
 
 
 def _safe_next(nxt: str | None) -> str:
@@ -217,6 +257,32 @@ def _safe_next(nxt: str | None) -> str:
     return "/"
 
 
+def _session_user(session: dict):
+    """The session's own account (its user_id: the one who logged in, the
+    staff member while he acts as a member), the one place it is loaded
+    (current_user and the acting guard's _acting_check). Since 29.11.2026 a
+    login's session carries its password's marker (`pw`, auth.pw_marker of
+    the hash it logged in with): once the password has changed (a reset, on
+    any browser) a session whose marker is not the account's now is no
+    session, cleared, the request a guest's, so a stolen or forgotten cookie
+    dies with the password. A session with no marker (every one alive when
+    this came) is taken and stamped with the account's now: nobody is logged
+    out by it. While staff act as a member the marker is the staff
+    account's, this one, never the member's."""
+    uid = session.get("user_id")
+    user = db.get_user(uid) if isinstance(uid, int) and uid else None
+    if user is None:
+        return None
+    mark = auth.pw_marker(user.password_hash)
+    held = session.get("pw")
+    if held is None:
+        session["pw"] = mark
+    elif held != mark:
+        session.clear()
+        return None
+    return user
+
+
 def current_user(request: Request):
     """Who the request is for. While a staff member acts as a member (since
     26.11.2026, "Gledaj kao član": the session's as_user_id) it is that
@@ -225,9 +291,10 @@ def current_user(request: Request):
     as request.state.acting: _acting / _actor). Only a staff member acts, only as a member:
     _acting_guard drops a session that holds anything else before any route
     runs, and should one change under a request (an account made staff
-    meanwhile) the answer is nobody, never the staff member himself."""
-    uid = request.session.get("user_id")
-    user = db.get_user(uid) if uid else None
+    meanwhile) the answer is nobody, never the staff member himself. The
+    session's own account is _session_user's (its password's marker,
+    29.11.2026)."""
+    user = _session_user(request.session)
     member_id = request.session.get("as_user_id")
     acting = None
     if user is not None and member_id is not None:
@@ -411,23 +478,42 @@ def _page_kind(path: str) -> str | None:
     return next((kind for kind, pattern in _PAGE_KINDS if re.fullmatch(pattern, p)), None)
 
 
+def _sec_fetch(request: Request) -> bool | None:
+    """What a browser's Sec-Fetch-* headers say of a request (29.11.2026,
+    the one reading _page_asked and _asks_for_page share): True for a page,
+    a navigation (Sec-Fetch-Mode "navigate", which a navigation the service
+    worker hands on keeps: Chromium sends that one with Sec-Fetch-Dest
+    "empty") or a document (Sec-Fetch-Dest "document"); False for any other
+    Sec-Fetch-Dest (an image, a script, a fetch()); None when they say
+    neither (no Sec-Fetch-* at all: a test client, an older browser; or a
+    Mode with no Dest, which only Chrome 76-79 sent), each caller deciding
+    that its own way."""
+    if request.headers.get("sec-fetch-mode") == "navigate":
+        return True
+    dest = request.headers.get("sec-fetch-dest")
+    if dest:
+        return dest == "document"
+    return None
+
+
+def _prefetch(request: Request) -> bool:
+    """A request the browser makes on its own, ahead of a tap (Chrome's and
+    Safari's address-bar preloading, a speculation rule): Sec-Purpose
+    "prefetch" (a prerender's is "prefetch;prerender") or the older
+    Purpose: prefetch."""
+    return "prefetch" in (request.headers.get("sec-purpose", "") + request.headers.get("purpose", "")).lower()
+
+
 def _page_asked(request: Request) -> bool:
     """Whether the page _ctx is drawing was asked for as a page: a GET that
-    is no fetch and no prefetch. A browser's navigation says so
-    (Sec-Fetch-Mode "navigate", which a navigation the service worker hands
-    on keeps: _asks_for_page), a script's fetch says it is none (another
-    mode, a Dest that is no document); a client that sends no Sec-Fetch-* is
-    asking for the page it is drawn (a test client, an older browser)."""
-    if request.method != "GET":
+    is no fetch and no prefetch. A browser's navigation says so, a script's
+    fetch says it is none (_sec_fetch); a client that sends no Sec-Fetch-*
+    is asking for the page it is drawn (a test client, an older browser),
+    and one that sends a Mode with no Dest is not."""
+    if request.method != "GET" or _prefetch(request):
         return False
-    if "prefetch" in (request.headers.get("sec-purpose", "") + request.headers.get("purpose", "")).lower():
-        return False
-    mode, dest = request.headers.get("sec-fetch-mode"), request.headers.get("sec-fetch-dest")
-    if mode == "navigate":
-        return True
-    if mode or dest:
-        return dest == "document"
-    return True
+    said = _sec_fetch(request)
+    return said if said is not None else not request.headers.get("sec-fetch-mode")
 
 
 def _staff_view(request: Request, staff: bool, acting, tab: bool) -> str | None:
@@ -450,11 +536,40 @@ def _staff_view(request: Request, staff: bool, acting, tab: bool) -> str | None:
     return view if view in VIEWS else "admin"
 
 
+def _member_plans(request: Request, user) -> list:
+    """An account's membership rows (db.memberships_for), read once per
+    request (29.11.2026): _ctx's two tabs and its avatar's status, /raspored's
+    plans and the karton's questionnaire card and title derive from them
+    (each read them on its own until then: a member's /raspored five times).
+    Kept on the request by the account's id."""
+    held = getattr(request.state, "member_plans", None)
+    if held is None:
+        held = request.state.member_plans = {}
+    if user.id not in held:
+        held[user.id] = db.memberships_for(user.id)
+    return held[user.id]
+
+
+def _running(rows, today: date) -> list[str]:
+    """The kinds of the plans among `rows` that run on `today` (until
+    dospijeće, as db.active_plan_kinds and Membership.is_active have it)."""
+    return [m.plan for m in rows if m.is_active(today)]
+
+
 def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **extra):
     # while a staff member acts as a member: the bar over every page names
     # the member (kao) and its pages carry his id (base.html: body data-kao)
     acting = _acting(request)
-    show_online, show_gym = _has_online(user), _has_gym(user)
+    # a member's plans read once (29.11.2026, _member_plans): his two tabs
+    # (_has_online's and _has_gym's rule, _member_groups) and his avatar's
+    # status from the same rows; staff see both tabs and have no status of a
+    # member's
+    today = config.today()
+    member = user is not None and not _can_edit_copy(user)
+    rows = _member_plans(request, user) if member else []
+    groups = _member_groups(_running(rows, today))
+    show_online = user is not None and (not member or "online" in groups)
+    show_gym = user is not None and (not member or "dvorana" in groups)
     # a tab's view (27.11.2026, the session's as_scope): the page is the
     # member's, its top bar the staff member's own (since 28.11.2026 the
     # admin view's: its three menus, his avatar), every link of it the exit
@@ -469,9 +584,10 @@ def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **ext
     # member's while staff act as him in the whole app), a staff account's
     # the admin's in the admin view (a tab's view's too) and "active" in its
     # member view; and the strip's member's, read once (the bar's when the
-    # bar is his)
+    # bar is his). The member among them is always the page's user (the one
+    # staff act as, either way in): his status from his rows above
     kao = acting[1] if acting else None
-    statuses = db.member_statuses({u.id for u in (bar, kao) if u is not None and not _can_edit_copy(u)})
+    statuses = {user.id: member_status(rows, today)} if member else {}
     bar_status = _status_of(bar, statuses, admin=view == "admin") if bar is not None else None
     return {"request": request, "user": user, "weekdays_short": WEEKDAYS_SHORT,
             "actor": acting[0] if acting else None, "kao": kao,
@@ -508,23 +624,59 @@ def login_page(request: Request, next: str | None = None):
                                       _ctx(request, None, next=_safe_next(next)))
 
 
+def _client_addr(request: Request) -> str:
+    """The address a request comes from, as the login's throttle counts it
+    (29.11.2026): Cloudflare's CF-Connecting-IP when the request carries it
+    (production sits behind Cloudflare, and Caddy and uvicorn see its
+    address), else the connection's own."""
+    return request.headers.get("cf-connecting-ip", "").strip() or (request.client.host if request.client else "")
+
+
+# past a limit of the login's throttle (auth.login_limits): the login refused
+# before its password is checked
+LOGIN_THROTTLED = "Previše neuspjelih pokušaja. Pokušaj ponovno za 15 minuta ili postavi novu lozinku."
+
+
 @app.post("/login")
 def login(request: Request, email: str = Form(...), password: str = Form(...),
           next: str = Form("/")):
+    """A login. Since 29.11.2026 throttled (auth.THROTTLE, auth.login_limits:
+    5 failures for one email from one address in a sliding 15 minutes, 20
+    for one email from anywhere, 50 from one address; the address
+    _client_addr's): past a limit refused before the password is checked,
+    LOGIN_THROTTLED, the `next` kept, and a refused attempt counts nothing.
+    Each attempt is counted as a failure as it starts (so attempts sent at
+    once cannot pass a limit together) and taken back when the password is
+    right; a login forgets that email's failures from that address. An
+    email with no account has its password checked against a dummy hash
+    (auth.dummy_hash), so its answer takes as long as one for an account.
+    The session carries the password's marker (`pw`, _session_user)."""
+    from urllib.parse import quote
+
     dest = _safe_next(next)
+    addr = _client_addr(request)
+    limits = auth.login_limits(email, addr)
+    attempt = auth.THROTTLE.take(limits)
+    if attempt is None:
+        return RedirectResponse(f"/login?error={quote(LOGIN_THROTTLED)}&next={quote(dest)}", status_code=303)
     u = db.get_user_by_email(email)
-    if u is None or not auth.verify_password(password, u.password_hash):
-        from urllib.parse import quote
+    stored = u.password_hash if u is not None else None
+    right = auth.verify_password(password, stored or auth.dummy_hash()) and bool(stored)
+    if not right:
         return RedirectResponse(f"/login?error=Pogrešan+email+ili+lozinka.&next={quote(dest)}",
                                 status_code=303)
+    auth.THROTTLE.drop(limits, attempt)              # the right password: no failure
     if not u.email_verified:
         # correct password but unproven inbox: re-issue the link instead of a dead end
         return _send_verification(request, u.email)
+    auth.THROTTLE.forget(auth.login_pair(email, addr))
     # a new login is a new identity: whatever view as a member the session
     # held (26.11.2026) ends with the old one
     for key in _ACTING_KEYS:
         request.session.pop(key, None)
     request.session["user_id"] = u.id
+    # its password's marker (29.11.2026, _session_user): a reset elsewhere ends this session
+    request.session["pw"] = auth.pw_marker(u.password_hash)
     # a staff account starts in the admin view (28.11.2026, the owner: "By
     # default when logging and opening the Admin's account I would put it in
     # the admin view mode"), landing where every login lands; a member's
@@ -560,8 +712,11 @@ def signup(request: Request, name: str = Form(""), email: str = Form(...),
         # the page itself says registration is closed; nothing is created
         return RedirectResponse("/signup", status_code=303)
     email = email.strip().lower()
-    if not auth.email_ok(email):
+    if not auth.email_ok(email):                      # its column's 320 characters too
         return RedirectResponse("/signup?error=Neispravna+email+adresa.", status_code=303)
+    # the name's column, as /profil (29.11.2026: past it the broad except below said "Račun već postoji")
+    if len(name.strip()) > PROFILE_NAME_MAX:
+        return RedirectResponse(f"/signup?error=Najviše+{PROFILE_NAME_MAX}+znakova.", status_code=303)
     if not config.email_allowed(email):
         return RedirectResponse(
             "/signup?error=Registracija+je+samo+uz+poziv+trenera.", status_code=303)
@@ -1050,6 +1205,13 @@ _IMAGE_UNSUPPORTED = "Nepodržan format — dozvoljeno: jpg, png, webp."
 # JPEG alone: a phone's 48 or 200 MP photo decodes at a quarter or less,
 # far under this)
 IMAGE_MAX_PIXELS = 40_000_000
+IMAGE_TOO_BIG = "Slika je prevelika — najviše 40 megapiksela."
+
+
+class ImageTooBig(ValueError):
+    """_shrink_image's refusal of an image over IMAGE_MAX_PIXELS (29.11.2026),
+    told apart from one it cannot read: its routes say IMAGE_TOO_BIG, not
+    "Nepodržan format"."""
 
 
 def _shrink_image(raw: Path, px: int = IMAGE_PX) -> bytes:
@@ -1059,9 +1221,10 @@ def _shrink_image(raw: Path, px: int = IMAGE_PX) -> bytes:
     default; never enlarged) and saved as a progressive JPEG with no EXIF
     at all (the camera, the place and the time stay out of it); its bytes.
     ValueError: no image Pillow can read, a broken one, one of a kind not
-    in _IMAGE_FORMATS, whatever its name says, or (29.11.2026) one over
-    IMAGE_MAX_PIXELS once its draft is set, refused before anything decodes
-    it. An announcement's photo
+    in _IMAGE_FORMATS, whatever its name says; ImageTooBig (a ValueError
+    too, 29.11.2026) for one over IMAGE_MAX_PIXELS once its draft is set,
+    refused before anything decodes it, Pillow's own decompression-bomb
+    refusal of a header past twice its limit among them. An announcement's photo
     (copy_image_upload) and, since 23.11.2026, a member's monthly photo on
     the karton (karton_photo); since 25.11.2026 a karton document that is an
     image, at DOC_PX (_store_document)."""
@@ -1079,8 +1242,12 @@ def _shrink_image(raw: Path, px: int = IMAGE_PX) -> bytes:
             scale = min(1, px / max(im.size))
             im.draft("RGB", (max(1, round(im.width * scale)), max(1, round(im.height * scale))))
             if im.width * im.height > IMAGE_MAX_PIXELS:      # the header's size, nothing decoded yet
-                raise ValueError(f"too many pixels: {im.width} × {im.height}")
+                raise ImageTooBig(f"too many pixels: {im.width} × {im.height}")
             photo = ImageOps.exif_transpose(im).convert("RGB")
+    except ImageTooBig:
+        raise
+    except Image.DecompressionBombError as e:            # Pillow's own, at open: past twice its 89 MP
+        raise ImageTooBig("too many pixels") from e
     except Exception as e:                               # not an image Pillow can read, or a broken one
         raise ValueError("not a photo") from e
     photo.thumbnail((px, px))                                     # never enlarges
@@ -1135,6 +1302,8 @@ def copy_image_upload(request: Request, key: str, slika: UploadFile | None = Fil
                 f.write(chunk)
         try:
             out.write_bytes(_shrink_image(raw))          # upright, small, bare (above)
+        except ImageTooBig:
+            return bad(IMAGE_TOO_BIG)
         except ValueError:
             return bad(_IMAGE_UNSUPPORTED)
         # a new name at every upload: an announcement's carries its card's id
@@ -1498,12 +1667,21 @@ def placanje(request: Request, plan: str, sessions: int | None = Form(None), tie
 @app.post("/stripe/webhook")
 async def stripe_webhook(request: Request):
     """Stripe → us. The signature is the entire auth; a bad one is a 400 and a
-    good one is applied idempotently (invoice ids are unique in the ledger)."""
+    good one is applied idempotently (invoice ids are unique in the ledger).
+    The body is read here, on the event loop, and the rest in the thread
+    pool (29.11.2026: _stripe_event, its ledger writes)."""
     from fastapi.responses import PlainTextResponse
 
     if not payments.enabled():
         return PlainTextResponse("stripe not configured", status_code=503)
     payload = await request.body()
+    return await run_in_threadpool(_stripe_event, request, payload)
+
+
+def _stripe_event(request: Request, payload: bytes):
+    """POST /stripe/webhook after its body is read (stripe_webhook)."""
+    from fastapi.responses import PlainTextResponse
+
     try:
         event = payments.parse_event(payload, request.headers.get("stripe-signature", ""))
     except Exception:
@@ -1633,7 +1811,7 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
     # plans the timetable, walks every week
     window_last = db.booking_window(today)[1]
     last_monday = window_last - timedelta(days=6)
-    plans = db.memberships_for(user.id)
+    plans = _member_plans(request, user)              # _ctx's read too (29.11.2026): one a page
     beyond_window, period_until = False, None
     # ?view=month: a client's month overview (the phone's "Mjesec") in the
     # week grid's place. A trainer has no month view: the week page it is.
@@ -1658,7 +1836,7 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         start = datetime(monday.year, monday.month, monday.day, tzinfo=config.TZ)
         rows = [] if beyond_window else db.sessions_between(start, start + timedelta(days=7), now)
         mine = db.user_booking_ids(user.id, [r["session"].id for r in rows])
-        my_plans = db.active_plan_kinds(user.id)
+        my_plans = set(_running(plans, today))       # the kinds he may book: db.active_plan_kinds', from his rows
         # a client's running plans and their dospijeće: a termin after it
         # cannot be booked (db._refusal's "razdoblje"), so its row offers
         # nothing and the week says until when the plan runs; a weekly
@@ -1952,18 +2130,27 @@ def forgot_page(request: Request):
 
 @app.post("/forgot")
 def forgot(request: Request, email: str = Form(...)):
+    """The reset link by email. Same response whether or not the account
+    exists — no enumeration. Since 29.11.2026 at most auth.RESETS_EMAIL (3)
+    reset emails for one email in 15 minutes and auth.RESETS_ADDR (10) from
+    one address (auth.reset_limits, the login's throttle): past either no
+    email goes, and the page answers exactly as for one sent (never which)."""
     email = email.strip().lower()
     u = db.get_user_by_email(email)
-    # Same response whether or not the account exists — no enumeration.
-    if u is None:
+
+    def page(dev_link: str | None = None):
         return templates.TemplateResponse(request, "verify_sent.html", _ctx(
-            request, None, email=email, dev_link=None, reset_mode=True))
+            request, None, email=email, dev_link=dev_link, reset_mode=True))
+
+    if u is None:
+        return page()
+    if auth.THROTTLE.take(auth.reset_limits(u.email, _client_addr(request))) is None:
+        return page()                                    # as for one sent: nothing says it was not
     link = f"{config.PUBLIC_BASE_URL}/reset?token={auth.make_reset_token(u.email, u.password_hash)}"
     sent = mailer.send_password_reset_email(u.email, link, u.sex)     # its slash form as the account's (27.11.2026)
     if not sent and config.IS_PROD:
         return RedirectResponse("/forgot?error=Slanje+emaila+nije+uspjelo.", status_code=303)
-    return templates.TemplateResponse(request, "verify_sent.html", _ctx(
-        request, None, email=email, dev_link=None if sent else link, reset_mode=True))
+    return page(None if sent else link)
 
 
 @app.get("/reset", response_class=HTMLResponse)
@@ -1975,6 +2162,10 @@ def reset_page(request: Request, token: str = ""):
 
 @app.post("/reset")
 def reset(request: Request, token: str = Form(...), password: str = Form(...)):
+    """A new password from a reset link. Since 29.11.2026 it ends every
+    session of the account (their marker is the old password's:
+    _session_user) but this browser's: one logged in as that account here
+    stays so, its marker the new password's, as before the markers."""
     data = auth.read_reset_token(token)
     if data is None:
         return RedirectResponse("/forgot?error=Link+nije+valjan+ili+je+istekao.", status_code=303)
@@ -1983,8 +2174,13 @@ def reset(request: Request, token: str = Form(...), password: str = Form(...)):
         return RedirectResponse(f"/reset?token={quote(token)}&error=Lozinka+mora+imati+barem+8+znakova.",
                                 status_code=303)
     email, marker = data
-    if not db.reset_password(email, auth.hash_password(password), marker):
+    new_hash = auth.hash_password(password)
+    if not db.reset_password(email, new_hash, marker):
         return RedirectResponse("/forgot?error=Link+je+već+iskorišten+—+zatraži+novi.", status_code=303)
+    uid = request.session.get("user_id")
+    me = db.get_user(uid) if isinstance(uid, int) and uid else None
+    if me is not None and me.email.strip().lower() == email.strip().lower():
+        request.session["pw"] = auth.pw_marker(new_hash)
     return RedirectResponse("/login?ok=Lozinka+je+promijenjena+—+prijavi+se.", status_code=303)
 
 
@@ -2090,13 +2286,11 @@ def _asks_for_page(request: Request) -> bool:
     with the app's service worker, which every returning visitor has): the
     worker hands a navigation on with fetch(e.request), and Chromium sends
     that with Sec-Fetch-Dest "empty" and Sec-Fetch-Mode "navigate": read by
-    its Dest alone, no page under the service worker was ever one."""
-    if request.headers.get("sec-fetch-mode") == "navigate":
-        return True
-    dest = request.headers.get("sec-fetch-dest")
-    if dest:
-        return dest == "document"
-    return "text/html" in request.headers.get("accept", "")
+    its Dest alone, no page under the service worker was ever one. The
+    headers' reading is _sec_fetch's (29.11.2026), shared with _page_asked;
+    a request they say nothing of names HTML in its Accept or is none."""
+    said = _sec_fetch(request)
+    return said if said is not None else "text/html" in request.headers.get("accept", "")
 
 
 def _with_flash(request: Request, text: str) -> str:
@@ -2116,12 +2310,14 @@ def _clock() -> float:
     return time.time()
 
 
-def _acting_check(user_id, member_id) -> tuple[str, object, object]:
+def _acting_check(session: dict, member_id) -> tuple[str, object, object]:
     """The session's view as a member, checked against the accounts now:
     ("ok", the staff member, the member); ("actor", …) when the one logged
-    in is gone or no longer staff; ("member", …) when the member is gone or
-    has become staff."""
-    actor = db.get_user(user_id) if isinstance(user_id, int) else None
+    in is gone or no longer staff, or (29.11.2026) his password has changed
+    since his login (_session_user: the session cleared, a guest's);
+    ("member", …) when the member is gone or has become staff. The member's
+    own password is his: a reset of it ends no staff member's view."""
+    actor = _session_user(session)
     if actor is None or not _can_edit_copy(actor):
         return "actor", None, None
     member = db.get_user(member_id) if isinstance(member_id, int) else None
@@ -2157,7 +2353,10 @@ async def _acting_guard(app_, scope, receive, send) -> None:
     address saying so ("Izašao/la si iz pregleda člana."), so nobody takes
     his own page for the member's; a write that still names a member (its
     marker) runs nothing, back to /kao saying the view has ended, as any
-    such write outside a view; anything else runs, as his. Then the last
+    such write outside a view; anything else runs, as his. A prefetch or a
+    prerender (_prefetch, 29.11.2026: the browser asking on its own, while
+    staff are still on the member's page) ends nothing: a 503 with no body
+    and Cache-Control: no-store, the session as it was. Then the last
     request's time is stamped, and a write runs only when its page was
     drawn for this member (its marker is his id; base.html adds it to every
     form and fetch of a page drawn while acting): else nothing, back to his
@@ -2183,7 +2382,7 @@ async def _acting_guard(app_, scope, receive, send) -> None:
             return
         await app_(scope, receive, send)
         return
-    verdict, actor, member = await run_in_threadpool(_acting_check, session.get("user_id"), member_id)
+    verdict, actor, member = await run_in_threadpool(_acting_check, session, member_id)
     seen, now = session.get("as_seen"), _clock()
     if verdict == "ok" and not (isinstance(seen, (int, float)) and now - seen <= config.ACT_AS_IDLE_MINUTES * 60):
         verdict = "expired"
@@ -2197,6 +2396,15 @@ async def _acting_guard(app_, scope, receive, send) -> None:
         await RedirectResponse(where, status_code=303)(scope, receive, send)
         return
     if "as_scope" in session and not leaving and not _in_member_tab(path):
+        if _prefetch(request):
+            # a page the browser asks for on its own (29.11.2026: Chrome's and
+            # Safari's address-bar preloading) ends nothing: staff are still on
+            # the member's page, and their next save there must go. 503, no
+            # body, not to be kept: the session as it was
+            from starlette.responses import Response
+
+            await Response(status_code=503, headers={"Cache-Control": "no-store"})(scope, receive, send)
+            return
         # a tab's view, and a request off the member's two areas: the view
         # ends before anything runs, and the request is the staff member's
         for key in _ACTING_KEYS:
@@ -2453,11 +2661,12 @@ def add_template(request: Request, title: str = Form(...), weekday: int = Form(.
     if redirect:
         return redirect
     try:
-        h, m = map(int, time.split(":"))
-        assert 0 <= weekday <= 6 and 0 <= h <= 23 and 0 <= m <= 59 and kind in SESSION_KINDS
-    except (ValueError, AssertionError):
+        start_min = _parse_slot(weekday, time)        # edit_template's check, one rule (29.11.2026)
+        if kind not in SESSION_KINDS:
+            raise ValueError
+    except ValueError:
         return RedirectResponse("/admin?error=Neispravan+dan+ili+vrijeme.", status_code=303)
-    db.add_template(title.strip(), weekday, h * 60 + m,
+    db.add_template(title.strip(), weekday, start_min,
                     max(15, min(240, duration_min)), max(1, min(40, capacity)),
                     note.strip() or None, kind)
     return RedirectResponse("/admin", status_code=303)
@@ -2620,8 +2829,16 @@ async def profil_save(request: Request, name: str = Form(...), last_name: str = 
     the stored one. It is read off the form itself: FastAPI takes an
     emptied field for one not sent, and "" here is "Ne želim navesti".
     Staff acting as the member set his: it is his profile (the record has
-    the write)."""
-    sex = (await request.form()).get("sex")
+    the write). The form is read here, on the event loop, and the rest in
+    the thread pool (29.11.2026: _profil_save), so a database wait holds no
+    other request up."""
+    form = await request.form()
+    return await run_in_threadpool(_profil_save, request, form, name, last_name, birth_date, phone)
+
+
+def _profil_save(request: Request, form, name: str, last_name: str, birth_date: str, phone: str):
+    """POST /profil after its form is read (profil_save)."""
+    sex = form.get("sex")
     user = current_user(request)
     if user is None:
         return RedirectResponse("/login", status_code=303)
@@ -2801,9 +3018,12 @@ def _render_karton(request: Request, viewer, subject, own: bool):
     # "Povijest vježbe" (25.11.2026): the exercises this karton holds (its
     # picker, #hx-json: [id, name, "5× · zadnji put 23.11.2026."]), and with
     # ?vjezba=<id> one of them, every time it was done and its estimated max
-    # (the maxes' own); an id the karton does not hold says so
-    maxes = db.estimated_maxes(subject.id)
-    logged = db.logged_exercises(subject.id)
+    # (the maxes' own); an id the karton does not hold says so. The member's
+    # sets read once for the three (29.11.2026; each read them itself until
+    # then)
+    entries = db._logged_sets(subject.id)
+    maxes = db.estimated_maxes(subject.id, entries)
+    logged = db.logged_exercises(subject.id, entries)
     hx, hx_unknown, picked = None, False, request.query_params.get("vjezba", "").strip()
     if picked:
         # a library id, or since 26.11.2026 an exercise gone from the library
@@ -2813,7 +3033,7 @@ def _render_karton(request: Request, viewer, subject, own: bool):
         if found is None:
             hx_unknown = True
         else:
-            hx = {"exercise": found, "rows": db.exercise_history(subject.id, found.exercise_id),
+            hx = {"exercise": found, "rows": db.exercise_history(subject.id, found.exercise_id, entries),
                   "max": next((m for m in maxes if m.exercise_id == found.exercise_id), None)}
     hx_rows = [[e.exercise_id, e.name, f"{e.times}× · zadnji put {e.last_on.strftime('%-d.%-m.%Y.')}"]
                for e in logged]
@@ -2828,14 +3048,17 @@ def _render_karton(request: Request, viewer, subject, own: bool):
     # admin view), read only where the title names him: the read-only
     # karton, and his own while staff act as him ("Karton — Ivan Horvat")
     names = not own or _actor(request) is not None
-    subject_status = (_status_of(subject, db.member_statuses([] if _can_edit_copy(subject) else [subject.id]))
+    # his plans as _ctx read them (29.11.2026, _member_plans: one read a page),
+    # his status and, on his own karton, the questionnaire card's online plan
+    plans = [] if _can_edit_copy(subject) else _member_plans(request, subject)
+    subject_status = (_status_of(subject, {} if _can_edit_copy(subject) else {subject.id: member_status(plans, today)})
                       if names else None)
     # the slash forms read as the member's (27.11.2026): the texts here are
     # about him, the trainer's view of his karton too
     return templates.TemplateResponse(request, "karton.html", _ctx(
         request, viewer, copy_texts=texts, subject=subject, own=own, age=age, staff_own=staff_own, rod=subject.sex,
         subject_status=subject_status,
-        can_upitnik=own and not staff_own and _has_online(subject),
+        can_upitnik=own and not staff_own and "online" in _member_groups(_running(plans, today)),
         onboarding=onboarding, answers=answers,
         levels=upitnik.LEVELS, goals=upitnik.GOALS, max_score_v1=upitnik.MAX_SCORE_V1,
         u_rows=u_rows, u_chips=u_chips, u_score=u_score, pain_ask=upitnik.PAIN_ASK, pain_where=pain_where,
@@ -3061,7 +3284,15 @@ async def upitnik_submit(request: Request):
     questionnaire and never fill it (the page they get is the editor's: a
     choice is his options list, no radio): refused. A refusal comes back
     with ?od=1, on the first question (29.10.2026): whoever sends the form
-    has read the guide that stands before it."""
+    has read the guide that stands before it. The form is read first, on
+    the event loop, and the rest in the thread pool (29.11.2026:
+    _upitnik_submit)."""
+    form = await request.form()
+    return await run_in_threadpool(_upitnik_submit, request, form)
+
+
+def _upitnik_submit(request: Request, form):
+    """POST /upitnik after its form is read (upitnik_submit)."""
     user = current_user(request)
     if user is None:
         return RedirectResponse("/login", status_code=303)
@@ -3076,7 +3307,6 @@ async def upitnik_submit(request: Request):
     if not _has_online(user):
         return RedirectResponse(
             "/karton?error=Upitnik+je+dio+online+članarine+—+javi+se+treneru.", status_code=303)
-    form = await request.form()
     import json
     from urllib.parse import quote
 
@@ -3139,11 +3369,18 @@ async def upitnik_pitanje(request: Request, question_id: int):
     qmt.upitnik.condition's (the question before it, no circle, an answer
     it can give), their sentence the 400's error; a question that is not
     there is a 404. The answer is the row's settings as stored ("on": its
-    switch, as a flag's answer says it)."""
+    switch, as a flag's answer says it). The form is read first, on the
+    event loop, and the rest in the thread pool (29.11.2026:
+    _upitnik_pitanje)."""
+    form = await request.form()
+    return await run_in_threadpool(_upitnik_pitanje, request, form, question_id)
+
+
+def _upitnik_pitanje(request: Request, form, question_id: int):
+    """POST /upitnik/pitanje/{id} after its form is read (upitnik_pitanje)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    form = await request.form()
     changes = {key: value for key, value in form.items() if isinstance(value, str)}
     try:
         q = db.set_upitnik_question(question_id, changes, user.id)
@@ -3301,7 +3538,8 @@ def _store_document(upload: UploadFile | None, stem: str) -> str | None:
     stored as .jpg (image/jpeg); at most IMAGE_MB (_spool_upload). ValueError
     with the sentence to show: another format, a fake PDF, an image Pillow
     cannot read ("Nepodržan format — dozvoljeno: pdf, jpg, png, webp."), one
-    too big; nothing is stored then."""
+    too big, an image of too many pixels (IMAGE_TOO_BIG, 29.11.2026);
+    nothing is stored then."""
     if upload is None or not (upload.filename or "").strip():
         return None
     import secrets
@@ -3323,6 +3561,8 @@ def _store_document(upload: UploadFile | None, stem: str) -> str | None:
             path = Path(tmp) / "dokument.jpg"
             try:
                 path.write_bytes(_shrink_image(raw, DOC_PX))
+            except ImageTooBig:
+                raise ValueError(IMAGE_TOO_BIG) from None
             except ValueError:
                 raise ValueError(_DOC_UNSUPPORTED) from None
             name, kind = f"{stem}-{secrets.token_hex(8)}.jpg", "image/jpeg"
@@ -3495,6 +3735,8 @@ def karton_photo(request: Request, mjesec: str = Form(""), slika: UploadFile | N
             return _karton_back("napredak", error=f"Slika je veća od {IMAGE_MB} MB.")
         try:
             out.write_bytes(_shrink_image(raw))
+        except ImageTooBig:
+            return _karton_back("napredak", error=IMAGE_TOO_BIG)
         except ValueError:
             return _karton_back("napredak", error=_IMAGE_UNSUPPORTED)
         name = f"napredak-{user.id}-{month:%Y%m}-{secrets.token_hex(8)}.jpg"
@@ -4458,7 +4700,16 @@ async def gym_station_done(request: Request, training_id: int, block_id: int):
     application/json: {"ok", "error", "mark", "done"}, 400 with the
     sentence for a refusal; a ticked row with no number in it is one,
     GYM_EMPTY_ROW, "Upiši broj pa označi seriju.", nothing saved); without
-    it the table's "Spremi" posts every row, back at the station."""
+    it the table's "Spremi" posts every row, back at the station. The form
+    is read first, on the event loop, and the rest in the thread pool
+    (29.11.2026: _gym_station_done), so a tick waiting on the training's
+    row holds no other request up."""
+    form = await request.form()
+    return await run_in_threadpool(_gym_station_done, request, form, training_id, block_id)
+
+
+def _gym_station_done(request: Request, form, training_id: int, block_id: int):
+    """POST …/blok/{bid}/odradeno after its form is read (gym_station_done)."""
     as_json = "application/json" in request.headers.get("accept", "")
     user, t = _gym_of(request, training_id)
     if user is None:
@@ -4467,7 +4718,6 @@ async def gym_station_done(request: Request, training_id: int, block_id: int):
                                 status_code=401)
         return RedirectResponse("/login", status_code=303)
     b = _gym_block(t, block_id)
-    form = await request.form()
 
     def field(name: str) -> str:
         value = form.get(name)
@@ -4513,7 +4763,15 @@ async def gym_block_rate(request: Request, training_id: int, block_id: int):
     1–10, empty for none): a Stanica's "Koliko je bilo teško?", a Kružni
     set's "Koliko je bio težak ovaj kružni set?". The page's script sends
     it at a tap (fetch, Accept: application/json: {"ok", "error"}); without
-    it the form's "Spremi", back at the block."""
+    it the form's "Spremi", back at the block. The form is read first, on
+    the event loop, and the rest in the thread pool (29.11.2026:
+    _gym_block_rate)."""
+    form = await request.form()
+    return await run_in_threadpool(_gym_block_rate, request, form, training_id, block_id)
+
+
+def _gym_block_rate(request: Request, form, training_id: int, block_id: int):
+    """POST …/blok/{bid}/ocjena after its form is read (gym_block_rate)."""
     as_json = "application/json" in request.headers.get("accept", "")
     user, t = _gym_of(request, training_id)
     if user is None:
@@ -4521,7 +4779,6 @@ async def gym_block_rate(request: Request, training_id: int, block_id: int):
             return JSONResponse({"ok": False, "error": "Prijavi se ponovno."}, status_code=401)
         return RedirectResponse("/login", status_code=303)
     _gym_block(t, block_id)
-    form = await request.form()
     raw = form.get("effort")
     try:
         saved = db.rate_gym_block(block_id, user.id, db.read_effort(raw if isinstance(raw, str) else ""),
@@ -4551,12 +4808,19 @@ async def gym_circuit_plan(request: Request, training_id: int, block_id: int):
     focused (?red=); else "Kreni" (`kreni`, the setup's): Krug 1 open
     (?krug=1), or with every row empty the setup again, "Upiši bar jednu
     vježbu."; "Uredi"'s Spremi: the set back, "Spremljeno.". Refused: its
-    sentence in the card, the form open again (?uredi=1)."""
+    sentence in the card, the form open again (?uredi=1). The form is read
+    first, on the event loop, and the rest in the thread pool (29.11.2026:
+    _gym_circuit_plan)."""
+    form = await request.form()
+    return await run_in_threadpool(_gym_circuit_plan, request, form, training_id, block_id)
+
+
+def _gym_circuit_plan(request: Request, form, training_id: int, block_id: int):
+    """POST …/blok/{bid}/plan after its form is read (gym_circuit_plan)."""
     user, t = _gym_of(request, training_id)
     if user is None:
         return RedirectResponse("/login", status_code=303)
     b = _gym_block(t, block_id)
-    form = await request.form()
 
     def field(name: str) -> str:
         value = form.get(name)
@@ -4618,12 +4882,18 @@ async def gym_round_save(request: Request, training_id: int, block_id: int, n: i
     first save's only: a correction is made during the pause). Refused
     ("Upiši bar jednu vježbu.", "Neispravan broj.", a page drawn for other
     rows, a Krug past its Krug: GYM_CHANGED): back at that Krug, open, its
-    sentence in it, nothing saved."""
+    sentence in it, nothing saved. The form is read first, on the event
+    loop, and the rest in the thread pool (29.11.2026: _gym_round_save)."""
+    form = await request.form()
+    return await run_in_threadpool(_gym_round_save, request, form, training_id, block_id, n)
+
+
+def _gym_round_save(request: Request, form, training_id: int, block_id: int, n: int):
+    """POST …/blok/{bid}/krug/{n} after its form is read (gym_round_save)."""
     user, t = _gym_of(request, training_id)
     if user is None:
         return RedirectResponse("/login", status_code=303)
     b = _gym_block(t, block_id)
-    form = await request.form()
 
     def field(name: str) -> str:
         value = form.get(name)
@@ -4899,6 +5169,11 @@ def programi(request: Request):
         has_gym_programs=any(p.venue == "dvorana" for p, *_ in rows)))
 
 
+# a programme's title at most (29.11.2026): the column's, programs.title
+# String(160); the two forms' maxlength, the two routes' refusal
+PROGRAM_TITLE_MAX = 160
+
+
 @app.post("/treninzi")
 def create_program(request: Request, title: str = Form(...), intro: str = Form(""),
                    level: str = Form(...), goal: str = Form(...)):
@@ -4917,6 +5192,8 @@ def create_program(request: Request, title: str = Form(...), intro: str = Form("
     title = title.strip()
     if not title:
         return RedirectResponse("/programi?error=Naziv+je+obavezan.", status_code=303)
+    if len(title) > PROGRAM_TITLE_MAX:               # the column's (29.11.2026: past it a 500)
+        return RedirectResponse(f"/programi?error=Najviše+{PROGRAM_TITLE_MAX}+znakova.", status_code=303)
     if level not in upitnik.LEVELS or goal not in upitnik.GOALS:
         return RedirectResponse("/programi?error=Odaberi+razinu+i+tip+programa.", status_code=303)
     pid = db.create_program(title, intro.strip() or None, level, goal)
@@ -4974,7 +5251,10 @@ def _exercise_page(request: Request, user, e, form: dict | None = None, error: s
     is the exercises this one may stand in for (the reverse rows, as
     stored): a ticked row among them is a mutual pair and carries "u oba
     smjera" (an unticked one nothing), and the line under the list names
-    them all (Exercise.stands_in_for)."""
+    them all (Exercise.stands_in_for). `prepared` (29.11.2026): how many gym
+    items hold it with no set saved, and of how many members' trainings
+    (db.prepared_gym_items), which the delete empties: its question says
+    so."""
     if form is None:
         form = ({"name": e.name, "instructions": e.instructions, "rep_note": e.rep_note, "tags": e.tags,
                  "alternatives": {a.id for a in e.alternatives}} if e is not None else
@@ -4985,6 +5265,7 @@ def _exercise_page(request: Request, user, e, form: dict | None = None, error: s
         request, user, e=e, v=form, choices=choices, error=error, natrag=natrag,
         reverse={x.id for x in e.stands_in_for} if e is not None else set(),
         programs=db.exercise_programs(e.id) if e is not None else [],
+        prepared=db.prepared_gym_items(e.id) if e is not None else (0, 0),
         video_max_mb=config.VIDEO_MAX_MB), status_code=status_code)
 
 
@@ -5622,7 +5903,14 @@ async def pass_save(request: Request, program_id: int, day_id: int, k: int):
     input empty is not done in the round; the round is saved into the pass
     whole (db.save_circuit_round), "Upiši bar jednu vježbu." when nothing
     is done, and the next step comes with the circuit's rest after a round
-    (_step_rest)."""
+    (_step_rest). The form is read first, on the event loop, and the rest
+    in the thread pool (29.11.2026: _pass_save)."""
+    form = await request.form()
+    return await run_in_threadpool(_pass_save, request, form, program_id, day_id, k)
+
+
+def _pass_save(request: Request, form, program_id: int, day_id: int, k: int):
+    """POST …/vjezba/{k} after its form is read (pass_save)."""
     user, p, day, steps = _pass_day(request, program_id, day_id)
     if user is None:
         return RedirectResponse("/login", status_code=303)
@@ -5636,7 +5924,6 @@ async def pass_save(request: Request, program_id: int, day_id: int, k: int):
         return RedirectResponse(f"{base}/kraj", status_code=303)
     if k > len(steps):
         return _past_the_end(base, steps)
-    form = await request.form()
 
     def field(name: str) -> str:
         value = form.get(name)
@@ -5859,6 +6146,9 @@ def program_edit(request: Request, program_id: int, title: str = Form(...),
         return redirect
     if level not in upitnik.LEVELS or goal not in upitnik.GOALS:
         return RedirectResponse(f"/treninzi/{program_id}/uredi?error=Odaberi+razinu+i+tip+programa.",
+                                status_code=303)
+    if len(title.strip()) > PROGRAM_TITLE_MAX:       # the column's (29.11.2026: past it a 500)
+        return RedirectResponse(f"/treninzi/{program_id}/uredi?error=Najviše+{PROGRAM_TITLE_MAX}+znakova.",
                                 status_code=303)
     try:
         db.update_program(program_id, title.strip() or "Program", intro.strip() or None,
@@ -6396,7 +6686,8 @@ def clanarine_ukloni(request: Request, user_id: int, plan: str = Form(...)):
 # does not take too (Starlette's own 404 and 405), a path or form value that
 # fails its type (422) and a crash (500). A fetch keeps what it got:
 # FastAPI's JSON, Starlette's plain text.
-ERROR_PAGES = {403: "Nemaš ovlasti za ovu stranicu.", 404: "Stranica ne postoji.",
+ERROR_PAGES = {400: "Uneseni tekst je predug ili neispravan — vrati se i skrati ga.",
+               403: "Nemaš ovlasti za ovu stranicu.", 404: "Stranica ne postoji.",
                405: "Ova radnja ovdje nije dostupna.",
                422: "Neispravan zahtjev — vrati se i pokušaj ponovno.",
                500: "Nešto je pošlo po zlu. Pokušaj ponovno; ako se ponovi, javi treneru."}
@@ -6427,10 +6718,11 @@ def _error_page(request: Request, code: int, headers=None):
         status_code=code, headers=headers)
 
 
-# The three handlers are plain functions (29.11.2026): the page reads the
+# The handlers are plain functions (29.11.2026): the page reads the
 # database (_ctx), and Starlette runs a sync handler in its thread pool,
 # where an async one would hold the one event loop while it waits. A fetch's
-# answer is FastAPI's own, built here as its async handlers build it.
+# answer is FastAPI's own, built here as its async handlers build it. Since
+# the same day a value the database refuses (DataError) is a 400 page.
 
 @app.exception_handler(StarletteHTTPException)
 def croatian_http_errors(request: Request, exc: StarletteHTTPException):
@@ -6464,6 +6756,21 @@ def croatian_validation_errors(request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": jsonable_encoder(exc.errors())}, status_code=422)
 
 
+@app.exception_handler(DataError)
+def croatian_data_errors(request: Request, exc: DataError):
+    """The database refused a value (29.11.2026, the net under every form a
+    route does not check itself: a text longer than its column, a number
+    past its type): for a request that wants a page the Croatian page,
+    400, "Uneseni tekst je predug ili neispravan — vrati se i skrati ga.";
+    else JSON {"detail": that sentence}, 400. Logged: the route and the
+    database's own words (never the statement's values, a member's text)."""
+    reason = str(getattr(exc, "orig", None) or type(exc).__name__).splitlines()[0]
+    print(f"[db] {request.method} {request.url.path}: refused, {reason}")
+    if _wants_page(request):
+        return _error_page(request, 400)
+    return JSONResponse({"detail": ERROR_PAGES[400]}, status_code=400)
+
+
 @app.exception_handler(Exception)
 def croatian_server_errors(request: Request, exc: Exception):
     """A crash (29.11.2026): for a request that wants a page the Croatian
@@ -6473,13 +6780,20 @@ def croatian_server_errors(request: Request, exc: Exception):
     sentence (ERROR_500_BARE). Starlette's ServerErrorMiddleware, which
     calls it, sends this and then raises the exception again, so the
     traceback still reaches the server's log (tests/test_booking.py holds
-    it)."""
+    it). ServerErrorMiddleware is outside every middleware of the app's, so
+    the security headers are set here (_secure, 29.11.2026)."""
     try:
         if not _wants_page(request):
-            return PlainTextResponse("Internal Server Error", status_code=500)
-        return _error_page(request, 500)
+            response = PlainTextResponse("Internal Server Error", status_code=500)
+        else:
+            response = _error_page(request, 500)
     except Exception:
-        return HTMLResponse(ERROR_500_BARE, status_code=500)
+        response = HTMLResponse(ERROR_500_BARE, status_code=500)
+    try:
+        _secure(request.scope, response.headers)
+    except Exception:
+        pass
+    return response
 
 
 @app.get("/statistika", response_class=HTMLResponse)

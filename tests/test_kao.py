@@ -374,6 +374,19 @@ def test_only_staff_enter_and_only_a_members_account():
 
 # ---------- the member's app, as he has it ----------
 
+def _code_names(endpoint) -> set[str]:
+    """The names an endpoint's code loads, and since 29.11.2026 those of the
+    function it hands its work to (run_in_threadpool: a route that reads
+    its form on the event loop and does the rest in the thread pool)."""
+    names = set(endpoint.__code__.co_names)
+    if "run_in_threadpool" in names:
+        for name in list(names):
+            inner = getattr(web, name, None)
+            if name != "run_in_threadpool" and callable(inner) and hasattr(inner, "__code__"):
+                names |= set(inner.__code__.co_names)
+    return names
+
+
 def _staff_routes() -> list[tuple[str, str, dict]]:
     """Every route that only staff may use (its endpoint calls
     _require_trainer or _require_owner: a name its code loads, read from
@@ -384,7 +397,7 @@ def _staff_routes() -> list[tuple[str, str, dict]]:
     for route in app.routes:
         if not isinstance(route, APIRoute):
             continue
-        names = route.endpoint.__code__.co_names
+        names = _code_names(route.endpoint)
         if "_require_trainer" not in names and "_require_owner" not in names:
             continue
         path = re.sub(r"\{(\w+)\}", lambda m: "trening" if m.group(1) == "section" else "1", route.path)
@@ -561,6 +574,34 @@ def test_izadji_goes_back_and_logout_ends_both():
     r = c.post("/logout", follow_redirects=False)
     assert r.headers["location"] == "/" and session_of(c) == {}
     assert c.get("/karton", follow_redirects=False).headers["location"].startswith("/login")
+
+
+def test_a_members_reset_leaves_staffs_view_and_staffs_own_reset_ends_it():
+    """A session's password marker (29.11.2026, app._session_user) is the
+    session's own account's, the staff member's while he acts as a member:
+    the member resetting his own password ends his own sessions, not the
+    staff member's view of him; the staff account's password reset ends
+    the staff member's other sessions, the view with them: a page leads to
+    the front page as a guest's, a write with the member's marker runs
+    nothing."""
+    coach, owner, ivan, ana, sara = people()
+    viewer, writer = client_for("coach@test.local"), client_for("coach@test.local")
+    enter(viewer, ivan)
+    enter(writer, ivan)
+    member = client_for("ivan@test.local")
+    u = db.get_user(ivan)
+    assert db.reset_password(u.email, auth.hash_password("novalozinka1"), auth.pw_marker(u.password_hash))
+    assert member.get("/karton", follow_redirects=False).headers["location"].startswith("/login")
+    page = viewer.get("/karton")
+    assert page.status_code == 200 and f'data-kao="{ivan}"' in page.text and keys(viewer)["as_user_id"] == ivan
+    staff = db.get_user(coach)
+    assert db.reset_password(staff.email, auth.hash_password("novalozinka2"), auth.pw_marker(staff.password_hash))
+    r = viewer.get("/karton", follow_redirects=False)
+    assert r.headers["location"] == "/" and session_of(viewer) == {}
+    r = writer.post(f"/karton/ogranicenja?kao={ivan}", data={"text": "Leđa."}, follow_redirects=False)
+    assert r.headers["location"] == "/" and session_of(writer) == {}
+    assert db.get_user(ivan).limitations == "" == db.get_user(coach).limitations
+    assert viewer.get("/kao", follow_redirects=False).headers["location"] == "/login"     # a guest's
 
 
 def test_the_idle_limit_ends_the_view_and_runs_nothing(monkeypatch):
@@ -1395,6 +1436,29 @@ def test_off_the_two_areas_a_request_ends_the_view_before_it_runs():
     assert rows == [], rows                                             # nothing of it is the member's record
 
 
+def test_a_prefetch_off_the_two_areas_ends_nothing():
+    """In a tab's view the browser may ask for a page off the member's two
+    areas on its own (29.11.2026: Chrome's and Safari's address-bar
+    preloading, Sec-Purpose: prefetch, a prerender's "prefetch;prerender",
+    the older Purpose: prefetch): it ends nothing, a 503 with no body and
+    Cache-Control: no-store, the session's keys as they were, so the next
+    save on the member's page goes; the same request with no such header
+    ends the view as before."""
+    coach, owner, ivan, ana, sara = people()
+    c = client_for("coach@test.local")
+    enter_tab(c, ivan)
+    before = keys(c)
+    for purpose in ({"Sec-Purpose": "prefetch"}, {"Sec-Purpose": "prefetch;prerender"}, {"Purpose": "prefetch"}):
+        r = c.get("/raspored", headers={"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", **purpose},
+                  follow_redirects=False)
+        assert (r.status_code, r.content, r.headers["cache-control"]) == (503, b"", "no-store"), purpose
+        assert keys(c) == before, purpose
+    r = c.post(f"/karton/ogranicenja?kao={ivan}", data={"text": "Leđa."}, follow_redirects=False)
+    assert location(r) == "/karton?ok=Ograničenja su spremljena.#ogranicenja" and db.get_user(ivan).limitations == "Leđa."
+    r = c.get("/raspored", headers={"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate"}, follow_redirects=False)
+    assert r.status_code == 303 and location(r) == f"/raspored?ok={LEFT}" and keys(c) == {}
+
+
 def test_a_page_asked_with_two_leading_slashes_is_sent_on_to_this_site():
     """The page a tab's view ends at is the very address asked for
     (app._with_flash), its leading slashes one (29.11.2026): "//evil.com/x"
@@ -1426,7 +1490,7 @@ def test_the_staff_routes_under_the_two_areas_are_staffs_and_end_the_view():
     for route in app.routes:
         if not isinstance(route, APIRoute) or not route.path.startswith(("/karton", "/dvoranski", "/media")):
             continue
-        names = route.endpoint.__code__.co_names
+        names = _code_names(route.endpoint)
         path = re.sub(r"\{(\w+)\}", "1", route.path)
         (staff_paths if "_require_trainer" in names or "_require_owner" in names else member_paths).add(path)
     assert {"/karton/clan", "/karton/1", "/dvoranski/clan", "/dvoranski/clanovi", "/dvoranski/predlosci",
@@ -1659,7 +1723,7 @@ def test_the_phone_reminder_is_a_members_with_no_phone_number():
 @pytest.fixture(scope="module")
 def server():
     import uvicorn
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
     th = threading.Thread(target=srv.run, daemon=True); th.start()
     for _ in range(100):
         try:

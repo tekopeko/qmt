@@ -66,6 +66,10 @@ SEXES = {"f": "Žensko", "m": "Muško"}
 SECTIONS = {"zagrijavanje": "Zagrijavanje", "trening": "Glavni dio A", "trening_b": "Glavni dio B",
             "trening_c": "Glavni dio C", "istezanje": "Istezanje"}
 WEEKDAYS = ("ponedjeljak", "utorak", "srijeda", "četvrtak", "petak", "subota", "nedjelja")
+# the days short, "pon 8.9. 18:00": the app's pages (app.py, the templates'
+# weekdays_short) and the day-before email (reminders.py), one table since
+# 29.11.2026
+WEEKDAYS_SHORT = ["pon", "uto", "sri", "čet", "pet", "sub", "ned"]
 # What a programme is (24.11.2026, the owner: "A training can be of online
 # training class or gym training class ('dvoranski' or 'online') and he would
 # like to create trainings which are only aimed for a gym training"): an
@@ -734,10 +738,6 @@ class TrainingLog(Base):
     def set_items(self) -> list[dict]:
         """The exercises logged, in the order logged (the entries above)."""
         return self.entries(self.sets)
-
-    @property
-    def exercise_count(self) -> int:
-        return len(self.set_items)
 
     def lines(self) -> list[tuple[str, list[str]]]:
         """Each exercise logged, (its name, its sets as the history says
@@ -1550,8 +1550,8 @@ class WorkoutLog(Base):
     @property
     def last_activity(self) -> datetime:
         """When the pass last moved: its start, or the newest exercise it
-        saved when that is later (an entry's "at", read as db.last_sets reads
-        it: ISO, a naive one Zagreb's; one that cannot be read is skipped)."""
+        saved when that is later (an entry's "at", read as db._newest_entries
+        reads it: ISO, a naive one Zagreb's; one that cannot be read is skipped)."""
         from .config import TZ
         last = self.started_at
         for entry in self.done_items.values():

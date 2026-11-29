@@ -89,7 +89,7 @@ from sqlalchemy.exc import IntegrityError
 
 from qmt import auth, config, copy, db, storage
 from qmt.models import PLAN_TYPES, Base, Booking, SiteCopy, TrainingLog, User
-from qmt.web.app import addon_amounts, app, reference_prices
+from qmt.web.app import app
 
 # every page that has editable text and staff open (25.11.2026: the raspored, the
 # online list, the profile; /tekstovi lists every plain text; since 27.11.2026
@@ -1409,9 +1409,10 @@ def test_the_price_slots_start_as_the_shops_prices():
     until typed; online's tiers have their landing cards'), and the
     MojiMakrosi add-on's amount beside online and beside the dvorana. Their
     defaults are the table the site printed before, so nothing says a
-    different price until someone edits one; the edited text wins. No plan
-    has a note slot since 21.10.2026 (prehrana's went on 18.10.2026): a row
-    an old one left is never read."""
+    different price until someone edits one. No plan has a note slot since
+    21.10.2026 (prehrana's went on 18.10.2026). (The two readers in app.py
+    this test also asked, reference_prices and addon_amounts, which no page
+    called, went on 29.11.2026; the pages' own prices are the tests below.)"""
     assert set(SHOP) == set(PLAN_TYPES)
     for plan, parts in SHOP.items():
         yearly = ("na upit", "") if plan != "online" else ()
@@ -1425,13 +1426,6 @@ def test_the_price_slots_start_as_the_shops_prices():
     assert not [key for key in copy.SLOTS if key.startswith("price.online.year")]   # the tiers' are their cards'
     assert copy.SLOTS["addon.online"] == copy.Slot("5", copy.CAP, "MojiMakrosi dodatak uz online (€)", required=True)
     assert copy.SLOTS["addon.dvorana"] == copy.Slot("3", copy.CAP, "MojiMakrosi dodatak uz dvoranu (€)", required=True)
-    assert reference_prices({}) == SHOP and addon_amounts({}) == {"dvorana": "3", "online": "5"}
-    edited = {"price.online.amount": "45", "price.grupni.note": "Paketi", "addon.dvorana": "4",
-              "price.prehrana.note": "3 € uz dvoranu"}
-    assert reference_prices(edited)["online"] == ("45", "/ mjesečno")
-    assert reference_prices(edited)["grupni"] == ("60–80", "/ paket")      # a note's row: never read
-    assert reference_prices(edited)["prehrana"] == ("od 3", "/ mjesečno")
-    assert addon_amounts(edited) == {"dvorana": "4", "online": "5"}
 
 
 def card_on(page: str, key: str) -> str:
@@ -2792,7 +2786,7 @@ def words(n: int) -> str:
 @pytest.fixture(scope="module")
 def server():
     import uvicorn
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8111, log_level="warning"))
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8111, log_level="warning", lifespan="off"))
     th = threading.Thread(target=srv.run, daemon=True); th.start()
     for _ in range(100):
         try:

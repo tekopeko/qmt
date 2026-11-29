@@ -3,7 +3,13 @@
 Login is password-based, sessions ride a signed cookie. A token is the signed,
 lower-cased email validated by signature + max-age — no server-side store.
 Password-reset tokens additionally carry a marker of the CURRENT password hash,
-so a used token dies the moment the password changes (single-use).
+so a used token dies the moment the password changes (single-use); since
+29.11.2026 a login's session carries it too (app._session_user: a session
+from before a reset is no session).
+
+Since 29.11.2026 also the login's throttle (THROTTLE, the section at the
+bottom): failed logins and reset emails counted in memory, past a limit
+refused.
 
 Only file that imports `bcrypt`.
 """
@@ -11,6 +17,8 @@ Only file that imports `bcrypt`.
 from __future__ import annotations
 
 import re
+import threading
+import time
 
 import bcrypt
 
@@ -69,6 +77,22 @@ def verify_password(password: str, password_hash: str | None) -> bool:
         return False
 
 
+_DUMMY_HASH: str | None = None
+
+
+def dummy_hash() -> str:
+    """The hash of a random password nobody knows (29.11.2026), made once, on
+    first use, at the module's cost (hash_password): a login for an email
+    with no account checks its password against it, so its answer takes as
+    long as one for an account and never says which emails have one."""
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        import secrets
+
+        _DUMMY_HASH = hash_password(secrets.token_hex(16))
+    return _DUMMY_HASH
+
+
 # ---------- signed email tokens ----------
 
 import hashlib
@@ -116,3 +140,113 @@ def read_reset_token(token: str) -> tuple[str, str] | None:
         return d["e"], d["m"]
     except (BadSignature, SignatureExpired, KeyError, TypeError):
         return None
+
+
+# ---------- the login's throttle (29.11.2026) ----------
+#
+# The trainer's login email is the contact address on the public landing, and
+# his account opens every member's health documents: a login's password
+# guesses are counted, and past a limit the login is refused before the
+# password is checked (app.login). /forgot sends a real email at every post
+# (the Resend account is mojimakrosi's too): its emails are counted the same
+# way, and past a limit none goes, the page saying what it says for one sent
+# (app.forgot). One uvicorn process serves the app, so the counts live in its
+# memory (THROTTLE): a restart forgets them, which costs nothing worth a
+# table. Every limit is over the same sliding window.
+
+THROTTLE_WINDOW_S = 15 * 60      # a sliding 15 minutes: an event older than this no longer counts
+LOGIN_FAILS_EMAIL_ADDR = 5       # failed logins for one email from one address: one guesser at one account
+LOGIN_FAILS_EMAIL = 20           # failed logins for one email from anywhere: many addresses at one account
+LOGIN_FAILS_ADDR = 50            # failed logins from one address, any emails: one address at many accounts
+RESETS_EMAIL = 3                 # reset emails for one email: nobody's inbox flooded with them
+RESETS_ADDR = 10                 # reset emails asked for from one address, any emails: one sender at many inboxes
+THROTTLE_MAX_KEYS = 10_000       # the most keys kept at once: past it the least recently used go
+
+
+class Throttle:
+    """Recent events by key (a key: a tuple, its kind first), each key's
+    times oldest first, kept behind a lock (the routes run in a thread
+    pool) and pruned to THROTTLE_WINDOW_S as they are read; never more than
+    `max_keys` keys, the one used least recently going first. `clock` is
+    the time it counts by (time.monotonic), which a test replaces."""
+
+    def __init__(self, max_keys: int = THROTTLE_MAX_KEYS):
+        self.clock = time.monotonic
+        self.max_keys = max_keys
+        self._hits: dict[tuple, list[float]] = {}    # in the order last used: the oldest first
+        self._lock = threading.Lock()
+
+    def _recent(self, key: tuple, now: float) -> list[float]:
+        """The key's times inside the window, the older ones dropped (and
+        the key with them when none is left)."""
+        times = self._hits.get(key)
+        if times is None:
+            return []
+        while times and times[0] <= now - THROTTLE_WINDOW_S:
+            times.pop(0)
+        if not times:
+            del self._hits[key]
+        return times
+
+    def count(self, key: tuple) -> int:
+        with self._lock:
+            return len(self._recent(key, self.clock()))
+
+    def take(self, limits: dict[tuple, int]) -> float | None:
+        """One event more on every key of `limits` (key -> its limit), all
+        or nothing: while each key holds fewer than its limit, the event's
+        time (for drop), else None and nothing counted."""
+        with self._lock:
+            now = self.clock()
+            if any(len(self._recent(key, now)) >= limit for key, limit in limits.items()):
+                return None
+            for key in limits:
+                times = self._hits.pop(key, [])
+                times.append(now)
+                self._hits[key] = times                 # last: the most recently used
+            while len(self._hits) > self.max_keys:
+                del self._hits[next(iter(self._hits))]  # the least recently used goes
+            return now
+
+    def drop(self, keys, at: float) -> None:
+        """The event `take` counted at `at` taken back from each key."""
+        with self._lock:
+            for key in keys:
+                times = self._hits.get(key)
+                if times and at in times:
+                    times.remove(at)
+                    if not times:
+                        del self._hits[key]
+
+    def forget(self, key: tuple) -> None:
+        with self._lock:
+            self._hits.pop(key, None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+THROTTLE = Throttle()
+
+
+def login_limits(email: str, addr: str) -> dict[tuple, int]:
+    """A failed login's three counts and their limits: the email from this
+    address (LOGIN_FAILS_EMAIL_ADDR), the email from anywhere
+    (LOGIN_FAILS_EMAIL), this address for any emails (LOGIN_FAILS_ADDR).
+    The first is login_pair's."""
+    e = email.strip().lower()
+    return {login_pair(e, addr): LOGIN_FAILS_EMAIL_ADDR, ("login-email", e): LOGIN_FAILS_EMAIL,
+            ("login-addr", addr): LOGIN_FAILS_ADDR}
+
+
+def login_pair(email: str, addr: str) -> tuple:
+    """The count of one email's failed logins from one address: the one a
+    successful login there forgets."""
+    return ("login", email.strip().lower(), addr)
+
+
+def reset_limits(email: str, addr: str) -> dict[tuple, int]:
+    """A reset email's two counts and their limits: the email
+    (RESETS_EMAIL), the address that asked (RESETS_ADDR)."""
+    return {("reset-email", email.strip().lower()): RESETS_EMAIL, ("reset-addr", addr): RESETS_ADDR}

@@ -1,8 +1,9 @@
 # Deploy: Scaleway + qmt.mojimakrosi.com
 
-**Status, 23.10.2026: drafted, not live.** Production still runs on Railway
-until the cutover in [`../webhost/README.md`](../webhost/README.md) ("Cutover from
-Railway"); the last section here is what Railway was.
+**Live since 24.10.2026.** Production runs on the Scaleway box below: the
+cutover in [`../webhost/README.md`](../webhost/README.md) ("Cutover from
+Railway") restored Railway's final dumps there and switched the DNS; Railway
+is retired (the last section here says what it was).
 
 ## 1. Where it runs
 
@@ -35,6 +36,33 @@ gets there. A migration ships with its code (`start.sh`); a rollback cannot
 undo one. The script does not re-run QMT's suite (the review gate runs
 `pytest -q` before each commit; `DEPLOY_QMT_TESTS=1` runs it there too).
 
+### Library versions
+
+The image installs its libraries from `requirements.lock` (since 29.11.2026),
+production's own versions: `pip freeze --exclude-editable` from the running
+container, the night of 28.11.2026 (fastapi 0.165, starlette 1.10,
+SQLAlchemy 2.1.9, Pillow 13.0, on Python 3.12). It installs them before it
+copies the code, so a deploy that changes only code reuses that layer and
+downloads nothing (until then every deploy fetched every package anew, the
+newest `pyproject.toml`'s floors allowed, and left about 200 MB of build
+cache on the box); the app itself is then an editable install with no
+dependencies. So the next image holds exactly what runs today, and a new
+version arrives only when the lock is changed on purpose. The laptop's
+`.venv` is not the lock (fastapi 0.141, starlette 1.6, SQLAlchemy 2.0,
+Pillow 12.3 on Python 3.10 when the lock came): rebuild it from the lock
+before trusting the suite for a library's behaviour.
+
+To refresh the lock (a library's new version on purpose):
+
+1. In a clean Python 3.12 (on the box, from `/opt/webhost`:
+   `docker run --rm -v "$PWD/qmt:/src:ro" python:3.12-slim sh -c 'cp -r /src /app && cd /app && pip install -q -e . && pip freeze --exclude-editable'`),
+   install the project from `pyproject.toml` and freeze what it pulled.
+2. Put that list under the lock's three comment lines, their date and story
+   updated.
+3. Run the suite on those versions (a venv made with `pip install -r
+   requirements.lock`, then `pip install --no-deps -e .` and the dev tools),
+   then commit and deploy as any change.
+
 ## 3. Variables: `../webhost/env/qmt.env` → `/opt/webhost/qmt.env`
 
 The template is `../webhost/env/qmt.env.example`. Every secret is a new one:
@@ -57,12 +85,12 @@ Railway's variables were read in the October 2026 breach. Compose also sets
 | `CLOSE_EMPTY_HOURS` | leave unset: a termin nobody has booked closes 4 h before it starts and the calendar says "zatvoreno" (the default, the owner's call of 29.10.2026); one booking keeps it open to anyone until it starts. A number of hours overrides it |
 | `BOOKING_WEEKS` | leave unset: termini can be booked in the running week and three more (4, the default, the owner's call of 29.10.2026), never past the plan's dospijeće; the weekly series ("isti termin svaki tjedan") has the same two bounds. A number of weeks overrides it |
 | `PASS_STALE_HOURS` | leave unset: an online pass (a client's way through a day in the player) with no activity for 2 h (since its start or its last saved exercise) can no longer be continued, only finished with its osvrt or discarded, and its length runs to its last save (the default, the owner's call of 31.10.2026: no training left hanging for hours). A number of hours overrides it |
-| `ACT_AS_IDLE_MINUTES` | leave unset: a staff member in a member's account ("Gledaj kao član", Admin ▾, 26.11.2026) leaves it after 30 minutes with no request (the default): the first request after that, a page or a form, runs nothing and goes back to the picker saying the view expired, so a form left open on the member's karton never saves into the staff member's own. "Izađi" and the logout end it at once. A number of minutes overrides it |
+| `ACT_AS_IDLE_MINUTES` | leave unset: a staff member in a member's account ("Gledaj kao član", the admin's Članovi menu, 26.11.2026) leaves it after 30 minutes with no request (the default): the first request after that, a page or a form, runs nothing and goes back to the picker saying the view expired, so a form left open on the member's karton never saves into the staff member's own. "Izađi" and the logout end it at once. A number of minutes overrides it |
 | `PROGRESS_UP_PERCENT` | leave unset: an online exercise the client rated 6 or lower (the player's "Koliko je bilo teško?", 1–10) comes back the next time with its weight up 5 % (the default; to the nearest half kilo, half a kilo at least, 500 kg at most): the owner's rule of 25.11.2026 ("if someone gave a feedback on a particular exercise of 7 or harder then the next appearance of that particular exercise does not increase its difficulty"), Fable's numbers. A number of percent overrides it (`db.next_set`) |
 | `PROGRESS_DOWN_PERCENT` | leave unset: one rated 9 or 10 comes back 10 % lighter (the default): its weight to the nearest half kilo and half a kilo less at least (never below 0.5 kg), or, done with no weight, its reps rounded down and one less at least (never below 1), or a timed one's seconds the same way, rounded down to a multiple of 5 and 5 less at least (never below 5; since 26.11.2026, the owner: "rounded to a logical number": 30 s gives 25 s, not 27). Rated 7 or 8, or not rated, it comes back as he did it. A number of percent overrides it |
 | `PROGRESS_REPS_STEP` | leave unset: an exercise done with no weight and rated 6 or lower comes back with 1 rep more (the default; 999 at most). A number of reps overrides it |
 | `PROGRESS_SECONDS_STEP` | leave unset: a timed exercise rated 6 or lower comes back 5 s longer (the default; 3600 at most), its seconds the next multiple of 5 at or past that since 26.11.2026 (27 s gives 35 s). A number of seconds overrides it |
-| `REMINDER_DAYS_BEFORE` | days before dospijeće the članarina email goes out (default 3). Reminders run in-process every 6 h; `docker compose exec -T qmt python - < qmt/scripts/send_reminders.py` (in `/opt/webhost`) forces a pass |
+| `REMINDER_DAYS_BEFORE` | days before dospijeće the članarina email goes out (default 3). Reminders run in-process every hour, by the Zagreb clock (since 29.11.2026, the owner's hours): nothing from 21:00 to 08:00, the članarina emails from 09:00, tomorrow's termini from 17:00; `docker compose exec -T qmt python - < qmt/scripts/send_reminders.py` (in `/opt/webhost`) forces a pass whatever the hour |
 | `VIDEO_MAX_MB` | leave unset: an exercise's clip (the library, `/treninzi/vjezbe`) may be up to 95 MB (the default). The owner said 100 MB a video (29.10.2026: "we will change that when we get the actual videos"), but Cloudflare's free plan refuses a request body over 100 MB with its own 413 page, before the app sees it: 95 leaves room for the multipart overhead, so a clip too big meets the app's own sentence ("Video je prevelik — najviše 95 MB."). Raise it past that only with a Cloudflare plan that allows it. A number of MB overrides it. It replaced `MAX_MEDIA_MB` (30.10.2026), the cap of the programme items' own images and videos, which went with them: nothing reads that one any more |
 | `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` | switch card subscriptions on. Test-mode keys work end to end (card `4242 4242 4242 4242`). **18.10.2026: the six test variables were removed from Railway** (the owner's call) so every price on the site is the owner's text (the price slots; the code prints only them since that day, keys or not). Leave them out of `qmt.env` until go-live; adding them switches checkout back on, and the Prices must then be aligned to the slots first: checkout charges the Price, the site shows the slot |
 | `STRIPE_PRICE_<PLAN>` | one recurring **monthly** Price id per flat plan (`INDIVIDUALNI`, `POLUINDIVIDUALNI`, `REHABILITACIJA`, `ONLINE`, `PREHRANA`). A plan without one keeps the cash-only path. Online is tiered since 20.10.2026 (QMove START / PRO / ELITE, `Membership.tier`), but `STRIPE_PRICE_ONLINE` is one flat Price: a card subscription records START. **Before go-live online needs three Prices, one per tier**, as grupni has three (below), and the code that maps them, as `STRIPE_TIER_PRICES` maps grupni's |
@@ -113,9 +141,10 @@ failure is emailed to `OWNER_EMAIL` through QMT's Resend sender.
 
 ## 7. Post-deploy smoke test
 
-login → book a session → cancel it → trainer sees roster → trainer creates a
-programme with a photo → client sees it → photo survives a **redeploy** (proves
-the media is in R2: the containers keep nothing).
+login → book a session → cancel it → trainer sees roster → trainer puts a
+photo on an announcement (the landing's edit mode; programmes hold no media
+of their own since 30.10.2026) → a guest sees it → it survives a
+**redeploy** (proves the media is in R2: the containers keep nothing).
 
 ## 8. Later: handover to the client's account
 
@@ -155,27 +184,17 @@ Before LIVE keys: the owner's Stripe account for the d.o.o., real prices, and th
 accountant's Fiskalizacija 2.0 flow (a fiscalized račun per B2C charge — the `payments`
 ledger carries amount, date, and the Stripe invoice id for it).
 
-## Railway, until October 2026
+## Railway, until 24.10.2026
 
 QMT ran on Railway from its first deploy until the cutover: one project with
 the app service (built from the `Dockerfile`, auto-deployed on every push to
-`master`) and a PostgreSQL 18 service, behind
-`qmt.mojimakrosi.com` as a Railway custom domain (a CNAME at Cloudflare). It
-was left after the October 2026 outage and the breach in which customers'
-environment variables were read (the owner's decision of 23.10.2026); every
-secret it held is replaced in the new env files.
-
-Its backups ran from the laptop: `scripts/backup_db.py` dumped the database
-through a `railway connect Postgres --tunnel-only` SSH tunnel into the media
-bucket under `qmt-backups/`, every morning at 07:10, from the LaunchAgent
-`~/Library/LaunchAgents/com.qmt.backup.plist` (log
-`~/Library/Logs/qmt-backup.log`); mojimakrosi's own `scripts/backup_db.py`
-ran at 07:00 from `com.mojimakrosi.backup.plist`. Both only reach Railway,
-so they retire at the cutover:
-
-    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.qmt.backup.plist
-    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.mojimakrosi.backup.plist
-
-(then move the two plists out of `~/Library/LaunchAgents`, or they load again
-at the next login). `scripts/backup_db.py` stays in the repo until then; the
-dumps already in R2 stay as the pre-move history.
+`master`) and a PostgreSQL 18 service, behind `qmt.mojimakrosi.com` as a
+Railway custom domain (a CNAME at Cloudflare). It was left after the October
+2026 outage and the breach in which customers' environment variables were
+read (the owner's decision of 23.10.2026); every secret it held is replaced
+in the new env files. Its laptop backups (a dump through a Railway tunnel)
+and its two scripts that reached only Railway (the prod demo seed, the
+one-time copy of local media into R2) went from the repo on 29.11.2026: the
+nightly dumps are the box's (section 6), the media has been in R2 since the
+cutover, and the dumps of before it stay in the media bucket under
+`qmt-backups/` as the pre-move history.

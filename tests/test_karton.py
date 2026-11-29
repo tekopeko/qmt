@@ -1226,25 +1226,55 @@ def test_an_image_of_too_many_pixels_is_refused_before_it_decodes():
     once its draft is set is refused, before anything decodes it: a
     one-colour PNG of 7000 × 7000 (49 MP), which Pillow writes in a few kB,
     far under the 15 MB cap, and which decoded whole would have taken
-    hundreds of MB of the container's 512, comes back to the photos' card
-    with its sentence, nothing stored. A phone's photo still goes in: a
-    JPEG decodes at the scale its draft sets, small."""
+    hundreds of MB of the container's 512, comes back to its card with its
+    own sentence (ImageTooBig: "Slika je prevelika — najviše 40
+    megapiksela.", "Nepodržan format" until the second batch of the same
+    day), nothing stored: the monthly photo, a document under the
+    limitations, one of "Tjelesna kompozicija", and an announcement's photo
+    (its JSON's error). One Pillow refuses as a bomb at open (past twice its
+    own limit) says the same. A phone's photo still goes in: a JPEG decodes
+    at the scale its draft sets, small; a file that is no image is still
+    "Nepodržan format"."""
     from qmt.web import app as web
     ivan = make_user("ivan@test.local")
+    make_user("trener@test.local", is_trainer=True)
     ci = client_for("ivan@test.local")
     this = db.photo_months()[0]
     assert web.IMAGE_MAX_PIXELS == 40_000_000
+    big = "Slika je prevelika — najviše 40 megapiksela."
     buf = io.BytesIO()
     Image.new("1", (7000, 7000), 1).save(buf, "PNG")
     assert len(buf.getvalue()) < 15 * 1024 * 1024
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    # a PNG's header alone for 14 000 × 14 000 (196 MP: past Pillow's 2 × 89 MP), never encoded whole
+    bomb = io.BytesIO(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 14000, 14000, 1, 0, 0, 0, 0))
+                      + chunk(b"IDAT", zlib.compress(b"\x00")) + chunk(b"IEND", b""))
 
     def send(name: str, data: bytes, kind: str):
         return ci.post("/karton/slika", data={"mjesec": this.strftime("%Y-%m")}, files={"slika": (name, data, kind)},
                        follow_redirects=False)
 
     r = send("velika.png", buf.getvalue(), "image/png")
-    assert location(r) == "/karton?error=Nepodržan format — dozvoljeno: jpg, png, webp.#napredak"
-    assert db.photos(ivan) == [] and stored_files() == []
+    assert location(r) == f"/karton?error={big}#napredak"
+    assert location(send("bomba.png", bomb.getvalue(), "image/png")) == f"/karton?error={big}#napredak"
+    assert location(send("nije.png", b"no image at all", "image/png")) == (
+        "/karton?error=Nepodržan format — dozvoljeno: jpg, png, webp.#napredak")
+    r = ci.post("/karton/ogranicenja/dokument", data={"naziv": ""}, files={"dokument": ("nalaz.png", buf.getvalue(), "image/png")},
+                follow_redirects=False)
+    assert location(r) == f"/karton?error={big}#ogranicenja"
+    r = ci.post("/karton/masa", data={"kg": "", "day": config.today().isoformat()},
+                files={"dokument": ("sastav.png", buf.getvalue(), "image/png")}, follow_redirects=False)
+    assert location(r) == f"/karton?error={big}#masa"
+    ann = db.add_announcement(None)
+    r = client_for("trener@test.local").post(f"/copy/aktualno.{ann.id}.image/slika",
+                                             files={"slika": ("najava.png", buf.getvalue(), "image/png")})
+    assert (r.status_code, r.json()) == (400, {"ok": False, "error": big})
+    assert db.photos(ivan) == [] and db.limitation_files(ivan) == [] and db.weights(ivan) == [] and stored_files() == []
     r = send("IMG_0002.JPG", picture(4000, 3000), "image/jpeg")
     assert location(r) == "/karton?ok=Fotografija je spremljena.#napredak"
     [photo] = db.photos(ivan)
@@ -2008,12 +2038,91 @@ def test_the_documents_migration_makes_the_mass_optional_and_takes_it_back():
     assert db.limitation_files(ivan) == []
 
 
+# ---------- one read where one is enough (29.11.2026) ----------
+
+def _counted(c: TestClient, path: str) -> tuple[int, str]:
+    """(how many statements the database ran for one GET, the page): every
+    cursor execute of the engine counted (SQLAlchemy's
+    before_cursor_execute), the page asked for once."""
+    from sqlalchemy import event
+
+    n = [0]
+
+    def count(conn, cursor, statement, parameters, context, executemany):
+        n[0] += 1
+
+    event.listen(db.engine, "before_cursor_execute", count)
+    try:
+        r = c.get(path)
+    finally:
+        event.remove(db.engine, "before_cursor_execute", count)
+    assert r.status_code == 200, path
+    return n[0], r.text
+
+
+def _member_with_a_record() -> tuple[int, int]:
+    """ivan with grupni and online, a termin booked next week, a gym
+    training with a saved set and a finished online pass of the same
+    exercise: (his id, the exercise's)."""
+    ivan = make_user("ivan@test.local", plans=("grupni", "online"))
+    sid = db.add_oneoff_session("Grupni trening", datetime.now(config.TZ) + timedelta(days=3), 60, 8, None)
+    db.book(ivan, sid)
+    goblet = db.create_exercise("Goblet čučanj")
+    tid = db.add_gym_outside(ivan, config.today())
+    bid = db.add_gym_block(tid, ivan, "stanica")
+    db.set_gym_station(bid, ivan, goblet, 3, 10)
+    db.save_gym_done(bid, ivan, [{"reps": 10, "kg": 20.0}])
+    return ivan, goblet
+
+
+def test_a_members_page_reads_his_plans_once(monkeypatch):
+    """A member's page reads his membership rows once (29.11.2026): _ctx's
+    two tabs (Dvoranski treninzi, Online treninzi) and his avatar's status
+    from one read, /raspored's plans the same one (its bookable kinds
+    derived from them, no read of their own), his karton's questionnaire
+    card and its title's status too. Counted: his first /raspored after the
+    login went from 11 statements to 7 (five reads of his plans to one),
+    /karton from 26 to 20 (four to one, and his sets read once, the next
+    test), with ?vjezba= from 29 to 20. The pages are byte for byte as
+    before (their own tests hold every word)."""
+    ivan, goblet = _member_with_a_record()
+    ci = client_for("ivan@test.local")
+    counts = {path: _counted(ci, path)[0] for path in ("/raspored", "/karton", f"/karton?vjezba={goblet}")}
+    assert counts == {"/raspored": 7, "/karton": 20, f"/karton?vjezba={goblet}": 20}, counts
+    reads = []
+    real = db.memberships_for
+    monkeypatch.setattr(db, "memberships_for", lambda uid: reads.append(uid) or real(uid))
+    for path in ("/raspored", "/karton", f"/karton?vjezba={goblet}"):
+        reads.clear()
+        ci.get(path)
+        assert reads == [ivan], (path, reads)
+
+
+def test_a_karton_reads_the_members_sets_once(monkeypatch):
+    """The karton's maxes, its history's picker and the history of the
+    exercise picked each went over the member's sets (db._logged_sets),
+    three reads of the same three tables; since 29.11.2026 one, read by
+    _render_karton and handed to the three (their optional argument): the
+    same results as each reading them itself."""
+    ivan, goblet = _member_with_a_record()
+    ci = client_for("ivan@test.local")
+    calls = []
+    real = db._logged_sets
+    monkeypatch.setattr(db, "_logged_sets", lambda uid: calls.append(uid) or real(uid))
+    page = ci.get(f"/karton?vjezba={goblet}").text
+    assert calls == [ivan] and "Goblet čučanj" in page
+    entries = real(ivan)
+    assert db.estimated_maxes(ivan, entries) == db.estimated_maxes(ivan)
+    assert db.logged_exercises(ivan, entries) == db.logged_exercises(ivan)
+    assert db.exercise_history(ivan, goblet, entries) == db.exercise_history(ivan, goblet) != []
+
+
 # ---------- in a browser, on a phone ----------
 
 @pytest.fixture(scope="module")
 def server():
     import uvicorn
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
     th = threading.Thread(target=srv.run, daemon=True); th.start()
     for _ in range(100):
         try:

@@ -20,7 +20,8 @@ from fractions import Fraction
 from types import SimpleNamespace
 from typing import Iterator
 
-from sqlalchemy import and_, create_engine, delete as sa_delete, func, or_, select, text as sa_text, union_all
+from sqlalchemy import (and_, case, create_engine, delete as sa_delete, func, or_, select, text as sa_text, union_all,
+                        update as sa_update)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, joinedload, load_only, selectinload, sessionmaker
@@ -41,8 +42,13 @@ from .models import (FEELING_LABELS, ONLINE_TIERS, PLAN_LABELS, SECTIONS, SESSIO
 # READ COMMITTED is pinned, not assumed: book()'s lock-then-recount is only
 # correct if the recount sees rows committed while we waited on the lock. Under
 # an environment-overridden REPEATABLE READ the recount would keep its old
-# snapshot and sell the last spot twice.
-engine = create_engine(config.DATABASE_URL, future=True, isolation_level="READ COMMITTED")
+# snapshot and sell the last spot twice. The pool (29.11.2026): a pooled
+# connection is checked before it is handed out (pool_pre_ping: after a
+# Postgres restart the first requests met a dead one, a 500 each), and one
+# uvicorn process with its 40 worker threads gets 10 kept and 20 more at a
+# rush (Postgres allows 100).
+engine = create_engine(config.DATABASE_URL, future=True, isolation_level="READ COMMITTED",
+                       pool_pre_ping=True, pool_size=10, max_overflow=20)
 _Session = sessionmaker(engine, expire_on_commit=False)
 
 
@@ -243,13 +249,14 @@ def copy_texts() -> dict[str, str]:
 def set_copy(key: str, text: str, user_id: int | None) -> None:
     """Store a slot's text as given, "" too: an emptied optional text is a
     row whose text is "" (20.10.2026), which pages print as nothing; only
-    reset_copy brings a default back."""
+    reset_copy brings a default back. One statement, an upsert on the key
+    (29.11.2026): two editors' first saves of one text at once both went
+    to insert, and the second broke on the primary key, a 500; now the
+    later one's text stands."""
     with session_scope() as s:
-        row = s.get(SiteCopy, key)
-        if row is None:
-            s.add(SiteCopy(key=key, text=text, updated_by=user_id))
-        else:
-            row.text, row.updated_by = text, user_id
+        s.execute(pg_insert(SiteCopy).values(key=key, text=text, updated_by=user_id)
+                  .on_conflict_do_update(index_elements=[SiteCopy.key],
+                                         set_={"text": text, "updated_by": user_id, "updated_at": func.now()}))
 
 
 def reset_copy(key: str) -> None:
@@ -1502,12 +1509,6 @@ def set_stripe_customer(user_id: int, customer_id: str) -> None:
             u.stripe_customer_id = customer_id
 
 
-def subscription_membership(subscription_id: str) -> Membership | None:
-    with session_scope() as s:
-        return s.scalar(select(Membership).where(
-            Membership.stripe_subscription_id == subscription_id))
-
-
 def set_subscription_cancelling(subscription_id: str, cancel_at_period_end: bool) -> bool:
     """Stripe says the client cancelled (or un-cancelled) in the portal — the
     plan keeps its dates and simply will (not) be extended again."""
@@ -1614,18 +1615,17 @@ def save_onboarding(user_id: int, answers_json: str, score: float, level: str, g
                     version: int = 2, pain_level: int | None, pain_high: bool, needs_review: bool,
                     consented_at: datetime | None) -> None:
     """Upsert — refilling the upitnik replaces the previous routing: every
-    field is the new response's, an old version-1 row's included."""
+    field is the new response's, an old version-1 row's included. One
+    statement on the unique user_id (29.11.2026): two first submits at once
+    both went to insert, and the second broke on it, a 500 (the first one's
+    answers saved); now the later one's stand."""
     fields = {"answers": answers_json, "score": score, "level": level, "goal": goal, "version": version,
               "pain_level": pain_level, "pain_high": pain_high, "needs_review": needs_review,
               "consented_at": consented_at}
     with session_scope() as s:
-        r = s.scalar(select(OnboardingResponse)
-                     .where(OnboardingResponse.user_id == user_id).with_for_update())
-        if r is None:
-            s.add(OnboardingResponse(user_id=user_id, **fields))
-        else:
-            for name, value in fields.items():
-                setattr(r, name, value)
+        s.execute(pg_insert(OnboardingResponse).values(user_id=user_id, **fields)
+                  .on_conflict_do_update(index_elements=[OnboardingResponse.user_id],
+                                         set_={**fields, "updated_at": func.now()}))
 
 
 def get_onboarding(user_id: int) -> OnboardingResponse | None:
@@ -1891,7 +1891,8 @@ def _logged_sets(user_id: int) -> list[tuple]:
     / "online", where, the entry), sorted by their first four (on one day a
     pass after a training, then by row and place). The one reading of a
     member's sets (25.11.2026): estimated_maxes, logged_exercises and
-    exercise_history each go over it."""
+    exercise_history each go over it, since 29.11.2026 a list read once and
+    handed to the three (their `entries`: the karton's one read)."""
     with session_scope() as s:
         gym = s.execute(select(TrainingLog.date, TrainingLog.id, TrainingLog.sets, TrainingSession.title)
                         .select_from(TrainingLog)
@@ -1936,7 +1937,7 @@ def _names_now(ids) -> dict[int, str]:
         return dict(s.execute(select(Exercise.id, Exercise.name).where(Exercise.id.in_(set(ids)))).all())
 
 
-def estimated_maxes(user_id: int) -> list[Max]:
+def estimated_maxes(user_id: int, entries: list[tuple] | None = None) -> list[Max]:
     """A client's estimated max per exercise (the karton's "Procijenjeni
     maksimumi"), from every set he logged (_logged_sets): each training's
     exercise log (TrainingLog.sets, on its date) and each finished online
@@ -1956,11 +1957,13 @@ def estimated_maxes(user_id: int) -> list[Max]:
     named by the library's name now, or for one deleted since by the
     newest name it was logged under; in the alphabet's order (alpha_key).
     `value` is the one-rep max to the nearest 0.5 kg (_to_half), or the
-    reps."""
+    reps. `entries` (29.11.2026): his sets as _logged_sets read them already
+    (the karton reads them once for its three readers), else read here."""
     best: dict[int, tuple] = {}      # exercise id -> (one-rep max, Max fields) …
     most: dict[int, tuple] = {}      # … and its bodyweight record (reps, Max fields)
     snapshot: dict[int, str] = {}
-    for on, _, _, _, source, _, entry in _logged_sets(user_id):     # oldest first: on a tie the later set wins
+    # oldest first: on a tie the later set wins
+    for on, _, _, _, source, _, entry in (_logged_sets(user_id) if entries is None else entries):
         ex = entry.get("exercise_id")
         if type(ex) is not int:
             continue
@@ -2025,16 +2028,17 @@ class Done:
         return "dvorana" if self.source == "gym" else "online"
 
 
-def logged_exercises(user_id: int) -> list[Logged]:
+def logged_exercises(user_id: int, entries: list[tuple] | None = None) -> list[Logged]:
     """Every exercise a member has logged (the history card's picker), from
     his trainings' logs and his finished online passes (_logged_sets: a
     swapped exercise under the swap), each in how many trainings and when
     last; named as the library names it now, a deleted one by the newest
-    name it was logged under; in the alphabet's order (alpha_key)."""
+    name it was logged under; in the alphabet's order (alpha_key).
+    `entries` as estimated_maxes takes them (29.11.2026)."""
     held: dict[int, set] = {}
     last: dict[int, date] = {}
     snapshot: dict[int, str] = {}
-    for on, kind, row_id, _, _, _, entry in _logged_sets(user_id):
+    for on, kind, row_id, _, _, _, entry in (_logged_sets(user_id) if entries is None else entries):
         ex = entry.get("exercise_id")
         if type(ex) is not int:
             continue
@@ -2047,14 +2051,15 @@ def logged_exercises(user_id: int) -> list[Logged]:
     return sorted(out, key=lambda e: (alpha_key(e.name), e.exercise_id))
 
 
-def exercise_history(user_id: int, exercise_id: int) -> list[Done]:
+def exercise_history(user_id: int, exercise_id: int, entries: list[tuple] | None = None) -> list[Done]:
     """Every time a member did an exercise (the history card), newest first:
     a Done per training that holds it (an exercise logged twice in one
     training is one, its sets in the order logged), from the same reading as
     the maxes (_logged_sets: a pass's swapped exercise under the swap, never
-    under the plan's). [] for one he never logged."""
+    under the plan's). [] for one he never logged. `entries` as
+    estimated_maxes takes them (29.11.2026)."""
     rows: dict[tuple, list] = {}
-    for on, kind, row_id, _, source, where, entry in _logged_sets(user_id):
+    for on, kind, row_id, _, source, where, entry in (_logged_sets(user_id) if entries is None else entries):
         ex = entry.get("exercise_id")
         if type(ex) is not int or ex != exercise_id:
             continue
@@ -2582,7 +2587,25 @@ def delete_exercise(exercise_id: int) -> tuple[str | None, int] | None:
     (the row FOR KEY SHARE, then the programme), which the table's lock
     does not refuse. Returns (its clip's file name for the caller to delete
     from storage, None without one; the number of days it was taken out
-    of), None for a row already gone."""
+    of), None for a row already gone.
+
+    A gym training is a record, so an item that holds it keeps its name
+    when the row goes (exercise_id SET NULL: GymTrainingItem.gone), which is
+    right for a set done and wrong for a station nobody has done yet: since
+    29.11.2026 every gym item of it that holds NO saved set (one a trainer
+    prepared ahead, a station chosen and left) becomes an empty one in this
+    same transaction (no exercise, no name), its hint the exercise's name
+    cut to the column when it has none of its own, its numbers and its
+    comment kept: the member's page offers it as a station, or a Kružni
+    set's row, to pick an exercise for, the picker starting from the old
+    name (prepared_gym_items counts them for the delete's question). An
+    item that holds a saved set stays as it is, the record by name. The
+    trainings that hold it are locked first, in their ids' order, after
+    the programmes: every gym write takes its training's row before it
+    touches an item (a tick in flight is waited for, and its set seen: the
+    item stays by name; a tick after it finds the item empty), and one that
+    takes an exercise FOR KEY SHARE takes it before its training's row, so
+    a write of this one waits on the row above, never the other way."""
     with session_scope() as s:
         s.execute(sa_text(_EXERCISES_LOCK))
         e = s.get(Exercise, exercise_id, with_for_update=True)
@@ -2593,9 +2616,31 @@ def delete_exercise(exercise_id: int) -> tuple[str | None, int] | None:
             p.updated_at = func.now()
         days = s.scalar(select(func.count(func.distinct(ProgramDayItem.day_id)))
                         .where(ProgramDayItem.exercise_id == exercise_id))
+        s.execute(select(GymTraining.id).where(GymTraining.id.in_(
+            select(GymTrainingItem.training_id).where(GymTrainingItem.exercise_id == exercise_id)))
+            .order_by(GymTraining.id).with_for_update()).all()
+        hint = e.name[:GymTrainingItem.__table__.c.hint.type.length]
+        s.execute(sa_update(GymTrainingItem)
+                  .where(GymTrainingItem.exercise_id == exercise_id, GymTrainingItem.done == "[]")
+                  .values(exercise_id=None, exercise_name="",
+                          hint=case((GymTrainingItem.hint == "", hint), else_=GymTrainingItem.hint))
+                  .execution_options(synchronize_session=False))
         video = e.video
         s.delete(e)
         return video, days
+
+
+def prepared_gym_items(exercise_id: int) -> tuple[int, int]:
+    """How many gym items hold an exercise with no saved set (a station or
+    a Kružni set's row prepared or chosen and not yet done: what
+    delete_exercise empties, 29.11.2026), and in the trainings of how many
+    members: the exercise page's delete question says so."""
+    with session_scope() as s:
+        n, members = s.execute(
+            select(func.count(GymTrainingItem.id), func.count(func.distinct(GymTraining.user_id)))
+            .select_from(GymTrainingItem).join(GymTraining, GymTraining.id == GymTrainingItem.training_id)
+            .where(GymTrainingItem.exercise_id == exercise_id, GymTrainingItem.done == "[]")).one()
+    return n, members
 
 
 def set_exercise_video(exercise_id: int, name: str | None, user_id: int | None = None) -> str | None:
@@ -3637,16 +3682,6 @@ def _newest_entries(user_id: int, exercise_ids, skip=()) -> dict[int, tuple[dict
     return {ex: (entry, started) for ex, (_, entry, started) in newest.items()}
 
 
-def last_sets(user_id: int, exercise_id: int) -> list[dict] | None:
-    """The sets the client last saved for an exercise, in any pass of his,
-    finished or in progress, any day of any programme (the newest entry for
-    it by when it was saved), as he did them. None when he never logged
-    it. Since 25.11.2026 the player reads next_load, which starts from the
-    same entry."""
-    found = _newest_entries(user_id, [exercise_id]).get(exercise_id)
-    return None if found is None else [x for x in found[0].get("sets", []) if isinstance(x, dict)]
-
-
 # ---------- the load next time (25.11.2026) ----------
 # The owner (his note to Amir: "Ako je odradio sklek na prvom treningu i
 # teška mu je, neka ta ista vježba idući put bude ista ili mrvicu lakša
@@ -3802,9 +3837,10 @@ def next_loads(user_id: int, exercise_ids, skip=()) -> dict[int, NextLoad]:
 
 def next_load(user_id: int, exercise_id: int, skip=()) -> NextLoad | None:
     """An exercise's load the next time (25.11.2026), read where the player
-    read last_sets: from the client's newest saved entry of it (any pass,
-    any day; `skip`, (pass id, item id) pairs, the screen's own entries
-    left out), set by set, by that entry's rating: none or 7–8, as he did
+    read its last sets until then: from the client's newest saved entry of
+    it (_newest_entries: any pass, any day; `skip`, (pass id, item id)
+    pairs, the screen's own entries left out), set by set, by that entry's
+    rating: none or 7–8, as he did
     it; 6 or lower, a little more; 9 or 10, a little less (next_set). None
     when he never logged it (the plan's numbers then)."""
     return next_loads(user_id, [exercise_id], skip).get(exercise_id)

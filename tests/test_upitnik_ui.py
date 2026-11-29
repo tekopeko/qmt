@@ -93,7 +93,7 @@ def make_user(email: str, is_trainer: bool = False, plans: tuple[str, ...] = ("o
 @pytest.fixture(scope="module")
 def server():
     import uvicorn
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
     th = threading.Thread(target=srv.run, daemon=True); th.start()
     for _ in range(100):
         try:

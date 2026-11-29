@@ -34,7 +34,7 @@
       </select></div>
   </div>
   <div class="field"><label for="pt">Naziv</label>
-    <input id="pt" type="text" name="title" value="{{ p.title }}" required></div>
+    <input id="pt" type="text" name="title" value="{{ p.title }}" maxlength="160" required></div>
   <div class="field"><label for="pi">Uvod</label>
     <textarea id="pi" name="intro" rows="2">{{ p.intro or "" }}</textarea></div>
   <button type="submit" class="btn-sm">Spremi</button>

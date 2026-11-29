@@ -1414,6 +1414,158 @@ def test_a_template_against_a_tick_one_wins_whole():
     assert seen                                                             # (which wins is the scheduler's)
 
 
+# ---------- an exercise deleted from the library (29.11.2026) ----------
+
+def _lock_waiters() -> int:
+    """How many client connections to the test database wait on a lock now
+    (tests/test_booking.py's), asked afresh."""
+    with db.engine.connect() as conn:
+        return conn.execute(sa_text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                                    "AND backend_type = 'client backend' AND wait_event_type = 'Lock'")).scalar_one()
+
+
+def test_deleting_an_exercise_empties_the_items_prepared_with_it_and_keeps_the_done_ones():
+    """db.delete_exercise: every gym item of it that holds no saved set (a
+    station or a Kružni set's row prepared or chosen, not yet done) becomes
+    an empty one, its hint the exercise's name when it had none of its own,
+    its numbers and comment kept; the member's page then offers it as a
+    station to pick an exercise for, the picker starting from the old name.
+    One that holds a saved set stays by name, its sets as they were. The
+    exercise page's question counts the prepared ones and whose they are
+    beforehand ("4 mjesta u treninzima 2 člana"); one held by none says
+    nothing of them."""
+    coach = make_user("coach@test.local", is_trainer=True, plans=())
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    ex = library("Goblet čučanj", "Plank", "Iskorak")
+    goblet = ex["Goblet čučanj"]
+    tid = db.add_gym_outside(ivan, config.today())
+    prepared = station(tid, ivan, goblet, 3, 10, None, Decimal("20"), 90, "Polako.")
+    ticked = station(tid, ivan, goblet, 2, 8)
+    db.save_gym_done(ticked, ivan, [{"reps": 8, "kg": 20.0}])
+    hinted = station(tid, ivan, goblet, 4, 6)
+    _sql("UPDATE gym_training_items SET hint = 'noge' WHERE block_id = :b", b=hinted)
+    kruzni, (row_goblet, row_plank, *_) = circuit(tid, ivan, [(goblet, 10, Decimal("16"), None), (ex["Plank"], None, None, 30)])
+    other = station(db.add_gym_outside(ana, config.today()), ana, goblet, 5, 5)
+    cc = client_for("coach@test.local")
+    page = unescape(cc.get(f"/treninzi/vjezbe/{goblet}").text)
+    assert ("U pripremljenim treninzima članova svako njezino mjesto koje još nije odrađeno ostaje prazno, s brojkama "
+            "i komentarom, za odabir druge vježbe (4 mjesta u treninzima 2 člana).") in page
+    assert db.prepared_gym_items(goblet) == (4, 2) and db.prepared_gym_items(ex["Iskorak"]) == (0, 0)
+    assert "pripremljenim" not in cc.get(f"/treninzi/vjezbe/{ex['Iskorak']}").text
+    r = cc.post(f"/treninzi/vjezbe/{goblet}/obrisi", follow_redirects=False)
+    assert r.status_code == 303 and db.exercise(goblet) is None
+    it = item_of(prepared)
+    assert (it.exercise_id, it.exercise_name, it.hint, it.sets, it.reps, it.kg, it.rest_seconds, it.note, it.is_slot) == (
+        None, "", "Goblet čučanj", 3, 10, Decimal("20.0"), 90, "Polako.", True)
+    it = item_of(ticked)
+    assert (it.exercise_id, it.exercise_name, it.gone, it.done_sets, it.sets, it.reps) == (
+        None, "Goblet čučanj", True, [{"reps": 8, "kg": 20.0}], 2, 8)
+    assert (item_of(hinted).hint, item_of(hinted).is_slot, item_of(hinted).sets) == ("noge", True, 4)
+    rows = {x.id: x for x in block(kruzni).items}
+    assert (rows[row_goblet].exercise_id, rows[row_goblet].exercise_name, rows[row_goblet].hint, rows[row_goblet].reps,
+            rows[row_goblet].kg) == (None, "", "Goblet čučanj", 10, Decimal("16.0"))
+    assert (rows[row_plank].exercise_id, rows[row_plank].seconds) == (ex["Plank"], 30)
+    assert item_of(other).is_slot and item_of(other).hint == "Goblet čučanj"
+    card = main_card(client_for("ivan@test.local").get(page_url(tid, blok=prepared)).text)
+    assert 'name="exercise_id" value="" data-hint="Goblet čučanj"' in card
+    assert 'name="sets" inputmode="numeric" min="1" max="99" value="3"' in card and 'value="Polako."' in card
+    long = db.create_exercise("Č" * 160)                                   # a name longer than the hint's column
+    left = station(db.add_gym_outside(ivan, config.today()), ivan, long, 1, 1)
+    db.delete_exercise(long)
+    assert item_of(left).hint == "Č" * 80 and item_of(left).is_slot
+
+
+def test_a_tick_in_flight_is_waited_for_and_its_item_stays_by_name():
+    """A tick holds its training's row while it writes its item: the delete
+    of the item's exercise waits for it (it locks the trainings that hold
+    the exercise before it empties anything), sees the set it saved and
+    leaves that item by name, its set kept, whether the tick had written
+    the item when the delete began or not yet. An item it has not written
+    is emptied (the second station)."""
+    ivan = make_user("ivan@test.local")
+    for written_first in (True, False):
+        goblet = db.create_exercise("Goblet čučanj")
+        tid = db.add_gym_outside(ivan, config.today())
+        bid, spare = station(tid, ivan, goblet, 3, 10), station(tid, ivan, goblet, 3, 10)
+        iid = item_of(bid).id
+        errors = []
+
+        def delete():
+            try:
+                db.delete_exercise(goblet)
+            except Exception as e:                                          # pragma: no cover - asserted below
+                errors.append(e)
+
+        write = ("UPDATE gym_training_items SET done = '[{\"reps\": 10, \"kg\": 20.0}]', done_at = now() "
+                 "WHERE id = :i")
+        conn = db.engine.connect()
+        tx = conn.begin()
+        conn.execute(sa_text("SELECT id FROM gym_trainings WHERE id = :t FOR UPDATE"), {"t": tid})    # the tick's lock
+        if written_first:
+            conn.execute(sa_text(write), {"i": iid})
+        th = threading.Thread(target=delete)
+        th.start()
+        try:
+            for _ in range(100):                                            # the delete waits on the training
+                if _lock_waiters():
+                    break
+                time.sleep(0.05)
+            assert _lock_waiters() == 1, written_first
+            if not written_first:
+                conn.execute(sa_text(write), {"i": iid})
+        finally:
+            tx.commit()
+            conn.close()
+        th.join(timeout=10)
+        assert not th.is_alive() and not errors, errors
+        it = item_of(bid)
+        assert (it.exercise_id, it.exercise_name, it.gone, it.done_sets) == (
+            None, "Goblet čučanj", True, [{"reps": 10, "kg": 20.0}]), written_first
+        assert item_of(spare).is_slot and item_of(spare).hint == "Goblet čučanj", written_first
+
+
+def test_a_tick_waiting_on_the_database_leaves_the_server_answering(server, monkeypatch):
+    """The tick's route reads its form on the event loop and does the rest
+    in the thread pool (29.11.2026, as the other eight routes that read a
+    form or a body themselves): while its database call waits (here
+    db.save_gym_done held on an event, as a row lock or a pooled connection
+    holds it), the one process still answers others, /healthz meanwhile;
+    then the tick answers as ever."""
+    ivan = make_user("ivan@test.local")
+    goblet = db.create_exercise("Goblet čučanj")
+    tid = db.add_gym_outside(ivan, config.today())
+    bid = station(tid, ivan, goblet, 3, 10)
+    entered, release = threading.Event(), threading.Event()
+    real = db.save_gym_done
+
+    def held(*args, **kwargs):
+        entered.set()
+        release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(db, "save_gym_done", held)
+    client = httpx.Client(base_url=server, timeout=15)
+    assert client.post("/login", data={"email": "ivan@test.local", "password": "lozinka123"}).status_code == 303
+    answer = {}
+
+    def tick_it():
+        answer["r"] = client.post(f"/dvoranski/trening/{tid}/blok/{bid}/odradeno", headers=JSON,
+                                  data={"polja": "reps,kg", "rows": "1", "reps_1": "10", "kg_1": "20"})
+
+    th = threading.Thread(target=tick_it)
+    th.start()
+    try:
+        assert entered.wait(10)
+        meanwhile = httpx.get(f"{server}/healthz", timeout=3)
+        assert meanwhile.status_code == 200 and not answer
+    finally:
+        release.set()
+        th.join(timeout=15)
+        client.close()
+    assert answer["r"].status_code == 200 and answer["r"].json()["ok"] is True
+    assert done_of(item_of(bid).id) == [{"reps": 10, "kg": 20.0}]
+
+
 # ---------- rules 5, 6, 7, 8 ----------
 
 def test_a_gym_training_has_no_load_next_time():
@@ -2344,7 +2496,7 @@ def test_staffs_own_training_lights_their_tab():
 @pytest.fixture(scope="module")
 def server():
     import uvicorn
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
     th = threading.Thread(target=srv.run, daemon=True)
     th.start()
     for _ in range(100):
