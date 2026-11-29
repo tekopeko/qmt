@@ -2,6 +2,16 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 29.11.2026 — on prod: the code check's four builds deployed (the owner: "Yes, we can deploy")
+
+Commits `a09e10b` (batch 1), `5186303` (batch 2), `0ee05be` (Trenutne članarine), `bb8eab6` (CLAUDE.md and `docs/`), `ed3650e`; the entries below say what each is.
+
+- **Before**: the tree clean and pushed; the database dumped (`/opt/backups/qmt-pre-codecheck-20261129T175625.sql.gz` on the box, 31 tables, complete, `gunzip -t` fine).
+- **The deploy**: `../webhost/deploy.sh 78.232.63.3 qmt`, healthy in 58 s. The image built from `requirements.lock` for the first time: the container's `pip freeze` equals the lock line for line (44 packages, Python 3.12.16), `PYTHONUNBUFFERED=1`. Migration `a3f6c1e8d47b → 7f2c9e4b1a63` ran (the three columns on `payments`); head `7f2c9e4b1a63`. No traceback in the log. The disk 32 % (it was 75 % in the morning; `deploy.sh` keeps the build cache to 2 GB).
+- **Checked from outside, no login**: every response carries `nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY` and HSTS; an unknown address is the Croatian page for a browser ("Stranica ne postoji.", 404) and JSON for a fetch; a GET on a POST-only route is "Ova radnja ovdje nije dostupna." (405); `/sw.js` is `qmt-v3`; the manifest's second shortcut is Dvoranski treninzi; `/healthz` ok. Counts as before: 8 accounts, 11 memberships, 55 bookings, 16 payments, 276 exercises.
+- **Cloudflare limits the login too**: five wrong logins in a few seconds, and the sixth was answered 429 by Cloudflare before the app saw it (the reviewer could not see Cloudflare's settings). The app's own throttle answered the next one, a minute later: "Previše neuspjelih pokušaja. Pokušaj ponovno za 15 minuta ili postavi novu lozinku." (a made-up address with no account; its counts are gone in 15 minutes).
+- **Not checked on prod** (no production password is typed by the assistant): the pages behind a login. They were walked on the dev server, at 390 px and in WebKit.
+
 ## 29.11.2026 — CLAUDE.md cut to 175 lines; each area's rules in `docs/` (Fable, direct)
 
 The owner, of the code check's first simplification: "I agree lets simplify CLAUDE.md". The file was 324 KB (about 1 600 lines), loaded whole into every session and every helper agent, most of it each rule's history. Commit `bb8eab6`.
