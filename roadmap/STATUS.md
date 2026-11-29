@@ -2,6 +2,16 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 29.11.2026 — a gym training's blocks put in another order, by dragging (Opus draft, reviewed)
+
+The owner, with a screenshot of a training's page: "lets make a change where anyone can reorder the 'stanica' and 'kruzni set' on the right. On the phone a drag and drop reordering as well." Brief `brief-5-reorder-blocks.md`; the rule is `docs/gym-training.md`'s rule 10.
+
+- **The rule**: the order of a training's blocks is its member's to change at any time he may write it (in his window; staff acting as him at any time), a started or a done block too. The order decides where a block stands and nothing else (the strip, the overview, a Stanica's number, the block "Nastavi trening" opens next). `db.order_gym_blocks` (exactly the training's blocks, each once, else `GYM_CHANGED`) and `db.move_gym_block`, under the training's row.
+- **The page**: each row of Pregled has a six-dot grip at its right edge (44 × 44 px). Dragging is by Pointer Events, one path for a mouse, a finger and a pen (`touch-action: none` on the grip, so the page scrolls everywhere else and the grip never scrolls it); the lifted row follows the pointer, rows trade places as its middle passes theirs, the page scrolls by itself near the window's edges, Escape or a cancelled touch puts the rows back. ArrowUp / ArrowDown on a focused grip move a block a place. The page follows at once with no reload (what is typed in the open block stays) and one fetch saves the order (`POST …/poredak`); refused or failed, the rows go back and the overview says why. Without the script each row has ↑ / ↓ (`POST …/blok/{bid}/pomak`). Not on the read-only page; not with one block.
+- **Fable's review**: the diff read (the data layer, the routes, the script); the worker's two 390px screenshots looked at (the grips; a block mid-drag). The whole suite `827 passed in 961.41s`; a reseed, the whole audit `new findings: 0`. The browser test drags with a real touch in Chromium and passes in WebKit.
+- **Left as the worker chose**: the numbers, the strip and "Nastavi trening" follow at the drop, not at the save's answer (a tap on "Nastavi trening" right after a drop must go to the new next block), and go back with the rows on a refusal; the lifted row gets a stronger hairline (a shadow alone does not show on the dark ground).
+- **Noted**: two Kružni sets share the grip's accessible name; a screen reader's user without a keyboard cannot reorder (the no-script ↑ / ↓ are gone once the script runs); not tried on a real phone.
+
 ## 29.11.2026 — on prod: the code check's four builds deployed (the owner: "Yes, we can deploy")
 
 Commits `a09e10b` (batch 1), `5186303` (batch 2), `0ee05be` (Trenutne članarine), `bb8eab6` (CLAUDE.md and `docs/`), `ed3650e`; the entries below say what each is.

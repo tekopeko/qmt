@@ -18,7 +18,9 @@
    not done), or the "what next" card once every block is done, or with no
    block the template chooser; the overview (#pregled, every block, a link
    each, the one on screen ringed, "+ Stanica" and "+ Kružni set" at its
-   end); the foot (the saved osvrt, "Promijeni predložak" before the first
+   end; since 29.11.2026 the blocks' order the member's to change: a row's
+   grip dragged or its arrow keys, the script's, ↑ / ↓ without it); the
+   foot (the saved osvrt, "Promijeni predložak" before the first
    tick, "Isprazni trening" or "Obriši trening"). From 1000px two columns,
    the block and the foot beside the overview (380px); below, one column,
    and the player's dark pill at the bottom, "Pregled · 2/6 ✓". Read only
@@ -81,14 +83,14 @@
   .pl-how p { margin: 4px 0 6px; font-size: .92rem; white-space: pre-line; overflow-wrap: anywhere; }
   .pl-how video { margin: 6px 0 8px; }
   /* the overview: the player's list (base.html's .dx-*), a row a link to its
-     block, the one on screen ringed in the accent, a done one's ✓ green */
+     block, the one on screen ringed in the accent (its box, .gt-ov, below),
+     a done one's ✓ green */
   .pl-side { margin-top: 26px; scroll-margin-top: 90px; }
   .pl-side-h { font-size: 1.05rem; margin-bottom: 12px; }
   .pl-rows { list-style: none; padding: 0; margin: 0; }
   .pl-row { display: block; min-height: 56px; padding: 12px 14px 12px 18px; color: var(--text); text-decoration: none;
             transition: background .15s; }
   .pl-row:hover { background: color-mix(in srgb, var(--text) 4%, var(--surface)); }
-  .pl-row.is-cur { box-shadow: inset 0 0 0 2px var(--accent), var(--shadow); }
   .dx-ok { color: var(--good); }
   /* the phone's dark pill to the overview (the topbar's glass, theme-free) */
   .pl-dock { position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 45;
@@ -291,6 +293,48 @@
   .gt-rec li { overflow-wrap: anywhere; }
   .gt-rec li.kin { padding-left: 14px; }
   .gt-rec .set { white-space: nowrap; }
+
+  /* ===== the blocks' order (29.11.2026; the owner: "lets make a change
+     where anyone can reorder the 'stanica' and 'kruzni set' on the right.
+     On the phone a drag and drop reordering as well."). A row is its box
+     (li.gt-ov, the card, its ring while its block is on screen) around the
+     link to the block (.pl-row, which keeps the whole row's words and its
+     tap) and, at its right edge, the grip (the script's: hidden without
+     it) or, without the script, ↑ / ↓ (base.html's .ed-mv, plain forms).
+     The link's hover tints the box, so the ring is never painted over. A
+     row lifted by its grip rides above its neighbours on a deeper shadow
+     and a stronger hairline (a shadow alone hardly shows on the dark
+     theme's ground), the script's transform carrying it with the pointer;
+     base.html's reduced motion takes the shadow's transition away. ===== */
+  .gt-ov { position: relative; display: flex; align-items: center; min-height: 56px; transition: box-shadow .15s; }
+  .gt-ov > .pl-row { flex: 1 1 auto; align-self: stretch; min-width: 0; border-radius: var(--r-lg) 0 0 var(--r-lg); }
+  .gt-ov > .pl-row:hover { background: none; }
+  .gt-ov:has(> .pl-row:hover) { background: color-mix(in srgb, var(--text) 4%, var(--surface)); }
+  .gt-ov > .pl-row:focus-visible { outline-offset: -2px; }
+  .gt-ov:has(> .gt-mv) > .pl-row, .gt-ov:has(> .pl-grip:not([hidden])) > .pl-row { padding-right: 6px; }
+  .gt-ov.is-cur { box-shadow: inset 0 0 0 2px var(--accent), var(--shadow); }
+  .gt-ov.is-lifted { z-index: 2; border-color: color-mix(in srgb, var(--text) 30%, var(--line));
+                     box-shadow: 0 16px 36px rgba(0, 0, 0, .24), var(--shadow); }
+  .gt-ov.is-cur.is-lifted { box-shadow: inset 0 0 0 2px var(--accent), 0 16px 36px rgba(0, 0, 0, .24), var(--shadow); }
+  /* the grip: six dots, muted, a 44px target on every pointer; a finger on
+     it drags the row and never scrolls the page (touch-action), nor selects
+     or calls up a menu */
+  .pl-grip { flex: none; width: 44px; height: 44px; margin-right: 6px; padding: 0; border: 0; border-radius: 999px;
+             background: none; box-shadow: none; color: var(--muted); cursor: grab; touch-action: none;
+             -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .pl-grip:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); transform: none; }
+  .pl-grip:active { transform: none; }
+  .pl-grip svg { width: 16px; height: 16px; fill: currentColor; pointer-events: none; }
+  .pl-rows.is-dragging, .pl-rows.is-dragging * { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+  /* ↑ / ↓ without the script: side by side at the row's right edge */
+  .gt-mv { flex: none; display: flex; gap: 6px; margin: 0 10px 0 0; }
+  /* the overview's words: a refused order's sentence over the list (the
+     script's, or a form's, ?pregled=1), and the line a screen reader hears
+     after a move by the keyboard, never shown (.pl-sr's way: its text at
+     its own width, clipped away, against the overview's right edge) */
+  .pl-side { position: relative; }
+  .pl-side > .alert { margin: 0 0 12px; scroll-margin: 90px 0 90px; }
+  .pl-side > .alert > span { min-width: 0; overflow-wrap: anywhere; }
 
   /* ===== the foot: the saved osvrt (its facts, the comment, "Uredi
      osvrt"), "Promijeni predložak", then, quiet and in the accent,
@@ -743,15 +787,26 @@
     {# the overview: every block in order, a link to it (nothing gates a
        tap); read only, what was done as text (a block with no exercise not
        shown); the one on screen ringed (aria-current); at its end "+
-       Stanica" and "+ Kružni set" #}
-    {% if overview %}
+       Stanica" and "+ Kružni set". The order is the member's to change
+       while he may write (29.11.2026, rule 10): with two blocks or more each
+       row's grip (the script's: a drag, by a mouse, a finger or a pen, or
+       the arrow keys on it; one fetch to …/poredak) or, without the
+       script, its ↑ / ↓ (plain forms to …/blok/<id>/pomak, the block on
+       screen kept); a refused order's sentence over the list, and the line
+       a screen reader hears after a move by the keyboard #}
+    {% if overview %}{% set movable = writable and overview|length > 1 %}
     <aside class="pl-side" id="pregled" aria-labelledby="pregled-h">
       <h2 class="pl-side-h" id="pregled-h">{{ c.t("gym.overview.title") }}</h2>
-      <ol class="dx-list pl-rows">
+      {% if at_overview %}{{ said() }}{% endif %}
+      {% if movable %}
+      <div class="alert gt-order-err" role="alert" hidden><span></span></div>
+      <p class="pl-sr gt-order-live" aria-live="polite"></p>
+      {% endif %}
+      <ol class="dx-list pl-rows"{% if movable %} data-order="/dvoranski/trening/{{ t.id }}/poredak"{% endif %}>
         {% for r in overview %}{% set b = r.b %}
-        <li>
-          {% if writable %}
-          <a class="card pl-row{% if r.cur %} is-cur{% endif %}{% if not b.holds_exercise %} is-empty{% endif %}" href="{{ r.href }}"
+        {% if writable %}
+        <li class="card gt-ov{% if r.cur %} is-cur{% endif %}">
+          <a class="pl-row{% if not b.holds_exercise %} is-empty{% endif %}" href="{{ r.href }}"
              data-kind="{{ b.kind }}" data-blok="{{ b.id }}"{% if r.cur %} aria-current="step"{% endif %}>
             <span class="dx-n">{% if r.label %}{{ r.label }}{% else %}{{ c.opt("gym.block.circuit", "span") }}{% endif %}</span>
             <span class="dx-line">
@@ -760,13 +815,23 @@
             </span>
             {% if not b.circuit and r.facts %}<span class="dx-sub">{{ r.facts }}</span>{% endif %}
           </a>
-          {% else %}
+          {% if movable %}
+          <form class="gt-mv" method="post" action="/dvoranski/trening/{{ t.id }}/blok/{{ b.id }}/pomak">
+            {%- if prikazan %}<input type="hidden" name="prikazan" value="{{ prikazan }}">{% endif %}
+            <button type="submit" class="ed-mv" name="smjer" value="gore" aria-label="{{ r.who }}: jedno mjesto gore"{% if loop.first %} disabled{% endif %}>↑</button>
+            <button type="submit" class="ed-mv" name="smjer" value="dolje" aria-label="{{ r.who }}: jedno mjesto dolje"{% if loop.last %} disabled{% endif %}>↓</button>
+          </form>
+          <button type="button" class="pl-grip" hidden aria-label="Premjesti: {{ r.who }}"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="5.5" cy="3" r="1.5"/><circle cx="10.5" cy="3" r="1.5"/><circle cx="5.5" cy="8" r="1.5"/><circle cx="10.5" cy="8" r="1.5"/><circle cx="5.5" cy="13" r="1.5"/><circle cx="10.5" cy="13" r="1.5"/></svg></button>
+          {% endif %}
+        </li>
+        {% else %}
+        <li>
           <div class="card pl-row gt-rec">
             <span class="dx-n">{% if r.label %}{{ r.label }}{% else %}{{ c.opt("gym.block.circuit", "span") }}{% endif %}</span>
             <ul>{% for ln in r.lines %}<li{% if ln.kind == "in" %} class="kin"{% endif %}><strong>{{ ln.name }}{% if ln.kind != "set" %}:{% endif %}</strong>{% if ln.kind == "set" %}{% for s in ln.sets %} · <span class="set">{{ s }}</span>{% endfor %}{% else %} {{ ln.head }}{% if ln.sets %} {% for s in ln.sets %}<span class="set">{{ s }}</span>{% if not loop.last %} · {% endif %}{% endfor %}{% endif %}{% endif %}</li>{% endfor %}</ul>
           </div>
-          {% endif %}
         </li>
+        {% endif %}
         {% endfor %}
       </ol>
       {% if writable and can_add %}{{ adds() }}{% endif %}
@@ -1101,6 +1166,200 @@
           .then(ended, ended);
       });
     });
+
+    // The blocks' order (29.11.2026; the owner: "lets make a change where
+    // anyone can reorder the 'stanica' and 'kruzni set' on the right. On the
+    // phone a drag and drop reordering as well."; rule 10). With two blocks
+    // or more each row's grip shows and the no-JS ↑ / ↓ go. A drag, by
+    // Pointer Events (one path for a mouse, a finger and a pen; HTML's drag
+    // and drop does nothing on touch): a press on a grip captures the
+    // pointer and lifts its row, which then follows the pointer; when its
+    // middle passes a neighbour's the two trade places (the neighbour is the
+    // one moved in the tree: the lifted row keeps its pointer capture and
+    // the focus); near the window's top (under the bar) or bottom the page
+    // scrolls by itself; the release drops it. A press that never moves
+    // changes nothing; pointercancel, or Escape while dragging, puts every
+    // row back. With a grip focused, ArrowUp / ArrowDown move its block a
+    // place, the focus staying, and a hidden line tells a screen reader
+    // where it stands ("Stanica 2: mjesto 1 od 3."). A row dropped in a new
+    // place, or moved by a key: the page follows at once, no reload (what is
+    // typed in the main card stays): the stations' numbers in the rows and
+    // the grips' names, the strip's pieces, the main card's "Stanica k od n",
+    // "Nastavi trening"'s block; and one fetch to …/poredak saves it (every
+    // block's id in the new order; keepalive, counted by begun() / ended(),
+    // so a tap on one of the page's links waits for it), the saves one after
+    // another, each the order last asked for. Refused or failed, the rows go
+    // back to the order the server holds, the page with them, and the
+    // overview says why (the server's sentence, else NOT_SAVED) until the
+    // next good save. A scope of its own: the station's script above holds
+    // names of its own in this function's (its form's "drop" among them).
+    (function () {
+      var list = document.querySelector("#pregled ol.pl-rows[data-order]");
+      if (!list) return;
+      var side = document.getElementById("pregled"), oops = side.querySelector(".gt-order-err"),
+          live = side.querySelector(".gt-order-live"), strip = document.querySelector(".pl-segs"),
+          root = document.documentElement, drag = null, want = null, line = Promise.resolve();
+      [].forEach.call(list.querySelectorAll(".gt-mv"), function (f) { f.parentNode.removeChild(f); });
+      [].forEach.call(list.querySelectorAll(".pl-grip"), function (g) { g.hidden = false; });
+      var rows = function () { return [].slice.call(list.children); };
+      var link = function (li) { return li.querySelector("a.pl-row"); };
+      var order = function () { return rows().map(function (li) { return link(li).getAttribute("data-blok"); }); };
+      var same = function (a, b) { return a.length === b.length && a.every(function (x, k) { return x === b[k]; }); };
+      var held = order();                                  // the order the server holds
+      var pieces = {};                                     // the strip's piece of each block: piece k is row k's
+      if (strip) held.forEach(function (id, k) { pieces[id] = strip.querySelector('[data-seg="' + k + '"]'); });
+
+      // the rows in this order (the focus kept where it was)
+      var put = function (ids) {
+        var by = {}, focus = document.activeElement;
+        rows().forEach(function (li) { by[link(li).getAttribute("data-blok")] = li; });
+        ids.forEach(function (id) { if (by[id]) list.appendChild(by[id]); });
+        if (focus && focus !== document.activeElement && list.contains(focus)) focus.focus({preventScroll: true});
+      };
+      // the page after the rows' order: a Stanica's number in its row and
+      // its grip's name, the strip's pieces, the main card's kicker, and
+      // "Nastavi trening" (app._gym_next: the next block after the one on
+      // screen not done, its mark "✓", else the first not done before it,
+      // else the "what next" card)
+      var render = function () {
+        var all = rows(), kinds = all.map(function (li) { return link(li).getAttribute("data-kind"); });
+        var stations = kinds.filter(function (k) { return k === "stanica"; }).length, n = 0, cur = -1;
+        all.forEach(function (li, k) {
+          var a = link(li), piece = pieces[a.getAttribute("data-blok")];
+          if (kinds[k] === "stanica") {
+            n++;
+            a.querySelector(".dx-n").textContent = "Stanica " + n;
+            li.querySelector(".pl-grip").setAttribute("aria-label", "Premjesti: Stanica " + n);
+          }
+          if (a.getAttribute("aria-current") === "step") {
+            cur = k;
+            var card = kinds[k] === "stanica" ? document.querySelector("#glavno section.gt-card:not(.gt-kset)") : null;
+            var kick = card && card.querySelector(".pl-eyebrow > span");
+            if (kick) { kick.textContent = "Stanica " + n + " od " + stations; card.setAttribute("aria-label", kick.textContent); }
+          }
+          if (piece) { piece.setAttribute("data-seg", String(k)); strip.appendChild(piece); }
+        });
+        var go = document.querySelector("#glavno .gt-go > a");
+        if (go && cur >= 0) {
+          var open = function (li) { return (li.querySelector("[data-mark]") || {}).textContent !== "✓"; };
+          var next = all.slice(cur + 1).filter(open)[0] || all.slice(0, cur).filter(open)[0];
+          go.setAttribute("href", next ? link(next).getAttribute("href") : "/dvoranski/trening/" + tid + "?dalje=1");
+        }
+      };
+      var said = function (why) {
+        if (!why) [].forEach.call(side.querySelectorAll(".pl-side > .alert"), function (x) { x.hidden = true; });
+        oops.querySelector("span").textContent = why || "";
+        oops.hidden = !why;
+      };
+      // a new order saved: one fetch at a time, each sending the order last
+      // asked for (none when it is what the server holds already)
+      var store = function () {
+        want = order();
+        begun();
+        line = line.then(function () {
+          var ids = want;
+          if (same(ids, held)) return;
+          var fd = new FormData();
+          ids.forEach(function (id) { fd.append("blok", id); });
+          return fetch(list.getAttribute("data-order"), {method: "POST", body: fd, credentials: "same-origin", keepalive: true,
+                                                         headers: {"Accept": "application/json"}})
+            .then(function (r) {
+              return r.json().catch(function () { return {}; }).then(function (j) { return {ok: r.ok && j.ok, error: j.error}; });
+            })
+            .catch(function () { return {ok: false}; })
+            .then(function (res) {
+              if (res.ok) { held = ids; said(""); return; }
+              if (drag) cancel();
+              want = held;
+              put(held);
+              render();
+              said(res.error || NOT_SAVED);
+              if (oops.scrollIntoView) oops.scrollIntoView({block: "nearest"});
+            });
+        }).then(ended, ended);
+      };
+
+      // the drag
+      var middle = function (el) { var r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+      var place = function () {                            // the lifted row under the pointer, its trades on the way
+        var li = drag.li, top = drag.y - drag.grab, mid = top + li.getBoundingClientRect().height / 2, other;
+        while ((other = li.previousElementSibling) && mid < middle(other)) list.insertBefore(other, li.nextSibling);
+        while ((other = li.nextElementSibling) && mid > middle(other)) list.insertBefore(other, li);
+        drag.dy = top - (li.getBoundingClientRect().top - drag.dy);
+        li.style.transform = "translateY(" + drag.dy + "px)";
+      };
+      var EDGE = 64;                                       // px: how near an edge the page starts to scroll
+      var scroll = function () {                           // a frame of the page scrolling by itself
+        if (!drag) return;
+        var bar = document.querySelector(".topbar");
+        var top = (bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0) + EDGE, bottom = window.innerHeight - EDGE;
+        var step = drag.y < top ? -Math.min(18, Math.ceil((top - drag.y) / 3))
+                 : drag.y > bottom ? Math.min(18, Math.ceil((drag.y - bottom) / 3)) : 0;
+        if (step) {
+          var was = window.pageYOffset;
+          window.scrollBy(0, step);
+          if (window.pageYOffset !== was) place();
+        }
+        drag.tick = requestAnimationFrame(scroll);
+      };
+      var settle = function () {                           // the drag over: the row back in the list's flow
+        var d = drag;
+        drag = null;
+        cancelAnimationFrame(d.tick);
+        root.style.scrollBehavior = d.smooth;
+        d.li.style.transform = "";
+        d.li.classList.remove("is-lifted");
+        list.classList.remove("is-dragging");
+        try { if (d.grip.hasPointerCapture(d.id)) d.grip.releasePointerCapture(d.id); } catch (x) {}
+        return d;
+      };
+      var drop = function () {
+        var d = settle();
+        if (same(order(), d.before)) return;               // a press that never moved, or moved back
+        render();
+        store();
+      };
+      var cancel = function () { put(settle().before); };
+      list.addEventListener("pointerdown", function (e) {
+        var grip = e.target.closest ? e.target.closest(".pl-grip") : null;
+        if (!grip || drag || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+        e.preventDefault();
+        var li = grip.parentNode;
+        drag = {li: li, grip: grip, id: e.pointerId, y: e.clientY, grab: e.clientY - li.getBoundingClientRect().top, dy: 0,
+                before: order(), smooth: root.style.scrollBehavior, tick: 0};
+        root.style.scrollBehavior = "auto";                // the page's own scroll, a frame at a time, never smoothed
+        try { grip.setPointerCapture(e.pointerId); } catch (x) {}
+        li.classList.add("is-lifted");
+        list.classList.add("is-dragging");
+        drag.tick = requestAnimationFrame(scroll);
+      });
+      document.addEventListener("pointermove", function (e) {
+        if (!drag || e.pointerId !== drag.id) return;
+        e.preventDefault();
+        drag.y = e.clientY;
+        place();
+      });
+      document.addEventListener("pointerup", function (e) { if (drag && e.pointerId === drag.id) drop(); });
+      document.addEventListener("pointercancel", function (e) { if (drag && e.pointerId === drag.id) cancel(); });
+      list.addEventListener("lostpointercapture", function (e) { if (drag && e.pointerId === drag.id) drop(); });
+      document.addEventListener("keydown", function (e) {
+        if (drag && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); }
+      }, true);
+
+      // the keyboard: ArrowUp / ArrowDown on a grip
+      list.addEventListener("keydown", function (e) {
+        var grip = e.target.closest ? e.target.closest(".pl-grip") : null;
+        if (!grip || drag || e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+        e.preventDefault();
+        var li = grip.parentNode, up = e.key === "ArrowUp", other = up ? li.previousElementSibling : li.nextElementSibling;
+        if (!other) return;
+        var name = grip.getAttribute("aria-label").replace(/^Premjesti: /, "");
+        list.insertBefore(other, up ? li.nextSibling : li);
+        live.textContent = name + ": mjesto " + (rows().indexOf(li) + 1) + " od " + rows().length + ".";
+        render();
+        store();
+      });
+    })();
   })();
 </script>
 {% endif %}

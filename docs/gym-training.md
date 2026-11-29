@@ -13,7 +13,7 @@ passes (`docs/online.md`). Code comments cite the rules below by number: keep th
 | `GET /dvoranski/termin/{session_id}` | the termin's member (or staff acting as him) | makes that termin's training the first time (rule 2) and leads to its page |
 | `GET /dvoranski/trening/{id}` | its member | the training's page |
 | `GET/POST /dvoranski/trening/{id}/osvrt` | its member | its osvrt ("Završi trening") |
-| `POST /dvoranski/trening/{id}/predlozak`, `…/blok`, `…/blok/{bid}/obrisi`, `…/stanica`, `…/odradeno`, `…/ocjena`, `…/plan`, `…/krug/{n}`, `…/krugovi`, `…/isprazni`, `…/datum`, `…/obrisi` | its member | the writes (below) |
+| `POST /dvoranski/trening/{id}/predlozak`, `…/blok`, `…/blok/{bid}/obrisi`, `…/pomak`, `…/stanica`, `…/odradeno`, `…/ocjena`, `…/plan`, `…/krug/{n}`, `…/krugovi`, `…/poredak`, `…/isprazni`, `…/datum`, `…/obrisi` | its member | the writes (below) |
 | `GET /dvoranski/predlosci`, `GET /dvoranski/predlosci/{id}` and their POSTs (`…/naziv`, `…/pomak`, `…/obrisi`, `…/blok`, `…/blok/{bid}`, `…/blok/{bid}/pomak`, `…/blok/{bid}/obrisi`) | staff | the templates |
 | `GET /dvoranski/clanovi`, `POST /dvoranski/clan` | staff | the admin's list of members and the entry into one member's tab (`docs/staff.md`) |
 
@@ -72,7 +72,14 @@ empty (`is_slot`).
 10. **Blocks**: "+ Stanica" (one empty item) or "+ Kružni set" (4 empty rows, 4 Krug, no
     pause) after the last, at any time, at most 40 (`GYM_MAX_BLOCKS`); any block can be
     removed at any time, its sets with it (the page asks while it holds one);
-    "Isprazni trening" removes every block.
+    "Isprazni trening" removes every block. **Their order** is the member's to change at
+    any time he may write the training (rule 1), a block that is started or done too:
+    `db.order_gym_blocks` (exactly the training's blocks, each once, else `GYM_CHANGED`:
+    a block added or removed meanwhile on another page) and `db.move_gym_block` (a
+    place up or down). The order decides where a block stands and nothing else: the
+    strip's pieces, the overview, a Stanica's number ("Stanica 2 od 6"), which block
+    "Nastavi trening" opens next. A block's record does not change. On the read-only
+    page nothing moves.
 11. **A Stanica** (`db.set_gym_station`, "Kreni" / "Spremi" / "Uredi", one write): its
     exercise (needed) and Serije, Ponavljanja, Opterećenje (kg), Pauza (s), Vrijeme (s),
     Komentar. The exercise changes only while it holds no tick (`STATION_TICKED`), and so
@@ -147,14 +154,24 @@ trening"; the head; then the main card beside (from 1000 px) or above the overvi
   with its rows' inputs and ONE button "Krug 2 odrađen", which saves and starts the pause
   after a Krug.
 - **The overview** (`#pregled`): every block, a link each, with its mark ("✓", "2/6").
-- **A save on its way is not lost**: the tick's and the rating's fetches are `keepalive`,
-  and while one is in flight a tap on one of the page's own links waits for it (4 s at
-  most).
+  With two blocks or more, each row's grip at its right edge (the script's) drags its
+  block to another place, a mouse, a finger or a pen alike (Pointer Events; the page
+  scrolls by itself near the window's top and bottom; Escape or a cancelled touch puts
+  the rows back); a focused grip's ArrowUp / ArrowDown move it a place, a hidden line
+  saying where it stands. The page follows at once, no reload (the stations' numbers,
+  the strip, the main card's "Stanica k od n", "Nastavi trening"), and one fetch saves
+  the order (`…/poredak`); refused or failed, the rows go back and the overview says
+  why. Without the script each row has ↑ / ↓ (`…/blok/{bid}/pomak`), the block on screen
+  kept.
+- **A save on its way is not lost**: the tick's, the rating's and the order's fetches are
+  `keepalive`, and while one is in flight a tap on one of the page's own links waits for
+  it (4 s at most).
 - **The pause bar** is the player's (`_rest_bar.html`), and a pause survives a reload of
   the same training's page.
 - **Read only** (a member after the window): the head, the overview with each block's
   record as text, the saved osvrt; no form.
-- A form's word comes back to the main card or the chooser, never to the page's top.
+- A form's word comes back to the main card, the chooser or the overview, never to the
+  page's top.
 
 **The osvrt** (`…/osvrt`): Napor (needed, 1–10), Osjećaj, Komentar; "Spremi trening" →
 the tab. `finished_at` is its first save.

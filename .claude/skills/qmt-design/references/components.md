@@ -509,8 +509,22 @@ clamp(1.35rem, 5vw, 1.9rem)), `.pl-dose` (700 tabular, "6 × 10 · 40 kg · pauz
 day page's `.dx-n` / `.dx-name` / `.dx-dose` / `.dx-sub` inside: "STANICA 1" /
 "KRUŽNI SET" over the exercise and its mark, `.gt-mark`, `.ok` in `--good`, what
 was asked under it; an empty block's word `.gt-empty`, muted 600; the one on
-screen `.is-cur`, a 2px accent ring), "+ Stanica" / "+ Kružni set" at its end;
-and `.pl-dock` (the phone's dark pill, "Pregled · 2/6 ✓" → `#pregled`, gone from
+screen `.is-cur`, a 2px accent ring), "+ Stanica" / "+ Kružni set" at its end.
+Since 29.11.2026 (the blocks' order) a writable row is its box, `li.card.gt-ov`
+(the ring, `.is-cur`, is the box's; the link's hover tints the box, so the ring
+is never painted over), around the link `.pl-row` and, at its right edge, **the
+grip** `button.pl-grip` (rendered `hidden`: the script shows it, with two blocks
+or more): six dots in an inline SVG, `--muted` (`--text` and a round 8% tint on
+hover), no box, a 44 × 44 px target on every pointer, 6px from the box's edge,
+`cursor: grab`, `touch-action: none`, no selection or callout, its name
+"Premjesti: Stanica 2" / "Premjesti: Kružni set"; a row lifted by it
+(`.is-lifted`) rides above its neighbours on a deeper shadow and a 30% `--text`
+hairline (a shadow alone hardly shows on the dark ground), following the pointer
+by a transform. Without the script ↑ / ↓ stand in the grip's place (`form.gt-mv`,
+base.html's `.ed-mv` pills, the first's ↑ and the last's ↓ disabled). A refused
+order's `.alert` sits under the overview's heading, and the line a screen reader
+hears after a move by the keyboard is `.pl-sr` (`p.gt-order-live`, against the
+overview's right edge). Then `.pl-dock` (the phone's dark pill, "Pregled · 2/6 ✓" → `#pregled`, gone from
 1000px). From 1000px `.gt-grid`: the main card and the foot in
 `minmax(0, 640px)`, the overview in 380px beside them (`grid-template-areas:
 "main side" "foot side"`); read only `.gt-grid.solo`, one column. The head

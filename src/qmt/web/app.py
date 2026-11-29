@@ -27,7 +27,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import auth, config, copy, db, grammar, mailer, payments, reminders, storage, upitnik
-from ..models import (FEELING_LABELS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PAYMENT_METHODS, PLAN_ABBR,
+from ..models import (FEELING_LABELS, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PAYMENT_METHODS, PLAN_ABBR,
                       PLAN_LABELS, PLAN_TYPES, SECTIONS, SESSION_KINDS, SEXES, WEEKDAYS as DAY_WEEKDAYS, WEEKDAYS_SHORT,
                       add_month, alpha_key, duration_text, effort_of, fold, matches, member_status, plural, sub_month)
 
@@ -3977,13 +3977,16 @@ def _gym_overview(t, shown, writable: bool) -> list[dict]:
     """The overview's rows (#pregled), every block in order (read only:
     the blocks that hold an exercise, each with its record's lines):
     {"b", "label" (a Stanica's "Stanica 1"; a Kružni set's is a slot, None
-    here), "name" (a Stanica's exercise, "" for an empty block), "facts"
-    (what was asked; "4 vježbe · krug 2/4"), "mark", "cur" (the one on
-    screen), "href", "lines"}."""
+    here), "who" (the block's name in its controls' accessible names,
+    "Stanica 1" / "Kružni set": code, as aria-labels are), "name" (a
+    Stanica's exercise, "" for an empty block), "facts" (what was asked;
+    "4 vježbe · krug 2/4"), "mark", "cur" (the one on screen), "href",
+    "lines"}."""
     out = []
     for b in t.blocks if writable else t.record_blocks:
         it = b.item
-        out.append({"b": b, "label": None if b.circuit else f"Stanica {t.station_number(b)}",
+        label = None if b.circuit else f"Stanica {t.station_number(b)}"
+        out.append({"b": b, "label": label, "who": label or GYM_BLOCK_KINDS["kruzni"],
                     "name": "" if b.circuit or it is None or it.is_slot else it.name, "facts": b.facts,
                     "mark": b.mark, "cur": shown is not None and b.id == shown.id,
                     "href": _gym_url(t.id, blok=b.id), "lines": [] if writable else b.lines()})
@@ -4004,7 +4007,8 @@ def _gym_page(request: Request, user, t, status_code: int = 200):
     saved (open, "Spremi izmjene"), ?kreni=1 the focus in a started
     station's first set, ?red=<id> in a Kružni set's new row, ?odmor=<s>
     (1–3600, anything else ignored) the pause bar at load, ?predlozak=1 the
-    chooser's word."""
+    chooser's word, ?pregled=1 the overview's (a new order refused,
+    29.11.2026)."""
     q = request.query_params
     now = datetime.now(config.TZ)
     staff = _gym_staff(request)
@@ -4038,12 +4042,16 @@ def _gym_page(request: Request, user, t, status_code: int = 200):
              and now - first <= timedelta(hours=GYM_CLOCK_HOURS) else "")
     total = len(t.blocks)
     station = view == "station"
+    overview = _gym_overview(t, shown if view in ("station", "circuit") else None, writable)
     # a form's word comes back to the main card (?blok=, the block on screen)
     # or to the chooser (?predlozak=1, while it is on the page: the main
-    # card's, or the foot's before the first tick), never to the page's top
+    # card's, or the foot's before the first tick), or to the overview
+    # (?pregled=1: a new order refused, 29.11.2026), never to the page's top
     at_chooser = q.get("predlozak") == "1" and (view == "chooser" or (bool(t.blocks) and bool(templates_)))
-    in_card = view in ("station", "circuit") and asked is not None and shown.id == asked and not at_chooser
-    here = at_chooser or in_card
+    at_overview = q.get("pregled") == "1" and bool(overview) and not at_chooser
+    in_card = (view in ("station", "circuit") and asked is not None and shown.id == asked and not at_chooser
+               and not at_overview)
+    here = at_chooser or in_card or at_overview
     texts = db.copy_texts()
     return templates.TemplateResponse(request, "karton_trening.html", _ctx(
         request, user, copy_texts=texts, t=t, when=_gym_when(t), writable=writable, state_key=state_key,
@@ -4058,7 +4066,10 @@ def _gym_page(request: Request, user, t, status_code: int = 200):
         krug_head=(f"Krug {shown.current_round} od {shown.rounds}" if shown.current_round is not None
                    else shown.rounds_text) if view == "circuit" else "",
         next_href=_gym_next(t, shown) if shown is not None and writable else "",
-        overview=_gym_overview(t, shown if view in ("station", "circuit") else None, writable),
+        overview=overview,
+        # the block on screen, which the overview's ↑ / ↓ keep (?blok=) when
+        # the page comes back (29.11.2026)
+        prikazan=shown.id if view in ("station", "circuit") else None,
         strip=[("cur" if shown is not None and b.id == shown.id and view != "next" else "done" if b.done else "")
                for b in t.blocks] if writable else [],
         segments=total <= SEGMENTS_MAX, track=round(100 * sum(1 for b in t.blocks if b.done) / total) if total else 0,
@@ -4066,7 +4077,7 @@ def _gym_page(request: Request, user, t, status_code: int = 200):
         templates_=templates_, can_add=writable and total < db.GYM_MAX_BLOCKS,
         uredi=q.get("uredi") == "1", krug_word=krug, red=_id(q.get("red")), focus_set=q.get("kreni") == "1",
         odmor=rest if writable and rest is not None and 1 <= rest <= 3600 else None,
-        at_chooser=at_chooser, in_card=in_card, here=here,
+        at_chooser=at_chooser, at_overview=at_overview, in_card=in_card, here=here,
         # "← Natrag": the tab (build 2, 27.11.2026) for a member who has it;
         # one with no tab (no gym plan running) the karton's diary row, as
         # build 1's, and so for staff acting as him since 28.11.2026 (the
@@ -4651,6 +4662,75 @@ def gym_block_delete(request: Request, training_id: int, block_id: int):
     except db.BookingError as e:
         return _gym_back(training_id, blok=block_id, error=str(e))
     return _gym_back(training_id, ok="Kružni set je uklonjen." if b.circuit else "Stanica je uklonjena.")
+
+
+@app.post("/dvoranski/trening/{training_id}/poredak")
+async def gym_order(request: Request, training_id: int):
+    """The overview's new order (29.11.2026; the owner: "lets make a change
+    where anyone can reorder the 'stanica' and 'kruzni set' on the right. On
+    the phone a drag and drop reordering as well."; rule 10): `blok`,
+    repeated, every block's id in the new order (db.order_gym_blocks:
+    exactly the training's blocks, each once). The page's script posts it
+    when a drag or an arrow key changed the order (fetch, Accept:
+    application/json: {"ok": true}, or 400 {"ok": false, "error": the
+    sentence}: GYM_CHANGED for a list that is not the training's blocks now,
+    GYM_CLOSED); otherwise back at the overview (#pregled), the block that
+    was on screen kept (`prikazan`, ?blok=), a refusal's sentence there
+    (?pregled=1), never at the page's top. The form is read first, on the
+    event loop, and the rest in the thread pool (_gym_order)."""
+    form = await request.form()
+    return await run_in_threadpool(_gym_order, request, form, training_id)
+
+
+def _gym_order(request: Request, form, training_id: int):
+    """POST …/poredak after its form is read (gym_order)."""
+    as_json = "application/json" in request.headers.get("accept", "")
+    user, t = _gym_of(request, training_id)
+    if user is None:
+        if as_json:
+            return JSONResponse({"ok": False, "error": "Prijavi se ponovno."}, status_code=401)
+        return RedirectResponse("/login", status_code=303)
+    ids = [_id(v) if isinstance(v, str) else None for v in form.getlist("blok")]
+    shown = form.get("prikazan")
+    try:
+        if None in ids:
+            raise ValueError(db.GYM_CHANGED)
+        saved = db.order_gym_blocks(training_id, user.id, ids, staff=_gym_staff(request))
+        error = None
+    except (ValueError, db.BookingError) as e:
+        saved, error = True, str(e)
+    if not saved:
+        raise HTTPException(status_code=404)
+    if as_json:
+        if error:
+            # the script says the sentence as it comes: as its member reads it
+            return JSONResponse({"ok": False, "error": grammar.gendered(error, user.sex)}, status_code=400)
+        return JSONResponse({"ok": True})
+    return _gym_back(training_id, "pregled", blok=_id(shown) if isinstance(shown, str) else None,
+                     pregled=1 if error else None, error=error)
+
+
+@app.post("/dvoranski/trening/{training_id}/blok/{block_id}/pomak")
+def gym_block_move(request: Request, training_id: int, block_id: int, smjer: str = Form(""),
+                   prikazan: str = Form("")):
+    """The overview's ↑ / ↓, the way without the page's script (29.11.2026,
+    rule 10; `smjer` gore / dolje, db.move_gym_block): the block trades
+    places with its neighbour; at either end, or for a direction that is
+    neither, nothing moves. Back at the overview (#pregled), the block that
+    was on screen kept (`prikazan`, ?blok=); refused (GYM_CLOSED): its
+    sentence there (?pregled=1). Another member's training, or a block not
+    of it: 404."""
+    user, t = _gym_of(request, training_id)
+    if user is None:
+        return RedirectResponse("/login", status_code=303)
+    _gym_block(t, block_id)
+    shown = _id(prikazan)
+    if smjer in ("gore", "dolje"):
+        try:
+            db.move_gym_block(block_id, user.id, smjer == "gore", staff=_gym_staff(request), training_id=training_id)
+        except db.BookingError as e:
+            return _gym_back(training_id, "pregled", blok=shown, pregled=1, error=str(e))
+    return _gym_back(training_id, "pregled", blok=shown)
 
 
 @app.post("/dvoranski/trening/{training_id}/blok/{block_id}/stanica")

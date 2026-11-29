@@ -4655,6 +4655,63 @@ def delete_gym_block(block_id: int, user_id: int, staff: bool = False, training_
         return True
 
 
+# The blocks' order (29.11.2026; the owner: "lets make a change where anyone
+# can reorder the 'stanica' and 'kruzni set' on the right. On the phone a
+# drag and drop reordering as well."): rule 10. The member's to change at any
+# time he may write the training (rule 1: in his window; staff acting as him
+# at any time), a block started or done too. The order decides where a block
+# stands and nothing else (the strip, the overview, a Stanica's number, which
+# block "Nastavi trening" opens next); no block's record changes.
+
+def _training_blocks(s: Session, training_id: int) -> list[GymTrainingBlock]:
+    """A training's blocks in their order, read fresh (under its lock)."""
+    return list(s.scalars(select(GymTrainingBlock).where(GymTrainingBlock.training_id == training_id)
+                          .order_by(GymTrainingBlock.position, GymTrainingBlock.id)
+                          .execution_options(populate_existing=True)))
+
+
+def order_gym_blocks(training_id: int, user_id: int, block_ids: list[int], staff: bool = False) -> bool:
+    """The overview's drag (and its keyboard): the training's blocks in the
+    order `block_ids` names them, their places 1 … n in that order (the
+    unique is deferred: one commit), `updated_at` moved; nothing of a
+    block's record changes. `block_ids` must be exactly the training's
+    blocks, each once: anything else (a block added or removed meanwhile on
+    another page, an id of another training, a repeat) is ValueError
+    GYM_CHANGED, nothing changed. Under the training's row lock: two orders
+    at once leave one or the other, the places dense. False for a training
+    that is no member's. BookingError GYM_CLOSED (rule 1)."""
+    ids = list(block_ids)
+    with session_scope() as s:
+        t = _gym_locked(s, training_id, user_id, staff)
+        if t is None:
+            return False
+        blocks = _training_blocks(s, training_id)
+        if any(type(i) is not int for i in ids) or sorted(ids) != sorted(b.id for b in blocks):
+            raise ValueError(GYM_CHANGED)
+        by_id = {b.id: b for b in blocks}
+        _dense(by_id[i] for i in ids)
+        t.updated_at = func.now()
+        return True
+
+
+def move_gym_block(block_id: int, user_id: int, up: bool, staff: bool = False, training_id: int | None = None) -> bool:
+    """The overview's ↑ / ↓ (the way without the page's script): the block
+    trades places with its neighbour above (`up`) or below (_swap, the
+    templates' own); at either end nothing moves. Whether it moved, as every
+    move here says it: False too for a block that is no member's, not of
+    `training_id` when it is named, or gone. Under the training's row lock;
+    BookingError GYM_CLOSED (rule 1)."""
+    with session_scope() as s:
+        found = _gym_block_locked(s, block_id, user_id, staff, training_id)
+        if found is None:
+            return False
+        t, b = found
+        moved = _swap(_training_blocks(s, t.id), b.id, "gore" if up else "dolje")
+        if moved:
+            t.updated_at = func.now()
+        return moved
+
+
 def _shape_kept(item: GymTrainingItem, reps, seconds, row: bool = False) -> None:
     """Rules 11 and 12, the sets' shape (29.11.2026): while `item` holds a
     saved set, a save whose Ponavljanja and Vrijeme (s) would change its

@@ -25,14 +25,16 @@ the training's row lock); its first values are what was asked, nothing else
 prompt owes a termin only while its training's window is open (rule 8). The
 blocks' rules (db.apply_gym_template, add_gym_block, delete_gym_block,
 set_gym_station, save_gym_done, rate_gym_block, save_gym_circuit,
-add_gym_row, delete_gym_row, set_gym_rounds, save_gym_round), each refusal's
-sentence, the four races; the page (karton_trening.html: the chooser, a
+add_gym_row, delete_gym_row, set_gym_rounds, save_gym_round; since
+29.11.2026 their order, order_gym_blocks and move_gym_block), each refusal's
+sentence, the five races; the page (karton_trening.html: the chooser, a
 Stanica empty and started, a Kružni set set up and started, "Nastavi
-trening", the overview, read only), its osvrt, the old addresses leading
-here, the karton's diary and termini, the raspored's card, a roster's "Kao
-član →", the texts; the browser half walks the owner's two templates on a
-phone. The tab the pages hang under since 27.11.2026, "Dvoranski treninzi"
-(build 2), is tests/test_dvoranski.py's."""
+trening", the overview and its order, read only), its osvrt, the old
+addresses leading here, the karton's diary and termini, the raspored's card,
+a roster's "Kao član →", the texts; the browser half walks the owner's two
+templates on a phone and drags the blocks into another order (a finger at
+390px, a mouse at 1280px). The tab the pages hang under since 27.11.2026,
+"Dvoranski treninzi" (build 2), is tests/test_dvoranski.py's."""
 
 from __future__ import annotations
 
@@ -1301,6 +1303,91 @@ def test_isprazni_trening_takes_every_block():
     assert "/isprazni" not in page and 'class="card pl-card gt-chooser"' in page
 
 
+def _blocks(tid: int, uid: int) -> list[int]:
+    """A training's blocks' ids in their order."""
+    return [b.id for b in db.gym_training(tid, uid).blocks]
+
+
+def test_the_blocks_order_is_the_members_to_change():
+    """The blocks' order (29.11.2026; the owner: "lets make a change where
+    anyone can reorder the 'stanica' and 'kruzni set' on the right. On the
+    phone a drag and drop reordering as well."; rule 10): db.order_gym_blocks
+    puts every block in the order named, places 1 … n, a done block and a
+    started one too, each keeping its record, its rating and its mark; a
+    Stanica's number follows the order. The list must be exactly the
+    training's blocks, each once: one missing, a repeat, an id of another
+    training's, one that is no id, none at all is GYM_CHANGED, nothing
+    changed. Rule 1: a member after his window GYM_CLOSED, staff acting as
+    him at any time; another member's training False."""
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    ex = library("Goblet čučanj", "Plank")
+    tid = db.add_gym_outside(ivan, config.today())
+    s1 = station(tid, ivan, ex["Goblet čučanj"], 2, 10, kg=20)
+    k2, rows = circuit(tid, ivan, [(ex["Plank"], None, None, 30)], rounds=2)
+    s3 = station(tid, ivan, ex["Plank"], 3, seconds=30)
+    s4 = station(tid, ivan)
+    db.save_gym_done(s1, ivan, [{"reps": 10, "kg": 20.0}] * 2)                 # done
+    db.rate_gym_block(s1, ivan, 7)
+    db.save_gym_round(k2, ivan, 1, {rows[0]: {"seconds": 30}})                 # started: Krug 1 of 2
+    db.save_gym_done(s3, ivan, [{"seconds": 30}])                               # started: 1/3
+
+    def records() -> dict:
+        return {b.id: (b.kind, b.mark, b.done, b.effort, b.rounds, [(it.exercise_id, it.done_sets) for it in b.items])
+                for b in db.gym_training(tid, ivan).blocks}
+
+    before = records()
+    assert db.order_gym_blocks(tid, ivan, [s4, k2, s1, s3])
+    t = db.gym_training(tid, ivan)
+    assert [(b.id, b.position) for b in t.blocks] == [(s4, 1), (k2, 2), (s1, 3), (s3, 4)]
+    assert records() == before and before[s1][1:3] == ("✓", True) and before[s3][1] == "1/3"
+    assert [t.station_number(b) for b in t.blocks] == [1, 0, 2, 3]            # the empty one is Stanica 1 now
+    theirs = station(db.add_gym_outside(ana, config.today()), ana)
+    for wrong in ([s4, k2, s1], [s4, k2, s1, s3, s3], [s4, k2, s1, s1], [s4, k2, s1, s3, theirs],
+                  [s4, k2, s1, theirs], [s4, k2, s1, "x"], []):
+        with pytest.raises(ValueError, match=f"^{re.escape(CHANGED)}$"):
+            db.order_gym_blocks(tid, ivan, wrong)
+        assert _blocks(tid, ivan) == [s4, k2, s1, s3]
+    assert not db.order_gym_blocks(tid, ana, [s1, s3, s4, k2]) and _blocks(tid, ivan) == [s4, k2, s1, s3]
+    # rule 1: his termin's training after its window, his to read; staff's to write
+    past = db.gym_training_for(ivan, termin(ivan, now() - timedelta(days=3)), staff=True)
+    p1, p2 = station(past, ivan, ex["Plank"], 1, seconds=30, staff=True), station(past, ivan, staff=True)
+    with pytest.raises(db.BookingError, match=f"^{re.escape(CLOSED)}$"):
+        db.order_gym_blocks(past, ivan, [p2, p1])
+    assert _blocks(past, ivan) == [p1, p2]
+    assert db.order_gym_blocks(past, ivan, [p2, p1], staff=True) and _blocks(past, ivan) == [p2, p1]
+
+
+def test_a_block_moves_one_place_up_or_down():
+    """The overview's ↑ / ↓ without the page's script (db.move_gym_block):
+    the block trades places with its neighbour above or below, a started
+    one too, its sets as they were; at either end nothing moves (False, as
+    every move here says it); a block that is no member's, or not of the
+    training named, False, nothing moved; rule 1 as every write's."""
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    ex = library("Goblet čučanj")
+    tid = db.add_gym_outside(ivan, config.today())
+    a = station(tid, ivan, ex["Goblet čučanj"], 3, 10)
+    b, _ = circuit(tid, ivan)
+    c = station(tid, ivan)
+    db.save_gym_done(a, ivan, [{"reps": 10, "kg": 0.0}])
+    assert db.move_gym_block(a, ivan, up=False) and _blocks(tid, ivan) == [b, a, c]
+    assert db.move_gym_block(a, ivan, up=False) and _blocks(tid, ivan) == [b, c, a]
+    assert not db.move_gym_block(a, ivan, up=False) and _blocks(tid, ivan) == [b, c, a]   # the last: nothing below
+    assert db.move_gym_block(c, ivan, up=True) and _blocks(tid, ivan) == [c, b, a]
+    assert not db.move_gym_block(c, ivan, up=True) and _blocks(tid, ivan) == [c, b, a]    # the first: nothing above
+    assert db.move_gym_block(a, ivan, up=True, training_id=tid) and _blocks(tid, ivan) == [c, a, b]
+    assert [x.position for x in db.gym_training(tid, ivan).blocks] == [1, 2, 3]
+    assert done_of(item_of(a).id) == [{"reps": 10, "kg": 0.0}]
+    other = db.add_gym_outside(ivan, config.today())
+    assert not db.move_gym_block(b, ivan, up=True, training_id=other)                    # not of that training
+    assert not db.move_gym_block(b, ana, up=True) and _blocks(tid, ivan) == [c, a, b]    # not hers
+    past = db.gym_training_for(ivan, termin(ivan, now() - timedelta(days=3)), staff=True)
+    p1, p2 = station(past, ivan, staff=True), station(past, ivan, staff=True)
+    with pytest.raises(db.BookingError, match=f"^{re.escape(CLOSED)}$"):
+        db.move_gym_block(p2, ivan, up=True)
+    assert db.move_gym_block(p2, ivan, up=True, staff=True) and _blocks(past, ivan) == [p2, p1]
+
+
 # ---------- the races ----------
 
 def _race(n: int, work) -> list[str]:
@@ -1350,6 +1437,29 @@ def test_two_rounds_at_once_keep_both():
             a: {"reps": k + 1 + times, "kg": 16.0}, b: {"seconds": 31 + k}}))
         assert done_of(a) == [{"reps": n + times, "kg": 16.0, "round": n} for n in range(1, 9)]
         assert done_of(b) == [{"seconds": 30 + n, "round": n} for n in range(1, 9)]
+
+
+def test_two_orders_at_once_leave_one_or_the_other():
+    """Two new orders of one training's blocks at the same moment (two
+    threads, two connections; db.order_gym_blocks takes the training's row
+    FOR UPDATE and reads the blocks under it), twenty times: the blocks end
+    in the one order or the other, whole, their places 1 … n; and an order
+    against a move (db.move_gym_block, the same lock) leaves every block
+    once in places 1 … n, nothing refused."""
+    ivan = make_user("ivan@test.local")
+    tid = db.add_gym_outside(ivan, config.today())
+    ids = [station(tid, ivan) for _ in range(6)]
+    one, two = ids[::-1], ids[3:] + ids[:3]
+    for _ in range(20):
+        db.order_gym_blocks(tid, ivan, ids)
+        assert not _race(2, lambda k: db.order_gym_blocks(tid, ivan, one if k else two))
+        blocks = db.gym_training(tid, ivan).blocks
+        assert [b.id for b in blocks] in (one, two) and [b.position for b in blocks] == [1, 2, 3, 4, 5, 6]
+    for _ in range(10):
+        db.order_gym_blocks(tid, ivan, ids)
+        assert not _race(2, lambda k: db.order_gym_blocks(tid, ivan, one) if k else db.move_gym_block(ids[0], ivan, up=False))
+        blocks = db.gym_training(tid, ivan).blocks
+        assert sorted(b.id for b in blocks) == sorted(ids) and [b.position for b in blocks] == [1, 2, 3, 4, 5, 6]
 
 
 def test_two_adds_at_once_take_two_places():
@@ -2099,17 +2209,20 @@ def test_the_overview_marks_each_block_and_rings_the_one_on_screen():
     ci = client_for("ivan@test.local")
     page = ci.get(page_url(tid, blok=s2)).text
     side = overview(page)
-    links = re.findall(r'<a class="card pl-row( is-cur)?( is-empty)?" href="([^"]*)"\s+data-kind="(\w+)" data-blok="(\d+)"'
-                       r'( aria-current="step")?>', side)
+    # a row is its box since 29.11.2026 (the blocks' order: the li, the card, ringed while its block
+    # is on screen) around the link to the block, then its ↑ / ↓ (without the script) and its grip
+    links = re.findall(r'<li class="card gt-ov( is-cur)?">\s*<a class="pl-row( is-empty)?" href="([^"]*)"\s+'
+                       r'data-kind="(\w+)" data-blok="(\d+)"( aria-current="step")?>', side)
     assert [(unescape(h), k, int(b), bool(c), bool(e), bool(a)) for c, e, h, k, b, a in links] == [
         (page_url(tid, blok=s1), "stanica", s1, False, False, False),
         (page_url(tid, blok=s2), "stanica", s2, True, False, True),
         (page_url(tid, blok=k3), "kruzni", k3, False, False, False),
         (page_url(tid, blok=s4), "stanica", s4, False, True, False),
         (page_url(tid, blok=k5), "kruzni", k5, False, True, False)]
-    rows_ = [shown(x) for x in side.split('<li>')[1:]]
-    assert rows_ == ["Stanica 1 Goblet čučanj ✓ 3 × 10 · 20 kg", "Stanica 2 Plank 1/3 3 × 30 s",
-                     "Kružni set 2 vježbe · krug 2/3", "Stanica 3 prazna", "Kružni set prazan + Stanica + Kružni set"]
+    rows_ = [shown(x) for x in re.split(r"<li\b[^>]*>", side)[1:]]
+    assert rows_ == ["Stanica 1 Goblet čučanj ✓ 3 × 10 · 20 kg ↑ ↓", "Stanica 2 Plank 1/3 3 × 30 s ↑ ↓",
+                     "Kružni set 2 vježbe · krug 2/3 ↑ ↓", "Stanica 3 prazna ↑ ↓",
+                     "Kružni set prazan ↑ ↓ + Stanica + Kružni set"]
     assert ('<span class="dx-dose gt-mark ok" data-mark role="img" aria-label="odrađeno">✓</span>' in side
             and '<span class="dx-dose gt-mark" data-mark role="img" aria-label="1/3 serije odrađene">1/3</span>' in side)
     assert '<span class="t">prazna</span>' in side and '<span class="t">prazan</span>' in side
@@ -2123,6 +2236,134 @@ def test_the_overview_marks_each_block_and_rings_the_one_on_screen():
                                                          GymTrainingItem.done_at.is_not(None))):
             it.done_at = now() - timedelta(hours=5)
     assert '<span class="pl-timer" hidden title="Vrijeme treninga">' in ci.get(page_url(tid)).text
+
+
+def test_a_new_order_by_the_pages_script_and_by_its_arrows():
+    """The order's two routes (29.11.2026, rule 10). POST …/poredak (`blok`,
+    repeated, every block's id in the new order): for the page's script
+    (Accept: application/json) {"ok": true}, or 400 {"ok": false, "error":
+    the sentence} (a list that is not the training's blocks now:
+    GYM_CHANGED; after the window: GYM_CLOSED), nothing changed; a form's
+    post back at the overview with the block on screen (`prikazan`,
+    ?blok=), a refusal's sentence in the overview (?pregled=1), not at the
+    page's top nor in the main card. POST …/blok/<id>/pomak (`smjer` gore /
+    dolje), the way without the script: back at the overview, the block on
+    screen kept; at either end, or a direction that is neither, nothing
+    moves. Another member's training, or a block not of it: 404. The page:
+    with two blocks or more each row's ↑ / ↓ (the first's ↑ and the last's
+    ↓ disabled, each form carrying the block on screen) and its grip
+    (hidden: the script's; "Premjesti: Stanica 2", "Premjesti: Kružni
+    set"), the list's address for the script, its error line and its
+    hidden line for a screen reader; none of it with one block, nor on the
+    read-only page."""
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    ex = library("Goblet čučanj", "Plank")
+    tid = db.add_gym_outside(ivan, config.today())
+    s1 = station(tid, ivan, ex["Goblet čučanj"], 3, 10)
+    k, _ = circuit(tid, ivan)
+    s2 = station(tid, ivan)
+    ci = client_for("ivan@test.local")
+    page = ci.get(page_url(tid, blok=s2)).text
+    side = overview(page)
+    arrows = re.findall(r'<form class="gt-mv" method="post" action="/dvoranski/trening/(\d+)/blok/(\d+)/pomak">'
+                        r'<input type="hidden" name="prikazan" value="(\d+)">\s*'
+                        r'<button type="submit" class="ed-mv" name="smjer" value="gore" aria-label="([^"]+)"( disabled)?>↑</button>\s*'
+                        r'<button type="submit" class="ed-mv" name="smjer" value="dolje" aria-label="([^"]+)"( disabled)?>↓</button>',
+                        side)
+    assert [(int(t_), int(b), int(on), up, bool(u), down, bool(d)) for t_, b, on, up, u, down, d in arrows] == [
+        (tid, s1, s2, "Stanica 1: jedno mjesto gore", True, "Stanica 1: jedno mjesto dolje", False),
+        (tid, k, s2, "Kružni set: jedno mjesto gore", False, "Kružni set: jedno mjesto dolje", False),
+        (tid, s2, s2, "Stanica 2: jedno mjesto gore", False, "Stanica 2: jedno mjesto dolje", True)]
+    assert re.findall(r'<button type="button" class="pl-grip" hidden aria-label="([^"]+)"><svg ', side) == [
+        "Premjesti: Stanica 1", "Premjesti: Kružni set", "Premjesti: Stanica 2"]
+    assert f'<ol class="dx-list pl-rows" data-order="/dvoranski/trening/{tid}/poredak">' in side
+    assert ('<div class="alert gt-order-err" role="alert" hidden><span></span></div>' in side
+            and '<p class="pl-sr gt-order-live" aria-live="polite"></p>' in side)
+
+    url = f"/dvoranski/trening/{tid}/poredak"
+    r = ci.post(url, data={"blok": [str(s2), str(k), str(s1)]}, headers=JSON)
+    assert (r.status_code, r.json()) == (200, {"ok": True}) and _blocks(tid, ivan) == [s2, k, s1]
+    for wrong in ([str(s2), str(k)], [str(s2), str(k), str(s1), "abc"], [str(s2), str(k), str(k)]):
+        r = ci.post(url, data={"blok": wrong}, headers=JSON)
+        assert (r.status_code, r.json()) == (400, {"ok": False, "error": CHANGED}) and _blocks(tid, ivan) == [s2, k, s1]
+    r = ci.post(url, data={"blok": [str(s1), str(s2), str(k)], "prikazan": str(s2)}, follow_redirects=False)
+    assert location(r) == f"/dvoranski/trening/{tid}?blok={s2}#pregled" and _blocks(tid, ivan) == [s1, s2, k]
+    r = ci.post(url, data={"blok": [str(s1)], "prikazan": str(s2)}, follow_redirects=False)
+    assert location(r) == f"/dvoranski/trening/{tid}?blok={s2}&pregled=1&error={CHANGED}#pregled"
+    page = ci.get(r.headers["location"]).text
+    assert f'<div class="alert" role="alert"><span>{CHANGED}</span></div>' in overview(page)
+    assert page.count(CHANGED) == 1 and CHANGED not in main_card(page)                     # the overview's alone
+
+    move = f"/dvoranski/trening/{tid}/blok/{{}}/pomak"
+    r = ci.post(move.format(k), data={"smjer": "gore", "prikazan": str(s2)}, follow_redirects=False)
+    assert location(r) == f"/dvoranski/trening/{tid}?blok={s2}#pregled" and _blocks(tid, ivan) == [s1, k, s2]
+    r = ci.post(move.format(s1), data={"smjer": "dolje"}, follow_redirects=False)
+    assert location(r) == f"/dvoranski/trening/{tid}#pregled" and _blocks(tid, ivan) == [k, s1, s2]
+    for smjer, bid in (("gore", k), ("dolje", s2), ("lijevo", s1), ("", s1)):             # at either end, or neither
+        r = ci.post(move.format(bid), data={"smjer": smjer}, follow_redirects=False)
+        assert location(r) == f"/dvoranski/trening/{tid}#pregled" and _blocks(tid, ivan) == [k, s1, s2]
+
+    ca = client_for("ana@test.local")
+    assert ca.post(url, data={"blok": [str(k), str(s1), str(s2)]}, headers=JSON).status_code == 404
+    assert ca.post(move.format(k), data={"smjer": "dolje"}).status_code == 404
+    other = db.add_gym_outside(ivan, config.today())
+    elsewhere = station(other, ivan)
+    assert ci.post(move.format(elsewhere), data={"smjer": "gore"}).status_code == 404      # not of this training
+    assert _blocks(tid, ivan) == [k, s1, s2] and _blocks(other, ivan) == [elsewhere]
+
+    # one block: nothing to reorder; the read-only page: nothing moves
+    single = ci.get(page_url(other)).text
+    assert all(x not in overview(single) for x in ("pl-grip", "gt-mv", "data-order", "gt-order"))
+    past = db.gym_training_for(ivan, termin(ivan, now() - timedelta(days=3)), staff=True)
+    p1, p2 = station(past, ivan, ex["Plank"], 1, seconds=30, staff=True), station(past, ivan, ex["Goblet čučanj"], 1, 5,
+                                                                                  staff=True)
+    main = ci.get(page_url(past)).text.split("<main")[1].split("</main>")[0]
+    assert all(x not in main for x in ("pl-grip", "gt-mv", "data-order", "gt-order", "/pomak"))
+    r = ci.post(f"/dvoranski/trening/{past}/poredak", data={"blok": [str(p2), str(p1)]}, headers=JSON)
+    assert (r.status_code, r.json()) == (400, {"ok": False, "error": CLOSED}) and _blocks(past, ivan) == [p1, p2]
+    r = ci.post(f"/dvoranski/trening/{past}/blok/{p2}/pomak", data={"smjer": "gore"}, follow_redirects=False)
+    assert location(r) == f"/dvoranski/trening/{past}?pregled=1&error={CLOSED}#pregled" and _blocks(past, ivan) == [p1, p2]
+    page = ci.get(r.headers["location"]).text
+    assert f'<span>{CLOSED}</span></div>' in overview(page) and page.count(CLOSED) == 1
+
+
+def test_nastavi_trening_and_a_stations_number_follow_the_order():
+    """The order decides where a block stands and nothing else (rule 10): a
+    Stanica's number (the main card's "Stanica 2 od 4", the overview's
+    "Stanica 2", its grip's name), the strip's pieces and "Nastavi
+    trening"'s block (app._gym_next: the next block after the one on screen
+    not done, else the first not done before it) follow a new order."""
+    ivan = make_user("ivan@test.local")
+    ex = library("Goblet čučanj", "Plank")
+    tid = db.add_gym_outside(ivan, config.today())
+    a = station(tid, ivan, ex["Goblet čučanj"], 1, 10)
+    b = station(tid, ivan, ex["Plank"], 2, seconds=30)
+    c, d = station(tid, ivan), station(tid, ivan)
+    db.save_gym_done(a, ivan, [{"reps": 10, "kg": 0.0}])                         # done
+    ci = client_for("ivan@test.local")
+
+    def look() -> tuple:
+        page = ci.get(page_url(tid, blok=b)).text
+        card, side = main_card(page), overview(page)
+        go = re.search(r'<div class="gt-go">\s*<a class="btn" href="([^"]+)"', card).group(1)
+        return (re.search(r'<p class="pl-eyebrow"><span>([^<]+)</span></p>', card).group(1), unescape(go),
+                [int(x) for x in re.findall(r'data-blok="(\d+)"', side)],
+                re.findall(r'<span class="dx-n">(Stanica \d+)</span>', side),
+                re.findall(r'aria-label="Premjesti: ([^"]+)"', side),
+                re.findall(r'<span data-seg="\d"(?: class="(\w+)")?></span>', page))
+
+    stations = ["Stanica 1", "Stanica 2", "Stanica 3", "Stanica 4"]
+    assert look() == ("Stanica 2 od 4", page_url(tid, blok=c), [a, b, c, d], stations, stations, ["done", "cur", "", ""])
+    db.order_gym_blocks(tid, ivan, [a, b, d, c])
+    assert look() == ("Stanica 2 od 4", page_url(tid, blok=d), [a, b, d, c], stations, stations, ["done", "cur", "", ""])
+    db.order_gym_blocks(tid, ivan, [d, c, b, a])
+    assert look() == ("Stanica 3 od 4", page_url(tid, blok=d), [d, c, b, a], stations, stations, ["", "", "cur", "done"])
+    t = db.gym_training(tid, ivan)
+    assert [t.station_number(x) for x in t.blocks] == [1, 2, 3, 4] and [x.id for x in t.blocks] == [d, c, b, a]
+    from qmt.web import app as web
+    assert web._gym_next(t, next(x for x in t.blocks if x.id == a)) == page_url(tid, blok=d)
+    db.order_gym_blocks(tid, ivan, [b, a, c, d])
+    assert look()[:2] == ("Stanica 1 od 4", page_url(tid, blok=c))
 
 
 def test_after_the_window_the_page_reads_only():
@@ -2887,4 +3128,292 @@ def test_the_number_fields_labels_never_break_inside_a_word(server):
             check([t.strip().upper() for t in pg.locator(".gt-nums label").all_inner_texts()][:3]
                   == ["SERIJE", "PONAVLJANJA", "OPTEREĆENJE (KG)"], f"the Stanica's form at {w}px: its words")
         browser.close()
+    assert not problems and not errors, problems + errors
+
+
+# ---------- the blocks' order in a browser (29.11.2026) ----------
+
+# the overview's rows in their order (each block's id), their labels, the grips' names; the strip's pieces
+ORDER_NOW = "() => [...document.querySelectorAll('#pregled ol.pl-rows > li > a.pl-row')].map(a => +a.dataset.blok)"
+LABELS_NOW = "() => [...document.querySelectorAll('#pregled ol.pl-rows > li .dx-n')].map(x => x.textContent.trim())"
+GRIPS_NOW = "() => [...document.querySelectorAll('#pregled .pl-grip')].map(g => g.getAttribute('aria-label'))"
+STRIP_NOW = "() => [...document.querySelectorAll('.pl-segs > span')].map(s => s.className)"
+# this very document: a navigation or a reload makes another (its time origin, the mark set on it)
+SAME_DOC = "() => [performance.getEntriesByType('navigation').length, performance.timeOrigin, window.__b5 || 0]"
+# the overview in the middle of the window, clear of the edges where the page scrolls by itself
+CENTRE_OVERVIEW = """() => { const r = document.getElementById('pregled').getBoundingClientRect(), html = document.documentElement;
+  const was = html.style.scrollBehavior; html.style.scrollBehavior = 'auto';
+  window.scrollBy(0, r.top + r.height / 2 - innerHeight / 2); html.style.scrollBehavior = was; }"""
+# a finger's pointer event where there is no CDP (WebKit): sent to the element it came down on, as the
+# browser sends them to the grip that captured the pointer
+POINTER = """([type, x, y]) => {
+  if (type === 'pointerdown') window.__finger = document.elementFromPoint(x, y);
+  window.__finger.dispatchEvent(new PointerEvent(type, {pointerId: 31, pointerType: 'touch', isPrimary: true,
+    clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true,
+    button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1})); }"""
+
+
+class _Finger:
+    """A finger on a touch page: down, moves, then lifted or its touch
+    cancelled. In Chromium by CDP's touch events, so the browser makes its
+    own pointer events of type "touch" and honours the grip's touch-action
+    (a finger that scrolled the page instead would drag nothing); in WebKit,
+    which has no CDP, pointer events of type "touch" dispatched as the
+    browser sends them (Playwright's touchscreen only taps)."""
+
+    POINTERS = {"touchStart": "pointerdown", "touchMove": "pointermove", "touchEnd": "pointerup",
+                "touchCancel": "pointercancel"}
+
+    def __init__(self, pg):
+        self.pg, self.x, self.y = pg, 0.0, 0.0
+        self.cdp = pg.context.new_cdp_session(pg) if pg.context.browser.browser_type.name == "chromium" else None
+
+    def _send(self, kind: str) -> None:
+        if self.cdp is not None:
+            points = [] if kind in ("touchEnd", "touchCancel") else [{"x": self.x, "y": self.y, "id": 1}]
+            self.cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+        else:
+            self.pg.evaluate(POINTER, [self.POINTERS[kind], self.x, self.y])
+
+    def down(self, x: float, y: float) -> None:
+        self.x, self.y = x, y
+        self._send("touchStart")
+
+    def move(self, to_y: float, steps: int = 10) -> None:
+        start = self.y
+        for k in range(1, steps + 1):
+            self.y = start + (to_y - start) * k / steps
+            self._send("touchMove")
+
+    def up(self) -> None:
+        self._send("touchEnd")
+
+    def cancel(self) -> None:
+        self._send("touchCancel")
+
+
+def test_the_blocks_are_dragged_into_another_order(server):
+    """The owner's wish of 29.11.2026 in a browser ("anyone can reorder the
+    'stanica' and 'kruzni set' on the right. On the phone a drag and drop
+    reordering as well."). At 390px, touch, as ivan: each row's grip shown,
+    44 × 44 px at least, the no-JS ↑ / ↓ gone. The last block dragged by a
+    finger above the first: mid-drag lifted, the rows trading places, no
+    sideways scroll; dropped, the overview's order, the strip's, the
+    stations' numbers, the grips' names and the main card's "Stanica 1 od
+    3" change with no navigation (the same document, a value typed in the
+    main card still there), the order saved. ArrowDown on a focused grip
+    moves its block a place (the focus kept, the hidden line saying where it
+    stands, "Nastavi trening" following). A save that fails (its request
+    aborted) puts the rows back and says why, until the next good save. A
+    finger held by the window's top edge scrolls the page by itself, and its
+    touch cancelled puts every row back, nothing saved. An order the server
+    refuses (a block added meanwhile) puts the rows back with its sentence.
+    After a reload the order is the saved one; no sideways scroll at 390 or
+    360px. At 1280px a mouse drags the last block to the first, saved, the
+    main card's value kept; Escape while dragging puts the rows back and
+    saves nothing. No page errors (a failed or refused save's network line
+    aside)."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    ivan = make_user("ivan@test.local")
+    ex = library("Goblet čučanj", "Plank")
+    # the phone's: Stanica 1 done, Stanica 2 started, an empty Kružni set, Stanica 3 started (on screen)
+    tid = db.add_gym_outside(ivan, config.today())
+    s1 = station(tid, ivan, ex["Goblet čučanj"], 1, 10)
+    s2 = station(tid, ivan, ex["Plank"], 2, seconds=30)
+    k, _ = circuit(tid, ivan)
+    s3 = station(tid, ivan, ex["Goblet čučanj"], 3, 10, kg=16)
+    db.save_gym_done(s1, ivan, [{"reps": 10, "kg": 0.0}])
+    # the desktop's: three Stanica, the last empty (on screen: its form)
+    desk = db.add_gym_outside(ivan, config.today())
+    d1 = station(desk, ivan, ex["Plank"], 1, seconds=30)
+    d2 = station(desk, ivan, ex["Goblet čučanj"], 2, 8)
+    d3 = station(desk, ivan)
+    posts: list[str] = []
+    problems: list[str] = []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    def grip(pg, bid: int):
+        return pg.locator(f'#pregled ol.pl-rows > li:has(> a[data-blok="{bid}"]) > .pl-grip')
+
+    def centre(loc) -> tuple[float, float]:
+        box = loc.bounding_box()
+        return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    def top_of(pg, bid: int) -> float:
+        return pg.locator(f'#pregled ol.pl-rows > li:has(> a[data-blok="{bid}"])').bounding_box()["y"]
+
+    def saved(pg):
+        return pg.expect_response(lambda r: r.url.endswith("/poredak") and r.request.method == "POST")
+
+    def said(pg) -> str:
+        oops = pg.locator("#pregled .gt-order-err")
+        oops.wait_for(state="visible")
+        return oops.inner_text().strip()
+
+    def focused(pg) -> str:
+        return pg.evaluate("() => { const g = document.activeElement; return g && g.classList.contains('pl-grip') ?"
+                           " g.parentNode.querySelector('a.pl-row').dataset.blok : ''; }")
+
+    def nastavi(pg) -> str:
+        return pg.locator("#glavno .gt-go > a").first.get_attribute("href")
+
+    with sync_playwright() as pw:
+        browser, ctx, pg, errors = _phone(pw, server, service_workers="block")     # its requests the route's
+        pg.on("request", lambda r: posts.append(r.url) if r.url.endswith("/poredak") else None)
+        pg.goto(server + page_url(tid, blok=s3))
+        pg.wait_for_load_state("networkidle")
+        pg.evaluate("() => { window.__b5 = 1; }")
+        typed = pg.locator("#gt-log tbody tr").first.locator("input[name=reps_1]")
+        typed.fill("7")
+        doc = pg.evaluate(SAME_DOC)
+        check(pg.locator("#pregled .gt-mv").count() == 0, "the no-JS ↑ / ↓ are still there")
+        check(pg.locator("#pregled .pl-grip:visible").count() == 4, "not four grips shown")
+        for bid in (s1, s2, k, s3):
+            box = grip(pg, bid).bounding_box()
+            check(box["width"] >= 44 and box["height"] >= 44, f"a grip of {box['width']} × {box['height']} px")
+        check(nastavi(pg) == page_url(tid, blok=s2), f"Nastavi trening: {nastavi(pg)}")
+
+        # the last block dragged above the first by a finger
+        pg.evaluate(CENTRE_OVERVIEW)
+        finger = _Finger(pg)
+        x, y = centre(grip(pg, s3))
+        check(pg.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('.pl-grip')", [x, y]),
+              "the grip is under something else")
+        finger.down(x, y)
+        finger.move(top_of(pg, s1) + 4)
+        check(pg.locator("#pregled li.is-lifted").count() == 1, "no row lifted mid-drag")
+        check(pg.evaluate(ORDER_NOW) == [s3, s1, s2, k], f"mid-drag the rows are {pg.evaluate(ORDER_NOW)}")
+        check(pg.evaluate(OVERFLOW) == 0, f"mid-drag the page overflows by {pg.evaluate(OVERFLOW)}px")
+        with saved(pg) as res:
+            finger.up()
+        check(res.value.status == 200, f"the save answered {res.value.status}")
+        check(pg.locator("#pregled li.is-lifted").count() == 0, "a row still lifted after the drop")
+        check(pg.evaluate(ORDER_NOW) == [s3, s1, s2, k], f"dropped, the rows are {pg.evaluate(ORDER_NOW)}")
+        check(pg.evaluate(LABELS_NOW) == ["Stanica 1", "Stanica 2", "Stanica 3", "Kružni set"],
+              f"the rows' labels: {pg.evaluate(LABELS_NOW)}")
+        check(pg.evaluate(GRIPS_NOW) == ["Premjesti: Stanica 1", "Premjesti: Stanica 2", "Premjesti: Stanica 3",
+                                         "Premjesti: Kružni set"], f"the grips' names: {pg.evaluate(GRIPS_NOW)}")
+        check(pg.evaluate(STRIP_NOW) == ["cur", "done", "", ""], f"the strip: {pg.evaluate(STRIP_NOW)}")
+        check(pg.locator("#glavno .pl-eyebrow").first.inner_text().upper() == "STANICA 1 OD 3", "the main card's kicker")
+        check(pg.evaluate(SAME_DOC) == doc and typed.input_value() == "7", "the drop reloaded the page")
+        check(_blocks(tid, ivan) == [s3, s1, s2, k], f"saved: {_blocks(tid, ivan)}")
+        check(nastavi(pg) == page_url(tid, blok=s2), f"Nastavi trening after the drag: {nastavi(pg)}")
+
+        # the keyboard: ArrowDown on Stanica 3's grip (s2), the focus kept
+        grip(pg, s2).focus()
+        with saved(pg) as res:
+            pg.keyboard.press("ArrowDown")
+        check(res.value.status == 200 and pg.evaluate(ORDER_NOW) == [s3, s1, k, s2],
+              f"ArrowDown: {pg.evaluate(ORDER_NOW)}")
+        check(focused(pg) == str(s2), "ArrowDown took the focus off its grip")
+        check(pg.locator("#pregled .gt-order-live").text_content() == "Stanica 3: mjesto 4 od 4.",
+              f"the hidden line: {pg.locator('#pregled .gt-order-live').text_content()!r}")
+        check(nastavi(pg) == page_url(tid, blok=k), f"Nastavi trening after ArrowDown: {nastavi(pg)}")
+        check(_blocks(tid, ivan) == [s3, s1, k, s2], f"saved: {_blocks(tid, ivan)}")
+
+        # a save that fails: the rows back, the word in the overview, until the next good save
+        pg.route("**/poredak", lambda route: route.abort())
+        pg.keyboard.press("ArrowUp")
+        check(said(pg) == "Nije spremljeno — pokušaj ponovno.", "the failed save's sentence")
+        check(pg.evaluate(ORDER_NOW) == [s3, s1, k, s2], f"after a failed save: {pg.evaluate(ORDER_NOW)}")
+        check(focused(pg) == str(s2) and nastavi(pg) == page_url(tid, blok=k), "the page after a failed save")
+        check(_blocks(tid, ivan) == [s3, s1, k, s2], f"a failed save changed {_blocks(tid, ivan)}")
+        pg.unroute("**/poredak")
+        with saved(pg):
+            pg.keyboard.press("ArrowUp")
+        check(pg.evaluate(ORDER_NOW) == [s3, s1, s2, k] and _blocks(tid, ivan) == [s3, s1, s2, k], "the good save")
+        pg.wait_for_timeout(100)
+        check(pg.locator("#pregled .gt-order-err").is_hidden(), "the failed save's word outlived a good save")
+
+        # a finger held by the top edge: the page scrolls by itself; the touch cancelled: every row back
+        pg.evaluate(CENTRE_OVERVIEW)
+        y0, n = pg.evaluate("() => window.pageYOffset"), len(posts)
+        bar = pg.evaluate("() => document.querySelector('.topbar').getBoundingClientRect().bottom")
+        x, y = centre(grip(pg, k))
+        finger.down(x, y)
+        finger.move(bar + 8)
+        pg.wait_for_timeout(700)
+        y1 = pg.evaluate("() => window.pageYOffset")
+        check(y1 < y0 - 60, f"held by the top edge the page did not scroll by itself ({y0} → {y1})")
+        finger.cancel()
+        pg.wait_for_timeout(300)
+        check(pg.evaluate(ORDER_NOW) == [s3, s1, s2, k] and pg.locator("#pregled li.is-lifted").count() == 0,
+              f"a cancelled touch left the rows {pg.evaluate(ORDER_NOW)}")
+        check(len(posts) == n and _blocks(tid, ivan) == [s3, s1, s2, k], "a cancelled touch saved")
+
+        # an order the server refuses: a block added meanwhile on another page
+        extra = db.add_gym_block(tid, ivan, "stanica")
+        pg.evaluate(CENTRE_OVERVIEW)
+        x, y = centre(grip(pg, k))
+        finger.down(x, y)
+        finger.move(top_of(pg, s3) + 4)
+        with saved(pg) as res:
+            finger.up()
+        check(res.value.status == 400 and said(pg) == CHANGED, "the refusal's sentence")
+        check(pg.evaluate(ORDER_NOW) == [s3, s1, s2, k], f"after a refusal: {pg.evaluate(ORDER_NOW)}")
+        check(_blocks(tid, ivan) == [s3, s1, s2, k, extra], f"a refusal changed {_blocks(tid, ivan)}")
+
+        # a reload: the saved order
+        pg.reload()
+        pg.wait_for_load_state("networkidle")
+        check(pg.evaluate(ORDER_NOW) == [s3, s1, s2, k, extra], f"after a reload: {pg.evaluate(ORDER_NOW)}")
+        check(pg.evaluate(LABELS_NOW) == ["Stanica 1", "Stanica 2", "Stanica 3", "Kružni set", "Stanica 4"],
+              f"after a reload: {pg.evaluate(LABELS_NOW)}")
+        check(pg.evaluate(STRIP_NOW) == ["cur", "done", "", "", ""], f"the strip after a reload: {pg.evaluate(STRIP_NOW)}")
+        for w, h in ((390, 844), (360, 780)):
+            pg.set_viewport_size({"width": w, "height": h})
+            check(pg.evaluate(OVERFLOW) == 0, f"at {w}px the page overflows by {pg.evaluate(OVERFLOW)}px")
+        ctx.close()
+
+        # at 1280px, a mouse
+        dctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        dp = dctx.new_page()
+        dp.on("pageerror", lambda e: errors.append(f"page error: {e}"))
+        dp.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+        dp.on("request", lambda r: posts.append(r.url) if r.url.endswith("/poredak") else None)
+        dp.goto(server + "/login")
+        dp.evaluate("() => { localStorage.setItem('qmt-a2hs', 'installed'); localStorage.setItem('qmt-phone', String(Date.now())); }")
+        dp.fill("main input[name=email]", "ivan@test.local")
+        dp.fill("main input[name=password]", "lozinka123")
+        dp.click("main button[type=submit]")
+        dp.wait_for_load_state("networkidle")
+        dp.goto(server + page_url(desk, blok=d3))
+        dp.wait_for_load_state("networkidle")
+        dp.fill(f"#gt-s{d3}-sets", "4")
+        dp.evaluate("() => { window.__b5 = 2; }")
+        doc = dp.evaluate(SAME_DOC)
+        box = grip(dp, d3).bounding_box()
+        check(box["width"] >= 44 and box["height"] >= 44, f"at 1280px a grip of {box['width']} × {box['height']} px")
+        x, y = centre(grip(dp, d3))
+        dp.mouse.move(x, y)
+        dp.mouse.down()
+        dp.mouse.move(x, top_of(dp, d1) + 4, steps=8)
+        with saved(dp) as res:
+            dp.mouse.up()
+        check(res.value.status == 200 and dp.evaluate(ORDER_NOW) == [d3, d1, d2], f"the mouse's drag: {dp.evaluate(ORDER_NOW)}")
+        check(dp.locator("#glavno .pl-eyebrow").first.inner_text().upper() == "STANICA 1 OD 3", "at 1280px the kicker")
+        check(dp.evaluate(SAME_DOC) == doc and dp.input_value(f"#gt-s{d3}-sets") == "4", "the mouse's drop reloaded the page")
+        check(_blocks(desk, ivan) == [d3, d1, d2], f"saved: {_blocks(desk, ivan)}")
+        n = len(posts)
+        x, y = centre(grip(dp, d2))
+        dp.mouse.move(x, y)
+        dp.mouse.down()
+        dp.mouse.move(x, top_of(dp, d3) + 4, steps=8)
+        check(dp.evaluate(ORDER_NOW) == [d2, d3, d1], f"mid-drag at 1280px: {dp.evaluate(ORDER_NOW)}")
+        dp.keyboard.press("Escape")
+        check(dp.evaluate(ORDER_NOW) == [d3, d1, d2] and dp.locator("#pregled li.is-lifted").count() == 0,
+              f"Escape left the rows {dp.evaluate(ORDER_NOW)}")
+        dp.mouse.up()
+        dp.wait_for_timeout(300)
+        check(len(posts) == n and _blocks(desk, ivan) == [d3, d1, d2], "Escape saved")
+        check(dp.evaluate(SAME_DOC) == doc and dp.evaluate(OVERFLOW) == 0, "at 1280px the page after Escape")
+        dp.reload()
+        dp.wait_for_load_state("networkidle")
+        check(dp.evaluate(ORDER_NOW) == [d3, d1, d2], f"at 1280px after a reload: {dp.evaluate(ORDER_NOW)}")
+        browser.close()
+    errors = [e for e in errors if "Failed to load resource" not in e]                # the failed and the refused save
     assert not problems and not errors, problems + errors
