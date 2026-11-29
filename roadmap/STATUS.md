@@ -2,6 +2,20 @@
 
 Read `CLAUDE.md` first; this file only carries what isn't obvious from the code.
 
+## 29.11.2026 — Trenutne članarine: "Poništi zadnju uplatu", a confirm before an uplata, the page on a phone, a search (Opus draft, reviewed)
+
+The owner, 29.11., of the code check's finding that a wrong uplata could not be corrected: "fix the 'evidentiraj uplatu' problem, the 'Poništi zadnju uplatu' is a button for the admins only right?" Yes: staff only, on `/clanarine`. Brief `brief-3-clanarine-uplata.md`.
+
+- **The undo** (`db.void_last_payment`; migration `7f2c9e4b1a63`: `payments.voided_at`, `voided_by`, `before`): a manual uplata (gotovina, kartica) now keeps in its row the membership as it was just before it; undoing the plan's NEWEST uplata puts the membership back to that (or removes the plan when it was its first) and marks the payment void. A void uplata is in neither the member's "Računi" nor `/statistika`; the row stays. An uplata from before this build has no `before` and cannot be undone ("Ukloni" remains for those). The form posts the payment's id, so two requests at once, or a page drawn before a newer uplata, undo one uplata and the right one.
+- **Recording asks first**: both forms open the confirm dialog with the member's name, the plan and the dates the uplata buys. **Two first uplate at once** take turns under the member's row (they met the unique rule before, a crash).
+- **On a phone** a plan is a stacked block (name and status, the three dates, the selects, "Evidentiraj uplatu" at the card's width, then "Poništi zadnju uplatu" and "Ukloni"); the table returns where the card is wide enough for every column (a container query at 650px of card, about a 745px window: the worker measured the table's minimum, 568–628px, against the brief's "from 601px", which would have scrolled sideways). Selects take `height`, not `min-height` (Safari's engine ignores the latter on a styled select).
+- **A search** over the cards, the `/kao` filter, now ONE script for the three pages that filter members or texts (`qmtFilter` in base.html). After an uplata, an undo or "Ukloni" the page comes back with the search it was sent from (Fable's, on top), and the cards stand in the alphabet's order (`alpha_key`; the database's collation until then).
+- **One statement for the trust counts** (`db.trust_counts`; three queries a lapsed plan before): the page reads 6 statements for 5 members and for 50.
+- **The words**: the lead and the membership reminder said an uplata extends the plan "a month from dospijeće"; the rule counts from the date of the next payment, a week earlier. The email now names that date, and says what stops by plan (bookings for a gym plan, the online trainings for online, nothing for prehrana).
+- **Fable's review**: the diff read (the migration, the model, the data layer's locks, the routes); the 390px screenshot looked at. The whole suite `820 passed in 936.43s` before Fable's two edits, then `tests/test_clanarina.py` and `test_one_send.py` `41 passed`.
+- **Noted, not done**: a second tap of a double tap can land on the confirm dialog's own button where it appears under the finger (a pause before the dialog listens would stall every UI test that confirms at once: left); every select in the app is 21–24px tall in Playwright's WebKit (a real iPhone styles selects itself: to check on one).
+- **Not deployed.** The deploy runs this migration (three nullable columns; instant).
+
 ## 29.11.2026 — the code check's second batch: the login's throttle, a reset ends other sessions, security headers, the reminders' hours, the lock file, the cleanups (Opus draft, reviewed)
 
 Brief `brief-night-2-security-cleanup.md` (the session's scratchpad); the findings are `roadmap/2026-11-29-code-check.md`'s sections A, B, C and E.

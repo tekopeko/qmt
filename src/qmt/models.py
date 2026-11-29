@@ -579,13 +579,24 @@ class ReminderLog(Base):
 
 
 class Payment(Base):
-    """Immutable ledger: one row per uplata, nothing ever overwrites it.
+    """The ledger: one row per uplata. A row is never deleted or rewritten;
+    a mistaken one is marked void (29.11.2026, "Poništi zadnju uplatu" on
+    /clanarine: `voided_at`, `voided_by`, db.void_last_payment), and a void
+    uplata counts nowhere (the member's "Računi", /statistika).
 
     Memberships hold only the CURRENT cycle (paid_on/next_payment get
     replaced on renewal); the owner's traffic reporting — how many payments,
     which plan, cash vs card — needs history, and later the Stripe webhook
     writes here too. `amount_eur` stays NULL until prices exist. The user FK
     is SET NULL: deleting an account must not delete the accounting trail.
+    `before` (29.11.2026) is the membership as it was just before a manual
+    uplata (gotovina, kartica), a JSON object (db.record_payment writes it,
+    `prior` reads it): {"existed": false} for a plan the member did not
+    hold, else {"existed": true, "paid_on", "next_payment" (ISO dates),
+    "sessions_per_cycle", "tier", "stripe_subscription_id",
+    "cancel_at_period_end"}; what an undo puts back. NULL on a Stripe
+    payment and on every row from before 29.11.2026 (migration
+    7f2c9e4b1a63): those cannot be undone.
     """
 
     __tablename__ = "payments"
@@ -602,8 +613,33 @@ class Payment(Base):
     # what turns a redelivery into a no-op instead of a second month.
     stripe_invoice_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # an uplata undone (29.11.2026): when, and by which staff member
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    before: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    user: Mapped[User | None] = relationship()
+    # two keys to users since voided_by: the member's is user_id
+    user: Mapped[User | None] = relationship(foreign_keys=[user_id])
+
+    @property
+    def prior(self) -> dict | None:
+        """`before` read: the membership as it was just before this uplata
+        ({"existed": False} for a plan not held; a held one's two dates
+        parsed, "paid_on" and "next_payment" as dates), None for an uplata
+        that keeps none (a Stripe payment, a row from before 29.11.2026) or
+        one whose text is no such object."""
+        if not self.before:
+            return None
+        try:
+            state = json.loads(self.before)
+            if not isinstance(state, dict) or not isinstance(state.get("existed"), bool):
+                return None
+            if state["existed"]:
+                state["paid_on"] = SADate.fromisoformat(state["paid_on"])
+                state["next_payment"] = SADate.fromisoformat(state["next_payment"])
+        except (ValueError, KeyError, TypeError):
+            return None
+        return state
 
 
 class ActingLog(Base):

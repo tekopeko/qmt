@@ -3,56 +3,171 @@
 {% block title %}Trenutne članarine — QMT{% endblock %}
 {% block head %}
 <style>
+  /* Trenutne članarine (the admin's Članovi → Trenutne članarine): a card
+     per member (his name in his status's colour, his email), his plans and
+     the uplate staff record by hand. Since 29.11.2026 (the owner: "fix the
+     'evidentiraj uplatu' problem") every rule here, no inline style.
+
+     The search over the cards (base.html's qmtFilter, /kao's and
+     /tekstovi's): every word typed in the member's name or email, folded;
+     without the script "Traži" sends ?q= and the server draws the cards
+     that match (the rest hidden). */
+  .cl-search { display: flex; align-items: stretch; gap: 8px; max-width: 560px; margin: 0 0 12px; }
+  .cl-search input { flex: 1 1 auto; min-width: 0; }
+  .cl-search button { white-space: nowrap; }
+  .cl-found { margin: -4px 0 12px; }
+  .cl-none { margin: 0 0 14px; color: var(--muted); overflow-wrap: anywhere; }
+  /* the card: a query container (cl), so its plans are a table only where
+     the card holds one (the widths below), whatever the window */
+  .cl-card { container: cl / inline-size; padding: 14px 18px; margin-bottom: 14px; max-width: 860px; }
+  .cl-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
+  .cl-head > strong { min-width: 0; overflow-wrap: break-word; }
+  .cl-head > .hint { min-width: 0; overflow-wrap: anywhere; }
+  .cl-empty { margin-top: 8px; }
+  /* A plan is a row of the table where the card is wide (Plan · Zadnja
+     uplata · Sljedeća uplata · Dospijeće · Status · the actions, as before
+     29.11.2026; its action cell may wrap its buttons), and a stacked block
+     where it is not (the container query at the end). The date cells hold
+     their phone captions (.cl-cap) and separators (.cl-sep), shown only
+     there; the table's head says them here. */
+  .cl-wrap { overflow-x: auto; }
+  .cl-plans { width: 100%; border-collapse: collapse; font-size: .88rem; margin-top: 10px; }
+  .cl-plans thead tr { text-align: left; border-bottom: 1px solid var(--line); }
+  .cl-plans th { padding: 6px 4px; }
+  .cl-plans tbody tr { border-bottom: 1px solid var(--line); }
+  .cl-plans td { padding: 7px 4px; }
+  .cl-d { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cl-cap, .cl-sep { display: none; }
+  .cl-on { color: var(--good); font-weight: 700; }
+  .cl-off { color: var(--accent); font-weight: 700; }
+  /* the actions: the uplata's form (its selects and "Evidentiraj uplatu"),
+     then, quiet, "Poništi zadnju uplatu" (only where there is one to undo)
+     and "Ukloni", then the trust note and what an uplata buys; every control
+     one footprint, 32px (40px on a coarse pointer) */
+  .cl-act { text-align: right; }
+  .cl-pay { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; margin: 0; }
+  /* a tier's name is the gym owner's text, of any length: capped, so it never widens the table */
+  .cl-pay select { width: auto; max-width: 12rem; padding: 5px 8px; font-size: .78rem; }
+  .cl-quiet { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; margin-top: 5px; }
+  .cl-quiet form { margin: 0; }
+  /* a select's height is set itself, not its min-height: WebKit (Safari)
+     resets a styled select's padding and min-height and honours its height
+     alone (measured 29.11.2026 in Playwright's WebKit: 21px otherwise); its
+     text is centred, so no vertical padding to clip it */
+  .cl-act button { min-height: 32px; }
+  .cl-act select { height: 32px; padding-top: 0; padding-bottom: 0; }
   /* what an uplata recorded now buys (db.next_cycle, 29.10.2026), said
      before it is recorded: under its row's buttons, muted and small */
   .next-cycle { margin-top: 4px; font-size: .78rem; font-variant-numeric: tabular-nums; }
   /* a lapsed plan's termini in its grace week, trained on trust and not
-     paid (db.trust_bookings): base.html's amber, --warn (the karton's
-     flags' colour; AA on --surface in both themes). In the row's action
-     cell, above its .next-cycle line: that cell never wraps and has the
-     room (the Status column is at its narrowest there, and broke the
-     note word by word) */
+     paid (db.trust_counts): base.html's amber, --warn (the karton's flags'
+     colour; AA on --surface in both themes), in the action cell above its
+     .next-cycle line (the Status column, at its narrowest, broke the note
+     word by word) */
   .trust { margin-top: 4px; color: var(--warn); font-size: .78rem; font-weight: 600; }
+  /* a plan not held: its plan, paket, tier and way of paying, then the button */
+  .cl-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 560px; margin: 12px 0 0; }
+  .cl-add select { width: auto; max-width: 100%; }
+  .cl-add select[name="plan"] { flex: 1; min-width: 150px; }
+  .cl-add button { white-space: nowrap; }
+  /* every select and button 40px tall at least on a coarse pointer: a
+     button's min-height, a select's height (WebKit's rule above); the add
+     form's selects 44px, base.html's padding inside them */
+  @media (pointer: coarse) {
+    .cl-card button, .cl-search button { min-height: 40px; }
+    .cl-act select { height: 40px; }
+    .cl-add select { height: 44px; }
+  }
+  /* A narrow card, a phone's and every card up to 650px inside its padding
+     (a window up to about 745px): a plan is a stacked block, no sideways
+     scroll. The table no longer fits there: measured on 29.11.2026, its
+     least width is 568px with the demo's plans and every action, 628px with
+     the longest plan name (Poluindividualni trening) beside grupni's and
+     online's selects, so 650px leaves 22px for another browser's letter
+     widths (the bar's rule of seven keeps 24px); a card at a 601px window
+     holds 515px. A plan's name in 700 with its status on the first line;
+     one muted line of its three dates, each after its caption, wrapping
+     between them, never inside one; its form, the selects side by side and
+     "Evidentiraj uplatu" under them at the card's width; then, quiet,
+     "Poništi zadnju uplatu" and "Ukloni" on one line; then the trust note
+     and what an uplata buys. The add form's button at the card's width
+     too. */
+  @container cl (max-width: 650px) {
+    .cl-wrap { overflow: visible; }
+    .cl-plans, .cl-plans tbody { display: block; }
+    .cl-plans thead { display: none; }
+    .cl-plans tbody tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
+                         padding: 12px 0 14px; border-bottom: none; border-top: 1px solid var(--line); }
+    .cl-plans tbody tr:last-child { border-bottom: 1px solid var(--line); }
+    /* the line break between the name and its status and the dates */
+    .cl-plans tbody tr::before { content: ""; order: 2; flex-basis: 100%; }
+    .cl-plans td { display: block; padding: 0; }
+    .cl-name { order: 0; font-size: .95rem; }
+    .cl-state { order: 1; }
+    .cl-d { order: 3; color: var(--muted); font-size: .82rem; }
+    .cl-cap, .cl-sep { display: inline; }
+    .cl-act { order: 4; flex-basis: 100%; text-align: left; margin-top: 8px; }
+    .cl-pay { display: flex; justify-content: flex-start; gap: 8px; }
+    .cl-pay select { flex: 1 1 0; min-width: 0; max-width: none; padding: 0 10px; font-size: .85rem; }
+    .cl-pay button { flex: 1 1 100%; }
+    .cl-quiet { justify-content: flex-start; gap: 8px; margin-top: 8px; }
+    .cl-add button { flex: 1 1 100%; }
+  }
 </style>
 {% endblock %}
 {% block content %}
 <h1>Trenutne članarine</h1>
 <p class="hint">
   Ručna evidencija uplata (gotovina ili kartica u dvorani) — plaćanje kroz aplikaciju stiže
-  kasnije. Mjesec članarine je fiksan: uplata ga produljuje za <strong>mjesec dana od
-  dospijeća</strong>, ne od dana uplate, a novo dospijeće je <strong>tjedan</strong> nakon
-  toga — do njega se trenira na povjerenje. Bez aktivne članarine polaznik ne može
-  rezervirati termine tog tipa.
+  kasnije. Mjesec članarine je fiksan: uplata ga produljuje za <strong>mjesec dana od datuma
+  sljedeće uplate</strong>, ne od dana kad je plaćeno, a <strong>dospijeće</strong> je tjedan
+  nakon toga — do njega se trenira na povjerenje. Bez aktivne članarine polaznik ne može
+  rezervirati termine tog tipa. Pogrešnu uplatu poništava „Poništi zadnju uplatu”: članarina
+  se vraća na datume prije nje.
 </p>
 
+{% if rows %}
+<form class="cl-search" method="get" action="/clanarine" role="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="Ime ili email" aria-label="Traži člana po imenu ili emailu" autocomplete="off">
+  <button type="submit" class="btn-ghost btn-sm">Traži</button>
+</form>
+<p class="hint cl-found" aria-live="polite"{% if not q %} hidden{% endif %}><span class="cl-n">{{ found }}</span> od {{ rows|length }} · <a class="tlink" href="/clanarine">prikaži sve</a></p>
+<p class="cl-none"{% if found %} hidden{% endif %}>Nijedan član ne odgovara traženju „<span class="cl-q">{{ q }}</span>”.</p>
+{% endif %}
+
 {% for row in rows %}
-<div class="card" style="padding:14px 18px; margin-bottom:14px; max-width:860px;">
-  <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; flex-wrap:wrap;">
-    <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
-      <strong>{{ st.name(row.user.full_name or "—", row.status) }}</strong><span class="hint">{{ row.user.email }}</span>
-    </div>
+{% set who = row["who"] %}
+<div class="card cl-card" data-find="{{ who }} · {{ row.user.email }}"{% if not row["hit"] %} hidden{% endif %}>
+  <div class="cl-head">
+    <strong>{{ st.name(row.user.full_name or "—", row.status) }}</strong><span class="hint">{{ row.user.email }}</span>
   </div>
 
   {% if row.plans %}
-  <div style="overflow-x:auto;">
-  <table style="width:100%; border-collapse:collapse; font-size:.88rem; margin-top:10px;">
-    <thead><tr style="text-align:left; border-bottom:1px solid var(--line);">
-      <th style="padding:6px 4px;">Plan</th><th>Zadnja uplata</th><th>Sljedeća uplata</th>
+  <div class="cl-wrap">
+  <table class="cl-plans">
+    <thead><tr><th>Plan</th><th>Zadnja uplata</th><th>Sljedeća uplata</th>
       <th>Dospijeće</th><th>Status</th><th></th></tr></thead>
     <tbody>
     {% for m in row.plans %}
-      <tr style="border-bottom:1px solid var(--line);">
-        <td style="padding:7px 4px;"><strong>{{ plan_labels[m.plan] }}</strong></td>
-        <td style="font-variant-numeric:tabular-nums;">{{ m.paid_on.strftime("%-d.%-m.%Y.") }}</td>
-        <td style="font-variant-numeric:tabular-nums;">{{ m.next_payment.strftime("%-d.%-m.%Y.") }}</td>
-        <td style="font-variant-numeric:tabular-nums;">{{ m.dospijece.strftime("%-d.%-m.%Y.") }}</td>
-        <td>{% if m.is_active(today) %}<span style="color:var(--good); font-weight:700;">aktivna</span>
-            {% else %}<span style="color:var(--danger); font-weight:700;">istekla</span>{% endif %}</td>
-        <td style="white-space:nowrap; text-align:right;">
-          <form method="post" action="/clanarine/{{ row.user.id }}/uplata" style="display:inline-flex; gap:5px; margin:0; align-items:center;">
+      {% set nxt, dosp = row["next"][m.plan] %}
+      {% set undo = row["undo"].get(m.plan) %}
+      <tr>
+        <td class="cl-name"><strong>{{ plan_labels[m.plan] }}</strong></td>
+        <td class="cl-d"><span class="cl-cap">Zadnja uplata </span>{{ m.paid_on.strftime("%-d.%-m.%Y.") }}<span class="cl-sep" aria-hidden="true"> ·</span></td>
+        <td class="cl-d"><span class="cl-cap">Sljedeća </span>{{ m.next_payment.strftime("%-d.%-m.%Y.") }}<span class="cl-sep" aria-hidden="true"> ·</span></td>
+        <td class="cl-d"><span class="cl-cap">Dospijeće </span>{{ m.dospijece.strftime("%-d.%-m.%Y.") }}</td>
+        <td class="cl-state">{% if m.is_active(today) %}<span class="cl-on">aktivna</span>{% else %}<span class="cl-off">istekla</span>{% endif %}</td>
+        <td class="cl-act">
+          {# recording asks first (29.11.2026): whose, which plan, what it buys;
+             base.html's confirm dialog sends the form with .submit(), the
+             selects' values with it (no named submitter) #}
+          <form class="cl-pay" method="post" action="/clanarine/{{ row.user.id }}/uplata"
+                data-confirm-title="Evidentirati uplatu?"
+                data-confirm="{{ plan_labels[m.plan] }} za {{ who }} — produljuje do {{ nxt.strftime('%-d.%-m.') }} (vrijedi do {{ dosp.strftime('%-d.%-m.') }})"
+                data-confirm-cta="Evidentiraj">
             <input type="hidden" name="plan" value="{{ m.plan }}">
             {% if m.plan == "grupni" %}
-            <select name="sessions" aria-label="Treninga mjesečno" style="width:auto; padding:5px 8px; font-size:.78rem;">
+            <select name="sessions" aria-label="Treninga mjesečno">
               <option value="">neograničeno</option>
               {% for n in (8, 12, 16) %}<option value="{{ n }}" {% if m.sessions_per_cycle == n %}selected{% endif %}>{{ n }} treninga</option>{% endfor %}
             </select>
@@ -60,24 +175,37 @@
             {# the QMove tier, by its card's title: the next uplata may move
                the member to another (a NULL tier is the base one, START) #}
             {% set current = m.tier if m.tier in online_tier_names else "start" %}
-            <select name="tier" aria-label="Paket" style="width:auto; padding:5px 8px; font-size:.78rem;">
+            <select name="tier" aria-label="Paket">
               {% for t, name in online_tier_names.items() %}<option value="{{ t }}"{% if t == current %} selected{% endif %}>{{ name }}</option>{% endfor %}
             </select>
             {% endif %}
-            <select name="method" aria-label="Način plaćanja" style="width:auto; padding:5px 8px; font-size:.78rem;">
+            <select name="method" aria-label="Način plaćanja">
               <option value="gotovina">Gotovina</option><option value="kartica">Kartica</option>
             </select>
             <button class="btn-sm btn-quiet" type="submit">Evidentiraj uplatu</button>
           </form>
-          <form method="post" action="/clanarine/{{ row.user.id }}/ukloni" style="display:inline; margin:0;"
-                data-confirm-title="Ukloniti članarinu?"
-                data-confirm="{{ plan_labels[m.plan] }} za {{ row.user.full_name or row.user.email }} — plan nestaje iz pregleda, evidentirane uplate ostaju u povijesti."
-                data-confirm-cta="Ukloni plan">
-            <input type="hidden" name="plan" value="{{ m.plan }}">
-            <button class="btn-sm btn-ghost" type="submit">Ukloni</button>
-          </form>
+          <div class="cl-quiet">
+            {# the newest uplata undone (29.11.2026, staff alone): only where
+               it can be (a manual one that kept what was before it); its form
+               names the uplata the page shows (payment), so a second send
+               undoes nothing more #}
+            {% if undo %}
+            <form method="post" action="/clanarine/{{ row.user.id }}/ponisti"
+                  data-confirm-title="Poništiti uplatu?" data-confirm="{{ undo['text'] }}" data-confirm-cta="Poništi uplatu">
+              <input type="hidden" name="plan" value="{{ m.plan }}">
+              <input type="hidden" name="payment" value="{{ undo['id'] }}">
+              <button class="act act-quiet" type="submit">Poništi zadnju uplatu</button>
+            </form>
+            {% endif %}
+            <form method="post" action="/clanarine/{{ row.user.id }}/ukloni"
+                  data-confirm-title="Ukloniti članarinu?"
+                  data-confirm="{{ plan_labels[m.plan] }} za {{ who }} — plan nestaje iz pregleda, evidentirane uplate ostaju u povijesti."
+                  data-confirm-cta="Ukloni plan">
+              <input type="hidden" name="plan" value="{{ m.plan }}">
+              <button class="btn-sm btn-ghost" type="submit">Ukloni</button>
+            </form>
+          </div>
           {% if row["trust"][m.plan] %}<div class="trust">{{ row["trust"][m.plan] }}</div>{% endif %}
-          {% set nxt, dosp = row["next"][m.plan] %}
           <div class="hint next-cycle">Uplata produljuje do {{ nxt.strftime("%-d.%-m.") }} (vrijedi do {{ dosp.strftime("%-d.%-m.") }})</div>
         </td>
       </tr>
@@ -85,29 +213,31 @@
     </tbody>
   </table>
   </div>
-  {% else %}<p class="hint" style="margin-top:8px;">Nema članarina.</p>{% endif %}
+  {% else %}<p class="hint cl-empty">Nema članarina.</p>{% endif %}
 
   {% set have = row.plans | map(attribute="plan") | list %}
   {% set missing = plans | reject("in", have) | list %}
   {% if missing %}
-  <form method="post" action="/clanarine/{{ row.user.id }}/uplata"
-        style="display:flex; gap:8px; margin-top:12px; align-items:center; max-width:560px; flex-wrap:wrap;">
-    <select name="plan" aria-label="Plan" style="flex:1; min-width:150px;">
+  <form class="cl-add" method="post" action="/clanarine/{{ row.user.id }}/uplata"
+        data-confirm-title="Evidentirati uplatu?"
+        data-confirm="{{ who }} — nova članarina od danas do {{ new_cycle[0].strftime('%-d.%-m.') }} (vrijedi do {{ new_cycle[1].strftime('%-d.%-m.') }}). Plan i paket su oni odabrani u obrascu."
+        data-confirm-cta="Evidentiraj">
+    <select name="plan" aria-label="Plan">
       {% for p in missing %}<option value="{{ p }}">{{ plan_labels[p] }}</option>{% endfor %}
     </select>
-    <select name="sessions" aria-label="Treninga mjesečno (samo grupni)" style="width:auto;">
+    <select name="sessions" aria-label="Treninga mjesečno (samo grupni)">
       <option value="">neograničeno</option>
       {% for n in (8, 12, 16) %}<option value="{{ n }}">{{ n }} treninga/mj</option>{% endfor %}
     </select>
     {# the online plan's QMove tier; a name is the gym owner's text, of any
        length, so the select never grows past the form (max-width) #}
-    <select name="tier" aria-label="Paket (samo online)" style="width:auto; max-width:100%;">
+    <select name="tier" aria-label="Paket (samo online)">
       {% for t, name in online_tier_names.items() %}<option value="{{ t }}">{{ name }}</option>{% endfor %}
     </select>
-    <select name="method" aria-label="Način plaćanja" style="width:auto;">
+    <select name="method" aria-label="Način plaćanja">
       <option value="gotovina">Gotovina</option><option value="kartica">Kartica</option>
     </select>
-    <button class="btn-sm btn-signal" type="submit" style="white-space:nowrap;">Dodaj + evidentiraj uplatu</button>
+    <button class="btn-sm btn-signal" type="submit">Dodaj + evidentiraj uplatu</button>
   </form>
   <p class="hint next-cycle">Uplata: od danas do {{ new_cycle[0].strftime("%-d.%-m.") }} (vrijedi do {{ new_cycle[1].strftime("%-d.%-m.") }})</p>
   {% endif %}
@@ -132,5 +262,14 @@
     plan.addEventListener("change", fit);
     fit();
   });
+  // The search over the cards (29.11.2026), base.html's qmtFilter (/kao's
+  // and /tekstovi's): a card is kept when every word typed is in its
+  // member's name or email (its data-find), folded; "3 od 41 · prikaži
+  // sve", the none line, ?q= followed. "Traži" goes: the list is already
+  // what it would fetch. Without the script it sends ?q= and the server
+  // draws the same cards.
+  qmtFilter({form: document.querySelector("form.cl-search"), rows: document.querySelectorAll(".cl-card[data-find]"),
+             count: document.querySelector(".cl-found"), shown: ".cl-n",
+             none: document.querySelector(".cl-none"), quoted: ".cl-q"});
 </script>
 {% endblock %}

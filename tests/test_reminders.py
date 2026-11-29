@@ -32,10 +32,11 @@ def outbox(monkeypatch):
     sent = {"clanarina": [], "termin": [], "fail": False}
     monkeypatch.setattr(config, "email_enabled", lambda: True)
 
-    def fake_membership(to, plan_label, dospijece):
+    def fake_membership(to, plan_label, dospijece, *, plan, next_payment):
         if sent["fail"]:
             return False
         sent["clanarina"].append((to, plan_label, dospijece))
+        sent.setdefault("clanarina_plan", []).append((plan, next_payment))
         return True
 
     def fake_termin(to, termini):
@@ -183,6 +184,43 @@ def test_a_send_the_network_fails_is_a_failed_send_and_the_pass_goes_on(monkeypa
     down.clear()                                           # the network back: his claim was released
     assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 0, "failed": 0}
     assert sent == ["ana@test.local", "ivan@test.local"]
+
+
+def test_the_membership_mail_says_what_stops_and_counts_from_the_next_payment(monkeypatch):
+    """The membership reminder (29.11.2026, the code check: it said an
+    uplata extends the plan "od dospijeća" and told an online or a prehrana
+    member that his bookings stop): an uplata extends it by a month from
+    the date of the next payment, said with its date (db.next_cycle's
+    rule); after dospijeće a plan that books termini stops its bookings, the
+    online plan its online trainings, prehrana says nothing of it. Its other
+    words as they were."""
+    from qmt import mailer
+    html = []
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, body: html.append((subject, " ".join(body.split()))) or True)
+    due, nxt = date(2026, 12, 8), date(2026, 12, 1)
+    for plan, label in (("grupni", "Grupni trening"), ("online", "Online trening"), ("prehrana", "Prehrana")):
+        assert mailer.send_membership_reminder("ivan@test.local", label, due, plan=plan, next_payment=nxt)
+    (s1, grupni), (s2, online), (s3, prehrana) = html
+    assert (s1, s2, s3) == ("Članarina uskoro ističe — Grupni trening", "Članarina uskoro ističe — Online trening",
+                            "Članarina uskoro ističe — Prehrana")
+    said = "<p>Tvoja članarina <strong>{}</strong> vrijedi do <strong>8.12.2026.</strong>{}</p>"
+    assert said.format("Grupni trening", " — nakon toga rezervacije za taj tip termina više ne prolaze.") in grupni
+    assert said.format("Online trening", " — nakon toga pristup online treninzima prestaje.") in online
+    assert said.format("Prehrana", ".") in prehrana and "nakon toga" not in prehrana
+    for body in (grupni, online, prehrana):
+        assert ("Uplata gotovinom ili karticom u dvorani produžuje članarinu za mjesec dana od datuma sljedeće "
+                "uplate (1.12.2026.).") in body
+        assert "od dospijeća" not in body and "Pogledaj cjenik" in body and "/cjenik" in body
+
+
+def test_a_pass_hands_the_mail_its_plan_and_next_payment(outbox):
+    """A reminder pass gives the mailer the plan's key and its next payment
+    (29.11.2026), the two the email's sentences need."""
+    ivan = make_user("ivan@test.local")
+    expiring_membership(ivan, plan="online")
+    assert reminders.run_once(evening())["clanarina"] == 1
+    m = db.memberships_for(ivan)[0]
+    assert outbox["clanarina_plan"] == [("online", m.next_payment)]
 
 
 def test_the_termin_reminder_escapes_its_title(monkeypatch):

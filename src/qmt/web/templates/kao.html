@@ -108,70 +108,12 @@
   // link follows it too (a new tab opens the same list). Enter sends
   // nothing; "prikaži sve" empties the box and chooses Svi, in place.
   // Without the script the box stays hidden, the chips are links and the
-  // server draws the chosen group's rows.
-  (function () {
-    var form = document.querySelector("form.kao-search"), box = form && form.querySelector("input");
-    var count = document.querySelector(".kao-found"), none = document.querySelector(".kao-none");
-    var nogroup = document.querySelector(".kao-nogroup"), bar = document.querySelector(".kao-groups");
-    if (!box || !count || !none || !nogroup || !bar) return;
-    var shownN = count.querySelector(".kao-n"), quoted = none.querySelector(".kao-q"), later = null;
-    var start = bar.getAttribute("data-start"), chips = [].slice.call(bar.querySelectorAll("a[data-grupa]"));
-    var group = (chips.filter(function (a) { return a.getAttribute("aria-current") === "true"; })[0] || chips[0])
-                  .getAttribute("data-grupa");
-    var rows = [].map.call(document.querySelectorAll(".kao-row[data-find]"), function (row) {
-      return [row, qmtFold(row.getAttribute("data-find")), (row.getAttribute("data-grupe") || "").split(" ")];
-    });
-    // a list's address: its group when it is not the page's own, the words typed
-    function address(g, typed) {
-      var query = [];
-      if (g !== start) query.push("grupa=" + g);
-      if (typed) query.push("q=" + encodeURIComponent(typed));
-      return location.pathname + (query.length ? "?" + query.join("&") : "");
-    }
-    function filter(follow, now) {
-      var typed = box.value.trim(), words = qmtFold(typed).split(/\s+/).filter(Boolean), kept = 0;
-      rows.forEach(function (r) {
-        var hit = (group === "svi" || r[2].indexOf(group) >= 0) && words.every(function (w) { return r[1].indexOf(w) >= 0; });
-        r[0].hidden = !hit;
-        if (hit) kept++;
-      });
-      chips.forEach(function (a) {
-        var g = a.getAttribute("data-grupa");
-        if (g === group) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
-        a.setAttribute("href", address(g, typed));
-      });
-      shownN.textContent = kept;
-      count.hidden = !typed && group === "svi";
-      quoted.textContent = typed;
-      none.hidden = kept > 0 || !typed;
-      nogroup.hidden = kept > 0 || !!typed;
-      if (follow) {
-        // after a key a little after the last one (WebKit refuses more than
-        // 100 replaceState calls in 30 s), after a tap at once
-        clearTimeout(later);
-        var write = function () { try { history.replaceState(null, "", address(group, typed)); } catch (e) {} };
-        if (now) write(); else later = setTimeout(write, 250);
-      }
-    }
-    form.hidden = false;
-    box.addEventListener("input", function () { filter(true); });
-    form.addEventListener("submit", function (e) { e.preventDefault(); box.blur(); });
-    bar.addEventListener("click", function (e) {
-      var a = e.target.closest("a[data-grupa]");
-      // a new tab or window (a modifier held) is the link's own: the same list there
-      if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      group = a.getAttribute("data-grupa");
-      filter(true, true);
-    });
-    count.querySelector("a").addEventListener("click", function (e) {
-      e.preventDefault();
-      box.value = ""; group = "svi"; filter(true, true); box.focus();
-    });
-    var q = new URLSearchParams(location.search).get("q");
-    if (q) box.value = q;
-    filter(false);
-    window.addEventListener("pageshow", function (e) { if (e.persisted) filter(false); });
-  })();
+  // server draws the chosen group's rows. Since 29.11.2026 it is base.html's
+  // qmtFilter, the filter /tekstovi and /clanarine use too (this page's copy
+  // of it until then).
+  qmtFilter({form: document.querySelector("form.kao-search"), rows: document.querySelectorAll(".kao-row[data-find]"),
+             count: document.querySelector(".kao-found"), shown: ".kao-n",
+             none: document.querySelector(".kao-none"), quoted: ".kao-q",
+             chips: {bar: document.querySelector(".kao-groups"), nogroup: document.querySelector(".kao-nogroup")}});
 </script>
 {% endblock %}

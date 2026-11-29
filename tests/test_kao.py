@@ -931,7 +931,9 @@ def test_kartoni_lists_every_member_and_opens_his_karton():
         assert "<title>Kartoni — QMT</title>" in page
         assert '<h1>Kartoni</h1>\n<p class="hint">Otvori karton člana: čitaš ga i u njega upisuješ.</p>\n<div class="kao">' in page
         assert 'class="kao-search" role="search" hidden' in page and 'class="hint kao-found" aria-live="polite" hidden' in page
-        assert '· <a class="tlink" href="/kartoni">prikaži sve</a>' in page and 'qmtFold(row.getAttribute("data-find"))' in page
+        # the filter is base.html's qmtFilter since 29.11.2026 (kao.html's own copy until then), over this page's rows
+        assert '· <a class="tlink" href="/kartoni">prikaži sve</a>' in page and "function qmtFilter(o)" in page
+        assert 'qmtFilter({form: document.querySelector("form.kao-search"), rows: document.querySelectorAll(".kao-row[data-find]")' in page
         main = page.split("<main")[1]
         assert "Amir Trener" not in main and "Tvrtko Vlasnik" not in main and "Zapis svih radnji" not in main, email
     assert client_for("cvita@test.local").get("/kartoni").status_code == 403

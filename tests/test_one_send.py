@@ -2,7 +2,7 @@
 browser at a phone's width, touch.
 
 No form guarded against a second submit: a double tap on "Evidentiraj
-uplatu" recorded two uplate and two months (nothing undoes an uplata),
+uplatu" recorded two uplate and two months (nothing undid an uplata then),
 "Dodaj u raspored" made two identical weekly slots, staff's "Dodaj trening"
 for a member two trainings that both count in his paket, and "Rezerviraj"
 on the last place showed the second tap's refusal although the first
@@ -147,17 +147,20 @@ def payments(uid: int) -> int:
 
 
 def test_a_double_tap_on_evidentiraj_uplatu_records_one_uplata(server, monkeypatch):
-    """/clanarine at 390px: a double tap on a member's "Evidentiraj uplatu"
-    while the server records the first sends one POST: one payment row more
-    and one month (the next payment what one uplata buys, db.next_cycle),
-    the page back with its ok flash."""
+    """/clanarine at 390px. Since 29.11.2026 "Evidentiraj uplatu" asks first
+    (the confirm dialog: the plan, the member, what it buys), so a tap on a
+    member's row sends nothing and opens the dialog; a double tap on its
+    "Evidentiraj" while the server records the first sends one POST (the
+    dialog's .submit() goes through the one-send guard): one payment row
+    more and one month (the next payment what one uplata buys,
+    db.next_cycle), the page back with its ok flash."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     make_user("trener@test.local", "Amir", is_trainer=True)
     ivan = make_user("ivan@test.local", "Ivan", plans=("grupni",))
     with db.session_scope() as s:
         m = s.scalar(select(Membership).where(Membership.user_id == ivan))
-    want = db.next_cycle(m, config.today())[0]
+    want, until = db.next_cycle(m, config.today())
     before = payments(ivan)
     slow(monkeypatch, "record_payment")
     with sync_playwright() as pw:
@@ -165,13 +168,17 @@ def test_a_double_tap_on_evidentiraj_uplatu_records_one_uplata(server, monkeypat
         pg.goto(server + "/clanarine")
         pg.wait_for_load_state("networkidle")
         sent = posts(pg, "/uplata")
-        double_tap(pg, pg.locator(f'form[action="/clanarine/{ivan}/uplata"] button.btn-quiet'))   # his plan's row
+        pg.locator(f'form.cl-pay[action="/clanarine/{ivan}/uplata"] button[type=submit]').tap()   # his plan's row: asks
+        asked = (pg.locator("#confirmDlg").get_attribute("open") is not None, pg.locator("#confirmText").inner_text(),
+                 len(sent))
+        double_tap(pg, pg.locator("#confirmGo"))
         pg.wait_for_url(re.compile(r"/clanarine\?ok="), timeout=10000)
         pg.wait_for_load_state("networkidle")
         flash = pg.locator(".alert.ok").inner_text()
         browser.close()
     with db.session_scope() as s:
         m = s.scalar(select(Membership).where(Membership.user_id == ivan))
+    assert asked == (True, f"Grupni trening za Ivan Test — produljuje do {want:%-d.%-m.} (vrijedi do {until:%-d.%-m.})", 0), asked
     assert (len(sent), payments(ivan) - before, m.next_payment) == (1, 1, want)
     assert "uplata evidentirana" in flash and not errors, errors
 

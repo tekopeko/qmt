@@ -1066,8 +1066,10 @@ def _cycle_used(s, user_id: int, kind: str, start: date, end: date) -> int:
     against `kind` (GymTraining.plan; no session) held on a day inside it:
     each counts in the paket as a booked termin does. One count for every
     reader: book()'s and the series' paket (_refusal), cycle_usage (/moja-
-    clanarina's "n od N u ovom ciklusu", staff's form), trust_bookings and
-    the training staff add (_gym_plan_room)."""
+    clanarina's "n od N u ovom ciklusu", staff's form), the training staff
+    add (_gym_plan_room), and since 29.11.2026 trust_counts, which counts the
+    same two over many windows in one statement (/clanarine's trust notes;
+    trust_bookings, a call of this per plan, until then)."""
     lo = datetime.combine(start, datetime.min.time(), tzinfo=config.TZ)
     hi = datetime.combine(end, datetime.min.time(), tzinfo=config.TZ)
     booked = s.scalar(
@@ -1429,18 +1431,73 @@ def next_cycle(m: Membership | None, today: date) -> tuple[date, date]:
     return nxt, nxt + timedelta(days=Membership.GRACE_DAYS)
 
 
-def trust_bookings(user_id: int, plan: str) -> int:
-    """The client's live termini of `plan` in its grace week, next_payment
+def trust_counts(memberships) -> dict[tuple[int, str], int]:
+    """Each membership's live termini in its grace week, next_payment
     through dospijeće: booked and trained on trust (since 28.11.2026 with
-    the trainings staff made him outside a termin against `plan` on those
-    days: _cycle_used's one count). While the plan is lapsed they are unpaid
-    (/clanarine's amber note); any uplata moves next_payment on, and they
-    stop counting, whichever month it buys."""
+    the trainings staff made him outside a termin against the plan on those
+    days), by (user_id, plan), in ONE statement for the whole list
+    (29.11.2026: /clanarine asked trust_bookings, three queries of its own,
+    for every lapsed plan on the page). The numbers are _cycle_used's, the
+    paket's one count, over [next_payment, dospijeće + 1 day): the bounds
+    are computed here as _cycle_used computes them (Zagreb midnights) and
+    sent as a VALUES list, each window's two counts its correlated
+    subqueries. While the plan is lapsed they are unpaid (/clanarine's
+    amber note); any uplata moves next_payment on, and they stop counting,
+    whichever month it buys. A pair with none is 0; no membership, no
+    query."""
+    from sqlalchemy import Date as SqlDate, DateTime, Integer, String, column, values
+
+    wins = []
+    for m in memberships:
+        start, end = m.next_payment, m.dospijece + timedelta(days=1)
+        wins.append((m.user_id, m.plan, start, end,
+                     datetime.combine(start, datetime.min.time(), tzinfo=config.TZ),
+                     datetime.combine(end, datetime.min.time(), tzinfo=config.TZ)))
+    if not wins:
+        return {}
+    w = values(column("user_id", Integer), column("plan", String), column("d0", SqlDate), column("d1", SqlDate),
+               column("lo", DateTime(timezone=True)), column("hi", DateTime(timezone=True)), name="w").data(wins)
+    booked = (select(func.count()).select_from(Booking)
+              .join(TrainingSession, TrainingSession.id == Booking.session_id)
+              .where(Booking.user_id == w.c.user_id, TrainingSession.kind == w.c.plan, ~TrainingSession.canceled,
+                     TrainingSession.starts_at >= w.c.lo, TrainingSession.starts_at < w.c.hi)
+              .correlate(w).scalar_subquery())
+    made = (select(func.count()).select_from(GymTraining)
+            .where(GymTraining.user_id == w.c.user_id, GymTraining.plan == w.c.plan,
+                   GymTraining.session_id.is_(None), GymTraining.held_on >= w.c.d0, GymTraining.held_on < w.c.d1)
+            .correlate(w).scalar_subquery())
     with session_scope() as s:
-        m = _membership(s, user_id, plan)
-        if m is None:
-            return 0
-        return _cycle_used(s, user_id, plan, m.next_payment, m.dospijece + timedelta(days=1))
+        rows = s.execute(select(w.c.user_id, w.c.plan, booked + made)).all()
+    return {(uid, plan): int(n or 0) for uid, plan, n in rows}
+
+
+# The methods of an uplata staff record by hand (/clanarine): the ones an
+# undo may take back (db.void_last_payment), the ones that keep `before`.
+MANUAL_METHODS = ("gotovina", "kartica")
+NO_UNDO = "Nema uplate koja se može poništiti."
+
+
+def _membership_state(m: Membership | None) -> dict:
+    """A membership as Payment.before keeps it, the moment before an uplata
+    changes it: {"existed": False} for none, else its dates (ISO), its
+    paket, its tier and its two Stripe fields."""
+    if m is None:
+        return {"existed": False}
+    return {"existed": True, "paid_on": m.paid_on.isoformat(), "next_payment": m.next_payment.isoformat(),
+            "sessions_per_cycle": m.sessions_per_cycle, "tier": m.tier,
+            "stripe_subscription_id": m.stripe_subscription_id, "cancel_at_period_end": bool(m.cancel_at_period_end)}
+
+
+def _member_locked(s: Session, user_id: int) -> None:
+    """The member's row FOR NO KEY UPDATE (29.11.2026): record_payment and
+    void_last_payment take it first, then the membership's row, so every
+    write to one member's plans and ledger takes turns, a plan he does not
+    hold yet too (no membership row to lock: two first uplate at once met
+    the unique rule, an IntegrityError). NO KEY UPDATE, not UPDATE: book()
+    and the other inserts that point at the member take FOR KEY SHARE for
+    their foreign key, which this one lets through (book() holds the
+    membership's row by then: FOR UPDATE here would deadlock it)."""
+    s.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
 
 
 def record_payment(user_id: int, plan: str, method: str = "gotovina",
@@ -1467,18 +1524,33 @@ def record_payment(user_id: int, plan: str, method: str = "gotovina",
     from today, which let a client pay on the last grace day every month and
     get five weeks for four.
 
-    Every call also appends to the immutable `payments` ledger — memberships
-    hold only the current cycle, the ledger holds the owner's history. A Stripe
-    invoice id already in the ledger means a redelivered webhook: the current
-    membership is returned untouched, no second month is granted.
+    Every call also appends to the `payments` ledger — memberships hold only
+    the current cycle, the ledger holds the owner's history; a row is never
+    deleted or rewritten, a mistaken one is marked void (void_last_payment).
+    A manual uplata (MANUAL_METHODS: gotovina, kartica) keeps in its row the
+    membership as it was just before it (Payment.before, _membership_state:
+    {"existed": false} for a plan not held), what an undo puts back; a
+    Stripe invoice keeps none (29.11.2026). A Stripe invoice id already in
+    the ledger means a redelivered webhook: the current membership is
+    returned untouched, no second month is granted.
+
+    Under the member's row (_member_locked, FOR NO KEY UPDATE), then the
+    membership's (FOR UPDATE), since 29.11.2026: two first uplate of one
+    plan at once took no lock (there was no row) and the second met the
+    unique rule, an IntegrityError. Now they take turns: the second, made
+    after the first, extends the month the first started (a renewal, its
+    `before` the first one's result), as it would a minute later.
     """
     today = config.today()
     with session_scope() as s:
+        _member_locked(s, user_id)
         m = s.scalar(select(Membership).where(Membership.user_id == user_id,
                                               Membership.plan == plan).with_for_update())
         if stripe_invoice_id and s.scalar(select(Payment.id).where(
                 Payment.stripe_invoice_id == stripe_invoice_id)):
             return m
+        # what an undo puts back, read before anything changes it (a manual uplata alone)
+        before = _json(_membership_state(m)) if method in MANUAL_METHODS and not stripe_invoice_id else None
         next_payment = next_cycle(m, today)[0]
         if m is None:
             m = Membership(user_id=user_id, plan=plan, paid_on=today, next_payment=next_payment)
@@ -1497,9 +1569,78 @@ def record_payment(user_id: int, plan: str, method: str = "gotovina",
         else:
             m.tier = None
         s.add(Payment(user_id=user_id, plan=plan, method=method, paid_on=today,
-                      amount_eur=amount_eur, stripe_invoice_id=stripe_invoice_id))
+                      amount_eur=amount_eur, stripe_invoice_id=stripe_invoice_id, before=before))
         s.flush()
         return m
+
+
+def void_last_payment(user_id: int, plan: str, by: int | None,
+                      payment_id: int | None = None) -> tuple[Payment, Membership | None]:
+    """"Poništi zadnju uplatu" (29.11.2026; the owner: "the 'Poništi zadnju
+    uplatu' is a button for the admins only right?", staff on /clanarine):
+    the member's NEWEST uplata of `plan` that is not void (by id) undone,
+    when it is a manual one that kept a `before` and the membership still
+    stands (a plan since removed with "Ukloni" has nothing to undo). In one
+    transaction the membership goes back to `before` (its paid_on,
+    next_payment, sessions_per_cycle, tier and the two Stripe fields), or is
+    deleted when the plan was not held before it (`existed` false), and the
+    payment is marked void: `voided_at` now, `voided_by` `by` (the staff
+    member). Nothing else changes: the bookings and trainings made
+    meanwhile stay, and the grace week's count and the booking rules read
+    the dates as they are now. Undone, the uplata before it is the newest
+    and may be undone in turn.
+
+    `payment_id`, the uplata the page showed (its form posts it): it must be
+    that newest one, so two undo requests at once (a double send, two staff
+    on the page) undo one uplata, not that one and the one before it, and a
+    page drawn before a newer uplata never undoes the newer one. None: the
+    newest, whichever.
+
+    Under the member's row, then the membership's (_member_locked, as
+    record_payment: an undo and a new uplata at once take turns, one order
+    or the other). Anything else is BookingError NO_UNDO ("Nema uplate koja
+    se može poništiti."), nothing changed. Returns the voided payment and
+    the membership as it is now (None when the plan was removed)."""
+    with session_scope() as s:
+        _member_locked(s, user_id)
+        m = _membership(s, user_id, plan, lock=True)
+        p = s.scalar(select(Payment).where(Payment.user_id == user_id, Payment.plan == plan,
+                                           Payment.voided_at.is_(None))
+                     .order_by(Payment.id.desc()).limit(1))
+        prior = p.prior if p is not None else None
+        if (m is None or p is None or p.method not in MANUAL_METHODS or prior is None
+                or (payment_id is not None and p.id != payment_id)):
+            raise BookingError(NO_UNDO)
+        if prior["existed"]:
+            m.paid_on, m.next_payment = prior["paid_on"], prior["next_payment"]     # Payment.prior: dates
+            m.sessions_per_cycle = prior.get("sessions_per_cycle")
+            m.tier = prior.get("tier")
+            m.stripe_subscription_id = prior.get("stripe_subscription_id")
+            m.cancel_at_period_end = bool(prior.get("cancel_at_period_end"))
+            kept = m
+        else:
+            s.delete(m)
+            kept = None
+        p.voided_at, p.voided_by = datetime.now(config.TZ), by
+        s.flush()
+        return p, kept
+
+
+def voidable_payments(user_ids) -> dict[tuple[int, str], Payment]:
+    """The uplata "Poništi zadnju uplatu" would undo, by (user_id, plan),
+    for a page of members (/clanarine), in ONE query: each pair's newest
+    payment that is not void, when it is a manual one that kept a `before`
+    (void_last_payment's rule; that the membership stands is the page's,
+    which offers it on a plan's row alone). A pair with none is absent."""
+    ids = {int(i) for i in user_ids}
+    if not ids:
+        return {}
+    with session_scope() as s:
+        newest = list(s.scalars(
+            select(Payment).where(Payment.user_id.in_(ids), Payment.voided_at.is_(None))
+            .distinct(Payment.user_id, Payment.plan)
+            .order_by(Payment.user_id, Payment.plan, Payment.id.desc())))
+    return {(p.user_id, p.plan): p for p in newest if p.method in MANUAL_METHODS and p.prior is not None}
 
 
 def set_stripe_customer(user_id: int, customer_id: str) -> None:
@@ -1547,15 +1688,18 @@ def clear_subscription(subscription_id: str) -> bool:
 
 
 def payments_for(user_id: int, limit: int = 50) -> list[Payment]:
-    """One client's uplate, newest first — their billing history."""
+    """One client's uplate, newest first — their billing history
+    (/moja-clanarina's "Računi"). A void uplata (29.11.2026, undone on
+    /clanarine) is none: left out."""
     with session_scope() as s:
         return list(s.scalars(
-            select(Payment).where(Payment.user_id == user_id)
+            select(Payment).where(Payment.user_id == user_id, Payment.voided_at.is_(None))
             .order_by(Payment.paid_on.desc(), Payment.id.desc()).limit(limit)))
 
 
 def payment_stats(months: int = 12) -> dict:
-    """Ledger rollup for the owner: per-month × per-plan counts + method split."""
+    """Ledger rollup for the owner: per-month × per-plan counts + method
+    split. A void uplata (29.11.2026) counts nowhere."""
     today = config.today()
     y, mo = today.year, today.month
     keys = []                                    # newest month first
@@ -1565,7 +1709,7 @@ def payment_stats(months: int = 12) -> dict:
     start = date(int(keys[-1][:4]), int(keys[-1][5:]), 1)
     with session_scope() as s:
         rows = s.execute(select(Payment.paid_on, Payment.plan, Payment.method)
-                         .where(Payment.paid_on >= start)).all()
+                         .where(Payment.paid_on >= start, Payment.voided_at.is_(None))).all()
     per_month: dict[str, dict[str, int]] = {k: {} for k in keys}
     plan_totals: dict[str, int] = {}
     method_totals: dict[str, int] = {}

@@ -79,61 +79,24 @@
   // kept, and the address follows (?q=, replaceState a little after the
   // last key), so a reload or Back shows the same list. Enter sends
   // nothing; "prikaži sve" clears the box in place. Without the script the
-  // box stays hidden and the whole list shows.
+  // box stays hidden and the whole list shows. Since 29.11.2026 it is
+  // base.html's qmtFilter, the filter /kao and /clanarine use too (this
+  // page's copy of it until then): a row's words its label and its text as
+  // it is now, an area with no row kept hidden after each filter, a page
+  // with no area left too.
   (function () {
-    var form = document.querySelector("form.tx-search"), box = form && form.querySelector("input");
-    var count = document.querySelector(".tx-found"), none = document.querySelector(".tx-none");
-    if (!box || !count || !none) return;
-    var shownN = count.querySelector(".tx-n"), quoted = none.querySelector(".tx-q"), later = null;
-    var pages = [].map.call(document.querySelectorAll(".tx-page"), function (sec) {
-      return {el: sec, areas: [].map.call(sec.querySelectorAll(".tx-area"), function (area) {
-        return {el: area, rows: [].slice.call(area.querySelectorAll(".tx-row"))};
-      })};
-    });
-    function text(row) {
-      var label = row.querySelector("dt"), t = row.querySelector("dd .ed");
-      return qmtFold((label ? label.textContent : "") + " " + (t ? t.textContent : ""));
-    }
-    function filter(follow) {
-      var typed = box.value.trim(), words = qmtFold(typed).split(/\s+/).filter(Boolean), kept = 0;
-      pages.forEach(function (p) {
-        var any = false;
-        p.areas.forEach(function (a) {
-          var n = 0;
-          a.rows.forEach(function (row) {
-            var hay = words.length ? text(row) : "";
-            var hit = words.every(function (w) { return hay.indexOf(w) >= 0; });
-            row.hidden = !hit;
-            if (hit) n++;
-          });
-          a.el.hidden = !n;
-          kept += n; any = any || n > 0;
-        });
-        p.el.hidden = !any;
-      });
-      shownN.textContent = kept;
-      count.hidden = !typed;
-      quoted.textContent = typed;
-      none.hidden = kept > 0;
-      if (follow) {
-        // a little after the last key (WebKit refuses more than 100 replaceState calls in 30 s)
-        clearTimeout(later);
-        later = setTimeout(function () {
-          try { history.replaceState(null, "", location.pathname + (typed ? "?q=" + encodeURIComponent(typed) : "")); } catch (e) {}
-        }, 250);
-      }
-    }
-    form.hidden = false;
-    box.addEventListener("input", function () { filter(true); });
-    form.addEventListener("submit", function (e) { e.preventDefault(); box.blur(); });
-    count.querySelector("a").addEventListener("click", function (e) {
-      e.preventDefault();
-      box.value = ""; filter(true); box.focus();
-    });
-    var q = new URLSearchParams(location.search).get("q");
-    if (q) box.value = q;
-    filter(false);
-    window.addEventListener("pageshow", function (e) { if (e.persisted) filter(false); });
+    var areas = [].slice.call(document.querySelectorAll(".tx-area")), pages = [].slice.call(document.querySelectorAll(".tx-page"));
+    qmtFilter({form: document.querySelector("form.tx-search"), rows: document.querySelectorAll(".tx-row"),
+               text: function (row) {
+                 var label = row.querySelector("dt"), t = row.querySelector("dd .ed");
+                 return (label ? label.textContent : "") + " " + (t ? t.textContent : "");
+               },
+               count: document.querySelector(".tx-found"), shown: ".tx-n",
+               none: document.querySelector(".tx-none"), quoted: ".tx-q",
+               after: function () {
+                 areas.forEach(function (a) { a.hidden = !a.querySelector(".tx-row:not([hidden])"); });
+                 pages.forEach(function (p) { p.hidden = !p.querySelector(".tx-area:not([hidden])"); });
+               }});
   })();
 </script>
 {% endblock %}

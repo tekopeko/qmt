@@ -9,15 +9,25 @@ The online plan's tiers (20.10.2026: Membership.tier, QMove START / PRO /
 ELITE, the landing's three cards) are here too, on every page they show
 on: their migration, the uplata that records one on /clanarine and its
 forms, the landing's one owned card and the Paket fact here. The browser
-half of /clanarine's form is in tests/test_copy.py, beside its walk."""
+half of /clanarine's form is in tests/test_copy.py, beside its walk.
+
+Since 29.11.2026 /clanarine's own rules are here too (the end of the
+file): "Poništi zadnju uplatu" (the ledger's void uplata, Payment.before),
+the confirm before an uplata is recorded, the reads that stay the same for
+5 members as for 50, the search, and the page in a browser on a phone and
+a desktop."""
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import pathlib
 import re
+import threading
+import time
 from datetime import date, datetime, timedelta
+from html import unescape
 from urllib.parse import unquote
 
 os.environ["DATABASE_URL"] = "postgresql+psycopg:///qmt_test"
@@ -31,7 +41,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect as sa_inspect, select, text as sa_text
 
 from qmt import auth, config, copy, db
-from qmt.models import PLAN_TYPES, Base, Membership, Payment, User, add_month
+from qmt.models import PLAN_TYPES, Base, Booking, Membership, Payment, User, add_month, sub_month
 from qmt.web.app import app
 
 
@@ -292,6 +302,13 @@ def test_clanarine_says_what_an_uplata_buys_and_the_flash_names_the_same_dates()
         f"(vrijedi do {add_month(due) + timedelta(days=7):{D}})")
 
 
+def trust(uid: int, plan: str) -> int:
+    """A plan's termini on trust as /clanarine reads them (db.trust_counts,
+    one statement for every lapsed plan of the page since 29.11.2026; a
+    call of trust_bookings per plan until then)."""
+    return db.trust_counts([m for m in db.memberships_for(uid) if m.plan == plan]).get((uid, plan), 0)
+
+
 def test_a_lapsed_plans_grace_week_termini_show_on_trust_until_an_uplata():
     """The grace week is on trust: due 1.5., the client trains through 8.5.
     unpaid. A lapsed plan whose grace week holds his termini (next_payment
@@ -323,13 +340,13 @@ def test_a_lapsed_plans_grace_week_termini_show_on_trust_until_an_uplata():
         return m and m.group(1)
 
     set_membership(uid, "grupni", next_payment=due)
-    assert db.trust_bookings(uid, "grupni") == 3
+    assert trust(uid, "grupni") == 3
     assert note() == "3 termina na povjerenje — neplaćeno"
     set_membership(uid, "grupni", next_payment=due + timedelta(days=4))   # still in its grace week: running
     assert note() is None
     set_membership(uid, "grupni", next_payment=due)
     db.record_payment(uid, "grupni")                                    # paid: the month from the due date
-    assert db.trust_bookings(uid, "grupni") == 0 and note() is None
+    assert trust(uid, "grupni") == 0 and note() is None
     set_membership(uid, "grupni", next_payment=today - timedelta(days=40))   # a month gone: a fresh start
     termin(today - timedelta(days=38))
     assert note() == "1 termin na povjerenje — neplaćeno"
@@ -869,8 +886,9 @@ def test_moja_clanarina_names_the_online_tier_by_its_cards_title():
 
 
 def member_card(page: str, email: str) -> str:
-    """A member's card on /clanarine, up to the next member's."""
-    head = '<div class="card" style="padding:14px 18px; margin-bottom:14px; max-width:860px;">'
+    """A member's card on /clanarine, up to the next member's (its own
+    class since 29.11.2026, the inline style until then)."""
+    head = '<div class="card cl-card"'
     return next(m for m in page.split(head)[1:] if f'<span class="hint">{email}</span>' in m)
 
 
@@ -918,3 +936,730 @@ def test_the_clanarine_forms_offer_the_tiers_by_name():
     set_membership(ivan, "online", tier=None)                           # a row from before the tiers: START
     online = rows(t.get("/clanarine").text)["online"]
     assert select_in(online, '<select name="tier" aria-label="Paket"') == [(v, v == "start", n) for v, n in names]
+
+
+# ---------- a wrong uplata undone, an uplata asked first, the page on a phone (29.11.2026) ----------
+#
+# The owner, of the code check's finding ("A wrong payment cannot be
+# corrected. I recommend a 'Poništi zadnju uplatu' button plus a confirm
+# step. On a phone the 'Evidentiraj uplatu' button is also off-screen to
+# the right."): "fix the 'evidentiraj uplatu' problem, the 'Poništi zadnju
+# uplatu' is a button for the admins only right?" Staff alone; a member sees
+# nothing of it but its effect: his plan's dates as before the mistaken
+# uplata, the uplata gone from his "Računi".
+
+def ledger(uid: int) -> list[Payment]:
+    """Every payment of a member, the oldest first, the void ones too."""
+    with db.session_scope() as s:
+        return list(s.scalars(select(Payment).where(Payment.user_id == uid).order_by(Payment.id)))
+
+
+def state(uid: int, plan: str):
+    """A membership as an undo puts it back: (paid_on, next_payment,
+    sessions_per_cycle, tier, stripe_subscription_id, cancel_at_period_end),
+    or None when he does not hold the plan."""
+    m = {x.plan: x for x in db.memberships_for(uid)}.get(plan)
+    return None if m is None else (m.paid_on, m.next_payment, m.sessions_per_cycle, m.tier,
+                                   m.stripe_subscription_id, m.cancel_at_period_end)
+
+
+def test_the_undo_migration_adds_its_three_columns_and_takes_them_away():
+    """7f2c9e4b1a63, run on qmt_test as before it (payments with none of its
+    three columns, two uplate in it): the columns as the model has them,
+    voided_at a timestamp with its zone, voided_by a key to users (SET
+    NULL), before a text, each NULL; every row there NULL in all three, so
+    an uplata recorded until then is not undoable (nothing says what was
+    before it). Downgrade drops them, the rows staying; a second upgrade
+    makes them again."""
+    from alembic.autogenerate import compare_metadata
+
+    mig = _migration("7f2c9e4b1a63_payments_void.py")
+    assert (mig.revision, mig.down_revision) == ("7f2c9e4b1a63", "a3f6c1e8d47b")
+    ivan = make_user("ivan@test.local", plans=("grupni", "online"))
+    with db.engine.begin() as conn:                                          # the table as before the revision
+        conn.execute(sa_text("ALTER TABLE payments DROP COLUMN voided_at, DROP COLUMN voided_by, DROP COLUMN before"))
+    _run(mig.upgrade)
+    with db.engine.connect() as conn:
+        diffs = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    assert [d for d in diffs if "payments" in repr(d)] == []
+    cols = {c["name"]: c for c in sa_inspect(db.engine).get_columns("payments")}
+    assert all(cols[name]["nullable"] for name in ("voided_at", "voided_by", "before"))
+    assert str(cols["before"]["type"]) == "TEXT" and getattr(cols["voided_at"]["type"], "timezone", False)
+    assert str(cols["voided_by"]["type"]) == "INTEGER"
+    fks = [fk for fk in sa_inspect(db.engine).get_foreign_keys("payments") if fk["constrained_columns"] == ["voided_by"]]
+    assert [(fk["referred_table"], fk["referred_columns"], fk["options"].get("ondelete")) for fk in fks] == \
+        [("users", ["id"], "SET NULL")]
+    with db.engine.connect() as conn:
+        rows = conn.execute(sa_text("SELECT voided_at, voided_by, before FROM payments WHERE user_id = :u"), {"u": ivan}).all()
+    assert [tuple(r) for r in rows] == [(None, None, None), (None, None, None)]
+    assert db.voidable_payments([ivan]) == {}                                # an uplata from before: not undoable
+    with pytest.raises(db.BookingError):
+        db.void_last_payment(ivan, "grupni", None)
+    _run(mig.downgrade)
+    assert not {"voided_at", "voided_by", "before"} & {c["name"] for c in sa_inspect(db.engine).get_columns("payments")}
+    with db.engine.connect() as conn:
+        assert conn.execute(sa_text("SELECT count(*) FROM payments")).scalar() == 2
+    _run(mig.upgrade)
+    assert {"voided_at", "voided_by", "before"} <= {c["name"] for c in sa_inspect(db.engine).get_columns("payments")}
+
+
+def test_a_manual_uplata_keeps_the_plan_as_it_was_before_it():
+    """record_payment writes Payment.before for an uplata staff record by
+    hand (gotovina, kartica): {"existed": false} for a plan the member did
+    not hold, else the membership the moment before it (its two dates, its
+    paket, its tier, its two Stripe fields), what an undo puts back. A
+    Stripe invoice writes none. Payment.prior reads it, its dates as dates."""
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni", sessions_per_cycle=8)
+    paid, nxt, *_ = state(uid, "grupni")
+    db.record_payment(uid, "grupni", "kartica", sessions_per_cycle=12)
+    db.record_payment(uid, "online", tier="pro")
+    db.record_payment(uid, "online", tier="elite")
+    db.record_payment(uid, "grupni", "stripe", stripe_invoice_id="in_1", stripe_subscription_id="sub_1")
+    rows = ledger(uid)
+    assert [r.method for r in rows] == ["gotovina", "kartica", "gotovina", "gotovina", "stripe"]
+    assert json.loads(rows[0].before) == {"existed": False} == rows[0].prior
+    assert json.loads(rows[1].before) == {"existed": True, "paid_on": paid.isoformat(), "next_payment": nxt.isoformat(),
+                                          "sessions_per_cycle": 8, "tier": None, "stripe_subscription_id": None,
+                                          "cancel_at_period_end": False}
+    assert (rows[1].prior["paid_on"], rows[1].prior["next_payment"]) == (paid, nxt)
+    assert rows[2].prior == {"existed": False} and rows[3].prior["tier"] == "pro"
+    assert rows[4].before is None and rows[4].prior is None                 # a Stripe invoice: none
+    assert all(r.voided_at is None and r.voided_by is None for r in rows)
+
+
+def test_an_undone_uplata_puts_the_plan_back_and_counts_nowhere():
+    """db.void_last_payment on a plan held before the uplata: the membership
+    back to its `before` (its dates, its paket: grupni's 12 treninga back to
+    8), the payment void (voided_at, voided_by the staff member who undid
+    it), gone from the member's "Računi" (payments_for) and from
+    /statistika (payment_stats); a booking made meanwhile stays. The online
+    plan's tier back too. What it returns: the payment and the membership."""
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid = make_user("ivan@test.local")
+    today = config.today()
+    db.record_payment(uid, "grupni", sessions_per_cycle=8)
+    due = today - timedelta(days=3)                                          # the grace week, on trust
+    set_membership(uid, "grupni", next_payment=due, paid_on=sub_month(due))
+    was = state(uid, "grupni")
+    db.record_payment(uid, "grupni", "kartica", sessions_per_cycle=12)
+    assert state(uid, "grupni")[1:3] == (add_month(due), 12)
+    sid = db.add_oneoff_session("Grupni trening", datetime.now(config.TZ) + timedelta(days=1), 60, 8, None)
+    db.book(uid, sid)                                                        # booked meanwhile
+    p, kept = db.void_last_payment(uid, "grupni", coach)
+    assert state(uid, "grupni") == was and (kept.next_payment, kept.sessions_per_cycle) == (due, 8)
+    assert (p.method, p.voided_by) == ("kartica", coach) and p.voided_at is not None
+    assert [(r.method, r.voided_at is not None) for r in ledger(uid)] == [("gotovina", False), ("kartica", True)]
+    assert db.user_booking_ids(uid, [sid]) == {sid}                          # the booking stays
+    assert [r.method for r in db.payments_for(uid)] == ["gotovina"]          # his Računi
+    stats = db.payment_stats()
+    assert (stats["plan_totals"], stats["method_totals"]) == ({"grupni": 1}, {"gotovina": 1})
+    assert stats["months"][0]["per_plan"] == {"grupni": 1}
+    db.record_payment(uid, "online", tier="pro")
+    db.record_payment(uid, "online", tier="elite")
+    assert db.online_tier(uid) == "elite"
+    db.void_last_payment(uid, "online", coach)
+    assert db.online_tier(uid) == "pro"
+
+
+def test_undone_one_after_the_other_the_first_removes_the_plan():
+    """Undone, the uplata before it is the newest and may be undone in turn:
+    two uplate undone one after the other, the membership back to the
+    first's result, then gone (the first uplata found no plan: `existed`
+    false); a third undo has nothing to undo, nothing changed."""
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni")
+    after_first = state(uid, "grupni")
+    db.record_payment(uid, "grupni")
+    second, kept = db.void_last_payment(uid, "grupni", coach)
+    assert state(uid, "grupni") == after_first and kept is not None
+    first, kept = db.void_last_payment(uid, "grupni", coach)
+    assert kept is None and state(uid, "grupni") is None and db.active_plan_kinds(uid) == set()
+    assert [r.id for r in ledger(uid)] == [first.id, second.id] and all(r.voided_at for r in ledger(uid))
+    with pytest.raises(db.BookingError, match="^Nema uplate koja se može poništiti.$"):
+        db.void_last_payment(uid, "grupni", coach)
+    assert db.payments_for(uid) == [] and db.voidable_payments([uid]) == {}
+
+
+def test_an_undo_is_refused_where_there_is_nothing_to_undo():
+    """Not offered (voidable_payments) and refused (NO_UNDO), nothing
+    changed: an uplata from before 29.11.2026 (no `before`) newest, a Stripe
+    payment newest, a plan removed with "Ukloni" after its uplata, a
+    payment id that is not the newest undoable one (a page drawn before a
+    newer uplata), a plan he never paid. Only the plan whose newest uplata
+    can be undone is offered."""
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni")
+    with db.engine.begin() as conn:                                          # as an uplata recorded until then
+        conn.execute(sa_text("UPDATE payments SET before = NULL WHERE user_id = :u AND plan = 'grupni'"), {"u": uid})
+    db.record_payment(uid, "online")
+    db.record_payment(uid, "online", "stripe", stripe_invoice_id="in_9", stripe_subscription_id="sub_9")
+    db.record_payment(uid, "individualni")
+    assert db.remove_membership(uid, "individualni")
+    db.record_payment(uid, "prehrana")
+    db.record_payment(uid, "prehrana")
+    older = [r.id for r in ledger(uid) if r.plan == "prehrana"][0]
+    for plan, pid in (("grupni", None), ("online", None), ("individualni", None), ("prehrana", older),
+                      ("rehabilitacija", None)):
+        was = (state(uid, plan), [(r.id, r.voided_at) for r in ledger(uid)])
+        with pytest.raises(db.BookingError, match="^Nema uplate koja se može poništiti.$"):
+            db.void_last_payment(uid, plan, coach, payment_id=pid)
+        assert (state(uid, plan), [(r.id, r.voided_at) for r in ledger(uid)]) == was, plan
+    newest = [r.id for r in ledger(uid) if r.plan == "prehrana"][-1]
+    held = {m.plan for m in db.memberships_for(uid)}                         # the page's rows: a removed plan has none
+    assert {key: p.id for key, p in db.voidable_payments([uid]).items() if key[1] in held} == {(uid, "prehrana"): newest}
+    page = client_for("trener@test.local").get("/clanarine").text
+    assert [f["hidden"] for f in forms_of(member_card(page, "ivan@test.local")) if f["action"].endswith("/ponisti")] == \
+        [{"plan": "prehrana", "payment": str(newest)}]
+
+
+def at_once(uid: int, *calls) -> list:
+    """Each call in a thread of its own while a third connection holds the
+    member's row (FOR NO KEY UPDATE, as record_payment and void_last_payment
+    take it first), until every call waits on it; then the row goes and they
+    meet as requests sent at once do. Each call's result or exception."""
+    out: list = [None] * len(calls)
+
+    def run(i, fn):
+        try:
+            out[i] = fn()
+        except Exception as e:                                               # noqa: BLE001 — the result to assert on
+            out[i] = e
+
+    holder = db.engine.connect()
+    tx = holder.begin()
+    holder.execute(sa_text("SELECT id FROM users WHERE id = :u FOR NO KEY UPDATE"), {"u": uid})
+    threads = [threading.Thread(target=run, args=(i, fn)) for i, fn in enumerate(calls)]
+    for th in threads:
+        th.start()
+    waiting = ("SELECT count(DISTINCT l.pid) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
+               "WHERE NOT l.granted AND a.datname = current_database()")
+    with db.engine.connect() as probe:
+        for _ in range(100):                                                 # 5 s at most
+            if probe.execute(sa_text(waiting)).scalar() >= len(calls):
+                break
+            time.sleep(0.05)
+    tx.commit()
+    holder.close()
+    for th in threads:
+        th.join(15)
+    return out
+
+
+def test_two_undo_requests_at_once_undo_one_uplata():
+    """Two undo requests at once (a double send, two staff on the page),
+    each naming the uplata its page showed: one undoes it, the other is
+    refused (it is no longer the newest undoable one), and the uplata
+    before it stands: the membership as the first uplata left it, not
+    removed. Two connections, both waiting on the member's row."""
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni")
+    after_first = state(uid, "grupni")
+    db.record_payment(uid, "grupni")
+    newest = ledger(uid)[-1].id
+    out = at_once(uid, lambda: db.void_last_payment(uid, "grupni", coach, payment_id=newest),
+                  lambda: db.void_last_payment(uid, "grupni", coach, payment_id=newest))
+    refused = [r for r in out if isinstance(r, Exception)]
+    assert len(refused) == 1 and isinstance(refused[0], db.BookingError) and str(refused[0]) == db.NO_UNDO, out
+    assert [r.voided_at is not None for r in ledger(uid)] == [False, True]
+    assert state(uid, "grupni") == after_first
+
+
+def test_an_undo_and_a_new_uplata_at_once_end_in_one_order_or_the_other():
+    """An undo of the first uplata of a plan and a new uplata of it at once:
+    one order or the other, never a membership at dates neither left.
+    Undone first: the plan removed, then the new uplata starts it afresh
+    (its `before` "existed": false). Recorded first: the new uplata extends
+    the month (its `before` the first's result) and the undo, naming the
+    first uplata, is refused: the new one is the newest."""
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid = make_user("ivan@test.local")
+    today = config.today()
+    db.record_payment(uid, "grupni")
+    first = ledger(uid)[0].id
+    out = at_once(uid, lambda: db.void_last_payment(uid, "grupni", coach, payment_id=first),
+                  lambda: db.record_payment(uid, "grupni"))
+    rows = [(r.voided_at is not None, r.prior["existed"]) for r in ledger(uid)]
+    plan = state(uid, "grupni")
+    undone_first = (not isinstance(out[0], Exception) and rows == [(True, False), (False, False)]
+                    and plan[:2] == (today, add_month(today)))
+    recorded_first = (isinstance(out[0], db.BookingError) and rows == [(False, False), (False, True)]
+                      and plan[:2] == (today, add_month(add_month(today)))
+                      and ledger(uid)[1].prior["next_payment"] == add_month(today))
+    assert undone_first != recorded_first, (out, rows, plan)                # exactly one of the two
+    assert not isinstance(out[1], Exception), out
+
+
+def test_two_first_uplate_at_once_take_turns():
+    """Two first uplate of one plan at once (no membership row to lock: the
+    second met the unique rule, an IntegrityError, until 29.11.2026): they
+    take turns on the member's row, no error. The second, made after the
+    first, extends the month the first started, as it would a minute later:
+    one membership, two uplate, two months; its `before` the first one's
+    result, so each may be undone in turn."""
+    uid = make_user("ivan@test.local")
+    today = config.today()
+    out = at_once(uid, lambda: db.record_payment(uid, "grupni"), lambda: db.record_payment(uid, "grupni"))
+    assert not [r for r in out if isinstance(r, Exception)], out
+    rows = ledger(uid)
+    assert [r.prior["existed"] for r in rows] == [False, True] and rows[1].prior["next_payment"] == add_month(today)
+    assert len(db.memberships_for(uid)) == 1 and state(uid, "grupni")[1] == add_month(add_month(today))
+
+
+def forms_of(card: str) -> list[dict]:
+    """The forms in a card, each its action and attributes (unescaped) and
+    the values of its hidden inputs."""
+    out = []
+    for attrs, body in re.findall(r"<form([^>]*)>(.*?)</form>", card, re.S):
+        found = {k: unescape(v) for k, v in re.findall(r'([\w-]+)="([^"]*)"', attrs)}
+        found["hidden"] = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', body))
+        found["buttons"] = [unescape(b) for b in re.findall(r"<button[^>]*>([^<]*)</button>", body)]
+        out.append(found)
+    return out
+
+
+def test_the_page_asks_before_recording_and_undoing_and_says_what_it_did():
+    """/clanarine since 29.11.2026: both uplata forms carry the confirm
+    dialog's words (base.html asks before they post): a plan's row "<Plan>
+    za <ime> — produljuje do … (vrijedi do …)", the dates its row says; the
+    add form "<ime> — nova članarina od danas do … (vrijedi do …). Plan i
+    paket su oni odabrani u obrascu."; both "Evidentirati uplatu?" and
+    "Evidentiraj". "Poništi zadnju uplatu" (.act.act-quiet) after the
+    uplata's form, only where the newest uplata can be undone, its form
+    posting the plan and the payment's id, asking "Poništiti uplatu?" what
+    it undoes and what the plan goes back to, "Poništi uplatu". The flashes
+    say the uplata's day and what the plan is now; refused, the error's
+    sentence. A member is refused (403), a plan that is none 400."""
+    make_user("trener@test.local", is_trainer=True)
+    ivan = make_user("ivan@test.local")
+    sara = make_user("sara@test.local")
+    today = config.today()
+    db.record_payment(ivan, "grupni")                                       # its first: an undo removes it
+    db.record_payment(ivan, "online", tier="pro")
+    online_first = state(ivan, "online")
+    db.record_payment(ivan, "online", tier="elite")                        # a renewal: back to the first's dates
+    db.record_payment(ivan, "individualni")
+    with db.engine.begin() as conn:                                          # as an uplata from before: no undo
+        conn.execute(sa_text("UPDATE payments SET before = NULL WHERE user_id = :u AND plan = 'individualni'"),
+                     {"u": ivan})
+    t = client_for("trener@test.local")
+    page = t.get("/clanarine").text
+    ivan_forms, sara_forms = forms_of(member_card(page, "ivan@test.local")), forms_of(member_card(page, "sara@test.local"))
+    ms = {m.plan: m for m in db.memberships_for(ivan)}
+    asks = [(f["hidden"].get("plan"), f["data-confirm"]) for f in ivan_forms
+            if f["action"] == f"/clanarine/{ivan}/uplata"]
+    want = []
+    for plan in ("grupni", "individualni", "online"):                        # the rows, in the plans' order
+        nxt, until = db.next_cycle(ms[plan], today)
+        want.append((plan, f"{dict(grupni='Grupni trening', individualni='Individualni trening', online='Online trening')[plan]}"
+                           f" za ivan Test — produljuje do {nxt:%-d.%-m.} (vrijedi do {until:%-d.%-m.})"))
+    nxt, until = db.next_cycle(None, today)
+    want.append((None, f"ivan Test — nova članarina od danas do {nxt:%-d.%-m.} (vrijedi do {until:%-d.%-m.}). "
+                       "Plan i paket su oni odabrani u obrascu."))
+    assert asks == want
+    for f in ivan_forms + sara_forms:
+        if f["action"].endswith("/uplata"):
+            assert (f["data-confirm-title"], f["data-confirm-cta"]) == ("Evidentirati uplatu?", "Evidentiraj"), f
+    assert [f["data-confirm"] for f in sara_forms] == [
+        f"sara Test — nova članarina od danas do {nxt:%-d.%-m.} (vrijedi do {until:%-d.%-m.}). Plan i paket su oni "
+        "odabrani u obrascu."]
+    undo = {f["hidden"]["plan"]: f for f in ivan_forms if f["action"] == f"/clanarine/{ivan}/ponisti"}
+    assert sorted(undo) == ["grupni", "online"]                              # not individualni's (no before)
+    newest = {r.plan: r.id for r in ledger(ivan)}
+    back = online_first[1]
+    assert {plan: (f["data-confirm-title"], f["data-confirm"], f["data-confirm-cta"], f["hidden"]["payment"], f["buttons"])
+            for plan, f in undo.items()} == {
+        # a date's own full stop ends its sentence: "uplata od 29.11.2026. Prije …", never "29.11.2026.."
+        "grupni": ("Poništiti uplatu?", f"Grupni trening za ivan Test — uplata od {today:{D}} Prije te uplate člana "
+                   "nije bilo na ovom planu: plan se uklanja.", "Poništi uplatu", str(newest["grupni"]),
+                   ["Poništi zadnju uplatu"]),
+        "online": ("Poništiti uplatu?", f"Online trening za ivan Test — uplata od {today:{D}} Članarina se vraća na: "
+                   f"sljedeća uplata {back:{D}}, vrijedi do {back + timedelta(days=7):{D}}", "Poništi uplatu",
+                   str(newest["online"]), ["Poništi zadnju uplatu"])}
+    assert not [f for f in undo.values() if ".." in f["data-confirm"]]
+    card = member_card(page, "ivan@test.local")
+    assert '<button class="act act-quiet" type="submit">Poništi zadnju uplatu</button>' in card
+    assert card.index(f'action="/clanarine/{ivan}/uplata"') < card.index(f'action="/clanarine/{ivan}/ponisti"') \
+        < card.index(f'action="/clanarine/{ivan}/ukloni"')                   # after "Evidentiraj uplatu", before Ukloni
+
+    def undo_it(plan: str, payment=None, client=t):
+        data = {"plan": plan} | ({"payment": str(payment)} if payment is not None else {})
+        return client.post(f"/clanarine/{ivan}/ponisti", data=data, follow_redirects=False)
+
+    assert undo_it("online", newest["individualni"]).headers["location"] == \
+        "/clanarine?error=Nema%20uplate%20koja%20se%20mo%C5%BEe%20poni%C5%A1titi."   # another plan's id: none of this one's
+    r = client_for("ivan@test.local").post(f"/clanarine/{ivan}/ponisti", data={"plan": "online", "payment": str(newest["online"])},
+                                           follow_redirects=False)
+    assert r.status_code == 403 and state(ivan, "online")[3] == "elite"      # a member changes nothing
+    assert undo_it("bogus").status_code == 400
+    r = undo_it("online", newest["online"])
+    assert r.status_code == 303 and unquote(r.headers["location"]) == (
+        f"/clanarine?ok=Online trening: uplata od {today:{D}} je poništena — sljedeća uplata {back:{D}} "
+        f"(vrijedi do {back + timedelta(days=7):{D}})")
+    assert state(ivan, "online") == online_first
+    r = undo_it("grupni", newest["grupni"])
+    assert unquote(r.headers["location"]) == f"/clanarine?ok=Grupni trening: uplata od {today:{D}} je poništena — plan je uklonjen."
+    assert state(ivan, "grupni") is None
+    r = undo_it("grupni", newest["grupni"])
+    assert unquote(r.headers["location"]) == "/clanarine?error=Nema uplate koja se može poništiti."
+    page = t.get(r.headers["location"]).text
+    assert '<div class="alert" role="alert">\n      <span>Nema uplate koja se može poništiti.</span>' in page
+    assert f'action="/clanarine/{ivan}/ponisti"' in page                     # online's first uplata, now its newest
+    assert 'name="payment"' in member_card(page, "ivan@test.local") and "plan se uklanja" in member_card(page, "ivan@test.local")
+
+
+def test_the_page_reads_as_much_for_five_members_as_for_fifty():
+    """/clanarine's database work does not grow with its members (29.11.2026:
+    a lapsed plan's trust count was three queries of its own, db.trust_bookings,
+    for every lapsed plan): the same statements for 5 members as for 50, each
+    with a running plan and a lapsed one that has a termin on trust, every
+    plan's undo offered (db.voidable_payments, db.trust_counts: one each)."""
+    from sqlalchemy import event
+
+    make_user("trener@test.local", is_trainer=True)
+    today = config.today()
+    due = today - timedelta(days=10)                                         # dospijeće 3 days ago: lapsed
+    at = datetime(due.year, due.month, due.day, 18, tzinfo=config.TZ) + timedelta(days=2)
+    sid = db.add_oneoff_session("Individualni trening", at, 60, 100, None, kind="individualni")
+
+    def members(start: int, n: int) -> None:
+        for i in range(start, start + n):
+            uid = make_user(f"clan{i}@test.local", plans=("grupni", "individualni"))
+            set_membership(uid, "individualni", next_payment=due, paid_on=sub_month(due))
+            with db.session_scope() as s:
+                s.add(Booking(user_id=uid, session_id=sid))
+
+    t = client_for("trener@test.local")
+
+    def statements() -> tuple[int, str]:
+        seen: list[str] = []
+
+        def count(conn, cursor, statement, *args):
+            seen.append(statement)
+
+        t.get("/clanarine")                                                  # anything a first page reads once
+        event.listen(db.engine, "before_cursor_execute", count)
+        try:
+            page = t.get("/clanarine").text
+        finally:
+            event.remove(db.engine, "before_cursor_execute", count)
+        return len(seen), page
+
+    members(0, 5)
+    five, page = statements()
+    assert page.count('<div class="trust">1 termin na povjerenje — neplaćeno</div>') == 5
+    members(5, 45)
+    fifty, page = statements()
+    print(f"\n/clanarine's statements: {five} for 5 members, {fifty} for 50")
+    assert five == fifty, (five, fifty)
+    assert page.count('<div class="card cl-card"') == 50
+    assert page.count('<div class="trust">1 termin na povjerenje — neplaćeno</div>') == 50
+    assert page.count(">Poništi zadnju uplatu</button>") == 100
+
+
+def test_the_search_keeps_the_members_it_finds_without_the_script():
+    """/clanarine's search (29.11.2026; /kao's filter, base.html's qmtFilter,
+    as it is typed): without the script "Traži" sends ?q= and the server
+    draws every card, those whose member's name or email does not hold every
+    word typed (models.matches, folded: "kovac" finds "Kovač") hidden, the
+    count line "1 od 2 · prikaži sve", the box keeping the words; nothing
+    found, "Nijedan član ne odgovara traženju „…”."; with no ?q= every card
+    shown, both lines hidden. Each card's words for the script: its name and
+    its email (data-find)."""
+    make_user("trener@test.local", is_trainer=True)
+    ana = make_user("ana@test.local")
+    db.update_profile(ana, "Ana", "Kovač", date(1990, 1, 1), "")
+    ivan = make_user("ivan@test.local")
+    db.update_profile(ivan, "Ivan", "Horvat", date(1990, 1, 1), "")
+    t = client_for("trener@test.local")
+
+    def cards(page: str) -> list[tuple[str, bool]]:
+        return [(unescape(find), bool(hidden)) for find, hidden in
+                re.findall(r'<div class="card cl-card" data-find="([^"]*)"( hidden)?>', page)]
+
+    page = t.get("/clanarine?q=kovac").text
+    assert cards(page) == [("Ana Kovač · ana@test.local", False), ("Ivan Horvat · ivan@test.local", True)]
+    assert ('<p class="hint cl-found" aria-live="polite"><span class="cl-n">1</span> od 2 · '
+            '<a class="tlink" href="/clanarine">prikaži sve</a></p>') in page
+    assert '<p class="cl-none" hidden>' in page
+    assert ('<form class="cl-search" method="get" action="/clanarine" role="search">\n  <input type="search" name="q" '
+            'value="kovac" placeholder="Ime ili email" aria-label="Traži člana po imenu ili emailu" autocomplete="off">\n'
+            '  <button type="submit" class="btn-ghost btn-sm">Traži</button>') in page
+    assert cards(t.get("/clanarine?q=IVAN%20horv").text) == [("Ana Kovač · ana@test.local", True),
+                                                          ("Ivan Horvat · ivan@test.local", False)]
+    page = t.get("/clanarine?q=xyz").text
+    assert all(hidden for _, hidden in cards(page))
+    assert '<p class="cl-none">Nijedan član ne odgovara traženju „<span class="cl-q">xyz</span>”.</p>' in page
+    page = t.get("/clanarine").text
+    assert not any(hidden for _, hidden in cards(page)) and '<p class="hint cl-found" aria-live="polite" hidden>' in page
+    assert '<p class="cl-none" hidden>' in page and 'qmtFilter({form: document.querySelector("form.cl-search")' in page
+
+
+# ---------- the page in a browser ----------
+
+PORT = 8124    # test_copy's 8111, test_raspored_ui's / test_upitnik_ui's 8112, test_nav's 8113, test_programs' 8114,
+               # test_player's 8115, test_karton's 8116, test_kao's 8117, test_gym's 8118, test_spol's 8119,
+               # test_dvoranski's 8120, test_predlosci's 8121, test_status's 8122, test_one_send's 8123
+
+
+@pytest.fixture(scope="module")
+def server():
+    import httpx
+    import uvicorn
+
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
+    th = threading.Thread(target=srv.run, daemon=True)
+    th.start()
+    for _ in range(100):
+        try:
+            if httpx.get(f"http://127.0.0.1:{PORT}/healthz", timeout=1).status_code == 200:
+                break
+        except Exception:
+            time.sleep(0.1)
+    yield f"http://127.0.0.1:{PORT}"
+    srv.should_exit = True
+    th.join(timeout=5)
+
+
+# What a phone must show of every card shown: no element scrolling sideways
+# (an overflow that is not visible, wider inside than out), every button and
+# select 40px tall at least and inside the window's width, and no word cut in
+# two (a word of a text node whose letters sit on two lines; an email, a
+# path or a hyphenated word may break at its own signs, as the audit allows).
+PHONE = """() => {
+  const vw = document.documentElement.clientWidth;
+  const out = {overflow: document.documentElement.scrollWidth - vw, scrollers: [], small: [], outside: [], broken: []};
+  for (const card of document.querySelectorAll('main .cl-card:not([hidden])')) {
+    for (const el of card.querySelectorAll('*')) {
+      if (getComputedStyle(el).overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) out.scrollers.push(el.className || el.tagName);
+    }
+    for (const el of card.querySelectorAll('button, select')) {
+      if (!el.getClientRects().length) continue;
+      const r = el.getBoundingClientRect(), name = el.tagName + ' ' + el.textContent.trim().slice(0, 24);
+      if (r.height < 40) out.small.push([name, Math.round(r.height)]);
+      if (r.left < 0 || r.right > vw) out.outside.push(name);
+    }
+    const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const el = n.parentElement;
+      if (!el.getClientRects().length || el.closest('select')) continue;
+      const words = /\\S+/g;
+      let m;
+      while ((m = words.exec(n.data))) {
+        if (/[@\\/-]/.test(m[0])) continue;
+        const r = document.createRange();
+        r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+        if (new Set([...r.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size > 1) out.broken.push(m[0]);
+      }
+    }
+  }
+  return out;
+}"""
+
+# A plan's row as a phone shows it: its blocks' tops, the dates' line, the
+# form's width against its button's, and "Poništi zadnju uplatu" beside "Ukloni"
+ROW = """f => {
+  const tr = document.querySelector(f).closest('tr'), top = el => Math.round(el.getBoundingClientRect().top);
+  const form = tr.querySelector('form.cl-pay'), go = form.querySelector('button'), sel = form.querySelector('select');
+  const undo = tr.querySelector('form[action$="/ponisti"] button'), drop = tr.querySelector('form[action$="/ukloni"] button');
+  return {display: getComputedStyle(tr).display, dates: [...tr.querySelectorAll('.cl-d')].map(td => td.textContent.trim()),
+          nameTop: top(tr.querySelector('.cl-name')), stateTop: top(tr.querySelector('.cl-state')),
+          dateTop: top(tr.querySelector('.cl-d')), selBottom: Math.round(sel.getBoundingClientRect().bottom),
+          goTop: top(go), goWidth: Math.round(go.getBoundingClientRect().width), formWidth: Math.round(form.getBoundingClientRect().width),
+          quiet: [top(undo), top(drop)], below: top(undo) > top(go)};
+}"""
+
+
+def test_clanarine_on_a_phone_and_on_a_desktop(server):
+    """/clanarine in a browser (29.11.2026). At 390px (dark) and 360px
+    (light), touch, with a member of long names holding two plans, grupni
+    lapsed with two termini on trust and online running: no page overflow,
+    no element scrolling sideways inside a card, every button and select
+    40px tall at least and inside the window's width, no word cut in two;
+    a plan is a stacked block, its name and status on one line, its three
+    dates under them, its selects above "Evidentiraj uplatu" at the form's
+    width, "Poništi zadnju uplatu" and "Ukloni" on one line under it. The
+    search filters the cards as it is typed ("1 od 2 · prikaži sve", none
+    found, "prikaži sve", ?q= followed). At 1280px the table with every
+    column, nothing scrolling. Then at 390px an uplata recorded through the
+    confirm dialog (its tier and its way of paying as chosen in the row's
+    form, which .submit() sends), the row's dates moved, and undone through
+    its own dialog: the row's dates as before, the tier back. No page
+    errors."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+
+    make_user("trener@test.local", is_trainer=True)
+    long = make_user("aleksandra.magdalena.vukovicevic@test.local")
+    db.update_profile(long, "Aleksandra Magdalena", "Vukovićević Horvatović", date(1990, 1, 1), "")
+    db.record_payment(long, "grupni", sessions_per_cycle=12)
+    db.record_payment(long, "online", tier="pro")
+    today = config.today()
+    due = today - timedelta(days=10)
+    set_membership(long, "grupni", next_payment=due, paid_on=sub_month(due))   # lapsed, dospijeće 3 days ago
+    for day in (due, due + timedelta(days=3)):                                  # two termini on trust
+        sid = db.add_oneoff_session("Grupni trening", datetime(day.year, day.month, day.day, 18, tzinfo=config.TZ),
+                                    60, 8, None)
+        with db.session_scope() as s:
+            s.add(Booking(user_id=long, session_id=sid))
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    db.update_profile(ivan, "Ivan", "Horvat", date(1990, 1, 1), "")
+    online = f'form.cl-pay[action="/clanarine/{long}/uplata"]:has(select[name="tier"])'
+    grupni = f'form.cl-pay[action="/clanarine/{long}/uplata"]:has(select[name="sessions"])'
+    problems, errors = [], []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    def login(pg, theme: str) -> None:
+        pg.goto(server + "/login")
+        pg.evaluate(f"() => {{ localStorage.setItem('qmt-theme', '{theme}'); localStorage.setItem('qmt-a2hs', 'installed');"
+                    " localStorage.setItem('qmt-phone', String(Date.now())); }")
+        pg.fill("main input[name=email]", "trener@test.local")
+        pg.fill("main input[name=password]", "lozinka123")
+        with pg.expect_navigation():
+            pg.click("main button[type=submit]")
+
+    def page_at(browser, w: int, theme: str):
+        phone = w < 600
+        ctx = browser.new_context(viewport={"width": w, "height": 844 if phone else 900}, has_touch=phone, is_mobile=phone)
+        pg = ctx.new_page()
+        pg.on("pageerror", lambda e, w=w: errors.append(f"{w}px: {e}"))
+        login(pg, theme)
+        pg.goto(server + "/clanarine")
+        pg.wait_for_load_state("networkidle")
+        pg.evaluate("document.fonts.ready")
+        return pg
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for w, theme in ((390, "dark"), (360, "light")):
+            where = f"[{w}px {theme}]"
+            pg = page_at(browser, w, theme)
+            seen = pg.evaluate(PHONE)
+            check(seen["overflow"] == 0, f"{where} the page overflows by {seen['overflow']}px")
+            for key in ("scrollers", "small", "outside", "broken"):
+                check(not seen[key], f"{where} {key}: {seen[key]}")
+            for f in (grupni, online):
+                row = pg.evaluate(ROW, f)
+                check(row["display"] == "flex" and abs(row["nameTop"] - row["stateTop"]) <= 4, f"{where} {f}: name and status {row}")
+                check(row["dateTop"] > row["nameTop"] and row["goTop"] >= row["selBottom"], f"{where} {f}: the order {row}")
+                check(row["goWidth"] == row["formWidth"], f"{where} {f}: Evidentiraj uplatu {row['goWidth']} of {row['formWidth']}px")
+                check(row["quiet"][0] == row["quiet"][1] and row["below"], f"{where} {f}: Poništi beside Ukloni {row}")
+                check(row["dates"][0].startswith("Zadnja uplata ") and row["dates"][1].startswith("Sljedeća ")
+                      and row["dates"][2].startswith("Dospijeće "), f"{where} {f}: the captions {row['dates']}")
+            trust = pg.locator(f"tr:has({grupni}) .trust").inner_text()
+            check(trust == "2 termina na povjerenje — neplaćeno", f"{where} the trust note {trust!r}")
+            # the search, as it is typed
+            box = pg.locator("form.cl-search input")
+            check(box.is_visible() and not pg.locator("form.cl-search button").is_visible(), f"{where} the box, Traži hidden")
+            box.fill("vuko")
+            shown = pg.locator(".cl-card:visible")
+            check(shown.count() == 1 and "Vukovićević" in shown.first.inner_text()
+                  and pg.locator(".cl-found").inner_text() == "1 od 2 · prikaži sve", f"{where} 'vuko'")
+            pg.wait_for_function("() => location.search === '?q=vuko'", timeout=3000)
+            box.fill("xyz")
+            check(pg.locator(".cl-card:visible").count() == 0
+                  and pg.locator(".cl-none").inner_text() == "Nijedan član ne odgovara traženju „xyz”.", f"{where} 'xyz'")
+            pg.locator(".cl-found a").tap()
+            check(pg.locator(".cl-card:visible").count() == 2 and box.input_value() == ""
+                  and pg.evaluate("location.pathname + location.search") == "/clanarine", f"{where} prikaži sve")
+            pg.context.close()
+
+        # 1280px: the table, every column in its card, nothing scrolling sideways
+        pg = page_at(browser, 1280, "light")
+        table = pg.evaluate("""() => [...document.querySelectorAll('main .cl-card')].map(card => {
+            const t = card.querySelector('table'), wrap = card.querySelector('.cl-wrap'), c = card.getBoundingClientRect();
+            return {display: getComputedStyle(t).display, wrap: wrap.scrollWidth - wrap.clientWidth,
+                    heads: [...t.querySelectorAll('thead th')].map(th => {
+                      const r = th.getBoundingClientRect();
+                      return [th.textContent.trim(), r.width > 0 && r.left >= c.left && r.right <= c.right]; }),
+                    cells: [...t.querySelectorAll('tbody tr')].map(tr => tr.children.length)};
+          })""")
+        for card in table:
+            check(card["display"] == "table" and card["wrap"] == 0, f"[1280px] {card}")
+            check(card["heads"] == [["Plan", True], ["Zadnja uplata", True], ["Sljedeća uplata", True], ["Dospijeće", True],
+                                    ["Status", True], ["", True]], f"[1280px] the columns {card['heads']}")
+            check(all(n == 6 for n in card["cells"]), f"[1280px] the cells {card['cells']}")
+        check(pg.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") == 0, "[1280px] overflow")
+        pg.context.close()
+
+        # an uplata through the confirm dialog, then undone through its own
+        pg = page_at(browser, 390, "dark")
+        dates = lambda: pg.evaluate("f => [...document.querySelector(f).closest('tr').querySelectorAll('.cl-d')]"
+                                    ".map(td => td.textContent.trim())", online)
+        was = dates()
+        pg.locator(f"{online} select[name=tier]").select_option("elite")
+        pg.locator(f"{online} select[name=method]").select_option("kartica")
+        pg.locator(f"{online} button[type=submit]").tap()
+        # the dialog's words as written (its title prints in capitals: PT Sans)
+        asked = tuple(pg.locator(s).text_content() for s in ("#confirmTitle", "#confirmText", "#confirmGo"))
+        nxt, until = db.next_cycle({m.plan: m for m in db.memberships_for(long)}["online"], today)
+        back = {m.plan: m for m in db.memberships_for(long)}["online"].next_payment       # what the undo goes back to
+        check(asked == ("Evidentirati uplatu?", f"Online trening za Aleksandra Magdalena Vukovićević Horvatović — produljuje "
+                        f"do {nxt:%-d.%-m.} (vrijedi do {until:%-d.%-m.})", "Evidentiraj"), f"recording asks {asked}")
+        with pg.expect_navigation():
+            pg.locator("#confirmGo").tap()
+        pg.wait_for_load_state("networkidle")
+        flash = pg.locator(".alert.ok").inner_text()
+        moved = dates()
+        newest = ledger(long)[-1]
+        check(flash.startswith("Online trening (QMove ELITE): uplata evidentirana — ") and moved != was
+              and (newest.method, db.online_tier(long)) == ("kartica", "elite"), f"recorded: {flash!r} {moved} {newest.method}")
+        pg.locator(f'tr:has({online}) form[action$="/ponisti"] button').tap()
+        asked = tuple(pg.locator(s).text_content() for s in ("#confirmTitle", "#confirmText", "#confirmGo"))
+        check(asked == ("Poništiti uplatu?", f"Online trening za Aleksandra Magdalena Vukovićević Horvatović — uplata od "
+                        f"{today:{D}} Članarina se vraća na: sljedeća uplata {back:{D}}, vrijedi do "
+                        f"{back + timedelta(days=7):{D}}", "Poništi uplatu"), f"undoing asks {asked}")
+        with pg.expect_navigation():
+            pg.locator("#confirmGo").tap()
+        pg.wait_for_load_state("networkidle")
+        flash = pg.locator(".alert.ok").inner_text()
+        check(flash.startswith(f"Online trening: uplata od {today:{D}} je poništena — sljedeća uplata ")
+              and dates() == was and db.online_tier(long) == "pro", f"undone: {flash!r} {dates()} against {was}")
+        pg.context.close()
+        browser.close()
+    print("\n".join(problems + errors))
+    assert not problems and not errors, f"{len(problems + errors)} problems, listed above"
+
+
+def test_a_write_comes_back_with_the_search_it_was_sent_from_and_the_cards_are_in_the_alphabets_order():
+    """Two of Fable's on top of the build (29.11.2026). The trainer who
+    looked a member up and recorded his uplata comes back to the same
+    search, the member under the flash, not the whole list: /clanarine's
+    three writes carry the ?q= of the page they were sent from (the
+    Referer, when it is this page's own address; another page's, or none,
+    carries nothing). And the cards stand in the alphabet's order, as the
+    admin's other lists of members (models.alpha_key: Č after C, before D),
+    not in the database's collation."""
+    make_user("trener@test.local", is_trainer=True)
+    names = {"cc@test.local": ("Cvita", "Zorić"), "ch@test.local": ("Čedo", "Abramović"), "d@test.local": ("Dora", "Babić")}
+    ids = {}
+    for email, (first, last) in names.items():
+        ids[email] = make_user(email)
+        db.update_profile(ids[email], first, last, date(1990, 1, 1), "")
+    t = client_for("trener@test.local")
+    order = [unescape(f).split(" · ")[0] for f in re.findall(r'<div class="card cl-card" data-find="([^"]*)"', t.get("/clanarine").text)]
+    assert order == ["Cvita Zorić", "Čedo Abramović", "Dora Babić"]
+
+    cedo = ids["ch@test.local"]
+    here = {"referer": "http://testserver/clanarine?q=%C4%8Dedo"}
+    r = t.post(f"/clanarine/{cedo}/uplata", data={"plan": "grupni"}, headers=here, follow_redirects=False)
+    loc = unquote(r.headers["location"])
+    assert r.status_code == 303 and loc.startswith("/clanarine?q=čedo&ok=Grupni trening: uplata evidentirana — "), loc
+    pid = db.voidable_payments([cedo])[(cedo, "grupni")].id
+    r = t.post(f"/clanarine/{cedo}/ponisti", data={"plan": "grupni", "payment": str(pid)}, headers=here, follow_redirects=False)
+    assert unquote(r.headers["location"]).startswith("/clanarine?q=čedo&ok=Grupni trening: uplata od "), r.headers["location"]
+    r = t.post(f"/clanarine/{cedo}/ponisti", data={"plan": "grupni"}, headers=here, follow_redirects=False)
+    assert unquote(r.headers["location"]) == "/clanarine?q=čedo&error=Nema uplate koja se može poništiti."
+    t.post(f"/clanarine/{cedo}/uplata", data={"plan": "grupni"}, follow_redirects=False)
+    r = t.post(f"/clanarine/{cedo}/ukloni", data={"plan": "grupni"}, headers=here, follow_redirects=False)
+    assert unquote(r.headers["location"]) == "/clanarine?q=čedo&ok=Članarina je uklonjena."
+    # another page's address, or none: nothing carried
+    for headers in ({"referer": "http://testserver/kao?q=%C4%8Dedo"}, {}):
+        r = t.post(f"/clanarine/{cedo}/uplata", data={"plan": "grupni"}, headers=headers, follow_redirects=False)
+        assert unquote(r.headers["location"]).startswith("/clanarine?ok=Grupni trening: uplata evidentirana — "), headers

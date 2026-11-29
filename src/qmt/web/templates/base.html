@@ -2496,6 +2496,107 @@
       .replace(/[čćđšž]/g, function (ch) { return _fold[ch]; })
       .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   }
+  // A list filtered as it is typed, window.qmtFilter(o) (29.11.2026: one
+  // function for the pages that have it, kao.html (/kao, Kartoni, the
+  // admin's Dvoranski treninzi), tekstovi.html and clanarine.html; the first
+  // two carried a copy each until then). The library's (vjezbe.html) is its
+  // own. o.form is the search form, its first input the box: shown here
+  // (rendered hidden where only this script filters), its "Traži" hidden
+  // here (rendered where the server filters too, ?q=: /clanarine). o.rows
+  // the elements filtered; o.text(row) the words a row is found by (its
+  // data-find by default), asked at every filter (/tekstovi's texts change
+  // as they are edited) and folded (qmtFold). o.count the count line ("3 od
+  // 41 · prikaži sve": o.shown the selector of its number, its link
+  // "prikaži sve"), o.none the none line (o.quoted the selector of the
+  // words typed in it). o.after() runs after each filter (/tekstovi: an
+  // area or a page left with no row goes). o.chips {bar, nogroup}: the
+  // single-choice chips over the rows (kao.html: each chip's data-grupa, the
+  // chosen one aria-current, the bar's data-start the page's own chip, each
+  // row's groups its data-grupe, "svi" every row; nogroup the line said
+  // when the chosen group has none). A row is kept when it is in the chosen
+  // group (no chips: every row) AND every word typed is in its words. The
+  // count shows while anything narrows the list (a word typed, a chip other
+  // than Svi), the none line when nothing is kept with a word typed, the
+  // chips' when nothing is kept with none. The address follows
+  // (replaceState: ?grupa= when it is not the page's own chip, beside ?q=),
+  // a little after the last key (WebKit refuses more than 100 replaceState
+  // calls in 30 s), at once after a tap (a chip, "prikaži sve"), and each
+  // chip's link follows it too (a new tab opens the same list; a tap with a
+  // modifier held is the link's own). Enter sends nothing: the box lets go
+  // of the focus (a phone's keyboard shuts). "prikaži sve" empties the box
+  // and chooses Svi, in place. The box takes ?q= at load, and the list is
+  // filtered again when the page comes back from the browser's cache.
+  function qmtFilter(o) {
+    var form = o.form, box = form && form.querySelector("input");
+    var count = o.count, none = o.none, bar = o.chips && o.chips.bar, nogroup = o.chips && o.chips.nogroup;
+    if (!box || !count || !none || (o.chips && (!bar || !nogroup))) return;
+    var shownN = count.querySelector(o.shown), quoted = none.querySelector(o.quoted), later = null;
+    var rows = [].slice.call(o.rows || []);
+    var text = o.text || function (row) { return row.getAttribute("data-find"); };
+    var grupe = rows.map(function (row) { return (row.getAttribute("data-grupe") || "").split(" "); });
+    var links = bar ? [].slice.call(bar.querySelectorAll("a[data-grupa]")) : [];
+    var start = bar ? bar.getAttribute("data-start") : "svi", group = "svi";
+    if (links.length) {
+      group = (links.filter(function (a) { return a.getAttribute("aria-current") === "true"; })[0] || links[0])
+                .getAttribute("data-grupa");
+    }
+    // a list's address: its group when it is not the page's own, the words typed
+    function address(g, typed) {
+      var query = [];
+      if (g !== start) query.push("grupa=" + g);
+      if (typed) query.push("q=" + encodeURIComponent(typed));
+      return location.pathname + (query.length ? "?" + query.join("&") : "");
+    }
+    function filter(follow, now) {
+      var typed = box.value.trim(), words = qmtFold(typed).split(/\s+/).filter(Boolean), kept = 0;
+      rows.forEach(function (row, i) {
+        var hit = group === "svi" || grupe[i].indexOf(group) >= 0;
+        if (hit && words.length) {
+          var hay = qmtFold(text(row));
+          hit = words.every(function (w) { return hay.indexOf(w) >= 0; });
+        }
+        row.hidden = !hit;
+        if (hit) kept++;
+      });
+      if (o.after) o.after();
+      links.forEach(function (a) {
+        var g = a.getAttribute("data-grupa");
+        if (g === group) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+        a.setAttribute("href", address(g, typed));
+      });
+      if (shownN) shownN.textContent = kept;
+      count.hidden = !typed && group === "svi";
+      if (quoted) quoted.textContent = typed;
+      none.hidden = kept > 0 || !typed;
+      if (nogroup) nogroup.hidden = kept > 0 || !!typed;
+      if (follow) {
+        clearTimeout(later);
+        var write = function () { try { history.replaceState(null, "", address(group, typed)); } catch (e) {} };
+        if (now) write(); else later = setTimeout(write, 250);
+      }
+    }
+    form.hidden = false;
+    var go = form.querySelector('button[type="submit"]');
+    if (go) go.hidden = true;
+    box.addEventListener("input", function () { filter(true); });
+    form.addEventListener("submit", function (e) { e.preventDefault(); box.blur(); });
+    if (bar) bar.addEventListener("click", function (e) {
+      var a = e.target.closest("a[data-grupa]");
+      if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      group = a.getAttribute("data-grupa");
+      filter(true, true);
+    });
+    var all = count.querySelector("a");
+    if (all) all.addEventListener("click", function (e) {
+      e.preventDefault();
+      box.value = ""; group = "svi"; filter(true, true); box.focus();
+    });
+    var q = new URLSearchParams(location.search).get("q");
+    if (q) box.value = q;
+    filter(false);
+    window.addEventListener("pageshow", function (e) { if (e.persisted) filter(false); });
+  }
   // The tags as chips under an exercise search (23.11.2026, _tagbar.html),
   // window.qmtTagbar(bar, box, focus): the library's and the day editor's.
   // A tap on a chip toggles ITS word(s) in the search box: not pressed, the

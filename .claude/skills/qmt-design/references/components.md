@@ -107,7 +107,8 @@ targets; do not introduce new uses.
 
 | element | rule |
 |---|---|
-| `input, select, textarea` | 12px radius, 1.5px hairline, `--surface`, 10px/13px; focus → accent border, no outline |
+| `input, select, textarea` | 12px radius, 1.5px hairline, `--surface`, 10px/13px; focus → accent border, no outline. **A select's height in WebKit** (measured 29.11.2026 in Playwright's WebKit, macOS's: Safari's engine): it resets a styled select's padding and min-height (computed 0 and 18px whatever the CSS says: 21–24px tall), and honours its `height` alone, its text centred; so a select that must be 40px tall on a coarse pointer gets `height: 40px` (no vertical padding, so Chromium never clips the text), not `min-height` (clanarine.html). base.html's coarse `select { min-height: 36px }` is Chromium's alone |
+| as-you-type filter (`qmtFilter(o)`, base.html) | a list narrowed as its search is typed (29.11.2026: kao.html, tekstovi.html, clanarine.html; the first two carried a copy each until then; the library's, vjezbe.html, is its own): `o.form` (its first input the box; shown by it, its "Traži" hidden by it where the server filters too), `o.rows` and `o.text(row)` (the row's words, its `data-find` by default, folded with `qmtFold`, asked at every filter), `o.count` / `o.shown` ("3 od 41 · prikaži sve"), `o.none` / `o.quoted` ("Nijedan … ne odgovara traženju „…”."), `o.after()` (/tekstovi hides an area or a page left with no row), `o.chips` {bar, nogroup} (the single-choice chips below). A row kept when it is in the chosen group and holds every word typed; the address follows (`replaceState`, 250 ms after a key, at once after a tap); Enter sends nothing |
 | `label` | uppercase .76rem `--muted`, letter-spacing .06em — **every label**, so override it (`text-transform: none`) when a `<label>` is a pill, e.g. `.tiers label` on /moja-clanarina. **A label in a column narrower than its longest word gets the short caption, never a broken word** (29.11.2026: a Kružni set's three number columns, 69–92px on a phone, read "PONAVLJAN / JA" under the copy rule's `overflow-wrap: anywhere`; they print the set log's PON. · KG · SEK. since, the same slots as a Krug's inputs, each input's `aria-label` the whole word). The audit's WORD BROKEN ACROSS LINES finds such a word |
 | `.field` | 14px bottom margin |
 | radio/checkbox pills | `.tiers` on /moja-clanarina (`_tiers.html`): `label:has(input:checked)` → accent border + tint, `--accent-tint-ink` text; `accent-color: var(--accent)` |
@@ -785,6 +786,36 @@ head line). None on /clanarine since build 4 (its
 since 27.11.2026 (its `form.kao-pick` and `.btn-kao` went: its field, `form.k-find`,
 opens a member's karton, Karton above). All their words are staff's own, no
 slot.
+
+**Trenutne članarine (`clanarine.html`; the admin's Članovi → Trenutne članarine).**
+A `.card.cl-card` per member (14px 18px, 860px at most): its head (`.cl-head`, the
+name in his status's colour, the email muted), its plans, then the add form for a
+plan not held. Since 29.11.2026 (the owner: "fix the 'evidentiraj uplatu' problem")
+no inline style, and **one markup, two layouts, chosen by the card's own width**:
+the card is a query container (`container: cl / inline-size`), and its plans are
+the table (`table.cl-plans`: Plan · Zadnja uplata · Sljedeća uplata · Dospijeće ·
+Status · the actions, the action cell wrapping its buttons, right-aligned) while
+its content is wider than 650px, else **stacked plan blocks** (the table measured
+568px at least with every action, 628px with the longest plan name: a window up to
+about 745px stacks, a phone always). A stacked block is the `tr` as a wrapping flex
+row: the name (700, .95rem) with its status (`.cl-on` / `.cl-off`, as in the
+table) on the first line, a zero-height `tr::before` (`flex-basis: 100%`) breaking
+the line, the three date cells as one muted .82rem line, each its caption
+(`.cl-cap`, "Zadnja uplata ", "Sljedeća ", "Dospijeće ") and a separator
+(`.cl-sep`, " ·"), spans the table hides, each cell `white-space: nowrap` so the
+line wraps between dates, never inside one; then the action cell at the row's
+width: the uplata's form (`.cl-pay`) its selects side by side (`flex: 1 1 0`) and
+"Evidentiraj uplatu" under them at the form's width (`.btn-sm.btn-quiet`, no
+glow), then `.cl-quiet` on one line, "Poništi zadnju uplatu" (`.act.act-quiet`,
+only where the newest uplata can be undone) and "Ukloni" (`.btn-sm.btn-ghost`),
+then the trust note (`.trust`, amber) and "Uplata produljuje do …"
+(`.next-cycle`); a hairline over each block and under the last. Every control one
+footprint: 32px, 40px on a coarse pointer (a select's `height`: WebKit, Forms
+above), the add form's selects 44px there. Both uplata forms and the undo ask
+first (`data-confirm`: the plan, the member, the dates). The search over the cards
+(`form.cl-search`, visible without JS, "Traži" sending `?q=` to the server's
+filter) is `qmtFilter`'s (Forms above): the count line `.cl-found`, the none line
+`.cl-none`. Staff's own words (a staff-only template).
 
 **Every member page's optional text** (25.11.2026): `_copy.html`'s
 `c.opt(key, tag, attrs)` prints the element around an optional slot only while

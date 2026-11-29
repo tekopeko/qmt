@@ -78,18 +78,32 @@ def send_password_reset_email(to: str, link: str, sex: str | None = None) -> boo
       </div>""", sex))
 
 
-def send_membership_reminder(to: str, plan_label: str, dospijece) -> bool:
-    """Dospijeće is close: say when, and what stops working after it."""
+def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, next_payment) -> bool:
+    """Dospijeće is close: say when, and what stops working after it. Since
+    29.11.2026 what stops is the plan's (`plan`, its key): a plan that books
+    termini (models.SESSION_KINDS) its bookings, the online plan the online
+    trainings, prehrana nothing said; and an uplata extends the membership
+    by a month from the date of the next payment (`next_payment`, the rule
+    db.next_cycle follows), said with its date, not "od dospijeća", which
+    is a week after it."""
+    from .models import SESSION_KINDS
+
     when = dospijece.strftime("%-d.%-m.%Y.")
+    if plan in SESSION_KINDS:
+        stops = " — nakon toga rezervacije za taj tip termina više ne prolaze"
+    elif plan == "online":
+        stops = " — nakon toga pristup online treninzima prestaje"
+    else:
+        stops = ""
     return _send(to, f"Članarina uskoro ističe — {plan_label}", f"""
       <div style="font-family:sans-serif;max-width:480px">
         <h2>Quality Movement Training</h2>
         <p>Tvoja članarina <strong>{plan_label}</strong> vrijedi do
-        <strong>{when}</strong> — nakon toga rezervacije za taj tip termina
-        više ne prolaze.</p>
+        <strong>{when}</strong>{stops}.</p>
         <p>{_button(config.PUBLIC_BASE_URL + "/cjenik", "Pogledaj cjenik")}</p>
         <p style="color:#777;font-size:13px">Uplata gotovinom ili karticom u
-        dvorani produžuje članarinu za mjesec dana od dospijeća.</p>
+        dvorani produžuje članarinu za mjesec dana od datuma sljedeće uplate
+        ({next_payment.strftime("%-d.%-m.%Y.")}).</p>
       </div>""")
 
 

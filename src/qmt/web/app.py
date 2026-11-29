@@ -6611,15 +6611,66 @@ def nutricionizam_legacy(request: Request):
 
 # ---------- članarine (trainer records cash/card payments by hand) ----------
 
+def _clanarine_back(request: Request, **flash: str) -> RedirectResponse:
+    """Back to /clanarine after one of its writes, with its flash (`ok=` or
+    `error=`) and the search the page was sent from (29.11.2026: `?q=` of
+    the Referer, when that is this page's own address), so the trainer who
+    looked a member up still has him under the flash, not the whole list."""
+    from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
+    pairs = dict(flash)
+    try:
+        ref = urlsplit(request.headers.get("referer", ""))
+        asked = parse_qs(ref.query).get("q", [""])[0].strip() if ref.path == "/clanarine" else ""
+    except ValueError:
+        asked = ""
+    if asked:
+        pairs = {"q": asked[:200], **pairs}
+    return RedirectResponse("/clanarine?" + urlencode(pairs, quote_via=quote), status_code=303)
+
+
+def _undo_text(label: str, who: str, p) -> str:
+    """"Poništi zadnju uplatu"'s question (29.11.2026): whose uplata of
+    which plan and of which day is undone, and what the plan goes back to
+    (its `before`: the next payment and dospijeće it had, or, when the plan
+    was not held before it, that it is removed). A date's own full stop
+    ends its sentence ("uplata od 29.11.2026. Članarina …")."""
+    said = f"{label} za {who} — uplata od {p.paid_on.strftime('%-d.%-m.%Y.')}"
+    prior = p.prior
+    if not prior["existed"]:
+        return said + " Prije te uplate člana nije bilo na ovom planu: plan se uklanja."
+    nxt = prior["next_payment"]
+    due = nxt + timedelta(days=db.Membership.GRACE_DAYS)
+    return said + f" Članarina se vraća na: sljedeća uplata {nxt.strftime('%-d.%-m.%Y.')}, vrijedi do {due.strftime('%-d.%-m.%Y.')}"
+
+
 @app.get("/clanarine", response_class=HTMLResponse)
 def clanarine_page(request: Request):
+    """"Trenutne članarine": every member's card, his plans and their
+    uplate (the trainer's ledger by hand). Its reads are the same for 5
+    members as for 500 (29.11.2026): the overview's two, the edited texts,
+    the newest undoable uplata of every plan on the page
+    (db.voidable_payments) and the trust counts of every lapsed one
+    (db.trust_counts), one statement each. `?q=` keeps the cards whose
+    member's name or email holds every word typed (models.matches, folded):
+    the page without its script, which filters the same way as it is typed;
+    the rest are drawn hidden."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
     texts = db.copy_texts()
     today = config.today()
-    rows = db.memberships_overview()
+    # in the alphabet's order, as the admin's other lists of members
+    # (models.alpha_key on the full name, the email for one with none; the
+    # overview's own order is the database's collation, where Č sorts after Z)
+    rows = sorted(db.memberships_overview(), key=lambda r: alpha_key(r["user"].full_name or r["user"].email))
+    q = request.query_params.get("q", "").strip()
+    trust = db.trust_counts([m for row in rows for m in row["plans"] if not m.is_active(today)])
+    undo = db.voidable_payments([row["user"].id for row in rows])
     for row in rows:
+        u = row["user"]
+        row["who"] = u.full_name or u.email
+        row["hit"] = matches(q, row["who"], u.email)
         # his name's colour (28.11.2026, build 3 of the admin view), from the
         # rows the overview read
         row["status"] = member_status(row["plans"], today)
@@ -6629,14 +6680,20 @@ def clanarine_page(request: Request):
         # a lapsed plan's termini in its grace week: trained on trust, unpaid
         row["trust"] = {}
         for m in row["plans"]:
-            n = db.trust_bookings(row["user"].id, m.plan) if not m.is_active(today) else 0
+            n = trust.get((u.id, m.plan), 0) if not m.is_active(today) else 0
             if n:
                 row["trust"][m.plan] = f"{n} {_termin(n)} na povjerenje — neplaćeno"
+        # "Poništi zadnju uplatu" on a plan's row while its newest uplata can
+        # be undone: the payment's id (the form posts it) and the question
+        row["undo"] = {m.plan: {"id": undo[(u.id, m.plan)].id,
+                                "text": _undo_text(PLAN_LABELS[m.plan], row["who"], undo[(u.id, m.plan)])}
+                       for m in row["plans"] if (u.id, m.plan) in undo}
     # the online tiers by name for the forms' Paket selects: the QMove
     # cards' titles, the gym owner's text (renaming a card renames the tier)
     return templates.TemplateResponse(request, "clanarine.html", _ctx(
         request, user, copy_texts=texts, rows=rows,
         plans=PLAN_TYPES, plan_labels=PLAN_LABELS, today=today,
+        q=q, found=sum(1 for row in rows if row["hit"]),
         # a plan not held starts from today (the add form's line)
         new_cycle=db.next_cycle(None, today),
         online_tier_names=copy.online_tier_names(texts)))
@@ -6665,7 +6722,7 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
     named = f" ({copy.online_tier_names(db.copy_texts())[m.tier]})" if plan == "online" else ""
     msg = (f"{PLAN_LABELS[plan]}{f' ({quota} treninga/mj)' if quota else ''}{named}: uplata evidentirana — "
            f"sljedeća {m.next_payment.strftime('%-d.%-m.%Y.')} (vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})")
-    return RedirectResponse(f"/clanarine?ok={quote(msg)}", status_code=303)
+    return _clanarine_back(request, ok=msg)
 
 
 @app.post("/clanarine/{user_id}/ukloni")
@@ -6675,7 +6732,34 @@ def clanarine_ukloni(request: Request, user_id: int, plan: str = Form(...)):
         return redirect
     if not db.remove_membership(user_id, plan):
         raise HTTPException(status_code=404)
-    return RedirectResponse("/clanarine?ok=Članarina+je+uklonjena.", status_code=303)
+    return _clanarine_back(request, ok="Članarina je uklonjena.")
+
+
+@app.post("/clanarine/{user_id}/ponisti")
+def clanarine_ponisti(request: Request, user_id: int, plan: str = Form(...), payment: int | None = Form(None)):
+    """"Poništi zadnju uplatu" (29.11.2026), staff alone: the member's
+    newest uplata of `plan` undone (db.void_last_payment: the membership
+    back to what it was before it, or removed when it was the plan's
+    first; the payment marked void, in no "Računi" and no /statistika).
+    `payment` is the uplata the page showed (its form's hidden field): one
+    that is no longer the newest undoable is refused, so a second send or a
+    page drawn before a newer uplata undoes nothing more. The flash names
+    the uplata's day and what the plan is now; refused, the error's
+    sentence."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    if plan not in PLAN_TYPES:
+        raise HTTPException(status_code=400, detail="Nepoznat plan.")
+    from urllib.parse import quote
+    try:
+        p, m = db.void_last_payment(user_id, plan, user.id, payment_id=payment)
+    except db.BookingError as e:
+        return _clanarine_back(request, error=str(e))
+    now = (f"sljedeća uplata {m.next_payment.strftime('%-d.%-m.%Y.')} (vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})"
+           if m is not None else "plan je uklonjen.")
+    msg = f"{PLAN_LABELS[plan]}: uplata od {p.paid_on.strftime('%-d.%-m.%Y.')} je poništena — {now}"
+    return _clanarine_back(request, ok=msg)
 
 
 # ---------- the error pages ----------

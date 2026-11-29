@@ -68,7 +68,7 @@ def run_once(now: datetime | None = None, force: bool = False) -> dict[str, int]
         if not db.claim_reminder(user.id, "clanarina", ref):
             continue
         if mailer.send_membership_reminder(user.email, PLAN_LABELS.get(m.plan, m.plan),
-                                           m.dospijece):
+                                           m.dospijece, plan=m.plan, next_payment=m.next_payment):
             counts["clanarina"] += 1
         else:
             db.release_reminder(user.id, "clanarina", ref)
