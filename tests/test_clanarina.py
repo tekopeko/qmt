@@ -296,7 +296,7 @@ def test_clanarine_says_what_an_uplata_buys_and_the_flash_names_the_same_dates()
                 f'(vrijedi do {start + timedelta(days=7):%-d.%-m.})</div>')
         assert line in row, line
     nxt = add_month(today)
-    assert (f'<p class="hint next-cycle">Uplata: od danas do {nxt:%-d.%-m.} '
+    assert (f'<p class="hint next-cycle" data-month>Uplata: od danas do {nxt:%-d.%-m.} '
             f'(vrijedi do {nxt + timedelta(days=7):%-d.%-m.})</p>') in row
     r = t.post(f"/clanarine/{uid}/uplata", data={"plan": "grupni"}, follow_redirects=False)
     m = {x.plan: x for x in db.memberships_for(uid)}["grupni"]
@@ -1027,7 +1027,8 @@ def test_a_manual_uplata_keeps_the_plan_as_it_was_before_it():
     assert json.loads(rows[0].before) == {"existed": False} == rows[0].prior
     assert json.loads(rows[1].before) == {"existed": True, "paid_on": paid.isoformat(), "next_payment": nxt.isoformat(),
                                           "sessions_per_cycle": 8, "tier": None, "stripe_subscription_id": None,
-                                          "cancel_at_period_end": False, "extended": None}
+                                          "cancel_at_period_end": False, "extended": None, "slots": None,
+                                          "slots_since": None}
     assert (rows[1].prior["paid_on"], rows[1].prior["next_payment"]) == (paid, nxt)
     assert rows[2].prior == {"existed": False} and rows[3].prior["tier"] == "pro"
     assert rows[4].before is None and rows[4].prior is None                 # a Stripe invoice: none
@@ -1262,8 +1263,11 @@ def test_the_page_asks_before_recording_and_undoing_and_says_what_it_did():
     want = []
     for plan in ("grupni", "individualni", "online"):                        # the rows, in the plans' order
         nxt, until = db.next_cycle(ms[plan], today)
+        buys = f"produljuje do {nxt:%-d.%-m.} (vrijedi do {until:%-d.%-m.})"
+        if plan == "individualni":                                           # held by the month from before: termini now
+            buys = "dodaje upisani broj termina. Mjesečna članarina ovog plana time prestaje."
         want.append((plan, f"{dict(grupni='Grupni trening', individualni='Individualni trening', online='Online trening')[plan]}"
-                           f" za ivan Test — produljuje do {nxt:%-d.%-m.} (vrijedi do {until:%-d.%-m.})"))
+                           f" za ivan Test — {buys}"))
     nxt, until = db.next_cycle(None, today)
     want.append((None, f"ivan Test — nova članarina od danas do {nxt:%-d.%-m.} (vrijedi do {until:%-d.%-m.}). "
                        "Plan i paket su oni odabrani u obrascu."))

@@ -829,7 +829,10 @@ line), then "Produljeno za …" (`.next-cycle`) while that cycle is his, the tru
 (`.next-cycle`); a hairline over each block and under the last. Every control one
 footprint: 32px, 40px on a coarse pointer (a select's `height`: WebKit, Forms
 above), the add form's selects 44px there. Both uplata forms and the undo ask
-first (`data-confirm`: the plan, the member, the dates). **"Produlji" opens ONE
+first (`data-confirm`: the plan, the member, the dates). A plan sold by
+termini (30.11.2026) has `.cl-slots` in the selects' place, a word and a number
+field at their height (full width on a phone), and "Preostalo 3 od 5 termina" in
+its dates' cells. **"Produlji" opens ONE
 dialog** (`#extDlg`, `.fb-modal.ext-dlg`, filled from the pill's `data-*`): the
 `.fb-kicker`, the plan, the member muted, "Dana" and (a plan with a paket)
 "Dodatni treninzi" side by side in 44px fields, a `--surface-2` box (`.ext-says`)

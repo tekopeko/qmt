@@ -339,7 +339,7 @@ BUILD_PREFIXES = ("raspored.", "treninzi.", "program.", "dan.", "player.", "kraj
 BUILD_KEYS = {
     "clanarina.h.title", "clanarina.plan.kicker", "clanarina.fact.price", "clanarina.fact.paid",
     "clanarina.fact.next", "clanarina.fact.until", "clanarina.fact.paket", "clanarina.fact.used",
-    "clanarina.fact.extended",
+    "clanarina.fact.extended", "clanarina.fact.slots",
     "clanarina.portal", "clanarina.switch.kicker", "clanarina.switch.cta", "clanarina.to_card.hint",
     "clanarina.to_card.go", "clanarina.subscribe", "clanarina.lapsed.hint", "clanarina.add.featured",
     "clanarina.addon.gym", "clanarina.addon.online", "clanarina.bills.portal", "clanarina.bills.col_date",
@@ -364,14 +364,15 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     (profil.form.sex*); 270 since 30.11.2026: that hint left, and the
     raspored's two views' words and its month's two arrows' (icons since),
     and a plan's "Produljeno za" came (clanarina.fact.extended); 271 the
-    same evening, the month's legend for the grace week."""
-    assert len(BUILD) == 271
+    same evening, the month's legend for the grace week; then 279, the
+    plans held by termini."""
+    assert len(BUILD) == 279
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}
     assert why == {f"raspored.report.why_{key}" for key in web.SKIP_KEYS.values()}
     assert "raspored.report.why_" in sources
-    assert {k.rsplit(".", 1)[1] for k in chips} == {"active", "due", "lapsed", "cancelling"}
+    assert {k.rsplit(".", 1)[1] for k in chips} == {"active", "due", "lapsed", "spent", "cancelling"}
     assert all(re.search(rf'chip = \("{k.rsplit(".", 1)[1]}", ', APP) for k in chips)
     unused = [k for k in BUILD if k not in why | chips and f'"{k}"' not in sources and f"'{k}'" not in sources]
     assert not unused, f"slots no page prints: {unused}"

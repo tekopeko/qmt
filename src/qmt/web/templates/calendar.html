@@ -432,6 +432,8 @@
     {% endif %}
     {% if series_report.quota %}
     <p class="fb-lead">Paket od {{ series_report.quota }} treninga je popunjen, ostatak nije rezerviran.</p>
+    {% elif series_report.spent %}
+    <p class="fb-lead">{{ c.t("raspored.report.spent") }}</p>
     {% endif %}
     <div class="fb-actions">
       <form method="dialog"><button type="submit" class="btn btn-sm" autofocus>{{ c.t("raspored.report.ok") }}</button></form>
@@ -514,6 +516,7 @@
 {% if can_edit_copy %}
 {% elif valid_until %}
 <p class="hint month-note"><span>{{ c.t("raspored.plan.until") }} {{ valid_until.strftime("%-d.%-m.%Y.") }}</span></p>
+{% elif slots_left %}{# the line below says what is left #}
 {% else %}
 <p class="hint month-note">{{ c.t("raspored.month.none") }} <a class="act" href="/moja-clanarina">{{ c.t("raspored.gate.link") }}</a></p>
 {% endif %}
@@ -592,6 +595,8 @@
         {% elif s.closed %}{# the cap says it: nothing to book #}
         {% elif not s.allowed %}
           {{ c.opt("raspored.termin.need", "div", ' class="cap" title="Za ovaj tip termina treba aktivna članarina — javi se treneru."') }}
+        {% elif s.spent %}
+          {{ c.opt("raspored.termin.spent", "div", ' class="cap"') }}
         {% elif s.after_period %}{# after his plan's dospijeće: the line under the week says until when #}
         {% elif no_book %}{# staff's member view: nothing to book, the line under the week says why #}
         {% elif not s.full %}
@@ -614,7 +619,7 @@
       {# what a tap does: book (free, allowed, open, inside the paid period), mine (cancel while allowed), mine-late (say until when); nothing otherwise #}
       {%- if s.canceled or s.past %}{% set act = "" %}
       {%- elif s.mine %}{% set act = "mine" if s.can_cancel else "mine-late" %}
-      {%- elif s.allowed and not s.full and not s.closed and not s.after_period and not no_book %}{% set act = "book" %}
+      {%- elif s.allowed and not s.spent and not s.full and not s.closed and not s.after_period and not no_book %}{% set act = "book" %}
       {%- else %}{% set act = "" %}{% endif %}
       {%- set when = weekdays_short[day.date.weekday()] ~ " " ~ day.date.strftime("%-d.%-m.") %}
       {% if act %}
@@ -634,6 +639,7 @@
           {%- elif s.mine %}{{ c.opt("raspored.state.mine", "span", ' class="ok"') }}
           {%- elif s.closed %}{{ c.opt("raspored.state.closed", "span") }}
           {%- elif not s.past and not s.allowed %}{{ c.opt("raspored.termin.need", "span", ' class="need"') }}
+          {%- elif not s.past and s.spent %}{{ c.opt("raspored.termin.spent", "span", ' class="need"') }}
           {%- elif s.one_on_one %}{% if s.full %}{{ c.opt("raspored.state.taken", "span", ' class="no"') }}{% else %}{{ c.opt("raspored.state.free", "span") }}{% endif %}
           {%- elif s.full %}{{ c.opt("raspored.state.full", "span", ' class="no"') }}
           {%- else %}<span><b class="ok">{{ s.booked }}</b>/{{ s.capacity }}</span>{% endif %}
@@ -662,6 +668,13 @@
    once, the no-plan gate's line, with the way to renew. The sentence is
    one span: the line is a flex row, and its words and its date one item #}
 <p class="hint gate-line"><span>{{ c.t("raspored.plan.until") }} {{ period_until.strftime("%-d.%-m.") }} {{ c.t("raspored.gate.renew") }}</span> <a class="btn btn-sm" href="/moja-clanarina">{{ c.t("raspored.gate.renew_link") }}</a></p>
+{% endif %}
+
+{% if slots_left and not can_edit_copy %}
+{# the plans held by termini (30.11.2026): what is left of each, under the
+   week and the month alike, and the way to more. The sentence is one span,
+   as the line above: the line is a flex row #}
+<p class="hint gate-line"><span>{{ c.t("raspored.slots.left") }} {% for key, name, n in slots_left %}{{ name }} <strong>{{ n }}</strong>{% if not loop.last %} · {% endif %}{% endfor %}</span> <a class="act" href="/moja-clanarina#plan-{{ slots_left[0][0] }}">{{ c.t("raspored.slots.more") }}</a></p>
 {% endif %}
 
 {% if mine_days and not can_edit_copy %}

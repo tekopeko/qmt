@@ -26,6 +26,15 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 # training type alongside group, individual etc called reformer").
 SESSION_KINDS = ("grupni", "individualni", "poluindividualni", "rehabilitacija", "reformer")
 PLAN_TYPES = SESSION_KINDS + ("online", "prehrana")
+# The plans sold by the number of termini, not by the month (30.11.2026, the
+# owner: "Individualni, rehabilitacija and reformer should be allowed to be
+# bought per slot not per subscription i.e. a fixed number of time slots
+# bought"; they never expire, his choice; poluindividualni stays monthly
+# until he has asked the gym owner). What a member holds is said by his row
+# (Membership.per_slot), not by this list: one who holds such a plan by the
+# month from before keeps it so until his next uplata.
+SLOT_PLANS = ("individualni", "rehabilitacija", "reformer")
+SLOTS_MAX = 100                  # the most termini one uplata may buy
 PLAN_LABELS = {
     "grupni": "Grupni trening",
     "individualni": "Individualni trening",
@@ -249,14 +258,32 @@ class Extension(NamedTuple):
     extra: int
 
 
-class Membership(Base):
-    """One paid plan for one client — the manual precursor to real payments.
+class SlotUse(NamedTuple):
+    """What a plan bought by termini has had used (db.fill_slots counts it,
+    never stored, so it cannot drift from the bookings): `used`, the live
+    bookings of its kind and the trainings staff counted against it, since
+    it was bought; `last`, the day of the latest of them, None for none."""
 
-    The trainer records each uplata by hand, in the gym; dates do the
-    gating. `next_payment` lands a month after a payment, dospijeće (the
-    grace deadline) a week after that, and the plan admits booking of its
-    session kind until dospijeće passes. Staff may push both on by some days
-    (30.11.2026, "Produlji": db.extend_membership, `extended`).
+    used: int
+    last: SADate | None
+
+
+class Membership(Base):
+    """One plan one client holds, in one of two ways (30.11.2026, the CHECK
+    ck_memberships_month_or_slots: exactly one of them).
+
+    **By the month** (`next_payment`): the trainer records each uplata by
+    hand, in the gym; dates do the gating. `next_payment` lands a month
+    after a payment, dospijeće (the grace deadline) a week after that, and
+    the plan admits booking of its session kind until dospijeće passes.
+    Staff may push both on by some days ("Produlji": db.extend_membership,
+    `extended`).
+
+    **By termini** (`slots`, SLOT_PLANS): the termini bought in all since
+    `slots_since`, which never expire. Each live booking of its kind uses
+    one, a cancelled one gives it back (both by counting the bookings
+    themselves: SlotUse). No dates: no dospijeće, no grace week, no
+    reminder, nothing to extend.
     """
 
     __tablename__ = "memberships"
@@ -267,7 +294,13 @@ class Membership(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     plan: Mapped[str] = mapped_column(String(20))          # one of PLAN_TYPES
     paid_on: Mapped[SADate] = mapped_column(Date)
-    next_payment: Mapped[SADate] = mapped_column(Date)
+    next_payment: Mapped[SADate | None] = mapped_column(Date, nullable=True)      # NULL: by termini
+    # by termini (migration e7b3a9c15d42): how many were bought in all, and
+    # when the first were; a termin from then on counts as used
+    slots: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    slots_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # what of them is used: put on the rows read by db.fill_slots, no column
+    slot_use = None
     # Set while a Stripe subscription renews this plan; cleared when Stripe
     # reports it deleted. The DATES still gate access — a cancelled
     # subscription just stops extending them, and the plan lapses on its own.
@@ -290,7 +323,31 @@ class Membership(Base):
     extended: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    __table_args__ = (UniqueConstraint("user_id", "plan", name="uq_membership_user_plan"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "plan", name="uq_membership_user_plan"),
+        CheckConstraint("(slots IS NULL) = (slots_since IS NULL) AND (slots IS NULL) = (next_payment IS NOT NULL)",
+                        name="ck_memberships_month_or_slots"),
+    )
+
+    @property
+    def per_slot(self) -> bool:
+        """Held by termini, not by the month."""
+        return self.slots is not None
+
+    @property
+    def slots_used(self) -> int:
+        """The termini used (a plan held by termini). A row db.fill_slots
+        has not counted is a mistake of the code: an error, never a 0 that
+        would sell the termini again."""
+        if self.slot_use is None:
+            raise RuntimeError("the membership's termini were not counted (db.fill_slots)")
+        return self.slot_use.used
+
+    @property
+    def slots_left(self) -> int:
+        """The termini left to book; below 0 when more were used than paid
+        for (an uplata undone after they were booked)."""
+        return self.slots - self.slots_used
 
     @property
     def auto_renew(self) -> bool:
@@ -356,16 +413,27 @@ class Membership(Base):
     def last_paid_day(self, today: SADate) -> SADate:
         """`today`, or once next_payment has come (the grace week, a lapsed
         plan) the last paid day, the one before it: the day whose cycle is
-        the member's own now (its extension, its tint in the month view)."""
-        return min(today, self.next_payment - timedelta(days=1))
+        the member's own now (its extension, its tint in the month view). A
+        plan held by termini has no cycle: `today`."""
+        return today if self.per_slot else min(today, self.next_payment - timedelta(days=1))
 
     user: Mapped[User] = relationship()
 
     @property
-    def dospijece(self) -> SADate:
-        return self.next_payment + timedelta(days=self.GRACE_DAYS)
+    def dospijece(self) -> SADate | None:
+        """The last day of the grace week; None for a plan held by termini,
+        which has none."""
+        return None if self.per_slot else self.next_payment + timedelta(days=self.GRACE_DAYS)
 
     def is_active(self, today: SADate) -> bool:
+        """Does the plan run? By the month until dospijeće passes; by termini
+        while one is left, and with none left until the end of the day after
+        the last one booked (or staff's counted training): until then its
+        member still comes, and that termin's training is his to write
+        (docs/gym-training.md, rule 1)."""
+        if self.per_slot:
+            return self.slots_left > 0 or (self.slot_use.last is not None
+                                           and today <= self.slot_use.last + timedelta(days=1))
         return today <= self.dospijece
 
     def is_due(self, today: SADate) -> bool:
@@ -374,8 +442,9 @@ class Membership(Base):
         dospijeće). ONE test (28.11.2026, build 3 of
         roadmap/2026-11-28-admin-view-plan.md), asked by /moja-clanarina's
         chip ("dospijeva", within GRACE_DAYS of dospijeće) and by a member's
-        status (member_status: amber), so the two never disagree."""
-        return self.is_active(today) and today >= self.next_payment
+        status (member_status: amber), so the two never disagree. Termini
+        are paid before they are booked: a plan held by them is never due."""
+        return not self.per_slot and self.is_active(today) and today >= self.next_payment
 
 
 # A member's status (28.11.2026, build 3 of roadmap/2026-11-28-admin-view-plan.md;
@@ -410,8 +479,9 @@ def covered_days(memberships, first: SADate, last: SADate, today: SADate) -> dic
     color the dates for which the subscription plan is active and in amber
     … for the grace period").
 
-    Only the plans that book termini count (SESSION_KINDS); online and
-    prehrana hold no termin, so they cover no day. Each such plan covers its
+    Only the plans that book termini count (SESSION_KINDS) and are held by
+    the month; online and prehrana hold no termin, and termini bought by
+    number have no period, so they cover no day. Each such plan covers its
     paid period, from the start of its cycle (Membership.cycle_bounds,
     anchored on next_payment, an extended cycle whole) to next_payment, then
     its grace week from next_payment through dospijeće (is_due's days),
@@ -426,7 +496,7 @@ def covered_days(memberships, first: SADate, last: SADate, today: SADate) -> dic
     amber."""
     days: dict[SADate, str] = {}
     for m in memberships:
-        if m.plan not in SESSION_KINDS:
+        if m.plan not in SESSION_KINDS or m.per_slot:
             continue
         start = m.cycle_bounds(m.last_paid_day(today))[0]
         day, stop = max(start, first), min(m.dospijece, last)
@@ -707,8 +777,10 @@ class Payment(Base):
     it, `prior` reads it): {"existed": false} for a plan the member did not
     hold, else {"existed": true, "paid_on", "next_payment" (ISO dates),
     "sessions_per_cycle", "tier", "stripe_subscription_id",
-    "cancel_at_period_end", "extended" (since 30.11.2026; none before:
-    NULL)}; what an undo puts back. NULL on a Stripe
+    "cancel_at_period_end", "extended", "slots", "slots_since" (these three
+    since 30.11.2026, none before: NULL; "next_payment" is null for a plan
+    held by termini)}; what an undo puts back. `slots` is how many termini
+    the uplata bought (30.11.2026), NULL for a month's. NULL on a Stripe
     payment and on every row from before 29.11.2026 (migration
     7f2c9e4b1a63): those cannot be undone.
     """
@@ -723,6 +795,7 @@ class Payment(Base):
                                         default="dvorana")    # one of PAYMENT_METHODS
     amount_eur = mapped_column(Numeric(8, 2), nullable=True)
     paid_on: Mapped[SADate] = mapped_column(Date, index=True)
+    slots: Mapped[int | None] = mapped_column(Integer, nullable=True)     # the termini bought; NULL: a month
     # Stripe delivers webhooks at-least-once; the invoice id's uniqueness is
     # what turns a redelivery into a no-op instead of a second month.
     stripe_invoice_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
@@ -738,8 +811,8 @@ class Payment(Base):
     @property
     def prior(self) -> dict | None:
         """`before` read: the membership as it was just before this uplata
-        ({"existed": False} for a plan not held; a held one's two dates
-        parsed, "paid_on" and "next_payment" as dates), None for an uplata
+        ({"existed": False} for a plan not held; a held one's dates parsed,
+        "paid_on", "next_payment" and "slots_since"), None for an uplata
         that keeps none (a Stripe payment, a row from before 29.11.2026) or
         one whose text is no such object."""
         if not self.before:
@@ -750,7 +823,10 @@ class Payment(Base):
                 return None
             if state["existed"]:
                 state["paid_on"] = SADate.fromisoformat(state["paid_on"])
-                state["next_payment"] = SADate.fromisoformat(state["next_payment"])
+                if state["next_payment"] is not None:
+                    state["next_payment"] = SADate.fromisoformat(state["next_payment"])
+                since = state.get("slots_since")
+                state["slots_since"] = datetime.fromisoformat(since) if since else None
         except (ValueError, KeyError, TypeError):
             return None
         return state

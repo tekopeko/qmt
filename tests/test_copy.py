@@ -2548,8 +2548,11 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     "Produljeno za" came (clanarina.fact.extended, required). Three of
     their defaults changed that day, when how an uplata is paid left every
     text. 271 the same evening: the month's legend for the grace week
-    (raspored.month.legend_grace, optional)."""
-    assert len(NEW) == 271
+    (raspored.month.legend_grace, optional); 278 with the plans held by
+    termini (clanarina.chip.spent, .status.slots and .status.spent
+    optional, .fact.slots, raspored.slots.left / .more and
+    raspored.report.spent required; raspored.termin.spent optional)."""
+    assert len(NEW) == 279
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key

@@ -27,14 +27,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, joinedload, load_only, selectinload, sessionmaker
 
 from . import config, copy, upitnik
-from .models import (FEELING_LABELS, ONLINE_TIERS, PLAN_LABELS, SECTIONS, SESSION_KINDS, SEXES, ActingLog, Announcement,
+from .models import (FEELING_LABELS, ONLINE_TIERS, PLAN_LABELS, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS, SLOTS_MAX,
+                     ActingLog, Announcement,
                      Base, Booking,
                      Exercise, GYM_BLOCK_KINDS, GymCard, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
                      GymTrainingItem, LimitationFile, Membership,
                      OnboardingResponse,
                      Payment, PlanExtension, Program, ProgramDay,
                      ProgramDayCircuit, ProgramDayItem, ProgramDayPart, ProgressPhoto, ReminderLog, SessionTemplate,
-                     SiteCopy,
+                     SiteCopy, SlotUse,
                      TrainingLog, TrainingSession,
                      UpitnikQuestion, User, Weight, WorkoutLog, alpha_key, effort_of, exercise_alternatives, fold,
                      kg_text, matches, member_status, plural, set_text)
@@ -1009,9 +1010,11 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
     BOOKING_WEEKS - 1 more) and the plan's paid period with its grace week
     (dospijeće). In order: canceled, started, closed (an empty termin
     CLOSE_EMPTY_HOURS before it starts), past the window, no plan, past
-    dospijeće, already held, a spent paket, full. Held before the paket and
-    the capacity (29.11.2026): a second POST for a termin he holds, its
-    last place or his paket's last, said "popunjen" or "paket"."""
+    dospijeće, already held, no bought termin left (a plan held by termini,
+    30.11.2026, which has no dospijeće and no paket), a spent paket, full.
+    Held before the paket and the capacity (29.11.2026): a second POST for a
+    termin he holds, its last place or his paket's last, said "popunjen" or
+    "paket"."""
     if sess is None or sess.canceled:
         return "otkazan", BookingError("Termin ne postoji ili je otkazan.")
     if sess.starts_at <= now:
@@ -1026,15 +1029,18 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
         return "prozor", BookingError(
             f"Rezervacije su moguće do {last:%-d.%-m.}, "
             f"{weeks_text(config.BOOKING_WEEKS, words=True)} unaprijed.")
-    if sess.kind not in active_plan_kinds(user_id, s):
-        return "članarina", _plan_needed(sess.kind)
     m = _membership(s, user_id, sess.kind, lock=True)
-    if day > m.dospijece:
+    if m is None or not (m.per_slot or m.is_active(config.today())):
+        return "članarina", _plan_needed(sess.kind)
+    if not m.per_slot and day > m.dospijece:
         return "razdoblje", BookingError(
             f"Članarina vrijedi do {m.dospijece:%-d.%-m.} — za kasnije termine treba nova uplata.")
     # his own already: said so, before his booking counts in the paket and the places
     if _holds(s, user_id, sess.id):
         return "već rezervirano", BookingError("Već si rezervirao/la ovaj termin.")
+    # held by termini: one must be left (counted under the row's lock)
+    if m.per_slot and m.slots_left <= 0:
+        return "termini", MembershipRequired(SLOTS_SPENT.format(PLAN_LABELS.get(sess.kind, sess.kind)), sess.kind)
     # tiered plan: this termin's cycle must still have a trening left
     quota = m.quota_on(day)
     if quota:
@@ -1049,20 +1055,71 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
     return None
 
 
+# a plan held by termini with none left: book()'s refusal, a "{}" for the plan
+SLOTS_SPENT = "Nemaš više termina za „{}” — dokupi ih."
+
+
 def _plan_needed(kind: str) -> MembershipRequired:
     return MembershipRequired(
         f"Za termin \"{PLAN_LABELS.get(kind, kind)}\" treba ti aktivna članarina.", kind)
 
 
 def _membership(s, user_id: int, plan: str, lock: bool = False) -> Membership | None:
-    """The member's row of `plan`; with `lock` FOR UPDATE and read afresh
-    (populate_existing: a row this session read before is reread under the
-    lock), the paket's lock (28.11.2026), which _refusal and a training
-    staff add outside a termin take before they count."""
+    """The member's row of `plan`, its termini counted (fill_slots); with
+    `lock` FOR UPDATE and read afresh (populate_existing: a row this session
+    read before is reread under the lock), the paket's lock (28.11.2026),
+    which _refusal and a training staff add outside a termin take before
+    they count, the termini's too (30.11.2026: counted after the lock is
+    held, so two bookings never both take the last one)."""
     q = select(Membership).where(Membership.user_id == user_id, Membership.plan == plan)
     if lock:
         q = q.with_for_update().execution_options(populate_existing=True)
-    return s.scalar(q)
+    m = s.scalar(q)
+    if m is not None:
+        fill_slots(s, [m])
+    return m
+
+
+def fill_slots(s: Session, memberships) -> None:
+    """Put each plan held by termini its count on (Membership.slot_use),
+    in ONE statement for the whole list; none among them, no query.
+
+    Used, since it was bought (`slots_since`): the live bookings of its kind
+    whose termin is from then on (one the trainer cancelled is not live, a
+    dropped one is gone: both give the termin back by themselves), and the
+    trainings staff made outside a termin against the plan, held from that
+    day on or made since. ONE count, read by book() and its series, the
+    training staff add, whether the plan runs (Membership.is_active, so by
+    every list and status) and what the pages say is left. `last` is the day
+    of the latest of them."""
+    from sqlalchemy import Date as SqlDate, DateTime, Integer, String, column, values
+
+    held = [m for m in memberships if m.per_slot]
+    if not held:
+        return
+    w = values(column("user_id", Integer), column("plan", String), column("since", DateTime(timezone=True)),
+               column("day", SqlDate), name="w").data(
+        [(m.user_id, m.plan, m.slots_since, m.slots_since.astimezone(config.TZ).date()) for m in held])
+
+    def of(what, source, *where):
+        return select(what).select_from(source).where(*where).correlate(w).scalar_subquery()
+
+    termini = Booking.__table__.join(TrainingSession.__table__, TrainingSession.id == Booking.session_id)
+    booked = (Booking.user_id == w.c.user_id, TrainingSession.kind == w.c.plan, ~TrainingSession.canceled,
+              TrainingSession.starts_at >= w.c.since)
+    made = (GymTraining.user_id == w.c.user_id, GymTraining.plan == w.c.plan, GymTraining.session_id.is_(None),
+            or_(GymTraining.held_on >= w.c.day, GymTraining.created_at >= w.c.since))
+    rows = s.execute(select(w.c.user_id, w.c.plan,
+                            of(func.count(Booking.id), termini, *booked),
+                            of(func.max(TrainingSession.starts_at), termini, *booked),
+                            of(func.count(GymTraining.id), GymTraining.__table__, *made),
+                            of(func.max(GymTraining.held_on), GymTraining.__table__, *made))).all()
+    uses = {}
+    for uid, plan, n, last, outside, day in rows:
+        days = [d for d in (last.astimezone(config.TZ).date() if last is not None else None, day) if d is not None]
+        uses[(uid, plan)] = SlotUse(int(n or 0) + int(outside or 0), max(days) if days else None)
+    for m in held:
+        m.slot_use = uses[(m.user_id, m.plan)]
 
 
 def _holds(s, user_id: int, session_id: int) -> bool:
@@ -1192,12 +1249,15 @@ def _series_dates(sess: TrainingSession, m: Membership) -> tuple[list[date], dat
     that are still ahead, and the series' bound: the earlier of the window's
     last day and the plan's dospijeće (the owner, 29.10.2026: the same
     termin "for all 4 weeks … that is the hard cap", and never past the paid
-    period with its grace week, the bound book() keeps too). Past weeks are
+    period with its grace week, the bound book() keeps too); a plan held by
+    termini has no dospijeće, so the window's alone. Past weeks are
     left out, so an offer reopened long after the booking never creates
     sessions in history."""
     day = sess.starts_at.astimezone(config.TZ).date()
     today = config.today()
-    until = min(booking_window(today)[1], m.dospijece)
+    until = booking_window(today)[1]
+    if not m.per_slot:
+        until = min(until, m.dospijece)
     dates, nxt = [], day + timedelta(days=7)
     while nxt <= until:
         if nxt >= today:
@@ -1210,7 +1270,8 @@ def series_preview(user_id: int, session_id: int) -> dict | None:
     """The offer after booking `session_id`: {"n": weeks left, "last": the
     last of them, "until": the series' bound (_series_dates)}, or None when
     there is nothing to offer (a one-off termin, a slot off the timetable, no
-    active plan of its kind, no week left). Read-only: a week nobody has
+    active plan of its kind, no week left). A plan held by termini offers no
+    more weeks than it has termini left. Read-only: a week nobody has
     opened yet counts as free, and the real run (book_series) skips what is
     full."""
     with session_scope() as s:
@@ -1221,7 +1282,10 @@ def series_preview(user_id: int, session_id: int) -> dict | None:
             _weekly_template(s, sess)
         except BookingError:
             return None
-        dates, until = _series_dates(sess, _membership(s, user_id, sess.kind))
+        m = _membership(s, user_id, sess.kind)
+        dates, until = _series_dates(sess, m)
+        if m.per_slot:
+            dates = dates[:max(0, m.slots_left)]
         return {"n": len(dates), "last": dates[-1], "until": until} if dates else None
 
 
@@ -1237,12 +1301,13 @@ def book_series(user_id: int, session_id: int) -> dict:
     book(), or a series holding that row and a book() holding a later
     date's could wait on each other), then judged by book()'s own rules
     (_refusal), the window and the period included. A canceled, closed,
-    full or already-held date is skipped and reported; a spent paket stops
-    the run and the rest stays unbooked. The quota is counted inside this
+    full or already-held date is skipped and reported; a spent paket (the
+    last bought termin used, for a plan held by termini) stops the run and
+    the rest stays unbooked. The quota is counted inside this
     transaction, so what the loop books counts as it goes.
 
     Returns {"booked": [dates], "skipped": [(date, reason)], "stopped":
-    "paket" | None, "until": the series' bound, "quota": the paket size
+    "paket" | "termini" | None, "until": the series' bound, "quota": the paket size
     (None = unlimited), which the message names}."""
     now = datetime.now(config.TZ)
     with session_scope() as s:
@@ -1269,8 +1334,8 @@ def book_series(user_id: int, session_id: int) -> dict:
                 booked.append(day)
                 continue
             reason, err = refused             # a date of their own is "već rezervirano" (_refusal asks it first)
-            if reason == "paket":
-                stopped, quota = "paket", m.quota_on(day)      # the full cycle's own (an extended one's too)
+            if reason in ("paket", "termini"):
+                stopped, quota = reason, m.quota_on(day)       # the full cycle's own (an extended one's too)
                 break
             if reason == "članarina":
                 raise err                    # the plan lapsed mid-run: book nothing
@@ -1285,14 +1350,15 @@ from .models import add_month as _add_month  # noqa: E402  (one definition, shar
 
 
 def active_plan_kinds(user_id: int, s: Session | None = None) -> set[str]:
-    """Plans whose dospijeće (next_payment + grace week) hasn't passed."""
-    cutoff = config.today() - timedelta(days=Membership.GRACE_DAYS)
-    q = select(Membership.plan).where(Membership.user_id == user_id,
-                                      Membership.next_payment >= cutoff)
-    if s is not None:
-        return set(s.scalars(q))
-    with session_scope() as scope:
-        return set(scope.scalars(q))
+    """The plans of his that run today (Membership.is_active: by the month
+    until dospijeće passes, by termini while one is left or just used)."""
+    if s is None:
+        with session_scope() as scope:
+            return active_plan_kinds(user_id, scope)
+    rows = list(s.scalars(select(Membership).where(Membership.user_id == user_id)))
+    fill_slots(s, rows)
+    today = config.today()
+    return {m.plan for m in rows if m.is_active(today)}
 
 
 def online_tier(user_id: int) -> str | None:
@@ -1311,9 +1377,12 @@ def online_tier(user_id: int) -> str | None:
 
 
 def memberships_for(user_id: int) -> list[Membership]:
+    """A member's plans, those held by termini with their count on."""
     with session_scope() as s:
-        return list(s.scalars(select(Membership).where(Membership.user_id == user_id)
+        rows = list(s.scalars(select(Membership).where(Membership.user_id == user_id)
                               .order_by(Membership.plan)))
+        fill_slots(s, rows)
+        return rows
 
 
 def member_statuses(user_ids, today: date | None = None) -> dict[int, str]:
@@ -1329,6 +1398,7 @@ def member_statuses(user_ids, today: date | None = None) -> dict[int, str]:
     today = today or config.today()
     with session_scope() as s:
         rows = list(s.scalars(select(Membership).where(Membership.user_id.in_(ids))))
+        fill_slots(s, rows)
     held: dict[int, list[Membership]] = {}
     for m in rows:
         held.setdefault(m.user_id, []).append(m)
@@ -1442,6 +1512,8 @@ def trust_counts(memberships) -> dict[tuple[int, str], int]:
 
     wins = []
     for m in memberships:
+        if m.per_slot:                       # paid before they are booked: none on trust
+            continue
         start, end = m.next_payment, m.dospijece + timedelta(days=1)
         wins.append((m.user_id, m.plan, start, end,
                      datetime.combine(start, datetime.min.time(), tzinfo=config.TZ),
@@ -1476,16 +1548,20 @@ UNDO_EXTENSION_FIRST = "Nakon te uplate članarina je produljena — prvo poniš
 EXTEND_MAX_DAYS, EXTEND_MAX_EXTRA = 180, 16
 BAD_EXTENSION = f"Upiši od 1 do {EXTEND_MAX_DAYS} dana i od 0 do {EXTEND_MAX_EXTRA} dodatnih treninga."
 NO_PLAN_TO_EXTEND = "Član više nema ovu članarinu."
+NO_EXTENDING_SLOTS = "Kupljeni termini ne istječu, pa se nema što produljiti."
 NO_EXTENSION_UNDO = "Nema produljenja koje se može poništiti."
 
 
 def _membership_state(m: Membership | None) -> dict:
     """A membership as Payment.before keeps it, the moment before an uplata
     changes it: {"existed": False} for none, else its dates (ISO), its
-    paket, its tier, its two Stripe fields and its extension as stored."""
+    paket, its tier, its two Stripe fields, its extension as stored and,
+    held by termini, how many were bought and since when."""
     if m is None:
         return {"existed": False}
-    return {"existed": True, "paid_on": m.paid_on.isoformat(), "next_payment": m.next_payment.isoformat(),
+    return {"existed": True, "paid_on": m.paid_on.isoformat(),
+            "next_payment": m.next_payment.isoformat() if m.next_payment is not None else None,
+            "slots": m.slots, "slots_since": m.slots_since.isoformat() if m.slots_since is not None else None,
             "sessions_per_cycle": m.sessions_per_cycle, "tier": m.tier,
             "stripe_subscription_id": m.stripe_subscription_id, "cancel_at_period_end": bool(m.cancel_at_period_end),
             "extended": m.extended}
@@ -1507,7 +1583,7 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
                    amount_eur=None, stripe_invoice_id: str | None = None,
                    stripe_subscription_id: str | None = None,
                    sessions_per_cycle: int | None = None,
-                   tier: str | None = None) -> Membership:
+                   tier: str | None = None, slots: int | None = None) -> Membership:
     """An uplata — recorded by staff in the gym, or a paid Stripe invoice:
     start the plan or prolong it by a month.
 
@@ -1537,6 +1613,14 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
     the ledger means a redelivered webhook: the current membership is
     returned untouched, no second month is granted.
 
+    `slots` (30.11.2026): an uplata of a plan sold by termini (SLOT_PLANS)
+    buys that many, 1 to SLOTS_MAX, instead of a month: they are added to
+    what the member has bought of it (a first uplata starts the count,
+    `slots_since` now). One who still holds the plan by the month from
+    before comes over to termini with it: his month ends there. Without
+    `slots` the uplata is a month's, which a plan held by termini refuses (a
+    ValueError: no caller may turn bought termini into a month).
+
     An extension (30.11.2026, extend_membership) stays with the cycle it
     lengthened: an uplata for the month after it keeps it (a member who pays
     ahead is still in that cycle), one that starts afresh from today drops
@@ -1549,16 +1633,32 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
     after the first, extends the month the first started (a renewal, its
     `before` the first one's result), as it would a minute later.
     """
+    if slots is not None and (plan not in SLOT_PLANS or not 1 <= slots <= SLOTS_MAX):
+        raise ValueError(f"not an uplata of termini: {plan}, {slots}")
     today = config.today()
     with session_scope() as s:
         _member_locked(s, user_id)
-        m = s.scalar(select(Membership).where(Membership.user_id == user_id,
-                                              Membership.plan == plan).with_for_update())
+        m = _membership(s, user_id, plan, lock=True)
         if stripe_invoice_id and s.scalar(select(Payment.id).where(
                 Payment.stripe_invoice_id == stripe_invoice_id)):
             return m
         # what an undo puts back, read before anything changes it (a manual uplata alone)
         before = _json(_membership_state(m)) if method in MANUAL_METHODS and not stripe_invoice_id else None
+        if slots is not None:
+            if m is None:
+                m = Membership(user_id=user_id, plan=plan)
+                s.add(m)
+            if not m.per_slot:
+                m.slots, m.slots_since = 0, datetime.now(config.TZ)
+            m.slots += slots
+            m.paid_on, m.next_payment, m.extended, m.sessions_per_cycle, m.tier = today, None, None, None, None
+            s.add(Payment(user_id=user_id, plan=plan, method=method, paid_on=today, amount_eur=amount_eur,
+                          slots=slots, before=before))
+            s.flush()
+            fill_slots(s, [m])
+            return m
+        if m is not None and m.per_slot:
+            raise ValueError(f"{plan} is held by termini: an uplata of a month says nothing about them")
         next_payment = next_cycle(m, today)[0]
         if m is None:
             m = Membership(user_id=user_id, plan=plan, paid_on=today, next_payment=next_payment)
@@ -1592,8 +1692,8 @@ def void_last_payment(user_id: int, plan: str, by: int | None,
     when it is a manual one that kept a `before` and the membership still
     stands (a plan since removed with "Ukloni" has nothing to undo). In one
     transaction the membership goes back to `before` (its paid_on,
-    next_payment, sessions_per_cycle, tier, the two Stripe fields and its
-    extension), or is deleted when the plan was not held before it
+    next_payment, sessions_per_cycle, tier, the two Stripe fields, its
+    extension and its termini), or is deleted when the plan was not held before it
     (`existed` false), and the payment is marked void: `voided_at` now,
     `voided_by` `by` (the staff member). Nothing else changes: the bookings
     and trainings made meanwhile stay, and the grace week's count and the
@@ -1633,6 +1733,8 @@ def void_last_payment(user_id: int, plan: str, by: int | None,
             m.stripe_subscription_id = prior.get("stripe_subscription_id")
             m.cancel_at_period_end = bool(prior.get("cancel_at_period_end"))
             m.extended = prior.get("extended")           # none in a `before` from before 30.11.2026
+            m.slots, m.slots_since = prior.get("slots"), prior["slots_since"]
+            fill_slots(s, [m])
             kept = m
         else:
             s.delete(m)
@@ -1682,7 +1784,8 @@ def extend_membership(user_id: int, plan: str, days: int, extra: int = 0,
     was. A second extension of the same cycle adds to the first.
 
     Any plan he holds, running or lapsed, whatever its dates; none is
-    BookingError NO_PLAN_TO_EXTEND, numbers out of range BAD_EXTENSION,
+    BookingError NO_PLAN_TO_EXTEND, one held by termini (which never
+    expire) NO_EXTENDING_SLOTS, numbers out of range BAD_EXTENSION,
     nothing changed. No booking moves, and no uplata is written: an
     extension costs nothing and is in no "Računi" and no /statistika. It
     keeps a row of its own (PlanExtension: who, when, how much, what was
@@ -1698,6 +1801,8 @@ def extend_membership(user_id: int, plan: str, days: int, extra: int = 0,
         m = _membership(s, user_id, plan, lock=True)
         if m is None:
             raise BookingError(NO_PLAN_TO_EXTEND)
+        if m.per_slot:
+            raise BookingError(NO_EXTENDING_SLOTS)
         if not m.sessions_per_cycle:
             extra = 0
         p = _newest_live(s, Payment, user_id, plan)
@@ -1882,6 +1987,7 @@ def memberships_overview() -> list[dict]:
                                                   func.lower(func.trim(User.email)) != config.OWNER_EMAIL)
                                .order_by(User.name, User.email)))
         all_m = list(s.scalars(select(Membership).order_by(Membership.plan)))
+        fill_slots(s, all_m)
     by_user: dict[int, list[Membership]] = {}
     for m in all_m:
         by_user.setdefault(m.user_id, []).append(m)
@@ -4325,6 +4431,10 @@ def gym_paket_full(quota: int, start: date, end: date) -> str:
     return f"Član je iskoristio svih {quota} treninga u ciklusu {start:%-d.%-m.}–{(end - timedelta(days=1)):%-d.%-m.}."
 
 
+# a training staff add against a plan held by termini with none left
+GYM_SLOTS_SPENT = "Član nema više kupljenih termina za ovaj plan."
+
+
 def _gym_start(day: date, at: dtime | None) -> datetime | None:
     """A training outside a termin's start: that day at that time of day in
     Zagreb, None with no time."""
@@ -4336,8 +4446,15 @@ def _gym_plan_room(s: Session, m: Membership, day: date, skip: GymTraining | Non
     _membership(lock=True))? Booking's two limits: not after its dospijeće
     (gym_after_due), and for a tiered plan a place left in the cycle that
     holds the day (gym_paket_full; _cycle_used's count, `skip` the training
-    being moved, whose own place in that cycle is not a second one). Else
-    BookingError, nothing written."""
+    being moved, whose own place in that cycle is not a second one); for a
+    plan held by termini one left (30.11.2026: no dospijeće, no cycle; a
+    training being moved keeps its own). Else BookingError, nothing
+    written."""
+    if m.per_slot:
+        kept = skip is not None and skip.plan == m.plan and skip.session_id is None
+        if m.slots_left + (1 if kept else 0) <= 0:
+            raise BookingError(GYM_SLOTS_SPENT)
+        return
     if day > m.dospijece:
         raise BookingError(gym_after_due(m.dospijece))
     quota = m.quota_on(day)

@@ -653,6 +653,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.chip.active": Slot("aktivna", CAP, "Članarina · plan: oznaka aktivna"),
     "clanarina.chip.due": Slot("dospijeva", CAP, "Članarina · plan: oznaka dospijeva (prije broja dana)"),
     "clanarina.chip.lapsed": Slot("istekla", CAP, "Članarina · plan: oznaka istekla"),
+    "clanarina.chip.spent": Slot("iskorišteno", CAP, "Članarina · plan: oznaka, svi kupljeni termini iskorišteni"),
     "clanarina.chip.cancelling": Slot("otkazana · vrijedi do kraja", CAP, "Članarina · plan: oznaka otkazane pretplate"),
     "clanarina.fact.price": Slot("Cijena", CAP, "Članarina · plan: Cijena", required=True),
     "clanarina.fact.paid": Slot("Uplaćeno", CAP, "Članarina · plan: Uplaćeno", required=True),
@@ -660,6 +661,8 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.fact.until": Slot("Vrijedi do", CAP, "Članarina · plan: Vrijedi do", required=True),
     "clanarina.fact.paket": Slot("Paket", CAP, "Članarina · plan: Paket (broj treninga ili razina)", required=True),
     "clanarina.fact.used": Slot("Iskorišteno", CAP, "Članarina · plan: Iskorišteno", required=True),
+    # a plan held by termini (30.11.2026): "3 od 5" (code)
+    "clanarina.fact.slots": Slot("Preostalo termina", CAP, "Članarina · plan: Preostalo termina", required=True),
     # staff's "Produlji" (30.11.2026), while the cycle it lengthened is his: "10 dana", "10 dana i 2 treninga" (code)
     "clanarina.fact.extended": Slot("Produljeno za", CAP, "Članarina · plan: Produljeno za", required=True),
     # the status box: each state's fixed words around its dates
@@ -678,6 +681,10 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.status.valid": Slot("Članarina vrijedi do", CAP, "Članarina · stanje: aktivna, prije datuma"),
     "clanarina.status.next": Slot("Sljedeću uplatu obavi do", CAP, "Članarina · stanje: aktivna, sljedeća uplata do"),
     "clanarina.status.where": Slot("— u dvorani.", CAP, "Članarina · stanje: aktivna, gdje se plaća"),
+    "clanarina.status.slots": Slot("Kupljeni termini ne istječu. Otkazan na vrijeme, termin ti se vraća.", CAP,
+                                   "Članarina · stanje: ima kupljenih termina"),
+    "clanarina.status.spent": Slot("Nemaš više termina za rezervaciju.", CAP,
+                                   "Članarina · stanje: kupljeni termini iskorišteni"),
     "clanarina.portal": Slot("Kartica, računi, otkazivanje", CAP, "Članarina · plan: gumb Stripe portala", required=True),
     "clanarina.switch.kicker": Slot("Promijeni paket", CAP, "Članarina · plan: mala oznaka promjene paketa"),
     "clanarina.switch.cta": Slot("Promijeni", CAP, "Članarina · promjena paketa: gumb potvrde", required=True),
@@ -970,6 +977,8 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                          ("rezervirano", "već imaš rezervaciju"), ("zatvoren", "termin je zatvoren"),
                          ("prosao", "termin je već prošao"), ("prozor", "termin je predaleko unaprijed"),
                          ("razdoblje", "članarina tada ne vrijedi"))},
+    "raspored.report.spent": Slot("Nemaš više kupljenih termina, ostatak nije rezerviran.", CAP,
+                                  "Raspored · izvještaj ponavljanja: kupljeni termini iskorišteni", required=True),
     "raspored.report.ok": Slot("U redu", CAP, "Raspored · izvještaj ponavljanja: gumb U redu (i u prozoru termina)",
                                required=True),
     "raspored.head.title": Slot("Raspored", CAP, "Raspored: naslov", required=True),
@@ -1007,6 +1016,15 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "raspored.trainer.roster": Slot("Polaznici", CAP, "Raspored · termin: trenerov gumb Polaznici", required=True),
     "raspored.termin.cancel": Slot("Otkaži", CAP, "Raspored · termin: gumb Otkaži", required=True),
     "raspored.termin.need": Slot("potrebna članarina", CAP, "Raspored · termin: potrebna članarina"),
+    # a plan held by termini (30.11.2026) with none left: its termini's
+    # word; what is left of each such plan, under the week and the month
+    # ("Preostali termini: Reformer 3 · Individualni trening 1", code after
+    # it), and the way to more
+    "raspored.termin.spent": Slot("nema više termina", CAP, "Raspored · termin: kupljeni termini iskorišteni"),
+    "raspored.slots.left": Slot("Preostali termini:", CAP, "Raspored · kupljeni termini: prije broja po planu",
+                                required=True),
+    "raspored.slots.more": Slot("Dokupi termine →", CAP, "Raspored · kupljeni termini: poveznica Dokupi termine",
+                                required=True),
     "raspored.termin.book": Slot("Rezerviraj", CAP, "Raspored · termin: gumb Rezerviraj (i u prozoru termina)",
                                  required=True),
     "raspored.day.none": Slot("Nema termina", CAP, "Raspored · dan: dan bez termina"),
@@ -1489,7 +1507,7 @@ _TEXT_RULES = (
         ("Zaglavlje i tjedan", ("raspored.head.", "raspored.week.")),
         ("Tvoj sljedeći termin", ("raspored.next.",)),
         ("Mjesec", ("raspored.month.",)),
-        ("Članarina", ("raspored.plan.", "raspored.gate.")),
+        ("Članarina", ("raspored.plan.", "raspored.gate.", "raspored.slots.")),
         ("Termini", ("raspored.state.", "raspored.trainer.", "raspored.termin.", "raspored.day.")),
         ("Moje rezervacije", ("raspored.mine.",)),
         ("Ponavljanje i izvještaj", ("raspored.series.", "raspored.report.")),

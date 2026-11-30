@@ -185,7 +185,8 @@
   <div class="plan-cards">
   {% for p in plans %}
     {% set pr = prices.get(p.key) %}{% set cur = pp.currency(pr) %}
-    {% set paid_on, next_payment, dospijece = p.paid_on.strftime("%-d.%-m.%Y."), p.next_payment.strftime("%-d.%-m.%Y."), p.dospijece.strftime("%-d.%-m.%Y.") %}
+    {% set paid_on = p.paid_on.strftime("%-d.%-m.%Y.") %}
+    {% set next_payment, dospijece = ("", "") if p.slots else (p.next_payment.strftime("%-d.%-m.%Y."), p.dospijece.strftime("%-d.%-m.%Y.")) %}
     <section class="card plan-card {{ 'is-active' if p.active else 'is-lapsed' }}" id="plan-{{ p.key }}" aria-labelledby="pc-{{ p.key }}">
       <div class="pc-head">
         <div class="pc-name">
@@ -202,8 +203,12 @@
       <dl class="facts">
         <div><dt>{{ c.t("clanarina.fact.price") }}</dt><dd>{{ pp.plan_price(p.key) }}</dd></div>
         <div><dt>{{ c.t("clanarina.fact.paid") }}</dt><dd>{{ paid_on }}</dd></div>
+        {# held by termini: how many are left, and no date (30.11.2026) #}
+        {% if p.slots %}<div><dt>{{ c.t("clanarina.fact.slots") }}</dt><dd>{{ p.slots[0] }} od {{ p.slots[1] }}</dd></div>
+        {% else %}
         <div><dt>{{ c.t("clanarina.fact.next") }}</dt><dd>{{ next_payment }}</dd></div>
         <div><dt>{{ c.t("clanarina.fact.until") }}</dt><dd>{{ dospijece }}</dd></div>
+        {% endif %}
         {% if p.sessions %}<div><dt>{{ c.t("clanarina.fact.paket") }}</dt><dd>{{ p.sessions }} treninga mjesečno</dd></div>{% endif %}
         {# the online plan's tier by its name: its QMove card's title on the
            landing, the same slot, so an edit here renames the card there #}
@@ -216,7 +221,8 @@
          Its fixed words are copy slots since 25.11.2026 (clanarina.status.*),
          its dates code #}
       <p class="pc-status">
-        {%- if not p.active %}{{ c.t("clanarina.status.lapsed") }} {{ dospijece }} {{ c.t("clanarina.status.restart") }} {% if p.continues %}{{ next_payment }}{% else %}{{ c.t("clanarina.status.restart_now") }}{% endif %}
+        {%- if p.slots %}{{ c.t("clanarina.status.slots" if p.slots[0] else "clanarina.status.spent") }}
+        {%- elif not p.active %}{{ c.t("clanarina.status.lapsed") }} {{ dospijece }} {{ c.t("clanarina.status.restart") }} {% if p.continues %}{{ next_payment }}{% else %}{{ c.t("clanarina.status.restart_now") }}{% endif %}
         {%- elif p.cancelling %}{{ c.t("clanarina.status.cancelling") }} {{ dospijece }}
         {%- elif p.auto_renew %}{{ c.t("clanarina.status.renews") }} {{ next_payment }} {{ c.t("clanarina.status.by_card") }}
         {%- elif p.overdue %}{{ c.t("clanarina.status.overdue") }} {{ next_payment }} {{ c.t("clanarina.status.grace") }} {{ dospijece }} {{ c.t("clanarina.status.pay_gym") }}

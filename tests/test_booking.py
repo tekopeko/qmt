@@ -1877,7 +1877,7 @@ def test_the_strip_has_seven_days_a_dot_on_booked_ones_and_the_grid_forms_carry_
     tags = {d: _tag(strip, f'<button type="button" data-day="{d}"') for d in days}
     assert strip.count("<button") == 7
     for d, tag in tags.items():
-        assert f'aria-label="{WEEKDAYS_SHORT[d.weekday()]} {d:%-d.%-m.}"' in tag
+        assert f'aria-label="{WEEKDAYS_SHORT[d.weekday()]} {d:%-d.%-m.}' in tag      # then his plan on that day, if any
         assert ("has-mine" in tag) == (d == wed), d          # the dot: a booking of mine that day
         assert ("is-empty" in tag) == (d not in (wed, fri)), d
     assert f'data-selected="{wed}"' in page                 # next week: its first day with termini
@@ -2540,8 +2540,8 @@ def test_the_reformer_is_a_type_of_its_own():
     card = page[page.index('id="plan-reformer"'):].split('<div class="card plan', 1)[0]
     assert ">od 40</span> €" in card and "Bazna cijena na 10.9.2026." in card
     assert "Trening na reformeru 1:1 s trenerom, po tvojoj mjeri." in card and "Reformer</span></h4>" in card
-    r = t.post(f"/clanarine/{ana}/uplata", data={"plan": "reformer"}, follow_redirects=False)
-    assert unquote(r.headers["location"]).startswith("/clanarine?ok=Reformer: uplata evidentirana — ")
+    r = t.post(f"/clanarine/{ana}/uplata", data={"plan": "reformer", "slots": "5"}, follow_redirects=False)
+    assert unquote(r.headers["location"]) == "/clanarine?ok=Reformer: uplata evidentirana — 5 termina, preostalo 5."
     db.book(ana, sid)
     assert db.user_booking_ids(ana, [sid]) == {sid}
     page = client_for("ana@test.local").get("/moja-clanarina").text

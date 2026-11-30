@@ -61,10 +61,11 @@ they came to be is in `roadmap/STATUS.md` and git.
   ("Termin ne postoji ili je otkazan."), **prošao**, **zatvoren**, **prozor** (past the
   window), **članarina** (no running plan of the termin's kind: `MembershipRequired`),
   **razdoblje** (the termin is after the plan's dospijeće), **već rezervirano** (he holds
-  it already, asked before the two below so a second POST never says "popunjen"),
-  **paket** (a tiered plan's cycle is spent), **popunjen**.
-- The paket is counted under the member's membership row FOR UPDATE, taken after the
-  session row. Everywhere both are taken, the session row comes first.
+  it already, asked before the three below so a second POST never says "popunjen"),
+  **termini** (a plan held by termini has none left: a `MembershipRequired` too, so the
+  page offers the way to more), **paket** (a tiered plan's cycle is spent), **popunjen**.
+- The paket and the termini left are counted under the member's membership row FOR
+  UPDATE, taken after the session row. Everywhere both are taken, the session row comes first.
 - **Cancelling** is allowed until `CANCEL_CUTOFF_HOURS` (4) before the termin: one rule,
   `db.cancel_deadline`, asked by `cancel_booking` and by both calendar buttons; its
   number is printed from config in every sentence and in the reminder email. A booking
@@ -72,7 +73,8 @@ they came to be is in `roadmap/STATUS.md` and git.
   place of its ✕. The same moment opens the termin's gym training for its member.
 - **A weekly series** (`db.book_series`, offered after booking a templated session, or at
   once with `series=1`): the same slot on every later week of the window, cut at the
-  plan's dospijeće. Each date is materialized and judged by `book()`'s own rules; full,
+  plan's dospijeće (a plan held by termini: at the window, and no more weeks than it has
+  termini left). Each date is materialized and judged by `book()`'s own rules; full,
   cancelled, closed and already-held dates are skipped and reported, a spent paket stops
   the run. A run that left a date out opens the dialog `#seriesDlg` (the redirect carries
   `booked=`, `skipped=`, `paket=`).
@@ -115,7 +117,26 @@ they came to be is in `roadmap/STATUS.md` and git.
 
 - Seven `PLAN_TYPES`: the five `SESSION_KINDS`, `online`, `prehrana`. `book()` refuses
   unless the member has a running plan of the termin's kind.
-- **`Membership` holds only the current cycle**: `paid_on`, `next_payment`, and
+- **A plan is held in one of two ways** (the CHECK `ck_memberships_month_or_slots`):
+  **by the month** (`next_payment`: everything below about cycles, dospijeće, grace and
+  pakets) or **by termini** (`slots`, `slots_since`).
+- **By termini** (`models.SLOT_PLANS`: individualni, rehabilitacija, reformer; the owner,
+  30.11.2026; poluindividualni stays monthly until he says otherwise). An uplata buys 1 to
+  `SLOTS_MAX` (100), added to what was bought; they **never expire**, so there is no next
+  payment, dospijeće, grace week, trust, reminder, tint or "Produlji". **What is used is
+  counted, never stored** (`db.fill_slots`, one statement a list, under the row's lock
+  where it decides): the live bookings of the kind from `slots_since` on, and the
+  trainings staff count against the plan. So a booking dropped in time, or a termin the
+  trainer cancels, gives its termin back by itself. A row nobody counted raises
+  (`Membership.slots_used`): never read one past `fill_slots`. The plan runs while one is
+  left, and with none left until the end of the day after the last one booked (that
+  termin's training is still the member's to write); never amber. With none left its
+  termini say "nema više termina"; what is left is said under the week and the month.
+  An uplata undone may leave more used than bought: the member reads 0, staff "2 termina
+  bez uplate". A member who holds one of the three by the month from before keeps it so
+  until his next uplata of it (the undo brings the month back). No card subscription sells
+  them (`payments.sellable_plans`).
+- **`Membership` by the month holds only the current cycle**: `paid_on`, `next_payment`, and
   `dospijece` = `next_payment` + `GRACE_DAYS` (7). The plan admits booking until
   dospijeće passes, termini up to dospijeće.
 - **The membership month is fixed** (`db.next_cycle`): it runs from due date to due date
@@ -186,7 +207,8 @@ they came to be is in `roadmap/STATUS.md` and git.
   two is `PlanExtension.payment_id`, the plan's newest live uplata when it was extended
   (`db._extension_on_top`). Both take the member's row, then the membership's.
 - **`/clanarine`**: a card per member in the alphabet's order (his name in his status's
-  colour), a search over them (kept after a write), and per plan: its dates, what an
+  colour), a search over them (kept after a write), and per plan: its dates (for one held
+  by termini "Preostalo 3 od 5 termina"; its form takes how many an uplata buys), what an
   uplata recorded now buys ("Uplata produljuje do 1.6. (vrijedi do 8.6.)"), "Evidentiraj
   uplatu" (asks first, naming the member, the plan and the dates), "Produlji" (one dialog
   for every plan, `#extDlg`, which says where the dates land as the days are typed and is
@@ -253,5 +275,6 @@ needs a booking inside the cutoff makes the booking row directly.
 
 ## Tests
 
-`tests/test_booking.py`, `test_raspored_ui.py`, `test_clanarina.py`, `test_payments.py`,
+`tests/test_booking.py`, `test_termini.py` (the plans held by termini),
+`test_raspored_ui.py`, `test_clanarina.py`, `test_payments.py`,
 `test_reminders.py`, `test_one_send.py` (double taps on the forms here).

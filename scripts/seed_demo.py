@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from sqlalchemy import select, update
 
 from qmt import auth, db
-from qmt.models import SessionTemplate, User
+from qmt.models import SLOT_PLANS, SessionTemplate, User
 
 TRAINER = ("trener@qmt.local", "Trener QMT", "trener123", True)
 CLIENTS = [
@@ -175,8 +175,11 @@ def main() -> None:
     for email, plans in PLANS.items():
         u = db.get_user_by_email(email)
         for plan in plans:
-            db.record_payment(u.id, plan, tier=ONLINE_TIER.get(email) if plan == "online" else None,
-                              sessions_per_cycle=PAKET.get(email) if plan == "grupni" else None)
+            if plan in SLOT_PLANS:                   # bought by termini (30.11.2026): five of each
+                db.record_payment(u.id, plan, slots=5)
+            else:
+                db.record_payment(u.id, plan, tier=ONLINE_TIER.get(email) if plan == "online" else None,
+                                  sessions_per_cycle=PAKET.get(email) if plan == "grupni" else None)
             n += 1
     print(f"  {n} članarina (sara@qmt.local namjerno bez — demo blokade)")
 
@@ -191,7 +194,7 @@ def main() -> None:
     with db.session_scope() as s:
         for email, late in LATE.items():
             uid = db.get_user_by_email(email).id
-            for m in s.scalars(select(Membership).where(Membership.user_id == uid)):
+            for m in s.scalars(select(Membership).where(Membership.user_id == uid, Membership.slots.is_(None))):
                 m.next_payment = config.today() - timedelta(days=late)
                 m.paid_on = sub_month(m.next_payment)
     print(f"  {len(LATE)} namjerno nisu aktivne: luka dospijeva, marko istekla (boje statusa)")

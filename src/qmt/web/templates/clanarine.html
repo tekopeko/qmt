@@ -80,6 +80,11 @@
      .next-cycle line (the Status column, at its narrowest, broke the note
      word by word) */
   .trust { margin-top: 4px; color: var(--warn); font-size: .78rem; font-weight: 600; }
+  /* the number of termini (30.11.2026), for a plan sold by them: its word
+     beside its field, in the selects' place and at their height */
+  .cl-slots { display: inline-flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
+  .cl-slots input { width: 5.5rem; padding: 5px 10px; font-variant-numeric: tabular-nums; }
+  .cl-act .cl-slots input { height: 32px; font-size: .85rem; }
   /* a plan not held: its plan, paket and tier, then the button */
   .cl-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 560px; margin: 12px 0 0; }
   .cl-add select { width: auto; max-width: 100%; }
@@ -91,7 +96,7 @@
   @media (pointer: coarse) {
     .cl-card button, .cl-search button { min-height: 40px; }
     .ext-dlg .fb-x button { min-width: 36px; min-height: 36px; }
-    .cl-act select { height: 40px; }
+    .cl-act select, .cl-act .cl-slots input { height: 40px; }
     .cl-add select { height: 44px; }
   }
   /* A narrow card, a phone's and every card up to 650px inside its padding
@@ -125,6 +130,8 @@
     .cl-act { order: 4; flex-basis: 100%; text-align: left; margin-top: 8px; }
     .cl-pay { display: flex; justify-content: flex-start; gap: 8px; }
     .cl-pay select { flex: 1 1 0; min-width: 0; max-width: none; padding: 0 10px; font-size: .85rem; }
+    .cl-pay .cl-slots { flex: 1 1 100%; }
+    .cl-pay .cl-slots input { flex: 1 1 auto; width: auto; }
     .cl-pay button { flex: 1 1 100%; }
     .cl-quiet { justify-content: flex-start; gap: 8px; margin-top: 8px; }
     .cl-add button { flex: 1 1 100%; }
@@ -164,24 +171,36 @@
       <th>Dospijeće</th><th>Status</th><th></th></tr></thead>
     <tbody>
     {% for m in row.plans %}
-      {% set nxt, dosp = row["next"][m.plan] %}
+      {# sold by termini (30.11.2026): its form takes their number. A row
+         still held by the month from before shows its dates until then #}
+      {% set by_slot = m.plan in slot_plans %}
+      {% set nxt, dosp = row["next"].get(m.plan, (none, none)) %}
       {% set undo = row["undo"].get(m.plan) %}
       <tr>
         <td class="cl-name"><strong>{{ plan_labels[m.plan] }}</strong></td>
         <td class="cl-d"><span class="cl-cap">Zadnja uplata </span>{{ m.paid_on.strftime("%-d.%-m.%Y.") }}<span class="cl-sep" aria-hidden="true"> ·</span></td>
+        {% if m.per_slot %}
+        <td class="cl-d" colspan="2">Preostalo <strong>{{ [m.slots_left, 0] | max }}</strong> od {{ m.slots }} {{ termin_word(m.slots) }}</td>
+        <td class="cl-state">{% if m.slots_left > 0 %}<span class="cl-on">aktivna</span>{% else %}<span class="cl-off">iskorišteno</span>{% endif %}</td>
+        {% else %}
         <td class="cl-d"><span class="cl-cap">Sljedeća </span>{{ m.next_payment.strftime("%-d.%-m.%Y.") }}<span class="cl-sep" aria-hidden="true"> ·</span></td>
         <td class="cl-d"><span class="cl-cap">Dospijeće </span>{{ m.dospijece.strftime("%-d.%-m.%Y.") }}</td>
         <td class="cl-state">{% if m.is_active(today) %}<span class="cl-on">aktivna</span>{% else %}<span class="cl-off">istekla</span>{% endif %}</td>
+        {% endif %}
         <td class="cl-act">
           {# recording asks first (29.11.2026): whose, which plan, what it buys;
              base.html's confirm dialog sends the form with .submit(), the
              selects' values with it (no named submitter) #}
           <form class="cl-pay" method="post" action="/clanarine/{{ row.user.id }}/uplata"
                 data-confirm-title="Evidentirati uplatu?"
-                data-confirm="{{ plan_labels[m.plan] }} za {{ who }} — produljuje do {{ nxt.strftime('%-d.%-m.') }} (vrijedi do {{ dosp.strftime('%-d.%-m.') }})"
+                data-confirm="{{ plan_labels[m.plan] }} za {{ who }} — {% if by_slot %}dodaje upisani broj termina.{% if not m.per_slot %} Mjesečna članarina ovog plana time prestaje.{% endif %}{% else %}produljuje do {{ nxt.strftime('%-d.%-m.') }} (vrijedi do {{ dosp.strftime('%-d.%-m.') }}){% endif %}"
                 data-confirm-cta="Evidentiraj">
             <input type="hidden" name="plan" value="{{ m.plan }}">
-            {% if m.plan == "grupni" %}
+            {% if by_slot %}
+            <label class="cl-slots"><span>Termina</span>
+              <input type="number" name="slots" min="1" max="{{ slots_max }}" step="1" inputmode="numeric" required
+                     aria-label="Broj termina: {{ plan_labels[m.plan] }}, {{ who }}"></label>
+            {% elif m.plan == "grupni" %}
             <select name="sessions" aria-label="Treninga mjesečno">
               <option value="">neograničeno</option>
               {% for n in (8, 12, 16) %}<option value="{{ n }}" {% if m.sessions_per_cycle == n %}selected{% endif %}>{{ n }} treninga</option>{% endfor %}
@@ -200,11 +219,11 @@
             {# "Produlji" (30.11.2026, staff alone; db.extend_membership): opens
                #extDlg for this plan. `data-paket`: it has a paket, so
                trainings may be added; `data-next` its next payment #}
-            <button type="button" class="act" data-extend hidden aria-haspopup="dialog"
+            {% if not m.per_slot %}<button type="button" class="act" data-extend hidden aria-haspopup="dialog"
                     data-action="/clanarine/{{ row.user.id }}/produlji" data-plan="{{ m.plan }}"
                     data-label="{{ plan_labels[m.plan] }}" data-who="{{ who }}"
                     data-next="{{ m.next_payment.isoformat() }}" data-paket="{{ '1' if m.sessions_per_cycle else '0' }}"
-                    aria-label="Produlji: {{ plan_labels[m.plan] }}, {{ who }}">Produlji</button>
+                    aria-label="Produlji: {{ plan_labels[m.plan] }}, {{ who }}">Produlji</button>{% endif %}
             {# the plan's newest change undone (an uplata, 29.11.2026; an
                extension, 30.11.2026; staff alone): only where it can be
                (db.undoable); its form names the row the page shows, so a
@@ -227,7 +246,9 @@
           </div>
           {% if row["longer"][m.plan] %}<div class="hint next-cycle">Produljeno za {{ row["longer"][m.plan] }}</div>{% endif %}
           {% if row["trust"][m.plan] %}<div class="trust">{{ row["trust"][m.plan] }}</div>{% endif %}
-          <div class="hint next-cycle">Uplata produljuje do {{ nxt.strftime("%-d.%-m.") }} (vrijedi do {{ dosp.strftime("%-d.%-m.") }})</div>
+          {% if m.per_slot and m.slots_left < 0 %}<div class="trust">{{ -m.slots_left }} {{ termin_word(-m.slots_left) }} bez uplate</div>{% endif %}
+          {% if by_slot %}<div class="hint next-cycle">Uplata dodaje upisani broj termina; ne istječu.</div>
+          {% else %}<div class="hint next-cycle">Uplata produljuje do {{ nxt.strftime("%-d.%-m.") }} (vrijedi do {{ dosp.strftime("%-d.%-m.") }})</div>{% endif %}
         </td>
       </tr>
     {% endfor %}
@@ -242,10 +263,14 @@
   <form class="cl-add" method="post" action="/clanarine/{{ row.user.id }}/uplata"
         data-confirm-title="Evidentirati uplatu?"
         data-confirm="{{ who }} — nova članarina od danas do {{ new_cycle[0].strftime('%-d.%-m.') }} (vrijedi do {{ new_cycle[1].strftime('%-d.%-m.') }}). Plan i paket su oni odabrani u obrascu."
+        data-slots="{{ who }} — novi plan s upisanim brojem termina; ne istječu."
         data-confirm-cta="Evidentiraj">
     <select name="plan" aria-label="Plan">
-      {% for p in missing %}<option value="{{ p }}">{{ plan_labels[p] }}</option>{% endfor %}
+      {% for p in missing %}<option value="{{ p }}"{% if p in slot_plans %} data-slots{% endif %}>{{ plan_labels[p] }}</option>{% endfor %}
     </select>
+    <label class="cl-slots"><span>Termina</span>
+      <input type="number" name="slots" min="1" max="{{ slots_max }}" step="1" inputmode="numeric"
+             aria-label="Broj termina (individualni, rehabilitacija i reformer): {{ who }}"></label>
     <select name="sessions" aria-label="Treninga mjesečno (samo grupni)">
       <option value="">neograničeno</option>
       {% for n in (8, 12, 16) %}<option value="{{ n }}">{{ n }} treninga/mj</option>{% endfor %}
@@ -257,7 +282,7 @@
     </select>
     <button class="btn-sm btn-signal" type="submit">Dodaj + evidentiraj uplatu</button>
   </form>
-  <p class="hint next-cycle">Uplata: od danas do {{ new_cycle[0].strftime("%-d.%-m.") }} (vrijedi do {{ new_cycle[1].strftime("%-d.%-m.") }})</p>
+  <p class="hint next-cycle" data-month>Uplata: od danas do {{ new_cycle[0].strftime("%-d.%-m.") }} (vrijedi do {{ new_cycle[1].strftime("%-d.%-m.") }})</p>
   {% endif %}
 </div>
 {% else %}
@@ -292,16 +317,24 @@
 {% endblock %}
 {% block scripts %}
 <script>
-  // The add form: of its two tier selects only the one that fits the chosen
+  // The add form: of its three fields only the one that fits the chosen
   // plan shows, Treninga mjesečno for grupni, Paket (the QMove tiers) for
-  // online, neither for another plan; on load and at every change. Without
-  // the script both show, and the route ignores the one that does not fit.
+  // online, the number of termini for a plan sold by them (30.11.2026: it
+  // is required then, the question and the month's line under the form
+  // follow), none for another; on load and at every change. Without the
+  // script all show, and the route reads the one that fits.
   [].forEach.call(document.querySelectorAll('form select[name="plan"]'), function (plan) {
     var sessions = plan.form.querySelector('select[name="sessions"]'),
-        tier = plan.form.querySelector('select[name="tier"]');
+        tier = plan.form.querySelector('select[name="tier"]'),
+        slots = plan.form.querySelector(".cl-slots"), month = plan.form.nextElementSibling,
+        asks = plan.form.dataset.confirm;
     function fit() {
+      var by = plan.selectedOptions[0] && "slots" in plan.selectedOptions[0].dataset;
       if (sessions) sessions.hidden = plan.value !== "grupni";
       if (tier) tier.hidden = plan.value !== "online";
+      if (slots) { slots.hidden = !by; slots.querySelector("input").required = by; }
+      if (month && "month" in month.dataset) month.hidden = by;
+      plan.form.dataset.confirm = by ? plan.form.dataset.slots : asks;
     }
     plan.addEventListener("change", fit);
     fit();

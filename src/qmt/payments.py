@@ -28,7 +28,7 @@ import time
 from decimal import Decimal
 
 from . import config, db
-from .models import PLAN_LABELS, PLAN_TYPES
+from .models import PLAN_LABELS, PLAN_TYPES, SLOT_PLANS
 
 _price_cache: tuple[float, dict] = (0.0, {})
 PRICE_TTL_S = 600
@@ -56,10 +56,11 @@ def price_ids(plan: str) -> dict[int | None, str]:
 
 def sellable_plans() -> set[str]:
     """Plans with at least one configured Stripe Price — the only ones that
-    get a button."""
+    get a button. Never a plan sold by termini (SLOT_PLANS, 30.11.2026): a
+    monthly subscription would buy a month of what is bought by number."""
     if not enabled():
         return set()
-    return {p for p in PLAN_TYPES if price_ids(p)}
+    return {p for p in PLAN_TYPES if p not in SLOT_PLANS and price_ids(p)}
 
 
 # ---------- prices for /moja-clanarina ----------
