@@ -54,14 +54,17 @@ pages, the service worker, or anything that must hold on every screen. The look 
 ## The top bar
 
 - A floating dark pill, **one row at every width**: brand left, tabs middle, avatar
-  right. A guest's is the small centred one (brand · Prijava · Kontakt). A one-task page
+  right. A guest's is the small centred one (brand · Prijava · Cjenik · Kontakt; no Cjenik
+  while `PUBLIC_PRICES=off`). A one-task page
   (the questionnaire for a member: `solo_page`) gets the brand alone.
 - **A member's row**: Početna · Raspored · Karton · Dvoranski treninzi (while a gym plan
   runs: `show_gym`) · Online treninzi (while an online plan runs: `show_online`) · Moja
-  članarina · Prehrana. A staff account's bars: `docs/staff.md`.
+  članarina · Cjenik · Prehrana, so six to eight. A staff account's bars: `docs/staff.md`.
 - **The folds are measured, not guessed.** Tabs tighten at ≤ 1200 px and fold into the ☰
-  drawer at ≤ 900 px. A bar of seven tab links does not fit below 936 px, so it folds at
-  960 px (`.nav-7`; `tests/test_nav.py`: `SEVEN_FIT`, `SEVEN_FOLD`). The wordmark shows
+  drawer at ≤ 900 px; seven fit from 901 px. Eight run tight (8 px a side, so the studio's
+  name fits beside them; measured in Chromium and WebKit) and would have 10 px to spare at
+  901 px, less than the 24 the bar keeps for other browsers' letter widths, so they fold
+  at 960 px (`.nav-8`; `tests/test_nav.py`: `EIGHT_FOLD`). The wordmark shows
   in full only where the room allows (a container query on `.brand-slot`, never a window
   breakpoint), else "QMT".
 - **Menus** (`.menu`: the account menu, the admin bar's three; one script): a click opens

@@ -327,7 +327,7 @@ REFERENCE_PRICES = {
 # landing cards' yearly prices (offer.online*.year_price / .year_unit).
 YEARLY_PRICE = ("na upit", "")
 
-# /moja-clanarina's "Dodaj plan" cards, one text each (21.10.2026, the
+# Cjenik's cards ("Dodaj plan" until 30.11.2026), one text each (21.10.2026, the
 # owner: "every tab is one big text cell except the number"): the
 # cjenik.<plan>.text slot of a gym plan, cjenik.online.<tier>.text of each
 # QMove tier (in SLOTS below). Until that day a card was a lead (the
@@ -550,7 +550,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # plans'), /moja-clanarina on the plan's card, with or without a Stripe
     # Price for the plan (app.py). Beside them, for every plan but online,
     # its yearly amount and unit (21.10.2026; YEARLY_PRICE: "na upit"): its
-    # "Dodaj plan" card's yearly price on /moja-clanarina, and on the
+    # card's yearly price on /cjenik, and on the
     # landing the yearly price of the gym card the plan prices (its first
     # plan: Dvorana's grupni, Individualno's individualni), one number, one
     # slot. The amounts are required (a number: emptied, its default comes
@@ -612,41 +612,45 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "info.contact.h": Slot("Kontakt", CAP, "Naslov: kontakt"),
     "info.contact.extra": ListSlot((), CAP_ITEMS, CAP, "Kontakt: dodatni tekst"),
     "footer": Slot("© Quality Movement Training, Zagreb", CAP, "Podnožje"),
-    # ---- cjenik (members) ----
-    "cjenik.hint": Slot("Svaka usluga je zasebna članarina — plaća se mjesečno, sljedeća uplata dospijeva "
-                        "mjesec dana nakon zadnje.", CAP, "Cjenik: uvodna rečenica"),
-    # "Dodaj plan"'s cards, one text each (21.10.2026; PLAN_TEXTS above): a
+    # ---- cjenik: a page of its own, for everyone, since the night of
+    # 30.11.2026 (cjenik.html; on /moja-clanarina from 18.10.2026). Its lead
+    # says how each kind is paid (until then cjenik.hint, which called every
+    # plan monthly) ----
+    "cjenik.title": Slot("Cjenik", CAP, "Cjenik: naslov", required=True),
+    "cjenik.lead": Slot("Grupni i online treninzi plaćaju se mjesečno. Individualni trening, rehabilitacija i "
+                        "reformer kupuju se po broju termina, koji vrijede mjesec dana.", CAP, "Cjenik: uvodna rečenica"),
+    "cjenik.mine": Slot("✓ Tvoj plan", CAP, "Cjenik: plan koji član ima", required=True),
+    # its cards' one text each (21.10.2026; PLAN_TEXTS above): a
     # gym plan's, and each QMove tier's, which start alike
     **{f"cjenik.{plan}.text": Slot("\n".join(lines + (PLAN_TEXT_END_PAID if plan in PAY_PLANS else PLAN_TEXT_END)), CAP,
-                                   f"Članarina: tekst plana · {plan}")
+                                   f"Cjenik: tekst plana · {plan}")
        for plan, lines in PLAN_TEXTS.items() if plan != "online"},
     **{f"cjenik.online.{tier}.text": Slot("\n".join(PLAN_TEXTS["online"]), CAP,
-                                          f"Članarina: tekst plana · online {n}")
+                                          f"Cjenik: tekst plana · online {n}")
        for n, tier in enumerate(ONLINE_TIERS, start=1)},
     # ---- moja članarina (18.10.2026): the rest of the page's own words ----
-    # The lead, the plans' texts and the prices are the cjenik.* and price.*
-    # slots above. Since 25.11.2026 the facts' captions, the chips' words,
+    # The plans' names, texts and prices are /cjenik's (above). Since 25.11.2026 the facts' captions, the chips' words,
     # the ledger's headers and the status box's fixed words are slots too
     # (below); its dates and numbers stay code.
     "clanarina.h.plans": Slot("Tvoji planovi", CAP, "Članarina: naslov · Tvoji planovi"),
-    "clanarina.h.add": Slot("Dodaj plan", CAP, "Članarina: naslov · Dodaj plan"),
-    # "Dodaj plan"'s two groups (21.10.2026), each with its Mjesečno /
-    # Godišnje switch: the online plan's three QMove tiers, the gym's plans
-    "clanarina.h.online": Slot("Online treninzi", CAP, "Članarina: naslov · Online treninzi"),
-    "clanarina.h.gym": Slot("Treninzi u dvorani", CAP, "Članarina: naslov · Treninzi u dvorani"),
+    # Cjenik's two groups (21.10.2026, here until the night of 30.11.2026:
+    # the keys stay, for what is edited), each with its Mjesečno / Godišnje
+    # switch: the online plan's three QMove tiers, the gym's plans
+    "clanarina.h.online": Slot("Online treninzi", CAP, "Cjenik: naslov · Online treninzi"),
+    "clanarina.h.gym": Slot("Treninzi u dvorani", CAP, "Cjenik: naslov · Treninzi u dvorani"),
     "clanarina.h.bills": Slot("Računi", CAP, "Članarina: naslov · Računi"),
     # the card a member without a plan sees instead of Tvoji planovi; an
     # editor sees it too, under a caption, so its two sentences are in reach
     "clanarina.none.title": Slot("Nemaš aktivnu članarinu — bez nje rezervacija nije moguća.", CAP,
                                  "Članarina: bez plana, prva rečenica"),
-    "clanarina.none.text": Slot("Odaberi plan ispod: vidjet ćeš podatke za uplatu na račun.", CAP,
+    "clanarina.none.text": Slot("Planovi i cijene su u Cjeniku.", CAP,
                                 "Članarina: bez plana, druga rečenica"),
     "clanarina.bills.empty": Slot("Još nema zabilježenih uplata.", CAP, "Članarina: nema uplata"),
     # what was still a literal on the page until 25.11.2026, in its order:
     # the title; a plan held's card (its kicker, its chip's words, its
     # facts' captions, its status box's fixed words around its dates, a
     # subscriber's portal and tier switch, a cash member's way onto the
-    # card, a lapsed plan's button and line); "Dodaj plan"'s chip and
+    # card, a lapsed plan's button and line); Cjenik's chip and
     # button; the prehrana plan's hint's words after each add-on amount
     # (_plan_price.html; the amounts are the addon.* slots); the ledger's
     # portal and headers. The card's door is app.door.* (below), the words
@@ -1063,12 +1067,10 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "raspored.report.ok": Slot("U redu", CAP, "Raspored · izvještaj ponavljanja: gumb U redu (i u prozoru termina)",
                                required=True),
     "raspored.head.title": Slot("Raspored", CAP, "Raspored: naslov", required=True),
-    # the desktop's three buttons; a phone's week and month have an arrow on
-    # each side of their interval and two icons for the views, no words
-    # (30.11.2026: raspored.view.*, raspored.month.prev / .next until then)
-    "raspored.week.prev": Slot("← prošli tjedan", CAP, "Raspored · tjedan (računalo): gumb prošli tjedan", required=True),
-    "raspored.week.today": Slot("danas", CAP, "Raspored · tjedan (računalo): gumb danas", required=True),
-    "raspored.week.next": Slot("idući tjedan →", CAP, "Raspored · tjedan (računalo): gumb idući tjedan", required=True),
+    # the week and the month have an arrow on each side of their interval and
+    # two icons for the views, no words (30.11.2026: raspored.view.*,
+    # raspored.month.prev / .next and, the desktop's three buttons,
+    # raspored.week.prev / .today / .next until then)
     "raspored.next.kicker": Slot("Tvoj sljedeći termin", CAP, "Raspored · sljedeći termin: mala oznaka"),
     "raspored.next.canceled": Slot("OTKAZANO", CAP, "Raspored · sljedeći termin: oznaka otkazanog (i u Moje rezervacije)"),
     "raspored.next.cutoff": Slot("Otkazivanje do", CAP,
@@ -1601,7 +1603,7 @@ KARTON_PANEL = tuple((caption, tuple(key for key in SLOTS if key.startswith(f"ka
 # opens it at or None, whether the page has lists, tables or cards of its
 # own besides, ((the area's caption, its prefixes), …)). A key goes to the
 # first area, in this order, one of whose prefixes it starts with (a prefix
-# may be a whole key: "cjenik.hint" before "cjenik."). Lists, tables, switches and photos (ListSlot,
+# may be a whole key: "cjenik.lead" before "cjenik."). Lists, tables, switches and photos (ListSlot,
 # RowsSlot, FlagSlot, ImageSlot) and the rows' texts (the announcements,
 # the gym's cards, the upitnik's questions) are edited on their page only.
 _TEXT_RULES = (
@@ -1657,15 +1659,16 @@ _TEXT_RULES = (
         ("Osvrt", ("gym.osvrt.",)),
         ("Prozori za potvrdu", ("gym.confirm.",)))),
     ("Moja članarina", "/moja-clanarina", False, (
-        ("Zaglavlje", ("clanarina.h.title", "cjenik.hint")),
+        ("Zaglavlje", ("clanarina.h.title",)),
         ("Tvoji planovi", ("clanarina.h.plans", "clanarina.plan.", "clanarina.chip.", "clanarina.fact.",
                            "clanarina.pay.", "clanarina.status.", "clanarina.portal", "clanarina.switch.", "clanarina.to_card.",
                            "clanarina.lapsed.", "clanarina.none.")),
-        ("Dodaj plan", ("clanarina.h.add", "clanarina.h.online", "clanarina.h.gym", "clanarina.add.",
-                        "clanarina.subscribe", "cjenik.")),
-        ("Nazivi planova", ("plan.",)),
-        ("Cijene", ("price.", "addon.", "clanarina.addon.")),
         ("Računi", ("clanarina.h.bills", "clanarina.bills.")))),
+    ("Cjenik", "/cjenik", False, (
+        ("Zaglavlje", ("cjenik.title", "cjenik.lead", "clanarina.h.online", "clanarina.h.gym")),
+        ("Planovi", ("clanarina.add.", "clanarina.subscribe", "cjenik.")),
+        ("Nazivi planova", ("plan.",)),
+        ("Cijene", ("price.", "addon.", "clanarina.addon.")))),
     ("Uplata na račun", "/uplata/reformer", False, (("Uplata na račun", ("uplata.",)),)),
     ("Pretplata (online)", "/pretplata/start", False, (("Pretplata", ("pretplata.",)),)),
     ("Uvjeti i ugovor", "/uvjeti-koristenja", False, (("Uvjeti korištenja", ("pravno.uvjeti.",)),

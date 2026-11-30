@@ -838,13 +838,14 @@ def test_a_booking_in_flight_survives_an_edit_of_its_slot():
 def test_landing_offers_only_what_the_visitor_can_actually_do():
     """A guest cannot book without an account, so while registration is open
     (the suite runs SIGNUP_MODE=invite) the landing offers the account (the
-    offer cards' "Registriraj se"), never a booking they'd be refused and
-    never the members' plans page. The hero itself carries no button for
+    offer cards' login window, which has the way to one), never a booking
+    they'd be refused and never a member's own plans. The hero itself carries no button for
     anyone (16.10.2026)."""
     c = TestClient(app)
     r = c.get("/")                               # no login required
     assert r.status_code == 200
-    assert "Pogledaj cjenik" not in r.text and 'href="/cjenik' not in r.text
+    # the price list is everyone's, its link in the bar alone (the night of 30.11.2026)
+    assert "Pogledaj cjenik" not in r.text and r.text.count('href="/cjenik') == 1
     assert 'href="/moja-clanarina' not in r.text
     assert "/signup" in r.text                   # the account they need first
     assert "Rezerviraj termin" not in r.text     # would dead-end at the plan gate
@@ -883,18 +884,19 @@ def test_landing_hero_follows_the_membership():
 
 
 def test_the_plans_page_is_reachable_without_hunting_for_it():
-    """The plans are on /moja-clanarina, the Moja članarina tab. The timetable
-    lists them no more (18.10.2026: its "Moja članarina" block went, that
-    page holds it all), so a client with a plan running finds no plan lines
-    and no link of their own there. One with no plan running keeps the
-    booking gate's one line and the way to the plans; how to join is that
-    page's to say."""
+    """Every plan is on /cjenik, a tab of its own (the night of 30.11.2026;
+    on the Moja članarina tab before, which keeps a member's own). The
+    timetable lists them no more (18.10.2026), so a client with a plan
+    running finds no plan lines and no link of their own there. One with no
+    plan running keeps the booking gate's one line and the way to the
+    plans; how to join is that page's to say."""
     make_user("ana@test.local", plans=())
     ca = client_for("ana@test.local")
     page = ca.get("/raspored").text
     assert '<a href="/moja-clanarina" class="">Moja članarina</a>' in page   # the nav tab
     assert ('<p class="hint gate-line"><span class="t">Nemaš aktivnu članarinu — bez nje rezervacija nije moguća.</span> '
-            '<a class="btn btn-sm" href="/moja-clanarina"><span class="t">Pogledaj cjenik →</span></a></p>') in page
+            '<a class="btn btn-sm" href="/cjenik"><span class="t">Pogledaj cjenik →</span></a></p>') in page
+    assert '<a href="/cjenik" class="">Cjenik</a>' in page
     assert "Za upis se javi treneru" not in page and "<h2>Moja članarina" not in page
     assert 'href="/moja-clanarina' not in TestClient(app).get("/").text   # never for a guest: members only
 
@@ -915,7 +917,7 @@ def test_the_plans_page_is_reachable_without_hunting_for_it():
     t.post("/pogled", data={"view": "member"})
     page = t.get("/raspored").text                               # the member view
     assert '<a href="/moja-clanarina" class="">Moja članarina</a>' in page and "<span>Moja članarina</span>" not in page
-    assert '<a class="btn btn-sm" href="/moja-clanarina">' not in page   # no booking gate for him: his own line in its place
+    assert '<a class="btn btn-sm" href="/cjenik">' not in page   # no booking gate for him: his own line in its place
     assert page.count('class="hint gate-line"') == 1 and '<p class="hint gate-line">Admin račun ne rezervira termine.</p>' in page
 
 
@@ -961,7 +963,7 @@ def test_staffs_raspored_is_the_rosters_week_or_the_members_calendar_by_the_view
         row = page[page.rfind('<div class="sess-row', 0, i):page.index("</div>", i)]
         assert row.startswith('<div class="sess-row">') and '<b class="ok">1</b>/8' in row and "chev" not in row, email
         assert page.count('class="hint gate-line"') == 1 and '<p class="hint gate-line">Admin račun ne rezervira termine.</p>' in page
-        assert '<a class="btn btn-sm" href="/moja-clanarina">' not in page, email
+        assert '<a class="btn btn-sm" href="/cjenik">' not in page, email
         assert '<form class="series-offer"' not in page, email
         assert "Termini se objavljuju" not in t.get(far).text, email      # every week, in this view too
         t.post("/pogled", data={"view": "admin"})
@@ -979,7 +981,8 @@ def test_plan_gate_offers_the_price_instead_of_a_dead_end():
     assert "cta=grupni" in loc                          # straight at that plan
     assert "javi+se+treneru" not in loc                  # the old dead end is gone
     # and the alert renders it as a button, to that plan's card and price
-    assert '<a class="act" href="/moja-clanarina#plan-grupni"><span class="t">Pogledaj cjenik →</span></a>' in ca.get(loc).text
+    assert '<a class="act" href="/cjenik#plan-grupni"><span class="t">Pogledaj cjenik →</span></a>' in ca.get(loc).text
+    assert 'id="plan-grupni"' in ca.get("/cjenik").text
 
 
 def test_login_returns_to_the_page_that_bounced_you():
@@ -1138,20 +1141,21 @@ def test_calendar_shows_membership_gate():
     assert "Nemaš aktivnu članarinu" in page
 
 
-def test_cjenik_is_members_only_and_landing_plan_cta_states():
-    """Plans are bought and managed on /moja-clanarina (the old /cjenik leads
-    there since 18.10.2026), so it is for members: a guest who opens either
-    is sent to log in, and no public page links to them. The one public
-    place with prices is the landing's offer (since 5.10.2026)."""
+def test_a_members_plans_are_his_alone_and_prices_are_on_two_public_pages():
+    """A member's plans and uplate are on /moja-clanarina, his alone: a
+    guest who opens it is sent to log in, and no public page links to it.
+    The public pages with prices are the landing (since 5.10.2026) and,
+    since the night of 30.11.2026 (the owner: "Visitors too"), Cjenik, in a
+    guest's bar (not on the login pages, which keep the brand alone)."""
     gym_examples()
     guest = TestClient(app)
     r = guest.get("/cjenik", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/login?next=/cjenik"
+    assert r.status_code == 200 and "€" in r.text
     r = guest.get("/moja-clanarina", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/login?next=/moja-clanarina"
     for path in ("/", "/login", "/signup", "/prehrana", "/forgot"):
         page = guest.get(path).text
-        assert 'href="/cjenik' not in page and 'href="/moja-clanarina' not in page, path
+        assert ('href="/cjenik"' in page) == (path in ("/", "/prehrana")) and 'href="/moja-clanarina' not in page, path
         assert ("€" in page) == (path == "/"), path     # prices: the landing, nowhere else
     # since 30.11.2026 a guest has the members' buttons, which ask him to
     # log in and lead back to the plan (the owner: "If a visitor who is not
@@ -1166,7 +1170,8 @@ def test_cjenik_is_members_only_and_landing_plan_cta_states():
     make_user("ivan@test.local")                        # default plan: grupni
     ci = client_for("ivan@test.local")
     assert "Aktivna članarina" in ci.get("/").text      # owned state on landing
-    assert '<span class="chip ok"><span class="t">aktivna</span></span>' in ci.get("/cjenik").text   # the old address, the new page
+    assert '<span class="chip ok"><span class="t">aktivna</span></span>' in ci.get("/moja-clanarina").text
+    assert "✓ Tvoj plan" in ci.get("/cjenik").text
 
 
 def shown(html: str) -> str:
@@ -2080,19 +2085,18 @@ def test_a_clients_weeks_end_at_the_window_and_the_trainer_walks_on():
     c = client_for("ivan@test.local")
 
     page = c.get(f"/raspored?week={last_monday - timedelta(days=7)}").text
-    assert f'<a class="btn btn-ghost btn-sm" href="/raspored?week={last_monday}"><span class="t">idući tjedan →</span></a>' in page
+    assert _span(page, "Tjedan")[3] == f"/raspored?week={last_monday}"   # the arrow on
     page = c.get(f"/raspored?week={last_monday}").text
-    assert "idući tjedan →" not in page and 'data-next=""' in page
+    assert _span(page, "Tjedan")[3] is None and 'data-next=""' in page
     page = c.get(f"/raspored?week={beyond}").text
     assert '<p class="hint" style="padding: 30px 0 10px;"><span class="t">Termini se objavljuju</span> 4 tjedna unaprijed.</p>' in page
-    for gone in ("Daleki trening", "Ovaj tjedan nema termina.", "idući tjedan →", 'class="day-strip"'):
+    for gone in ("Daleki trening", "Ovaj tjedan nema termina.", 'class="day-strip"'):
         assert gone not in page, gone
-    assert f'href="/raspored?week={last_monday}"><span class="t">← prošli tjedan</span></a>' in page
+    assert (_span(page, "Tjedan")[0], _span(page, "Tjedan")[3]) == (f"/raspored?week={last_monday}", None)
 
     page = client_for("trener@test.local").get(f"/raspored?week={beyond}").text
     assert "Daleki trening" in page and "objavljuju" not in page
-    assert (f'href="/raspored?week={beyond + timedelta(days=7)}"><span class="ed t" data-copy="raspored.week.next"'
-            in page)                                                       # his: the editor's span
+    assert _span(page, "Tjedan")[3] == f"/raspored?week={beyond + timedelta(days=7)}"    # his walks on
 
 
 def test_the_shown_day_survives_book_cancel_and_refusals():
@@ -2298,8 +2302,8 @@ def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_t
             assert x["href"] == f"/raspored?week={d - timedelta(days=d.weekday())}&day={d}", x
             assert ("other" in cls) != inside and "past" not in cls, x   # a past day reads as any of its month
             assert ("today" in cls) == (d == today) == (x.get("aria-current") == "date"), x
-            assert ("covered" in cls) == (inside and d in paid), x       # other months' days: context only
-            assert ("grace" in cls) == (inside and d in grace), x
+            assert ("covered" in cls) == (d in paid), x                  # another month's too (the night of 30.11.2026)
+            assert ("grace" in cls) == (d in grace), x
             assert ("mine" in cls) == (inside and d in booked), x
             assert x["aria-label"] == (f"{WEEKDAYS_SHORT[d.weekday()]} {d:%-d.%-m.}"
                                        + (", danas" if d == today else "")
@@ -2330,11 +2334,16 @@ def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_t
         tag = _tag(week, f'<button type="button" data-day="{day}"')
         assert {"covered", "grace"} & set(_attrs(tag)["class"].split()) == ({cls} if cls else set()), (day, tag)
         assert _attrs(tag)["aria-label"] == f"{WEEKDAYS_SHORT[day.weekday()]} {day:%-d.%-m.}{words}", tag
+        # the desktop's column heads too (that night), their words for a screen reader
+        col = re.search(rf'<div class="day-col [^"]*" data-day="{day}">', week).group()
+        assert {"covered", "grace"} & set(_attrs(col)["class"].split()) == ({cls} if cls else set()), (day, col)
+        head = week[week.index(col):].split("</div>", 1)[0]
+        assert head.endswith(f'{day:%-d.%-m.}' + (f'<span class="st-sr">{words}</span>' if words else "") + "</span>"), head
     # the page is the month: no week buttons, grid, strip or sheet; the
     # switch in the head, the next termin under it, the month, "Moje
     # rezervacije" below (and no "Moja članarina" block between any more:
     # /moja-clanarina holds the plans)
-    for gone in ("← prošli tjedan</span></a>", 'data-selected="', 'class="day-strip"', 'id="sheet"',
+    for gone in ('aria-label="Tjedan">', 'data-selected="', 'class="day-strip"', 'id="sheet"',
                  "<h2>Moja članarina", 'class="hint gate-line"'):
         assert gone not in page, gone
     assert page.index(SWITCH) < page.index(NEXT) < page.index(MONTH) < page.index('<h2><span class="t">Moje rezervacije</span></h2>')
@@ -2363,7 +2372,7 @@ def test_month_view_without_a_plan_tints_nothing_and_points_to_the_cjenik():
     cells = _month_cells(page)
     assert len(cells) >= 28 and not any("covered" in x["classes"] for x in cells)
     assert ('<p class="hint month-note"><span class="t">Nemaš aktivnu članarinu za treninge u dvorani.</span> '
-            '<a class="act" href="/moja-clanarina"><span class="t">Pogledaj cjenik →</span></a></p>') in page
+            '<a class="act" href="/cjenik"><span class="t">Pogledaj cjenik →</span></a></p>') in page
     assert "Članarina vrijedi do" not in page
 
 
@@ -2375,8 +2384,8 @@ def test_the_two_views_are_icons_for_clients_and_staff_alike():
     staff in both their views: their month is the days alone, today's
     ringed, each opening its week; no tint, no dot, no note of a membership,
     whatever rows the account holds. The week's interval stands between its
-    two arrows, above the days (the desktop's three buttons stay in the
-    head); a member's last week has no arrow on."""
+    two arrows, above the days, at every width since that night (the
+    desktop's three buttons went); a member's last week has no arrow on."""
     tr_id = make_user("trener@test.local", is_trainer=True)              # a grupni of its own: it means nothing
     uid = make_user("ivan@test.local")
     today = config.today()
@@ -2388,9 +2397,9 @@ def test_the_two_views_are_icons_for_clients_and_staff_alike():
     page = client_for("ivan@test.local").get(f"/raspored?week={monday}&day={other}").text
     assert _switch(page) == {"week": (f"/raspored?week={monday}&day={other}", "true"),
                              "month": (f"/raspored?view=month&month={other:%Y-%m}", "false")}
-    # in the head with the desktop's buttons, the next-termin card under
-    # it, then the interval, the days and the week
-    assert page.index("idući tjedan →") < page.index(SWITCH) < page.index(NEXT) \
+    # in the head, the next-termin card under it, then the interval, the
+    # days and the week
+    assert page.index('<h1><span class="t">Raspored') < page.index(SWITCH) < page.index(NEXT) \
         < page.index('<nav class="span-nav week-span"') < page.index('<nav class="day-strip"') < page.index('data-selected="')
     assert MONTH not in page
     head = page[page.index(SWITCH):]
@@ -2533,7 +2542,7 @@ def test_the_reformer_is_a_type_of_its_own():
     reformer": one of the plans that book termini, so staff make a termin of
     it (the weekly timetable, a one-off one) and record its plan; its member
     books its termini and no one else does; it is in the admin's lists by
-    its name and its two letters, on /moja-clanarina with its price (the
+    its name and its two letters, on /cjenik with its price (the
     gym owner's, "od 40" until he retypes it, and its bazna cijena) and its
     text, and, held, a door to the raspored."""
     make_user("trener@test.local", is_trainer=True, plans=())
@@ -2548,10 +2557,10 @@ def test_the_reformer_is_a_type_of_its_own():
     t.post("/admin/oneoff", data={"title": "REFORMER", "day": day.isoformat(), "time": "11:00", "kind": "reformer"})
     with pytest.raises(db.MembershipRequired):
         db.book(ana, sid)
-    page = client_for("ana@test.local").get("/moja-clanarina").text
+    page = client_for("ana@test.local").get("/cjenik").text
     card = page[page.index('id="plan-reformer"'):].split('<div class="card plan', 1)[0]
     assert ">od 40</span> €" in card and "Bazna cijena na 10.9.2026." in card
-    assert "Trening na reformeru 1:1 s trenerom, po tvojoj mjeri." in card and "Reformer</span></h4>" in card
+    assert "Trening na reformeru 1:1 s trenerom, po tvojoj mjeri." in card and "Reformer</span></h3>" in card
     r = t.post(f"/clanarine/{ana}/uplata", data={"plan": "reformer", "slots": "5"}, follow_redirects=False)
     assert re.fullmatch(r"/clanarine\?ok=Reformer: uplata evidentirana — 5 termina do [\d.]+, ukupno preostalo 5\.",
                         unquote(r.headers["location"]))

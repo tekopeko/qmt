@@ -1463,11 +1463,12 @@ def users_by_id(user_ids) -> dict[int, User]:
 
 def covered_days(user_id: int, first: date, last: date) -> dict[date, str]:
     """models.covered_days of a member's own rows: each day his gym plans
-    cover, "active" or "grace"."""
+    cover, "active" or "grace", the months behind him too (paid_spans)."""
     with session_scope() as s:
         rows = list(s.scalars(select(Membership).where(Membership.user_id == user_id,
                                                        Membership.plan.in_(SESSION_KINDS))))
-    return _covered_days(rows, first, last, config.today())
+        fill_slots(s, rows)
+    return _covered_days(rows, first, last, config.today(), paid_spans(rows, first))
 
 
 def memberships_expiring(within_days: int) -> list[tuple[User, Membership]]:
@@ -1644,6 +1645,63 @@ def next_cycle(m: Membership | None, today: date) -> tuple[date, date]:
     base = m.next_payment if m is not None and today < _add_month(m.next_payment) else today
     nxt = _add_month(base)
     return nxt, nxt + timedelta(days=Membership.GRACE_DAYS)
+
+
+def paid_spans(memberships, first: date) -> dict[int, list[tuple[date, date]]]:
+    """The stretches each plan held by the month was paid for, by the
+    membership's id, oldest first, each [start, end): what the calendar's
+    tint needs of the past (the night of 30.11.2026), for a page whose days
+    start on `first`. A membership keeps its running period alone, so they
+    are worked out again from what was recorded since the row was made: its
+    live uplate (a void one was undone, as if never made) and its live
+    extensions, in their order, each by the rule that set the real dates
+    (next_cycle, extend_membership).
+
+    **Only what the records confirm**: the first of them is the uplata that
+    made the row (its day), and the last stretch ends exactly on the row's
+    next_payment. Anything else (a row from before the ledger, dates set
+    otherwise) has no entry, and its running period alone is coloured: a
+    guess would show days he did not pay for. A plan removed and added
+    again is a new row, so what was paid before it is not its own.
+
+    No query for a page that starts within every plan's running period, or
+    with no such plan; else two for the whole list."""
+    today = config.today()
+    need = {(m.user_id, m.plan): m for m in memberships
+            if m.plan in SESSION_KINDS and not m.per_slot and m.cycle_bounds(m.last_paid_day(today))[0] > first}
+    if not need:
+        return {}
+    users, plans = {u for u, _ in need}, {p for _, p in need}
+    changes: dict[tuple[int, str], list[tuple]] = {key: [] for key in need}
+    with session_scope() as s:
+        paid = s.execute(select(Payment.user_id, Payment.plan, Payment.created_at, Payment.id, Payment.paid_on).where(
+            Payment.user_id.in_(users), Payment.plan.in_(plans), Payment.voided_at.is_(None), Payment.slots.is_(None)))
+        longer = s.execute(select(PlanExtension.user_id, PlanExtension.plan, PlanExtension.created_at,
+                                  PlanExtension.id, PlanExtension.days).where(
+            PlanExtension.user_id.in_(users), PlanExtension.plan.in_(plans), PlanExtension.voided_at.is_(None)))
+        for kind, rows in ((0, paid), (1, longer)):
+            for uid, plan, at, id_, what in rows:
+                m = need.get((uid, plan))
+                if m is not None and at >= m.created_at:
+                    changes[(uid, plan)].append((at, kind, id_, what))
+    found = {}
+    for key, m in need.items():
+        spans: list[tuple[date, date]] = []
+        for _, kind, _, what in sorted(changes[key]):
+            if kind == 0:
+                end = spans[-1][1] if spans else None
+                nxt = next_cycle(SimpleNamespace(next_payment=end) if spans else None, what)[0]
+                if spans and what < _add_month(end):
+                    spans[-1] = (spans[-1][0], nxt)
+                else:
+                    spans.append((what, nxt))
+            elif spans:
+                spans[-1] = (spans[-1][0], spans[-1][1] + timedelta(days=what))
+            else:
+                break                                    # longer before it was paid: no record of its start
+        if (spans and spans[0][0] == m.created_at.astimezone(config.TZ).date() and spans[-1][1] == m.next_payment):
+            found[m.id] = spans
+    return found
 
 
 def trust_counts(memberships) -> dict[tuple[int, str], int]:

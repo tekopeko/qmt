@@ -76,7 +76,7 @@ centred. Gallery,
 contact, the opening hours. A card's button follows the visitor: the plan's owner → into
 the app; a member → its window, in place: a QMove tier's confirmation, or the payment
 window of a plan paid to the account (`docs/booking.md`); a visitor → the login window,
-which leads back to it. Any other plan: a member → `/moja-clanarina`, a guest →
+which leads back to it. Any other plan: a member → its card on `/cjenik`, a guest →
 "Registriraj se" when sign-up is open, else "Javi nam se".
 
 - `PUBLIC_PRICES=off` hides every price from guests. `SIGNUP_MODE` is `closed` (the
@@ -90,15 +90,16 @@ which leads back to it. Any other plan: a member → `/moja-clanarina`, a guest 
   the site: per plan `price.<plan>.amount` / `.unit` (and `.year_amount` / `.year_unit`);
   the tiers' `offer.online*.price` / `.unit` / `.year_price` / `.year_unit`; the
   MojiMakrosi add-on's `addon.online` / `addon.dvorana`. The amount prints as typed, with
-  " €" after a bare number. The same slot prints on the landing and on `/moja-clanarina`.
+  " €" after a bare number. The same slot prints on the landing, on `/cjenik` and on
+  `/moja-clanarina`.
 - **Every price has its bazna cijena** (Croatia's rule on showing a base price: beside
   each price, the one applied on 10.9.2026 or when first offered): a slot beside each
   price slot (`copy.BASE_OF`; a gym card's `base_price` / `base_year_price`), printed by
   `_plan_price.html`'s `base()` as a muted line under a price that holds a number ("Bazna
   cijena na 10.9.2026.: 50 €"; nothing under "na upit"). A price's first number is stored
   as its base too.
-- **Plan names** on `/moja-clanarina`'s cards are slots (`plan.<plan>.name`); everywhere
-  else `PLAN_LABELS` are the app's own names for its records. A "Dodaj plan" card is one
+- **Plan names** on `/cjenik`'s and `/moja-clanarina`'s cards are slots (`plan.<plan>.name`); everywhere
+  else `PLAN_LABELS` are the app's own names for its records. A card of `/cjenik` is one
   text (`cjenik.<plan>.text`, `cjenik.online.<tier>.text`).
 
 - **The exact prices the payment window adds up** are not these texts but numbers staff

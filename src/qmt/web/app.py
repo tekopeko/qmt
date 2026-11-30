@@ -157,6 +157,8 @@ templates.env.globals["plural"] = plural
 templates.env.globals["pay_plans"] = PAY_PLANS
 templates.env.globals["pay_names"] = {p: PLAN_LABELS[p] for p in PAY_PLANS}
 templates.env.globals["studio_phone"] = config.STUDIO_PHONE
+# whether a guest may read prices (PUBLIC_PRICES): his Cjenik link in the bar (base.html)
+templates.env.globals["prices_public"] = config.prices_public
 # a programme as the library's pages name it, "Booty build (napredna razina)"
 # (vjezba.html: the programmes that hold an exercise)
 templates.env.filters["program_name"] = db.program_name
@@ -470,7 +472,7 @@ _PAGE_KINDS = (
     ("admin", r"/treninzi/[0-9]+(/dan/[0-9]+)?/uredi"),           # the programme's and a day's editors
     ("admin", r"/karton/[0-9]+"),                                  # the read-only karton
     ("member", r"/(karton|dvoranski|treninzi)(/.*)?"),
-    ("member", r"/(moja-clanarina|cjenik)"),                       # /cjenik: its old address, a redirect
+    ("member", r"/(moja-clanarina|cjenik)"),
     ("shared", r"/|/raspored|/prehrana|/nutricionizam|/profil"),
     ("shared", r"/(login|signup|forgot|reset|auth/verify)"),
     ("shared", r"/uplata/[^/]+(/podaci|/kod\.png)?|/pretplata/[^/]+|/uvjeti-koristenja|/ugovor-o-pretplati"),
@@ -1510,20 +1512,29 @@ def dvorana_obrisi(request: Request, card_id: int):
     return RedirectResponse("/#dvorana", status_code=303)
 
 
-@app.get("/cjenik")
+@app.get("/cjenik", response_class=HTMLResponse)
 def cjenik(request: Request):
-    """The old price list's address. Its plans and prices moved to
-    /moja-clanarina on 18.10.2026; links to it live on in emails already sent
-    (mailer.send_membership_reminder) and old bookmarks. A member is sent on,
-    the query kept (a ?error= / ?ok= still shows) and the #plan-<key> fragment
-    kept by the browser (the new page's cards carry the same ids); a guest is
-    sent to log in as before (members only since 28.9.2026)."""
+    """Every plan and its price, a tab of its own (the night of 30.11.2026;
+    the plans were on /moja-clanarina from 18.10.2026, this address a way
+    there): a member's running plans say they are his. For everyone (the
+    owner's answer: "Visitors too"), as the landing's prices are, so while
+    PUBLIC_PRICES=off hides prices from guests one is sent to log in and
+    has no link to it (base.html). It asks Stripe nothing: every price is
+    the owner's text."""
     user = current_user(request)
-    if user is None:
+    if user is None and not config.prices_public():
         from urllib.parse import quote
         return RedirectResponse(f"/login?next={quote('/cjenik')}", status_code=303)
-    query = request.url.query
-    return RedirectResponse("/moja-clanarina" + (f"?{query}" if query else ""), status_code=303)
+    today = config.today()
+    running = [m for m in db.memberships_for(user.id) if m.is_active(today)] if user is not None else []
+    online = next((m for m in running if m.plan == "online"), None)
+    return templates.TemplateResponse(request, "cjenik.html", _ctx(
+        request, user, copy_texts=db.copy_texts(), tiers=ONLINE_TIERS,
+        my_tier=(online.tier if online.tier in ONLINE_TIERS else ONLINE_TIERS[0]) if online is not None else None,
+        gym_plans=[p for p in PLAN_TYPES if p != "online"], mine={m.plan for m in running},
+        # renewed by card: no payment to the account to offer
+        by_card={m.plan for m in running if payments.enabled() and m.stripe_subscription_id},
+        sellable=payments.sellable_plans() if user is not None else {}))
 
 
 def _subscribed_tier(m, table: dict) -> dict | None:
@@ -1560,11 +1571,12 @@ def _slots_view(m, today: date) -> dict:
 @app.get("/moja-clanarina", response_class=HTMLResponse)
 def moja_clanarina(request: Request):
     """The member's plans and money in one place (18.10.2026, Shape Club's
-    billing page in QMT's look; it took over /cjenik's price list and
-    /profil's članarina and payment history). "Tvoji planovi": a card per
+    billing page in QMT's look; it took over /profil's članarina and
+    payment history). "Tvoji planovi": a card per
     plan held, active or lapsed, that says its state in words and offers
-    what fits how it is paid; "Dodaj plan": the plans not held, with their
-    prices; "Računi": the ledger. Card actions render only while Stripe is
+    what fits how it is paid; "Računi": the ledger. The plans not held are
+    on /cjenik (the night of 30.11.2026; "Dodaj plan" here until then).
+    Card actions render only while Stripe is
     configured. The trainer and the owner (who manage members on /clanarine)
     see it with no plans of their own: the page's texts are edited here."""
     user = current_user(request)
@@ -1572,9 +1584,8 @@ def moja_clanarina(request: Request):
         from urllib.parse import quote
         return RedirectResponse(f"/login?next={quote('/moja-clanarina')}", status_code=303)
     # the trainer and the owner see it too, with no plans of their own: it is
-    # where they edit its texts in place (copy slots cjenik.* and clanarina.*,
-    # the plans' names here, plan.<plan>.name, the prices, price.<plan>.* and
-    # the QMove tiers' offer.online*.*, and the add-on's amounts, addon.*)
+    # where they edit its texts in place (copy slots clanarina.*; the plans'
+    # names, prices and texts are /cjenik's)
     today = config.today()
     # Stripe's Prices, for the forms that charge them only: the tier picker
     # in a checkout form and a subscriber's tier switch. Every price line
@@ -1634,17 +1645,11 @@ def moja_clanarina(request: Request):
                       "subscribed": cards and bool(m.stripe_subscription_id),
                       "auto_renew": cards and m.auto_renew, "cancelling": cancelling,
                       "tier": _subscribed_tier(m, table)})
-    held = {m.plan for m in memberships}
     ledger = [{"paid_on": p.paid_on, "label": PLAN_LABELS.get(p.plan, p.plan), "amount": p.amount_eur}
               for p in db.payments_for(user.id)]
     return templates.TemplateResponse(request, "moja_clanarina.html", _ctx(
         request, user, copy_texts=texts, plans=plans,
-        # Dodaj plan, the plans not held, in two groups (21.10.2026): the
-        # online plan's three QMove tiers (all of them, or none while he
-        # holds online) and the gym's plans, the rest in PLAN_TYPES order
-        add_tiers=[] if "online" in held else list(ONLINE_TIERS),
-        add_gym=[p for p in PLAN_TYPES if p != "online" and p not in held], prices=table,
-        sellable=payments.sellable_plans(),
+        prices=table, sellable=payments.sellable_plans(),
         ledger=ledger, show_amounts=any(r["amount"] is not None for r in ledger),
         # the portal manages a subscription — a customer record alone (a
         # checkout that was abandoned) has nothing to show there
@@ -2004,7 +2009,7 @@ def _month_overview(plans, first: date, today: date, booked: set[date]) -> dict:
     nxt = add_month(first)
     start, stop = _monday_of(first), nxt - timedelta(days=1)
     stop += timedelta(days=6 - stop.weekday())                  # that week's Sunday
-    covered = covered_days(plans, start, stop, today)
+    covered = covered_days(plans, start, stop, today, db.paid_spans(plans, start))
     weeks = []
     for w in range((stop - start).days // 7 + 1):
         monday = start + timedelta(days=7 * w)
@@ -2133,7 +2138,8 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
 
         # the strip's tint, the month's (30.11.2026): paid days green, the
         # grace week's amber; staff hold no plan
-        covered = {} if staff else covered_days(plans, monday, monday + timedelta(days=6), today)
+        covered = {} if staff else covered_days(plans, monday, monday + timedelta(days=6), today,
+                                                db.paid_spans(plans, monday))
 
         # Group into 7 day columns; precompute everything the template needs so it
         # stays logic-free.

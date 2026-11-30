@@ -14,7 +14,8 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `GET /admin`, `POST /admin/templates`, `GET /admin/templates/{id}`, `POST …/edit`, `…/delete`, `…/toggle`, `POST /admin/oneoff` | staff | "Termini": the weekly timetable as an editable grid, one-off termini |
 | `GET /admin/session/{id}`, `POST …/cancel` | staff | a termin's roster; cancelling a termin |
 | `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan removed |
-| `GET /moja-clanarina` (`GET /cjenik` redirects to it, query and `#plan-<key>` kept) | member; staff see it to edit its texts | a member's plans, the plans to add, his "Računi" |
+| `GET /moja-clanarina` | member; staff see it to edit its texts | a member's own plans, his "Računi" |
+| `GET /cjenik` | everyone (while `PUBLIC_PRICES=off`, members) | every plan and its price, the plans' texts |
 | `GET /uplata/{plan}`, `…/podaci` (JSON), `…/kod.png` | member (a visitor logs in first) | a plan's payment window: the account, the amount, the reference, the code |
 | `GET`/`POST /clanarine/podaci` | staff | "Podaci za uplatu": the account, the contact, the exact prices |
 | `GET`/`POST /pretplata/{tier}` | member; the POST closed while staff act as him | an online tier's confirmation before its payment |
@@ -103,15 +104,22 @@ they came to be is in `roadmap/STATUS.md` and git.
   line; a row with an action opens the bottom sheet `#sheet` ("Rezerviraj", with the
   weekly-repeat checkbox on templated slots, or "Otkaži rezervaciju"). Without JS the
   phone keeps the agenda of cards.
-- **A phone's head**: the title with two icons at its right end (the week, the month; no
-  words, their names are aria-labels), then, under a member's next-termin card and right
-  above the days, the interval centred between its two arrows ("30.11. – 6.12.2026.").
-  The desktop keeps its range and its three buttons, and no icons. **The month**
-  (`?view=month&month=YYYY-MM`, for staff too): the same line over the grid, a tap on a
-  day opens its week on that day; its own days are in full ink, other months' muted. A
-  member's days, in the month and on the week's strip, are tinted by his gym plans
-  (`models.covered_days`): green while any has paid for the day, amber where only a grace
-  week covers it; his bookings are dotted. Staff's are the days alone.
+- **One head at every width** (30.11.2026): the title with two icons at its right end
+  (the week, the month; no words, their names are aria-labels), then, under a member's
+  next-termin card and right above the days, the interval centred between its two arrows
+  ("30.11. – 6.12.2026."), in the same place in both views. No "danas": the tab leads to
+  it. **The month** (`?view=month&month=YYYY-MM`, for staff too; bigger from 861 px): a
+  tap on a day opens its week on that day; its own days are in full ink, other months'
+  muted.
+- **The plan's colours**, in the month (other months' days too, lighter), on the phone's
+  strip and on the desktop's column heads (today keeps its red): green on each day a gym
+  plan of his has paid for, amber where only a grace week covers it
+  (`models.covered_days`); his bookings are dotted. Staff's are the days alone.
+  **Every paid month keeps its colour** after a renewal: `db.paid_spans` works out the
+  past from the live uplate and extensions recorded since the membership's row was made,
+  each by the rule that set the real dates, and **only where they end exactly on today's
+  `next_payment`**. Otherwise the running period alone is coloured, never a guess. A plan
+  removed and added again is a new row.
 - **A staff account follows its view** (`docs/staff.md`): in the admin view the week with
   its rosters (each termin leads to `/admin/session/<id>`); in the member view the
   member's calendar with nothing to book and "Admin račun ne rezervira termine.". In both:
@@ -244,12 +252,18 @@ they came to be is in `roadmap/STATUS.md` and git.
   select takes `height`, never `min-height` (Safari's engine ignores the latter). The add
   form's `sessions` and `tier` selects show only for their plan. The page reads the same
   number of statements for 5 members as for 500.
-- **`/moja-clanarina`** (members only): "Tvoji planovi", a card per plan held (a chip that
+- **`/moja-clanarina`** (members only) is a member's own: "Tvoji planovi", a card per plan held (a chip that
   says its state: aktivna / dospijeva za N dana / istekla / otkazana, its facts with
   "Produljeno za" while an extended cycle is his, its door into the app, a card
-  subscriber's portal); "Dodaj plan" in two groups, each with
-  its own Mjesečno / Godišnje switch (Online treninzi opens on Godišnje, Treninzi u
-  dvorani on Mjesečno); "Računi", the ledger newest first. Prices and texts:
+  subscriber's portal); "Računi", the ledger newest first.
+- **`/cjenik`** (a tab of its own since the night of 30.11.2026, for **everyone**, a guest's
+  bar too; the owner: "Visitors too") is every plan, poluindividualni too (never on the
+  front page), in two groups, each with its own Mjesečno / Godišnje switch (Online
+  treninzi opens on Godišnje, Treninzi u dvorani on Mjesečno). A card's button follows
+  who looks: a guest's asks him to log in and leads back to that plan's window here, a
+  member's opens the window; a plan of his that runs says "✓ Tvoj plan" and leads to its
+  payment or into the app; a plan with no window is asked about ("Javi nam se →").
+  "Pogledaj cjenik →" leads here. Prices and texts:
   `docs/copy.md`.
 
 ## Paying to the account
@@ -262,7 +276,7 @@ hand, as every uplata: nothing reads the bank.
   `SLOT_PLANS` by the number of termini. **Poluindividualni has none** until the owner has
   asked the gym owner whether it stays. A gym card's button opens its plan's window
   (`GymCard.pay_plan`: the first such plan it stands for, else `buys`, which staff pick in
-  edit mode, "Gumb otvara"); `/moja-clanarina` has "Dokupi termine →", "Podaci za uplatu
+  edit mode, "Gumb otvara"); `/moja-clanarina` and `/cjenik` have "Dokupi termine →", "Podaci za uplatu
   →" and "Odaberi plan →". The payment reminder leads there too.
 - **Members alone see the account.** A visitor's button opens the login window, which
   leads back to the same window (`?plan=`, `docs/shell.md`). Every answer is

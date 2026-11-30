@@ -17,8 +17,9 @@ interval centred between its two arrows right above the days, none of the
 desktop's three buttons; the icons follow the day the strip shows, the
 month's opens the month (no strip, no sheet), every number on the paid
 period's tint is AA in both themes, a tap on a day opens its week on that
-day, and the week's leads back; staff alike. At 1280px the head is the
-desktop's, with no icons and no arrows.
+day, and the week's leads back; staff alike. Since that night the desktop
+has the same head, icons and arrows, and the month (the owner: "the same
+thing for the desktop version").
 """
 
 from __future__ import annotations
@@ -367,12 +368,22 @@ TINT = r"""() => {
     return acc; };
   const ratio = el => { const a = lum(parse(getComputedStyle(el).color)), b = lum(ground(el));
     return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
-  const kind = c => ['covered', 'grace'].find(k => c.classList.contains(k)) || (c.classList.contains('other') ? 'other' : '');
+  const kind = c => (c.classList.contains('other') ? 'other ' : '')
+    + (['covered', 'grace'].find(k => c.classList.contains(k)) || '');
   // a month's cells; or a week's chips, the chosen one (red) aside, the weekday's and the number's ratio
   return [...document.querySelectorAll('.month .mday, .day-strip button[aria-pressed="false"]')].map(c => {
     const words = c.matches('.mday') ? [c] : [...c.querySelectorAll('.wd, .dn')].filter(() => !c.classList.contains('is-empty'));
     return {n: c.textContent.trim(), kind: kind(c), ratio: Math.min(99, ...words.map(w => +ratio(w).toFixed(2))),
             color: getComputedStyle(c).color, weight: getComputedStyle(c).fontWeight, bg: getComputedStyle(c).backgroundColor}; });
+}"""
+
+
+# the desktop's column heads (today's red one aside): their kind, the lowest
+# contrast of their words, their colour (TINT's arithmetic)
+HEADS = TINT.split("  // a month's cells;")[0] + r"""
+  return [...document.querySelectorAll('.week .day-col:not(.today)')].map(c => {
+    const h = c.querySelector('.day-head'), words = [...h.querySelectorAll('.short, .num')];
+    return {kind: kind(c), ratio: Math.min(...words.map(w => +ratio(w).toFixed(2))), bg: getComputedStyle(h).backgroundColor}; });
 }"""
 
 
@@ -439,7 +450,7 @@ def test_phone_switches_to_the_month_and_back(server):
                 or st["grid"] or st["pressed"] != ["Mjesečni prikaz"] or not st["fit"] or st["cells"] != 7 * st["rows"] \
                 or st["overflow"]:
             problems.append(f"{where} Mjesec did not open the month page: {st}")
-        target = pg.evaluate("""() => { const c = [...document.querySelectorAll('.month .mday:is(.covered, .grace)')];
+        target = pg.evaluate("""() => { const c = [...document.querySelectorAll('.month .mday:not(.other):is(.covered, .grace)')];
                                         return c.length ? c[c.length - 1].getAttribute('href') : null; }""")
         day = date.fromisoformat(target.rsplit("day=", 1)[1]) if target else None
         if day is None or not today <= day <= today + timedelta(days=10):
@@ -461,7 +472,7 @@ def test_phone_switches_to_the_month_and_back(server):
         # both themes, the month and the week: paid days and the grace week
         # each a colour of its own (30.11.2026), every word on them AA; the
         # month's own days in one ink at 700, another month's in a fainter
-        # one at 400, untinted and AA too
+        # one at 400, its tints lighter (that night) and AA too
         for theme in ("dark", "light"):
             ctx, pg, errs = phone(390, theme)
             days, chips = [], []
@@ -472,15 +483,21 @@ def test_phone_switches_to_the_month_and_back(server):
                 go(pg, f"/raspored?week={day}&day={day - timedelta(days=day.weekday()) if day.weekday() else day + timedelta(days=6)}")
                 chips += pg.evaluate(TINT)
             for what, seen in (("month", days), ("week", chips)):
-                by = {k: {d["bg"] for d in seen if d["kind"] == k} for k in ("covered", "grace", "")}
-                if not all(len(v) == 1 for v in by.values()) or len(set().union(*by.values())) != 3:
-                    problems.append(f"[390px {theme} {what}] paid, due and plain days are not three colours: {by}")
+                # (a month's own days and another month's, the lighter: the
+                # night of 30.11.2026)
+                for of in ("", "other ") if what == "month" else ("",):
+                    by = {k: {d["bg"] for d in seen if d["kind"] == of + k} for k in ("covered", "grace", "")}
+                    if not all(len(v) == 1 for v in by.values()) or len(set().union(*by.values())) != 3:
+                        problems.append(f"[390px {theme} {what} {of}] paid, due and plain days are not three colours: {by}")
+                if what == "month" and {d["bg"] for d in seen if d["kind"] == "covered"} & {
+                        d["bg"] for d in seen if d["kind"] == "other covered"}:
+                    problems.append(f"[390px {theme}] another month's paid day is as strong as the month's own")
                 low = [d for d in seen if d["ratio"] < 4.5]
                 if low:
                     problems.append(f"[390px {theme} {what}] under AA: {low}")
-                print(f"[390px {theme} {what}] lowest on a tint: {min(d['ratio'] for d in seen if d['kind'] in ('covered', 'grace'))}")
-            own = {(d["color"], d["weight"]) for d in days if d["kind"] != "other"}
-            other = {(d["color"], d["weight"]) for d in days if d["kind"] == "other"}
+                print(f"[390px {theme} {what}] lowest on a tint: {min(d['ratio'] for d in seen if d['kind'].split(' ')[-1])}")
+            own = {(d["color"], d["weight"]) for d in days if not d["kind"].startswith("other")}
+            other = {(d["color"], d["weight"]) for d in days if d["kind"].startswith("other")}
             if len(own) != 1 or len(other) != 1 or own & other or {w for _, w in own} != {"700"} or {w for _, w in other} != {"400"}:
                 problems.append(f"[390px {theme}] the month's days {own}, another month's {other}")
             problems += [f"[390px {theme}] js: {e}" for e in errs]
@@ -494,7 +511,8 @@ def test_phone_switches_to_the_month_and_back(server):
             problems.append(f"[360px] the month page: {st}")
         ctx.close()
 
-        # the desktop never offers the month
+        # the desktop has the same icons and month (that night), its days
+        # taller, and the week's column heads carry the tints, each AA
         ctx = browser.new_context(viewport={"width": 1280, "height": 900})
         pg = ctx.new_page()
         pg.goto(server + "/login")
@@ -502,8 +520,32 @@ def test_phone_switches_to_the_month_and_back(server):
         pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
         go(pg, "/raspored")
         st = pg.evaluate(VIEW)
-        if st["switch"] or not st["grid"]:
-            problems.append(f"[1280px] the switch shows on the desktop: {st}")
+        if not st["switch"] or not st["grid"] or st["pressed"] != ["Tjedni prikaz"]:
+            problems.append(f"[1280px] the desktop's week: {st}")
+        for theme in ("dark", "light"):
+            pg.evaluate("t => localStorage.setItem('qmt-theme', t)", theme)
+            by: dict[str, set] = {}
+            for week in (mon, mon + timedelta(days=7), mon + timedelta(days=14)):      # paid, due and plain days
+                go(pg, f"/raspored?week={week}")
+                days = [week + timedelta(days=i) for i in range(7) if week + timedelta(days=i) != today]
+                heads = pg.evaluate(HEADS)
+                want = ["covered" if d < today + timedelta(days=3) else "grace" if d <= today + timedelta(days=10) else ""
+                        for d in days]
+                if [h["kind"] for h in heads] != want or any(h["ratio"] < 4.5 for h in heads):
+                    problems.append(f"[1280px {theme} {week}] the column heads: {heads}, expected {want}")
+                for h in heads:
+                    by.setdefault(h["kind"], set()).add(h["bg"])
+            if any(len(v) != 1 for v in by.values()) or len(set().union(*by.values())) != len(by):
+                problems.append(f"[1280px {theme}] the heads' colours: {by}")
+        tap(pg, '.view-switch a[data-view="month"]')
+        st = pg.evaluate(VIEW)
+        size = pg.evaluate("(r => [r.width, r.height])(document.querySelector('.month .mday').getBoundingClientRect())")
+        if not st["month"] or st["grid"] or st["overflow"] or not st["fit"] or min(size) < 70:
+            problems.append(f"[1280px] the desktop's month: {st} {size}")
+        tap(pg, '.month a.mday:not(.other)')
+        st = pg.evaluate(VIEW)
+        if not st["grid"] or st["month"]:
+            problems.append(f"[1280px] a day did not open its week: {st}")
         ctx.close()
         browser.close()
     print("\n".join(problems))
@@ -536,8 +578,8 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
     line at its right end, the interval in the middle of the screen, its
     arrows at the strip's two ends, every target 40px at least, the arrows
     44; the arrows walk the weeks and the months; a member's last week
-    keeps the middle with no arrow on. At 1280px the desktop's head as it
-    was."""
+    keeps the middle with no arrow on. At 1280px the same since that night,
+    the interval and its arrows in one place in both views."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
 
@@ -615,16 +657,24 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
             check(h["grid"] is None and h["span"]["text"] == said(day - timedelta(days=day.weekday())), f"{where} a day's week: {h['span']}")
             ctx.close()
 
-        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
-        pg = ctx.new_page()
-        pg.goto(server + "/login")
-        pg.fill("main input[name=email]", "trener@test.local"); pg.fill("main input[name=password]", "lozinka123")
-        pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
-        pg.goto(server + "/raspored"); pg.wait_for_load_state("networkidle")
-        h = pg.evaluate(HEAD)
-        check(h["views"] is None and h["span"] is None and h["prev"] is None and h["range"]["text"] == said(mon)
-              and h["buttons"] is not None, f"[1280px] the head: {h}")
-        ctx.close()
+        for email in ("trener@test.local", "ivan@test.local"):
+            ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+            pg = ctx.new_page()
+            pg.goto(server + "/login")
+            pg.fill("main input[name=email]", email); pg.fill("main input[name=password]", "lozinka123")
+            pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
+            seen = {}
+            for view, path in (("week", "/raspored"), ("month", "/raspored?view=month")):
+                pg.goto(server + path); pg.wait_for_load_state("networkidle")
+                h = seen[view] = pg.evaluate(HEAD)
+                check(h["range"] is None and h["buttons"] is None and h["views"] is not None and h["prev"] is not None
+                      and abs(h["views"]["y"] - h["title"]["y"]) <= 4 and h["views"]["l"] > h["title"]["r"]
+                      and abs(h["span"]["x"] - 640) <= 1 and not h["overflow"], f"[{email} 1280px {view}] the head: {h}")
+            check(seen["week"]["span"]["text"] == said(mon), f"[{email} 1280px] the interval: {seen['week']['span']}")
+            check(all(abs(seen["week"][k]["l"] - seen["month"][k]["l"]) <= 1 and abs(seen["week"][k]["t"] - seen["month"][k]["t"]) <= 1
+                      for k in ("prev", "next", "views")), f"[{email} 1280px] the arrows or icons jump between the views: {seen}")
+            check(seen["month"]["grid"]["w"] >= 700, f"[{email} 1280px] the month: {seen['month']['grid']}")
+            ctx.close()
         browser.close()
     print("\n".join(problems))
     assert not problems, f"{len(problems)} problems, listed above"

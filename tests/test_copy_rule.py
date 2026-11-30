@@ -82,7 +82,8 @@ def fragments(source: str) -> set[str]:
 # menu in base.html, and while staff act as him his karton's and his tab's
 # titles); since 30.11.2026 the login's fields, the payment window and an
 # online tier's confirmation (a page of each, their inside, the dialog and
-# what they share) and the two legal texts' page.
+# what they share) and the two legal texts' page; that night Cjenik, and a
+# plan's button, which it and the landing share.
 MEMBER_TEMPLATES = (
     "base.html", "landing.html", "calendar.html", "karton.html", "treninzi.html", "trening_view.html",
     "trening_day.html", "trening_player.html", "trening_kraj.html", "_pass_leave.html", "moja_clanarina.html",
@@ -90,7 +91,7 @@ MEMBER_TEMPLATES = (
     "profil.html", "login.html", "signup.html", "forgot.html", "reset.html", "verify_sent.html", "error.html",
     "karton_trening.html", "karton_trening_osvrt.html", "_rest_bar.html", "_tagbar.html", "dvoranski.html",
     "_status.html", "_login_fields.html", "_uplata.html", "uplata.html", "_pretplata.html", "pretplata.html",
-    "pravno.html", "_window.html", "_pay_script.html", "_pay_style.html",
+    "pravno.html", "_window.html", "_pay_script.html", "_pay_style.html", "_window_link.html", "cjenik.html",
 )
 # The templates only staff reach: they stay as they are (the owner was told so).
 # Since 27.11.2026 (build 3 of the dvoranski treninzi) Amir's templates' list
@@ -118,7 +119,7 @@ ALLOWED: dict[str, set[str]] = {
         # the owner's Statistika, the account menu and its switch between
         # a staff account's two views (staff's own chrome; the bar's room
         # is measured: tests/test_nav.py)
-        "Početna", "Raspored", "Karton", "Dvoranski treninzi", "Online treninzi", "Moja članarina", "Prehrana",
+        "Početna", "Raspored", "Karton", "Dvoranski treninzi", "Online treninzi", "Moja članarina", "Cjenik", "Prehrana",
         "Članovi", "Treninzi", "Sadržaj", "Kartoni", "Vodič",
         "Gledaj kao član", "Termini", "Trenutne članarine", "Upitnik", "Vježbe", "Tekstovi", "Korisnici",
         "Statistika", "Prijava", "Registriraj se", "Kontakt", "Profil", "Tamna tema", "Odjava",
@@ -296,9 +297,9 @@ def test_a_member_facing_template_prints_no_literal_text_but_the_allowed():
     # admin view, the same day: a member's status's four words for a screen
     # reader, _status.html's; 147 since 30.11.2026: the editor's "Gumb
     # otvara" on a gym card and two of its choices; 148 the same evening, the
-    # "do" between bought termini and their last day): a long list means
-    # texts were left out
-    assert sum(len(v) for v in ALLOWED.values()) <= 148
+    # "do" between bought termini and their last day; 149 that night, the
+    # nav's Cjenik): a long list means texts were left out
+    assert sum(len(v) for v in ALLOWED.values()) <= 149
 
 
 def test_the_scan_sees_a_new_literal_and_strips_what_is_code():
@@ -324,14 +325,14 @@ def test_every_plain_slot_is_on_the_texts_page_once():
     assert sorted(placed) == sorted(plain) and len(placed) == len(set(placed))
     assert [page for page, *_ in copy.TEXT_PAGES] == [
         "Početna", "Raspored", "Karton", "Online treninzi", "Trening (izvođenje)", "Trening u dvorani",
-        "Moja članarina", "Uplata na račun", "Pretplata (online)", "Uvjeti i ugovor", "Prehrana", "Upitnik", "Vodič",
+        "Moja članarina", "Cjenik", "Uplata na račun", "Pretplata (online)", "Uvjeti i ugovor", "Prehrana", "Upitnik", "Vodič",
         "Profil", "Prijava i registracija", "Aplikacija"]
     # "Trening u dvorani" opens at its tab since 27.11.2026 (build 2 of the
     # dvoranski treninzi: /dvoranski, which staff open for their own trainings)
     assert {page: href for page, href, *_ in copy.TEXT_PAGES} == {
         "Početna": "/", "Raspored": "/raspored", "Karton": "/karton", "Online treninzi": "/treninzi",
         "Trening (izvođenje)": None, "Trening u dvorani": "/dvoranski", "Moja članarina": "/moja-clanarina",
-        "Uplata na račun": "/uplata/reformer", "Pretplata (online)": "/pretplata/start",
+        "Cjenik": "/cjenik", "Uplata na račun": "/uplata/reformer", "Pretplata (online)": "/pretplata/start",
         "Uvjeti i ugovor": "/uvjeti-koristenja",
         "Prehrana": "/prehrana", "Upitnik": "/upitnik", "Vodič": "/vodic", "Profil": "/profil",
         "Prijava i registracija": None, "Aplikacija": None}
@@ -381,8 +382,9 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     plans held by termini; then 282, the login window's line, what it goes
     on to and whom to ask (auth.modal.*); then 294, the profile's
     "Obavijesti" (profil.push.*); then 297, until when bought termini last
-    and that they have ended."""
-    assert len(BUILD) == 297
+    and that they have ended; then 294, the desktop's three week buttons
+    gone (arrows and icons at every width)."""
+    assert len(BUILD) == 294
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

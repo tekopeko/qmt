@@ -1,0 +1,9 @@
+{# A plan's button that opens its window (30.11.2026), one for the landing
+   and /cjenik: in place for a member (a[data-window], _window.html), and for
+   a visitor the login window, which leads back to `page` and that window
+   (data-next, ?plan=<key>) and says what he goes on to (data-for). Import
+   it with context (the user decides). #}
+{% import "_copy.html" as c with context %}
+{% macro window_link(page, key, where, data, cls, words, name="") -%}
+<a class="{{ cls }}" {% if user %}href="{{ where }}" data-window="{{ data }}"{% else %}href="/login?next={{ (page ~ '?plan=' ~ key) | urlencode }}" data-auth="login" data-next="{{ page }}?plan={{ key }}" data-for="{{ name }}"{% endif %}>{{ c.t(words) }}</a>
+{%- endmacro %}

@@ -301,8 +301,8 @@ def test_no_double_subscription_and_portal_needs_a_customer(stripe_on):
     assert stripe_on["calls"]["portal_kw"]["return_url"].endswith("/moja-clanarina")
 
 
-def test_dodaj_plan_shows_the_owners_prices_stripe_or_not(stripe_on, monkeypatch):
-    """Dodaj plan's prices are the owner's text, the price slots, Stripe
+def test_cjenik_shows_the_owners_prices_stripe_or_not(stripe_on, monkeypatch):
+    """Cjenik's prices ("Dodaj plan" until the night of 30.11.2026) are the owner's text, the price slots, Stripe
     configured or not (18.10.2026). Stripe has online at 55 € and grupni's
     tiers at 60 / 70 / 80 €: online still says 50 € and 55 € is nowhere;
     grupni says its slots and its text (the note under its price until
@@ -311,7 +311,7 @@ def test_dodaj_plan_shows_the_owners_prices_stripe_or_not(stripe_on, monkeypatch
     confirmation, with the two boxes before any payment, and a plan paid to
     the account its payment window."""
     make_user("ivan@test.local")
-    r = client_for("ivan@test.local").get("/moja-clanarina")
+    r = client_for("ivan@test.local").get("/cjenik")
     assert r.status_code == 200
     page = r.text
     online, grupni = _card(page, "online"), _card(page, "grupni")
@@ -325,7 +325,7 @@ def test_dodaj_plan_shows_the_owners_prices_stripe_or_not(stripe_on, monkeypatch
         assert f'href="/pretplata/{tier}" data-window="period"><span class="t">Odaberi plan →</span></a>' in card, tier
         assert "/placanje/" not in card and "Pretplati se karticom" not in card, tier
     assert "8, 12, 16 treninga mjesečno" not in _text(page)          # not the hint built from Stripe's tiers
-    assert 'href="/uplata/grupni" data-window><span class="t">Odaberi plan →</span></a>' in grupni
+    assert 'href="/uplata/grupni" data-window=""><span class="t">Odaberi plan →</span></a>' in grupni
     assert "/placanje/" not in grupni and "70 €" not in _text(grupni)   # paid to the account: no checkout, no Stripe amount
     assert "35 € / trening" in _text(page)
     assert ("od 3 € / mjesečno Bazna cijena na 10.9.2026. : od 3 € na upit 3 € uz dvoranu ( Bazna cijena na 10.9.2026. : 3 &nbsp;€) , "
@@ -333,7 +333,7 @@ def test_dodaj_plan_shows_the_owners_prices_stripe_or_not(stripe_on, monkeypatch
 
     monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "")   # unconfigured: the same prices, no card
     payments._price_cache = (0.0, {})
-    r = client_for("ivan@test.local").get("/moja-clanarina")
+    r = client_for("ivan@test.local").get("/cjenik")
     assert r.status_code == 200, r.text[-400:]
     page = r.text
     assert "Pretplati se" not in page and 'name="sessions"' not in page
@@ -385,11 +385,13 @@ def test_moja_clanarina_follows_how_each_plan_is_paid(stripe_on):
     assert 'action="/placanje/online"' in o and '><span class="t">Prebaci na karticu</span></button>' in o
     assert "Kartica, računi, otkazivanje" not in o and "promjena" not in o
 
-    add = page[page.index('aria-labelledby="mcAdd"'):page.index('aria-labelledby="mcBills"')]
-    assert 'id="plan-grupni"' not in add and 'id="plan-online"' not in add
-    assert "Pretplati se karticom" not in add                      # what is left has no Stripe price
-    assert add.count("Za upis se javi treneru u dvorani.") == 2    # poluindividualni, prehrana
-    assert add.count("Plaća se na račun; trener ga aktivira kad uplata stigne.") == 3
+    # the plans he does not hold are Cjenik's (the night of 30.11.2026):
+    # none sold by card there but those with a Stripe Price and no window
+    prices = c.get("/cjenik").text
+    assert "Pretplati se karticom" not in prices and "Pretplati se karticom" not in page
+    assert prices.count("Za upis se javi treneru u dvorani.") == 2    # poluindividualni, prehrana
+    assert prices.count("Plaća se na račun; trener ga aktivira kad uplata stigne.") == 4
+    assert "Podaci za uplatu" not in _card(prices, "grupni")         # his is renewed by card
 
     bills = page[page.index('aria-labelledby="mcBills"'):]
     assert "Računi i kartica u Stripe portalu" in bills            # the portal's invoices
@@ -419,7 +421,7 @@ def test_moja_clanarina_offers_the_card_for_a_cash_plan_a_lapsed_one_and_one_not
     assert '<span class="chip lapsed"><span class="t">istekla</span></span>' in o
     assert '><span class="t">Pretplati se karticom</span></button>' in o and "Prebaci na karticu" not in o
     assert '<span class="hint"><span class="t">Mjesečno, otkazivo bilo kad.</span></span>' in o and "gotovin" not in page
-    assert "Pretplati se karticom" not in page[page.index('aria-labelledby="mcAdd"'):]   # nothing else is sold by card
+    assert page.count('class="t">Pretplati se karticom</span>') == 1   # the lapsed one alone
     assert "Stripe portalu" not in page                            # no subscription: no portal
 
 
@@ -468,9 +470,10 @@ def test_the_owners_prices_print_everywhere_even_with_stripe_prices(stripe_on, m
     assert "Paket 12 treninga mjesečno" in _text(g) and "70 €" not in g
     assert ">8 treninga · 60 €</button>" in g and ">16 treninga · 80 €</button>" in g   # the switch: Stripe's
     assert asked                                                   # (read for those forms only)
-    online = _card(page, "online")                                 # not held, sold by card: its confirmation first
+    prices = client_for("ivan@test.local").get("/cjenik").text
+    online = _card(prices, "online")                               # not held, sold by card: its confirmation first
     assert "50 € / mjesečno" in _text(online) and 'href="/pretplata/start" data-window="period"' in online
-    assert "55 €" not in page and "55,00 €" not in page
+    assert not any(x in page + prices for x in ("55 €", "55,00 €"))
 
 
 def test_disabled_stripe_touches_nothing(monkeypatch):

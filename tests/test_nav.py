@@ -12,7 +12,7 @@ treninzi; the owner: "I would show the tab only to members with a gym
 plan. Similarly how a online training tab shows only to members with an
 online plan.") · Online treninzi (while an online plan runs) · Moja
 članarina · Prehrana; the account menu Profil, the theme and Odjava; in the
-☰ drawer (≤900px, a bar of seven ≤959px) the one plain list.
+☰ drawer (≤900px, a bar of eight ≤959px) the one plain list.
 
 A staff account (the trainer, the owner by rule: app._is_staff) has a view,
 admin or member, kept in its session (`view`): after a login the admin
@@ -36,7 +36,7 @@ pages is open, that item aria-current; Admin ▾ and the captions "Kao član"
 / "Admin" gone. In the drawer Početna's row, then three captions, ČLANOVI,
 TRENINZI, SADRŽAJ, their items as rows, a hairline before each group,
 Statistika last.
-The member view's bar is a member's with every plan: seven tabs, no admin
+The member view's bar is a member's with every plan: eight tabs, no admin
 tab.
 
 The route half reads the HTML. The browser half starts the app in a thread,
@@ -46,7 +46,7 @@ Escape, a click outside and the account menu, the keyboard; one item
 followed, its tab lit), its drawer at 390px (its groups and hairlines, an
 item followed), the switch and back; a client at 390 and 1280px; the bars'
 room at 901–1280px in both themes (the admin bar one row at every width
-from 901px; a bar of seven, a client's and the member view's, the drawer up
+from 901px; a bar of eight, a client's and the member view's, the drawer up
 to 959px and one row from 960px; a bar of six the drawer at 900px). Then
 edit mode (26.10.2026, the owner: "when I go to a tab as an admin, please
 dont make it editable but default"): no page opens in it by itself, so
@@ -126,16 +126,16 @@ def view_of(c: TestClient) -> str | None:
 # ---------- the markup ----------
 
 def nav(page: str) -> str:
-    """The nav's markup, from its tag to its end (a bar of seven tab links
-    is `nav nav-7`, 27.11.2026)."""
-    start = re.search(r'<nav class="nav(?: nav-7)?" id="mainNav">', page).start()
+    """The nav's markup, from its tag to its end (a bar of eight tab links
+    is `nav nav-8`, the night of 30.11.2026)."""
+    start = re.search(r'<nav class="nav(?: nav-8)?" id="mainNav">', page).start()
     return page[start:page.index("</nav>", start)]
 
 
-def seven(page: str) -> bool:
-    """Whether the page's bar says it holds seven tab links: its nav and its ☰."""
-    return ('<nav class="nav nav-7" id="mainNav">' in page
-            and '<button type="button" class="navbtn nav-burger nav-7"' in page)
+def eight(page: str) -> bool:
+    """Whether the page's bar says it holds eight tab links: its nav and its ☰."""
+    return ('<nav class="nav nav-8" id="mainNav">' in page
+            and '<button type="button" class="navbtn nav-burger nav-8"' in page)
 
 
 def tabs(page: str) -> list[tuple[str, str, bool]]:
@@ -205,9 +205,11 @@ def account_menu(page: str) -> list[str]:
     return re.findall(r'<span(?: id="themeLabel")?>([^<]+)</span>', menu)
 
 
-# Dvoranski treninzi after Karton since 27.11.2026 (staff always; a member while a gym plan runs)
+# Dvoranski treninzi after Karton since 27.11.2026 (staff always; a member while a gym plan runs), Cjenik after
+# Moja članarina since the night of 30.11.2026 (everyone)
 MEMBER_ROW = [("/", "Početna"), ("/raspored", "Raspored"), ("/karton", "Karton"), ("/dvoranski", "Dvoranski treninzi"),
-              ("/treninzi", "Online treninzi"), ("/moja-clanarina", "Moja članarina"), ("/prehrana", "Prehrana")]
+              ("/treninzi", "Online treninzi"), ("/moja-clanarina", "Moja članarina"), ("/cjenik", "Cjenik"),
+              ("/prehrana", "Prehrana")]
 # the admin view's three menus (28.11.2026), a trainer's; the owner's Korisnici too, and his Statistika tab
 TRAINER_MENUS = {
     "Članovi": [("/kartoni", "Kartoni"), ("/clanarine", "Trenutne članarine"), ("/kao", "Gledaj kao član")],
@@ -224,8 +226,8 @@ NAVIGATE = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
 
 
 def test_a_clients_row_is_the_members_tabs_and_nothing_of_admin():
-    """A client's row: a gym plan and an online plan, seven tab links (the
-    bar says so, its nav and its ☰ .nav-7: the drawer up to 959px, below);
+    """A client's row: a gym plan and an online plan, eight tab links (the
+    bar says so, its nav and its ☰ .nav-8: the drawer up to 959px, below);
     no online plan, no Online treninzi; since 27.11.2026 no plan that books
     termini, no Dvoranski treninzi (an online plan alone, none at all). His
     karton lights his Karton tab. No admin menu, caption or switch: a
@@ -239,21 +241,22 @@ def test_a_clients_row_is_the_members_tabs_and_nothing_of_admin():
     page = ivan.get("/raspored").text
     assert tabs(page) == [("/", "Početna", False), ("/raspored", "Raspored", True), ("/karton", "Karton", False),
                           ("/dvoranski", "Dvoranski treninzi", False), ("/treninzi", "Online treninzi", False),
-                          ("/moja-clanarina", "Moja članarina", False), ("/prehrana", "Prehrana", False)]
-    assert seven(page)
+                          ("/moja-clanarina", "Moja članarina", False), ("/cjenik", "Cjenik", False),
+                          ("/prehrana", "Prehrana", False)]
+    assert eight(page)
     assert menus(page) == {} and stat_tab(page) is None and captions(page) == []   # one plain list in the drawer too
     for mark in ('class="menu admin-menu"', 'href="/admin"', 'href="/clanarine"', 'href="/korisnici"', 'href="/statistika"',
                  'href="/kartoni"', 'href="/programi"', "Admin", "menu-btn"):
         assert mark not in nav(page), mark
     assert account_menu(page) == ACCOUNT and 'action="/pogled"' not in page   # no Moja članarina item: the tab is the way
     for email, row in (("ana@test.local", ["Početna", "Raspored", "Karton", "Dvoranski treninzi", "Moja članarina",
-                                           "Prehrana"]),
+                                           "Cjenik", "Prehrana"]),
                        ("mia@test.local", ["Početna", "Raspored", "Karton", "Online treninzi", "Moja članarina",
-                                           "Prehrana"]),
-                       ("sara@test.local", ["Početna", "Raspored", "Karton", "Moja članarina", "Prehrana"])):
+                                           "Cjenik", "Prehrana"]),
+                       ("sara@test.local", ["Početna", "Raspored", "Karton", "Moja članarina", "Cjenik", "Prehrana"])):
         theirs = client_for(email).get("/raspored").text
         assert [label for _, label, _ in tabs(theirs)] == row, email
-        assert not seven(theirs) and '<nav class="nav" id="mainNav">' in theirs, email   # six or fewer: today's 900px
+        assert not eight(theirs) and '<nav class="nav" id="mainNav">' in theirs, email   # seven or fewer: the 900px fold
         assert '<button type="button" class="navbtn nav-burger" onclick=' in theirs, email
     karton = ivan.get("/karton").text                                    # his karton lights his tab, as ever
     assert [label for _, label, on in tabs(karton) if on] == ["Karton"]
@@ -292,10 +295,10 @@ def test_the_admin_bar_the_member_views_bar_and_the_switch_between_them():
     member's row; three menus, each its tab (its caret part of its label,
     read as the word) over its items in order, Korisnici the owner's; the
     owner's Statistika a plain tab after them; the drawer's captions
-    Članovi, Treninzi, Sadržaj; not a bar of seven; the account menu with
+    Članovi, Treninzi, Sadržaj; not a bar of eight; the account menu with
     the switch after Profil, "Pogled člana", a form posting view=member to
     /pogled. The switch lands on / in the member view: a member's bar with
-    every plan, seven tabs (.nav-7), no menu, no caption, no Statistika, the
+    every plan, eight tabs (.nav-8), no menu, no caption, no Statistika, the
     switch saying "Admin pogled"; and back. A view that is none changes
     nothing. A member posting it is refused (403), a guest goes to log in."""
     make_user("trener@test.local", is_trainer=True)
@@ -304,7 +307,7 @@ def test_the_admin_bar_the_member_views_bar_and_the_switch_between_them():
     for email, want, owner in (("coach@test.local", TRAINER_MENUS, False), ("trener@test.local", OWNER_MENUS, True)):
         c = client_for(email)
         page = c.get("/").text
-        assert items_of(page) == want and tabs(page) == [] and not seven(page), email
+        assert items_of(page) == want and tabs(page) == [] and not eight(page), email
         assert home_tab(page) == ("/", True), email                       # Početna, first, lit on the front page
         assert '<nav class="nav" id="mainNav">' in page and '<button type="button" class="navbtn nav-burger" onclick=' in page
         assert stat_tab(page) == (("/statistika", False) if owner else None), email
@@ -320,7 +323,7 @@ def test_the_admin_bar_the_member_views_bar_and_the_switch_between_them():
         r = c.post("/pogled", data={"view": "member"}, follow_redirects=False)
         assert (r.status_code, r.headers["location"], view_of(c)) == (303, "/", "member"), email
         page = c.get("/").text
-        assert [(h, l) for h, l, _ in tabs(page)] == MEMBER_ROW and seven(page), email
+        assert [(h, l) for h, l, _ in tabs(page)] == MEMBER_ROW and eight(page), email
         assert menus(page) == {} and captions(page) == [] and stat_tab(page) is None, email
         assert account_menu(page) == MEMBER_VIEW_ACCOUNT and 'name="view" value="admin"' in page, email
         assert [l for _, l, on in tabs(page) if on] == ["Početna"], email
@@ -350,7 +353,7 @@ def test_an_owner_who_does_not_train_is_staff_too():
     c.post("/pogled", data={"view": "member"})
     page = c.get("/raspored").text
     assert [label for _, label, _ in tabs(page)] == ["Početna", "Raspored", "Karton", "Dvoranski treninzi",
-                                                     "Online treninzi", "Moja članarina", "Prehrana"]
+                                                     "Online treninzi", "Moja članarina", "Cjenik", "Prehrana"]
     assert account_menu(page) == MEMBER_VIEW_ACCOUNT
 
 
@@ -596,7 +599,7 @@ def test_each_admin_page_lights_its_tab_and_its_item():
     o.post("/pogled", data={"view": "member"})
     for path, tab in (("/", "Početna"), ("/raspored", "Raspored"), ("/karton", "Karton"),
                       ("/dvoranski", "Dvoranski treninzi"), ("/treninzi", "Online treninzi"),
-                      ("/moja-clanarina", "Moja članarina"), ("/prehrana", "Prehrana")):
+                      ("/moja-clanarina", "Moja članarina"), ("/cjenik", "Cjenik"), ("/prehrana", "Prehrana")):
         page = o.get(path).text
         assert view_of(o) == "member" and lit(page) == ([tab], []), path
     upitnik = o.get("/upitnik").text                                    # an admin page: back in the admin view
@@ -751,7 +754,7 @@ def test_the_admin_bar_its_menus_and_its_drawer_in_a_browser(server):
     (Enter opens, Tab reaches the first item, Escape gives the focus back);
     an item followed, Treninzi → Online treninzi: /programi, its tab .on
     and the item current. The switch and back at 1280px: the account menu's
-    "Pogled člana" lands on / under the member's bar of seven, "Admin
+    "Pogled člana" lands on / under the member's bar of eight, "Admin
     pogled" back. At 390px (dark) the drawer: the three captions over their
     rows, Statistika last, a hairline before each next group, inside the
     window, scrolling inside itself, the page's row current; the edit pill
@@ -959,42 +962,38 @@ SHOWN_TABS = r"""() => {
 }"""
 
 
-# A bar of seven tab links is the ☰ drawer up to this width less one, and one
-# row from it (27.11.2026, build 2 of the dvoranski treninzi: Dvoranski
-# treninzi joined the member's row). Measured that day for the owner's bar,
-# the widest then (seven tabs and Admin ▾), at every width from 901 to 1280px
-# in both themes, its seven tabs tight (base.html's rule for seven): at
-# 901–935px the avatar left the pill's padding (the page scrolling sideways
-# too, up to 914px), from 936px every tab sat on its line inside the pill,
-# the brand's slot 87px there (its floor 86.4px, "QMT"). Since 28.11.2026 a
-# bar of seven is a client's or a staff account's member view, which holds
-# no Admin ▾ (narrower: the fold stands, the brief's rule for seven).
-SEVEN_FIT = 936
-# and the fold itself: SEVEN_FIT left 0.6px to spare in Chromium on the Mac it
-# was measured on, so the bar of seven shows from 960px (Fable's review: room
-# for another browser's letter widths)
-SEVEN_FOLD = 960
-WIDTHS = (901, 920, SEVEN_FIT, SEVEN_FOLD - 1, SEVEN_FOLD, 1024, 1100, 1200, 1280)
+# A bar of eight tab links is the ☰ drawer up to this width less one, and one
+# row from it (27.11.2026 for seven and Admin ▾, which did not fit below
+# 936px; eight since the night of 30.11.2026, Cjenik after Moja članarina).
+# Measured that night in Chromium and WebKit, both themes, at every width
+# from 901 to 1100px: eight at 10px a side fit from 923px, at 8px (base.html's
+# rule for eight, which keeps the studio's name in full beside them) from
+# 901px, with 10px to spare there, less than the 24 this bar keeps for
+# another browser's letter widths; at the fold it has 69. Seven (a gym plan
+# or an online one) fit at 901px at the usual size.
+EIGHT_FOLD = 960
+WIDTHS = (901, 920, 936, EIGHT_FOLD - 1, EIGHT_FOLD, 1024, 1100, 1200, 1280)
 
 
-def test_the_bars_room_from_901px_the_admin_bar_a_row_and_a_bar_of_seven_the_drawer_up_to_959px(server):
+def test_the_bars_room_from_901px_the_admin_bar_a_row_and_a_bar_of_eight_the_drawer_up_to_959px(server):
     """The owner's admin bar, three menus and Statistika, needs none of a
-    bar of seven's rules: at 901, 920, 936, 959, 960, 1024, 1100, 1200 and
+    bar of eight's rules: at 901, 920, 936, 959, 960, 1024, 1100, 1200 and
     1280px, both themes, it is the bar (never the drawer from 901px), one
     row inside the pill (every child inside its padding and on its line,
     none over another; the tabs on one line, none wrapping or cutting its
     label), the page no wider than the window, the wordmark one of its two.
-    A bar of seven, the owner's member view's (switched with POST /pogled),
+    A bar of eight, the owner's member view's (switched with POST /pogled),
     is the ☰ drawer up to 959px (the ☰ shown, the tabs not in the bar; the
     drawer opened shows the member's row, inside the window) and the bar
-    from 960px, at the same widths and themes. A client's bar of seven the
-    same at 959 and 960px; a client's bar of six (a gym plan, no online
+    from 960px, at the same widths and themes, and from 1200px the studio's
+    name is whole beside its eight tabs. A client's bar of eight the
+    same at 959 and 960px; a client's bar of seven (a gym plan, no online
     plan) keeps the 900px fold: at 901px a row. No page errors."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     make_user("trener@test.local", is_trainer=True)                   # the owner, a trainer too
-    make_user("ivan@test.local", plans=("grupni", "online"))           # seven tab links
-    make_user("ana@test.local", plans=("grupni",))                     # six
+    make_user("ivan@test.local", plans=("grupni", "online"))           # eight tab links
+    make_user("ana@test.local", plans=("grupni",))                     # seven
     problems: list[str] = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -1031,13 +1030,16 @@ def test_the_bars_room_from_901px_the_admin_bar_a_row_and_a_bar_of_seven_the_dra
                     if view == "admin":
                         measure(pg, where, ADMIN_TABS, False)
                     else:
-                        measure(pg, where, MEMBER_LABELS, w < SEVEN_FOLD, MEMBER_LABELS)
+                        measure(pg, where, MEMBER_LABELS, w < EIGHT_FOLD, MEMBER_LABELS)
+                        mark = pg.evaluate(PILL)["wordmark"]
+                        if w >= 1200 and mark != "full":
+                            problems.append(f"{where} the studio's name is cut to {mark}")
                     if pg.evaluate("document.documentElement.getAttribute('data-theme')") != theme:
                         problems.append(f"{where} the page is not in the {theme} theme")
             problems += [f"[owner {theme}] {e}" for e in errors]
             ctx.close()
-        for email, w, labels, drawer in (("ivan@test.local", SEVEN_FOLD - 1, MEMBER_LABELS, True),
-                                         ("ivan@test.local", SEVEN_FOLD, MEMBER_LABELS, False),
+        for email, w, labels, drawer in (("ivan@test.local", EIGHT_FOLD - 1, MEMBER_LABELS, True),
+                                         ("ivan@test.local", EIGHT_FOLD, MEMBER_LABELS, False),
                                          ("ana@test.local", 901, [x for x in MEMBER_LABELS if x != "Online treninzi"], False)):
             ctx, pg, errors = open_page(browser, server, email, w, "/raspored")
             measure(pg, f"[{email.split('@')[0]} {w}px]", labels, drawer, labels if drawer else None)

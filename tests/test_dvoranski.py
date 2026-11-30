@@ -40,7 +40,7 @@ booking and an add never both taking its last place. And on a phone, at
 back to it, and at 1280px the bar with seven tabs; a training planned ahead
 as staff in the member's tab, a station written with "Spremi", and the
 member's card of it and the station ready to tick. The
-nav's half (the tab's place, .on, the drawer, the bar of seven measured) is
+nav's half (the tab's place, .on, the drawer, the bar of eight measured) is
 tests/test_nav.py's; the karton's (its forms gone, its rows' links)
 tests/test_karton.py's and tests/test_gym.py's, and the training's page under
 the tab ("← Natrag") tests/test_gym.py's. The search on staff's own tab and
@@ -159,7 +159,7 @@ def shown(html: str) -> str:
 
 def tabs(page: str) -> list[str]:
     """The nav's tab labels, in order."""
-    start = re.search(r'<nav class="nav(?: nav-7)?" id="mainNav">', page).start()
+    start = re.search(r'<nav class="nav(?: nav-8)?" id="mainNav">', page).start()
     return re.findall(r'^\s*<a href="[^"]+" class="(?:on|)">([^<]+)</a>', page[start:page.index("</nav>", start)], re.M)
 
 

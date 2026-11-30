@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}Cjenik — QMT{% endblock %}
+{% import "_copy.html" as c with context %}
+{% import "_plan_price.html" as pp with context %}
+{% from "_period.html" import period_switch with context %}
+{% from "_window_link.html" import window_link with context %}
+{% block head %}
+{% if user %}{% include "_pay_style.html" %}{% endif %}
+<style>
+  /* ===== Cjenik (the night of 30.11.2026; on /moja-clanarina until then):
+     every plan a small card, in two groups: the online plan's QMove tiers,
+     then the gym's plans. Each group's heading is a kicker with its own
+     Mjesečno / Godišnje switch under it (base.html's .period, left-aligned
+     here: on a phone the cards are a column, and a switch under them would
+     be a long scroll away). ===== */
+  .cj-group { margin-top: 26px; }
+  .cj-group + .cj-group { margin-top: 34px; }
+  .cj-head { display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+             margin-bottom: 14px; max-width: 1000px; }
+  .cj-head h2 { max-width: 100%; overflow-wrap: anywhere; font: 700 .78rem var(--font-body);
+                letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  .plan-h { font: 700 italic 1.2rem var(--font-display); text-transform: uppercase;
+            letter-spacing: .01em; overflow-wrap: anywhere; text-wrap: balance; }
+  .price small { font: 600 .78rem var(--font-body); color: var(--muted); }
+  .price-hint { font-size: .78rem; overflow-wrap: anywhere; }
+  .plan-grid { display: grid; gap: 14px; max-width: 1000px; }
+  @media (min-width: 700px) { .plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1000px) { .plan-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .plan { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+          border-radius: var(--r-xl); position: relative; scroll-margin-top: 90px; }
+  /* the plan most people take, with a chip saying so (.featured-tag, base.html,
+     top-right). On a phone the name keeps clear of it beside it. Side by side
+     a card is too narrow for both on one line (the name wrapped at 1000px and
+     its price fell 25px below the row's), so there the card stands taller
+     than its row instead, the landing's move (taller, not shifted): the chip
+     sits in the extra room above the name, which keeps its full width, and
+     the grid makes room for it under its group's heading (38px: its margin
+     collapses with the heading's 14px, and the raised card keeps 12px).
+     Grupni comes first in its group, so the card is always in the first row. */
+  .plan.featured { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .plan.featured .plan-h { padding-right: 128px; }
+  @media (min-width: 700px) {
+    .plan-grid:has(> .featured) { margin-top: 38px; }
+    .plan.featured { margin-top: -26px; padding-top: 44px; }
+    .plan.featured .plan-h { padding-right: 0; }
+  }
+  /* a card is its name, its price (a monthly and a yearly line, the
+     group's switch shows one), ONE text (the owner's, its line breaks
+     shown: span.t) and the button. The price comes right under the name,
+     not pinned: the prices of a row sit level while the names take the
+     same lines (tests/test_copy.py measures it with the names of one
+     length); the button is pinned to the bottom (.foot), level across a
+     row. */
+  .plan-desc { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+  /* the amount and unit are the owner's text (the price slots): a long
+     word breaks rather than widen the card */
+  .plan .price { font: 800 1.25rem var(--font-body); overflow-wrap: anywhere; }
+  .plan .price-hint { margin-top: -4px; }
+  .plan .foot { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start;
+                gap: 8px; padding-top: 6px; }
+  .plan .foot form { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  /* a plan he holds that runs: the card's green edge (/moja-clanarina's),
+     and the words for it above its button, at the card's foot, so the
+     prices of a row stay level */
+  .plan.mine { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+  .plan-mine { font-weight: 700; font-size: .9rem; color: var(--good); overflow-wrap: anywhere; }
+</style>
+{% endblock %}
+{% block content %}
+{# Every plan and its price, for everyone (the owner, the night of
+   30.11.2026: "lets create the cjenik tab"; asked, visitors too), the cards
+   /moja-clanarina had for the plans a member does not hold. Two groups,
+   each with its own switch: the online plan's three QMove tiers, opening on
+   Godišnje, as the landing's do, and the gym's plans and prehrana in
+   PLAN_TYPES order, opening on Mjesečno. Poluindividualni is here and never
+   on the front page (the owner). A card is, in order:
+   - its name: a tier's its landing card's title slot (<slot>.title,
+     ONLINE_TIER_SLOTS: a rename shows on both pages), a plan's the
+     plan.<plan>.name slot;
+   - its price, a monthly and a yearly line (pp.price; under each its
+     bazna cijena), the one its group does not open on hidden: the
+     landing's own slots, so one number is one slot on every page. A
+     tier's monthly is START's price.online.amount / .unit (" €" after a
+     number, the plan's amount) or PRO's and ELITE's <slot>.price / .unit,
+     its yearly <slot>.year_price / .year_unit (those three as typed); a
+     plan's price.<plan>.amount / .unit and .year_amount / .year_unit.
+     Prehrana's hint, the MojiMakrosi add-on's two amounts, under them
+     (pp.hint);
+   - ONE text, its slot cjenik.<plan>.text / cjenik.online.<tier>.text,
+     the line breaks it was typed with shown (span.t); emptied, a visitor
+     gets no paragraph for it, the editor its empty box;
+   - its button (actions): a plan of his that runs says so and leads on
+     (to more termini or its payment data, else into the app); another
+     opens its window, for a visitor after the login (_window_link.html); a
+     plan with no window is asked about ("Javi nam se →", the landing's
+     contact), or, once Stripe sells it, bought by card.
+   The cards carry id="plan-<key>" for the #plan-<key> links (the plan
+   gate's alert, the landing); QMove START is the online plan's
+   (#plan-online), PRO and ELITE plan-online-pro / plan-online-elite. #}
+{% macro door(key) %}<a class="btn btn-ghost btn-sm" href="{{ plan_links[key][0] }}"><span>{{ c.t(plan_links[key][1]) }} →</span></a>{% endmacro %}
+{% macro actions(key) %}
+<div class="foot">
+  {% if key in mine %}
+  <p class="plan-mine">{{ c.t("cjenik.mine") }}</p>
+  {% if key in pay_plans and key not in by_card %}<a class="btn btn-ghost btn-sm" href="/uplata/{{ key }}" data-window>{{ c.t("clanarina.pay.month" if key == "grupni" else "clanarina.pay.slots") }}</a>
+  {% else %}{{ door(key) }}{% endif %}
+  {% elif key in pay_plans %}{{ window_link("/cjenik", key, "/uplata/" ~ key, "", "btn btn-sm", "landing.cta.choose", pay_names[key]) }}
+  {% elif user and key in sellable %}
+  <form method="post" action="/placanje/{{ key }}"><button type="submit" class="btn btn-sm">{{ c.t("clanarina.subscribe") }}</button></form>
+  {% else %}<a class="btn btn-ghost btn-sm" href="/#kontakt">{{ c.t("landing.cta.contact") }}</a>{% endif %}
+</div>
+{% endmacro %}
+<h1>{{ c.t("cjenik.title") }}</h1>
+{{ c.opt("cjenik.lead", "p", ' class="hint"') }}
+
+<section class="cj-group" aria-labelledby="cjOnline" data-period-group>
+  <div class="cj-head">
+    <h2 id="cjOnline">{{ c.t("clanarina.h.online") }}</h2>
+    {{ period_switch("year") }}
+  </div>
+  <div class="plan-grid">
+  {% for tier in tiers %}{% set slot = ONLINE_TIER_SLOTS[tier] %}
+    <div class="card plan{% if tier == my_tier %} mine{% endif %}" id="plan-online{{ '' if tier == 'start' else '-' ~ tier }}">
+      <h3 class="plan-h">{{ c.t(slot ~ ".title") }}</h3>
+      {% if tier == "start" %}{{ pp.price("price.online.amount", "price.online.unit", "month", hidden=true,
+                                          base_key=BASE_OF["price.online.amount"]) }}
+      {% else %}{{ pp.price(slot ~ ".price", slot ~ ".unit", "month", hidden=true, euro=false,
+                            base_key=BASE_OF[slot ~ ".price"]) }}{% endif %}
+      {{ pp.price(slot ~ ".year_price", slot ~ ".year_unit", "year", euro=false, base_key=BASE_OF[slot ~ ".year_price"]) }}
+      {% set text = "cjenik.online." ~ tier ~ ".text" %}
+      {% if can_edit_copy or copy_text(text, copy_texts) %}<p class="plan-desc">{{ c.t(text) }}</p>{% endif %}
+      <div class="foot">
+      {# another tier's is his confirmation too: what he has → what he would have #}
+      {% if tier == my_tier %}<p class="plan-mine">{{ c.t("cjenik.mine") }}</p>{{ door("online") }}
+      {% else %}{{ window_link("/cjenik", "online-" ~ tier, "/pretplata/" ~ tier, "period", "btn btn-sm", "landing.cta.choose", copy_text(slot ~ ".title", copy_texts)) }}{% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+</section>
+
+<section class="cj-group" aria-labelledby="cjGym" data-period-group>
+  <div class="cj-head">
+    <h2 id="cjGym">{{ c.t("clanarina.h.gym") }}</h2>
+    {{ period_switch("month") }}
+  </div>
+  <div class="plan-grid">
+  {% for key in gym_plans %}
+    <div class="card plan{% if key == 'grupni' %} featured{% endif %}{% if key in mine %} mine{% endif %}" id="plan-{{ key }}">
+      {% if key == 'grupni' %}{{ c.opt("clanarina.add.featured", "span", ' class="featured-tag"') }}{% endif %}
+      <h3 class="plan-h">{{ c.t("plan." ~ key ~ ".name") }}</h3>
+      {{ pp.price("price." ~ key ~ ".amount", "price." ~ key ~ ".unit", "month", base_key=BASE_OF["price." ~ key ~ ".amount"]) }}
+      {{ pp.price("price." ~ key ~ ".year_amount", "price." ~ key ~ ".year_unit", "year", hidden=true,
+                  base_key=BASE_OF["price." ~ key ~ ".year_amount"]) }}
+      {{ pp.hint(key) }}
+      {% set text = "cjenik." ~ key ~ ".text" %}
+      {% if can_edit_copy or copy_text(text, copy_texts) %}<p class="plan-desc">{{ c.t(text) }}</p>{% endif %}
+      {{ actions(key) }}
+    </div>
+  {% endfor %}
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}{% if user %}{% include "_window.html" %}{% endif %}{% endblock %}

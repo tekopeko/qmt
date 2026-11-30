@@ -312,20 +312,17 @@
       .topbar.compact .brand .short { display: inline; }
     }
     .nav-burger { display: none; font-size: 1.35rem; padding: 6px 12px; }
-    /* Seven tabs or more run tight at every width they show at, so the
-       studio's name still fits beside them in the 1100px pill. Not in the
-       drawer, where each tab has a row to itself. Six tabs and Admin ▾
-       (staff's since 24.11.2026, Karton joining their row) needed none of
-       it: measured for the owner (the widest bar) at 901–1280px, both
-       themes, every tab on its line inside the pill. Since 27.11.2026 a bar
-       has seven tab links (Dvoranski treninzi joined the member's row: a
-       member with a gym plan and an online plan; staff's seven and Admin ▾
-       until 28.11.2026, since then a staff account's member view, seven):
-       it shows from 960px (the drawer below, the rules after Step 2), tight
-       here. The admin view's bar, three menus and Statistika, needs none of
-       it. */
+    /* Eight tabs (a member with a gym plan and an online plan, a staff
+       account's member view; Cjenik made them eight on the night of
+       30.11.2026, seven until then) run tight at every width they show at,
+       so the studio's name still fits beside them in the 1100px pill:
+       measured in Chromium and WebKit, 283px of the 306 it needs at 10px a
+       side, 315 at 8. Seven (one of the two plans) need none of it: the
+       name shows in full from 1100px at the usual size, and they fit at
+       901px. Not in the drawer, where each tab has a row to itself. The
+       admin view's bar, three menus and Statistika, needs none of it. */
     @media (min-width: 960px) {
-      .nav:has(> a:nth-of-type(7)) > a { padding: 8px 10px; font-size: .84rem; }
+      .nav:has(> a:nth-of-type(8)) > a { padding: 8px; font-size: .84rem; }
     }
 
     /* Step 1 — laptops: the tabs tighten. The wordmark does not switch here
@@ -383,25 +380,22 @@
       .nav .menu .mi { display: none; }
     }
 
-    /* Step 2 for a bar of seven tab links (27.11.2026: Dvoranski treninzi
-       joined the member's row; the template marks its nav and its ☰ .nav-7):
-       seven do not fit in the pill below 936px. Measured for the owner's
-       bar, the widest then (seven tabs and Admin ▾), at every width from 901
-       to 1280px in both themes, tight as above: at 901–935px the avatar
-       leaves the pill (and the page scrolls sideways up to 914px), from 936px
-       every tab is on its line inside the pill, the brand "QMT"
-       (tests/test_nav.py pins the number), with 0.6px to spare there. So the fold
-       is at 960px, 24px on for another browser's letter widths (Fable's review):
-       up to 959px such a bar is the ☰
-       drawer, the rules of Step 2 above again for .nav-7 (CSS cannot say
-       "≤900px, or ≤959px with seven" in one block: keep the two in step); a
-       bar of six or fewer keeps the drawer at ≤900px. Phones are Step 2's.
-       A bar of seven holds no menu and no caption since 28.11.2026 (the
-       admin view's bar is three menus and Statistika, never seven): Step
-       2's rules for those are not repeated here. */
+    /* Step 2 for a bar of eight tab links (the night of 30.11.2026, Cjenik;
+       seven and Admin ▾ from 27.11.2026, whose fold this was; the template
+       marks its nav and its ☰ .nav-8): tight as above, eight fit in the
+       pill at 901px, but with 10px to spare, less than the 24 this bar
+       keeps for another browser's letter widths (Fable's review), so the
+       fold stays at 960px (69 to spare; measured in Chromium and WebKit,
+       both themes, tests/test_nav.py): up to 959px such a bar is the ☰
+       drawer, the rules of Step 2 above again for .nav-8 (CSS cannot say
+       "≤900px, or ≤959px with eight" in one block: keep the two in step); a
+       bar of seven or fewer keeps the drawer at ≤900px. Phones are Step 2's.
+       A bar of eight holds no menu and no caption (the admin view's bar is
+       three menus and Statistika): Step 2's rules for those are not
+       repeated here. */
     @media (min-width: 901px) and (max-width: 959px) {
-      .nav-burger.nav-7 { display: inline-flex; }
-      .nav.nav-7 {
+      .nav-burger.nav-8 { display: inline-flex; }
+      .nav.nav-8 {
         display: none;
         position: absolute; top: calc(100% + 8px); left: 0; right: 0;
         flex-direction: column; align-items: stretch; gap: 2px;
@@ -412,12 +406,12 @@
         max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px);
         overflow-y: auto; overscroll-behavior: contain;
       }
-      .nav.nav-7.open { display: flex; }
-      .nav.nav-7 a, .nav.nav-7 .navbtn {
+      .nav.nav-8.open { display: flex; }
+      .nav.nav-8 a, .nav.nav-8 .navbtn {
         padding: 13px 14px; font-size: 1rem; border-radius: 10px;
         justify-content: flex-start; width: 100%;
       }
-      .nav.nav-7 form { width: 100%; }
+      .nav.nav-8 form { width: 100%; }
     }
 
     /* ===== "Gledaš kao: …" (26.11.2026, staff acting as a member: while a
@@ -462,8 +456,8 @@
     @media (max-width: 900px) {
       body[data-kao] .nav { max-height: calc(100vh - 96px - var(--kao-h)); max-height: calc(100dvh - 96px - var(--kao-h)); }
     }
-    @media (min-width: 901px) and (max-width: 959px) {     /* a bar of seven's drawer (Step 2 for .nav-7) */
-      body[data-kao] .nav.nav-7 { max-height: calc(100vh - 96px - var(--kao-h)); max-height: calc(100dvh - 96px - var(--kao-h)); }
+    @media (min-width: 901px) and (max-width: 959px) {     /* a bar of eight's drawer (Step 2 for .nav-8) */
+      body[data-kao] .nav.nav-8 { max-height: calc(100vh - 96px - var(--kao-h)); max-height: calc(100dvh - 96px - var(--kao-h)); }
     }
 
     main { max-width: 1100px; margin: 0 auto; padding: clamp(22px, 3.5vw, 40px) clamp(14px, 4vw, 40px) 70px; }
@@ -595,8 +589,8 @@
       background: var(--surface); border: 1px solid var(--line);
       border-radius: var(--r-lg); box-shadow: var(--shadow);
     }
-    /* "Najpopularnije" on the plan most people take: /moja-clanarina's "Dodaj
-       plan" and the landing's offer cards. Sits in the top-right corner of a
+    /* "Najpopularnije" on the plan most people take: /cjenik's and the
+       landing's offer cards. Sits in the top-right corner of a
        position:relative card. */
     .featured-tag { position: absolute; top: 14px; right: 14px; display: inline-flex; padding: 4px 10px;
                     border-radius: 999px; background: var(--accent-dim); color: var(--accent-tint-ink);
@@ -782,7 +776,7 @@
     .auth-tabs button[aria-selected="true"] { background: var(--accent-dim); color: var(--accent-tint-ink); }
     /* ===== Mjesečno / Godišnje (_period.html): a switch per group of cards
        with a monthly and a yearly price, the landing's two sections and
-       /moja-clanarina's two "Dodaj plan" groups (promoted from the landing
+       /cjenik's two groups (promoted from the landing
        on 21.10.2026, when the second page needed it). The .auth-tabs idiom,
        the chosen half in the accent tint with its own ink. The track is
        --surface with a hairline, not .auth-tabs' --surface-2: in dark the
@@ -1346,18 +1340,19 @@
 <header class="topbar{% if not user or solo %} compact{% endif %}">
   <div class="brand-slot"><a href="{{ bar_href('/') }}" class="brand"><img class="mark" src="/static/logo.png" alt="QMT logo">
      <span class="full">Quality Movement Training</span><span class="short">QMT</span></a></div>
-  {# a bar of seven tab links (27.11.2026: Dvoranski treninzi and Online
-     treninzi both, beside the five every member has; a staff account's
-     member view, since 28.11.2026) says so, its nav and its ☰: it is the ☰
-     drawer up to the width where seven fit (the CSS above, Step 2 for
-     .nav-7). The admin view's bar is three menus and Statistika: never #}
-  {% set seven = user and not bar_admin and 5 + (1 if bar_gym else 0) + (1 if bar_online else 0) >= 7 %}
+  {# a bar of eight tab links (Dvoranski treninzi and Online treninzi both,
+     beside the six every member has, Cjenik the sixth since the night of
+     30.11.2026; a staff account's member view) says so, its nav and its ☰:
+     it is the ☰ drawer up to the width where eight fit with room to spare
+     (the CSS above, Step 2 for .nav-8). The admin view's bar is three menus
+     and Statistika: never #}
+  {% set eight = user and not bar_admin and bar_gym and bar_online %}
   {% if not brand_only %}
-  <button type="button" class="navbtn nav-burger{% if seven %} nav-7{% endif %}" onclick="qmtToggleNav()"
+  <button type="button" class="navbtn nav-burger{% if eight %} nav-8{% endif %}" onclick="qmtToggleNav()"
           aria-label="Izbornik" aria-expanded="false" aria-controls="mainNav">☰</button>
   {% endif %}
   {% if not brand_only %}
-  <nav class="nav{% if seven %} nav-7{% endif %}" id="mainNav">
+  <nav class="nav{% if eight %} nav-8{% endif %}" id="mainNav">
     {% if user %}
       {% set path = request.url.path %}
       {% set staff = bar_staff %}{# staff by rule (26.11.2026): the trainer or the owner, app._is_staff #}
@@ -1489,6 +1484,8 @@
       {# a paid product: without an active online plan the tab doesn't exist #}
       {% if bar_online %}<a href="{{ bar_href('/treninzi') }}" class="{% if path.startswith('/treninzi') and not at_vjezbe %}on{% endif %}">Online treninzi</a>{% endif %}
       <a href="{{ bar_href('/moja-clanarina') }}" class="{% if path.startswith('/moja-clanarina') %}on{% endif %}">Moja članarina</a>
+      {# every plan and its price (the night of 30.11.2026; a member's own plans are the tab before it) #}
+      <a href="{{ bar_href('/cjenik') }}" class="{% if path.startswith('/cjenik') %}on{% endif %}">Cjenik</a>
       <a href="{{ bar_href('/prehrana') }}" class="{% if path.startswith('/prehrana') %}on{% endif %}">Prehrana</a>
       {% endif %}
     {% else %}
@@ -1499,6 +1496,8 @@
          is open, at Prijava's weight; written so a missing signup_mode hides it. #}
       <a href="/login" class="cta" data-auth="login">Prijava</a>
       {% if signup_mode in ('invite', 'open') %}<a href="/signup" class="cta" data-auth="signup">Registriraj se</a>{% endif %}
+      {# the price list, everyone's (the owner, the night of 30.11.2026), while guests may read prices #}
+      {% if prices_public() %}<a href="/cjenik" class="dark">Cjenik</a>{% endif %}
       <a href="/#kontakt" class="dark">Kontakt</a>
     {% endif %}
   </nav>
@@ -1581,9 +1580,10 @@
     <div class="alert" role="alert">
       <span>{{ request.query_params.get("error") | gendered }}</span>
       {# the param is a plan kind, so the href is always our own page: the
-         plan's card on /moja-clanarina, with its price #}
+         plan's card on /cjenik, with its price (/moja-clanarina until the
+         night of 30.11.2026) #}
       {% if request.query_params.get("cta") %}
-      <a class="act" href="/moja-clanarina#plan-{{ request.query_params.get('cta') }}">{{ c.t("app.alert.prices") }}</a>
+      <a class="act" href="/cjenik#plan-{{ request.query_params.get('cta') }}">{{ c.t("app.alert.prices") }}</a>
       {% endif %}
     </div>
   {% endif %}
@@ -2882,7 +2882,7 @@
 
   // Mjesečno / Godišnje (.period, _period.html): each switch works the
   // prices of its own group, its closest [data-period-group] (the landing's
-  // two sections, /moja-clanarina's two "Dodaj plan" groups), each its own
+  // two sections, /cjenik's two groups), each its own
   // choice since 20.10.2026 (the owner: "unlink them"). A page opens as the
   // server renders it, each group on its opening period (the other price
   // hidden, that tab selected), so nothing runs on load. Pressing one shows

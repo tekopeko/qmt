@@ -471,7 +471,7 @@ def test_a_gym_card_s_button_opens_its_plan_s_window_and_staff_choose_it():
     home = ivan.get("/").text
     assert 'href="/uplata/grupni" data-window=""' in home and 'href="/uplata/reformer" data-window=""' in home
     assert 'id="winDlg"' in home and 'class="ed-buys"' not in home
-    assert 'href="/moja-clanarina#plan-poluindividualni"' in home     # as it was
+    assert 'href="/cjenik#plan-poluindividualni"' in home             # no window: its card on Cjenik
     visitor = TestClient(app).get("/").text
     assert 'data-next="/?plan=reformer" data-for="Reformer"' in visitor
 
@@ -492,11 +492,11 @@ def test_a_gym_card_s_button_opens_its_plan_s_window_and_staff_choose_it():
     assert 'href="/uplata/individualni"' not in ivan.get("/").text
 
 
-def test_moja_clanarina_s_buttons_open_the_windows():
+def test_cjenik_s_and_moja_clanarina_s_buttons_open_the_windows():
     uid = make_user("ivan@test.local")
     set_details(make_user("trener@test.local", is_trainer=True))
     c = client_for("ivan@test.local")
-    html = c.get("/moja-clanarina").text
+    html = c.get("/cjenik").text
     for plan in PAY_PLANS:
         assert re.search(rf'href="/uplata/{plan}"[^>]*data-window', html), plan
     for tier in ("start", "pro", "elite"):
