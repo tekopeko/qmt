@@ -27,7 +27,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=PT+Sans:ital,wght@0,700;1,700&family=Inter:wght@400;500;600;700;800&display=swap">
   <style>
-    /* ===== QMT design tokens — from the logo: red #f80000, grey #606060 =====
+    /* ===== QMT design tokens — after the logo (red #ff0000, grey #666666) =====
+       The app's red is a shade darker than the logo's on purpose: white small
+       text is 4.0:1 on #ff0000, under AA's 4.5, and 4.97:1 on #e10600 (measured
+       30.11.2026; the owner: "keep the current red").
        Modern surface language: rounded controls, soft depth, light + dark themes
        (toggle top-right, saved in localStorage as 'qmt-theme'). */
     :root, [data-theme="light"] {
@@ -37,7 +40,7 @@
       --line: #e5e5e1;
       --text: #1c1c1e;
       --muted: #6b6b70;
-      --accent: #e10600;                                   /* the logo red */
+      --accent: #e10600;                                   /* the brand red, a shade darker than the logo's #ff0000 */
       --accent-fill: #e10600;                              /* solid fill under white ink (AA) */
       --accent-fill-hover: #c00500;
       --accent-strong: #c00500;
@@ -77,7 +80,7 @@
       --muted: #9a9aa0;
       --accent: #ff342b;                                   /* brighter red for dark contrast */
       /* the bright dark-theme red is for TEXT on dark; as a fill under white
-         ink it fails AA (3.6:1), so filled controls keep the logo red */
+         ink it fails AA (3.6:1), so filled controls keep the light theme's red */
       --accent-fill: #e10600;
       --accent-fill-hover: #ff342b;
       --accent-strong: #ff5049;

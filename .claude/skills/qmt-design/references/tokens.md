@@ -1,6 +1,6 @@
 # QMT design tokens (generated from base.html — do not edit by hand)
 
-_Regenerated 2026-11-28 by scripts/extract_tokens.py_
+_Regenerated 2026-11-30 by scripts/extract_tokens.py_
 
 | token | light | dark | note |
 |---|---|---|---|
@@ -10,7 +10,7 @@ _Regenerated 2026-11-28 by scripts/extract_tokens.py_
 | `--line` | `#e5e5e1` | `#2c2c31` |  |
 | `--text` | `#1c1c1e` | `#f4f4f2` |  |
 | `--muted` | `#6b6b70` | `#9a9aa0` |  |
-| `--accent` | `#e10600` | `#ff342b` | the logo red |
+| `--accent` | `#e10600` | `#ff342b` | the brand red, a shade darker than the logo's #ff0000 |
 | `--accent-fill` | `#e10600` | `#e10600` | solid fill under white ink (AA) |
 | `--accent-fill-hover` | `#c00500` | `#ff342b` |  |
 | `--accent-strong` | `#c00500` | `#ff5049` |  |
