@@ -2,6 +2,20 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 30.11.2026, the night — the desktop's raspored, every paid month coloured, Cjenik (Opus 5.5, direct)
+
+The owner, with three screenshots. His answers: past periods coloured too; Cjenik for **visitors too**; "Yes, deploy when it passes". No migration. The rules: `docs/booking.md` ("`/raspored`", `/cjenik`), `docs/shell.md` (the bar).
+
+1. **The raspored's head is one at every width**: the title and the two views' icons, the interval between its two arrows, in the same place in both views, and the month (bigger from 861 px). The desktop's "← prošli tjedan", "danas" and "idući tjedan →" went (the tab leads to today). Its column heads carry the plan's colours.
+2. **The month's other days are coloured too**, lighter, their numbers muted (the lowest contrast measured on a tint: 4.58 light, 5.05 dark).
+3. **Every paid month keeps its colour** ("Why are the previous dates not in green?": only the running period was coloured, so a renewal took the colour off the months before it). `db.paid_spans` works out the past from the recorded uplate and extensions by the rules that set the real dates, and only where they end exactly on today's `next_payment`. On production all eight gym plans held by the month come out so. Ana's: grupni 3.9. to 2.10. (grace to 10.10.) and from 27.11.; poluindividualni from 27.11.; individualni from 29.11. (the uplata of 24.11. was on the plan removed and added again).
+4. **Cjenik is a tab of its own, for visitors too**: every plan, poluindividualni too (never on the front page). A visitor's button leads through the login to the plan's window there, a member's opens it, his running plans say "✓ Tvoj plan". Moja članarina keeps a member's own plans and uplate. Its lead (`cjenik.lead`) says how each kind is paid; `cjenik.hint` ("plaća se mjesečno") is no longer used.
+5. **The bar**: eight tabs for a member with both kinds of plan, measured in both engines and themes: they fold at 960 px as seven did, 2 px tighter a side so the studio's name still fits beside them.
+
+- **Checked**: the whole suite on `c8f9748`: `948 passed in 1107.86s`. An earlier run was stopped at 38% (the Mac's load was 23 from another session's work): of its four failures three were timeouts and one a test that counted seven tabs; its one error was where it was stopped. A reseed and the whole audit, Cjenik among its pages: `new findings: 0`. In Safari's engine: the raspored's head and month. Cjenik with 300-character texts at 360, 390, 900 and 1280 px. Looked at: the desktop's week and month, the phone's month (light), Cjenik as a member (1280 px) and as a visitor (390 px). Not tried on a real phone.
+- **Also found**: a worker of this session from four days ago, its work long finished, and two wait loops were still running: stopped, nothing of it had changed. The wait loops' texts had made another session's scripts wait too.
+- **Left to the owner and Amir, and public now**: the saved plan texts that no longer say what is true (`cjenik.individualni.text`, `cjenik.rehabilitacija.text`, `cjenik.grupni.text`: the entry below).
+
 ## 30.11.2026, the evening — paying to the account, termini by number, the online confirmation, the login window, push, the calendar's colours (Opus 5.5, direct)
 
 The owner's points 8 to 12, with screenshots of Shape Club, and one change from Amir that evening. Done directly, as the morning's. Migrations `e7b3a9c15d42` (termini), `f1c6d8e2b074` (the account and its prices), `a9d4e1c7b356` (push). The rules are in `docs/booking.md` ("Memberships", "Paying to the account", "An online tier's confirmation", "Reminders"), `docs/shell.md` and `docs/copy.md`.
