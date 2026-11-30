@@ -150,7 +150,9 @@ def test_signup_is_closed_by_default_and_members_still_log_in(monkeypatch):
         page = c.get(path).text
         assert 'href="/signup"' not in page and 'data-auth="signup"' not in page, path
         assert 'id="authSignup"' not in page and 'class="auth-tabs"' not in page, path
-    assert "trenutno zatvorena" in c.get("/login").text
+    # the login says whom to ask for an account (30.11.2026; that it is
+    # closed, /signup says alone)
+    assert "Nemaš račun? Javi nam se:" in c.get("/login").text
     page = c.get("/").text
     assert 'data-auth="login"' in page                  # Prijava stays
     assert 'href="/#kontakt" class="dark">Kontakt' in page and 'class="cta" data-auth="login">Prijava' in page   # the guest's bar
@@ -857,8 +859,9 @@ def test_landing_hero_follows_the_membership():
     """The hero has no button for anyone since 16.10.2026 (the owner's call:
     his announcements are the first thing on the page). A member's way in is
     the offer cards' buttons, which follow the membership: the card of a plan
-    he can book with leads to /raspored, a card he does not own to its card
-    on /moja-clanarina."""
+    he can book with leads to /raspored, a card he does not own opens its
+    plan's window in place (30.11.2026; its card on /moja-clanarina until
+    then)."""
     make_user("ivan@test.local", plans=("grupni",))
     make_user("ana@test.local", plans=())
     make_user("sara@test.local", plans=("online",))      # not a bookable kind
@@ -874,7 +877,8 @@ def test_landing_hero_follows_the_membership():
 
     for email in ("ana@test.local", "sara@test.local"):
         page = client_for(email).get("/").text
-        assert 'href="/moja-clanarina#plan-' in page, email   # the cards' "Odaberi plan"
+        assert 'href="/uplata/grupni" data-window' in page, email   # the cards' "Odaberi plan"
+        assert 'href="/moja-clanarina#plan-' not in page, email
         assert "Rezerviraj termin" not in page, email    # no bookable plan
 
 
@@ -1149,9 +1153,12 @@ def test_cjenik_is_members_only_and_landing_plan_cta_states():
         page = guest.get(path).text
         assert 'href="/cjenik' not in page and 'href="/moja-clanarina' not in page, path
         assert ("€" in page) == (path == "/"), path     # prices: the landing, nowhere else
+    # since 30.11.2026 a guest has the members' buttons, which ask him to
+    # log in and lead back to the plan (the owner: "If a visitor who is not
+    # logged in presses the same button, he should be redirected to sign in")
     page = guest.get("/").text
-    assert "Javi nam se" in page and 'id="kontakt"' in page   # cards point at the studio
-    assert 'Odaberi plan →</span></a>' not in page       # the button, not the CSS comment naming it
+    assert 'id="kontakt"' in page and page.count('data-auth="login" data-next="/?plan=') == 5
+    assert page.count('<span class="t">Odaberi plan →</span></a>') == 5 and "data-window" not in page
 
     make_user("ana@test.local", plans=())
     assert '<span class="t">Odaberi plan →</span></a>' in client_for("ana@test.local").get("/").text   # members pick plans
@@ -1218,10 +1225,15 @@ def test_landing_offer_is_three_cards_with_public_prices(monkeypatch):
     assert '<a class="stage" href="#usluge"' in page and 'id="usluge"' in page
     for chip in ("Grupni", "1:1", "Rehabilitacija"):    # the photo carries no service chips any more
         assert f'<span class="tag">{chip}</span>' not in page, chip
-    assert page.count('href="#kontakt"><span class="t">Javi nam se →</span></a>') == 5      # invite-only: the studio is the way in
-
-    monkeypatch.setenv("SIGNUP_MODE", "open")           # open to anyone: the cards register instead
-    assert TestClient(app).get("/").text.count('data-auth="signup"><span class="t">Registriraj se →</span></a>') == 5
+    # each card's button opens the login window and leads back to its plan
+    # (30.11.2026; "Javi nam se →" until then, "Registriraj se →" with
+    # registration open to anyone: the window has both ways in then)
+    for mode in ("invite", "open"):
+        monkeypatch.setenv("SIGNUP_MODE", mode)
+        cards = TestClient(app).get("/").text
+        assert re.findall(r'data-auth="login" data-next="/\?plan=([\w-]+)"', cards) == [
+            "online-start", "online-pro", "online-elite", "grupni", "individualni"], mode
+        assert 'id="authSignup"' in cards, mode
     monkeypatch.setenv("SIGNUP_MODE", "invite")
 
     make_user("ivan@test.local")                        # owns grupni: his card says so and leads into the app
@@ -2541,7 +2553,8 @@ def test_the_reformer_is_a_type_of_its_own():
     assert ">od 40</span> €" in card and "Bazna cijena na 10.9.2026." in card
     assert "Trening na reformeru 1:1 s trenerom, po tvojoj mjeri." in card and "Reformer</span></h4>" in card
     r = t.post(f"/clanarine/{ana}/uplata", data={"plan": "reformer", "slots": "5"}, follow_redirects=False)
-    assert unquote(r.headers["location"]) == "/clanarine?ok=Reformer: uplata evidentirana — 5 termina, preostalo 5."
+    assert re.fullmatch(r"/clanarine\?ok=Reformer: uplata evidentirana — 5 termina do [\d.]+, ukupno preostalo 5\.",
+                        unquote(r.headers["location"]))
     db.book(ana, sid)
     assert db.user_booking_ids(ana, [sid]) == {sid}
     page = client_for("ana@test.local").get("/moja-clanarina").text

@@ -55,7 +55,9 @@ Through **virtual keys** on the same route, each field edited as its slot type s
   markup.
 - **The gym's cards** (`#dvorana`; `gym_cards`, up to 8): `dvorana.<id>.<field>`. A card
   with `plans` is priced by its first plan's price slots; a card the gym owner adds has
-  none, its own price, and "Javi nam se" for a button.
+  none, its own price, and "Javi nam se" for a button, which opens the contact or, when
+  staff pick a plan in edit mode ("Gumb otvara", `buys`, `POST /dvorana/{id}/gumb`), that
+  plan's payment window (`docs/booking.md`).
 - **The questionnaire's questions** (`upitnik_questions`, up to 40):
   `upitnik.<id>.<field>` for the words; what a question is and does goes through
   `POST /upitnik/pitanje/{id}` (`docs/online.md`).
@@ -72,7 +74,9 @@ a Mjesečno / Godišnje switch (yearly first); on phones a swipe row that opens 
 as many to a row as there are, up to three, four as two rows of two, a short last row
 centred. Gallery,
 contact, the opening hours. A card's button follows the visitor: the plan's owner → into
-the app; a member → "Odaberi plan" → that plan on `/moja-clanarina`; a guest →
+the app; a member → its window, in place: a QMove tier's confirmation, or the payment
+window of a plan paid to the account (`docs/booking.md`); a visitor → the login window,
+which leads back to it. Any other plan: a member → `/moja-clanarina`, a guest →
 "Registriraj se" when sign-up is open, else "Javi nam se".
 
 - `PUBLIC_PRICES=off` hides every price from guests. `SIGNUP_MODE` is `closed` (the
@@ -96,6 +100,17 @@ the app; a member → "Odaberi plan" → that plan on `/moja-clanarina`; a guest
 - **Plan names** on `/moja-clanarina`'s cards are slots (`plan.<plan>.name`); everywhere
   else `PLAN_LABELS` are the app's own names for its records. A "Dodaj plan" card is one
   text (`cjenik.<plan>.text`, `cjenik.online.<tier>.text`).
+
+- **The exact prices the payment window adds up** are not these texts but numbers staff
+  keep on `/clanarine/podaci` (`docs/booking.md`): "od 40 €" cannot be added up. A price
+  that changes is changed in both.
+
+## The two legal texts
+
+`/uvjeti-koristenja` and `/ugovor-o-pretplati`, open to everyone and linked from the
+online confirmation, hold **the owner's own text** (`pravno.uvjeti.*`,
+`pravno.ugovor.*`), each up to `CAP_LEGAL` (40,000 characters), "Tekst je u pripremi."
+until it is written. Never write binding legal text for them, nor copy another site's.
 
 ## Every member-facing text
 

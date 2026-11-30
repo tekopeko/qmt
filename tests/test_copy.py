@@ -2574,15 +2574,18 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     raspored.report.spent required; raspored.termin.spent optional); 282
     with the login window's line (auth.modal.lead, optional), what it goes
     on to and whom to ask (.for and .ask, required); 294 with the
-    profile's "Obavijesti" (profil.push.*, its lead optional)."""
-    assert len(NEW) == 294
+    profile's "Obavijesti" (profil.push.*, its lead optional); 297 with
+    until when bought termini last (clanarina.fact.slots_until, required)
+    and that they have ended (clanarina.status.slots_ended and .slots_ask,
+    optional)."""
+    assert len(NEW) == 297
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 127
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 129
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),

@@ -26,6 +26,9 @@
   /* the member's number in his transfers' reference (30.11.2026), and the
      way to the account and its prices */
   .cl-ref { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* until when bought termini last, under how many are left */
+  .cl-until { display: block; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+  .ext-packs { margin-top: 14px; }
   .cl-details { margin: -4px 0 14px; }
   .cl-empty { margin-top: 8px; }
   /* A plan is a row of the table where the card is wide (Plan · Zadnja
@@ -148,8 +151,9 @@
   Uplata produljuje članarinu za <strong>mjesec dana od datuma sljedeće uplate</strong>, ne od
   dana kad je plaćeno. <strong>Dospijeće</strong> je tjedan nakon toga: do njega se trenira na
   povjerenje, a bez aktivne članarine nema rezervacija tog tipa. <strong>Produlji</strong>
-  (bolest, put, zatvorena dvorana) pomiče oba datuma, a plaćeni treninzi ostaju isti. Zadnja
-  uplata ili produljenje može se poništiti.
+  (bolest, put, zatvorena dvorana) pomiče oba datuma, a plaćeni treninzi ostaju isti.
+  <strong>Kupljeni termini</strong> (individualni, rehabilitacija, reformer) vrijede mjesec dana od
+  svoje uplate i dulje samo ako ih produljiš. Zadnja uplata ili produljenje može se poništiti.
 </p>
 <p class="cl-details"><a class="act" href="/clanarine/podaci">Podaci za uplatu i cijene →</a></p>
 
@@ -185,8 +189,9 @@
         <td class="cl-name"><strong>{{ plan_labels[m.plan] }}</strong></td>
         <td class="cl-d"><span class="cl-cap">Zadnja uplata </span>{{ m.paid_on.strftime("%-d.%-m.%Y.") }}<span class="cl-sep" aria-hidden="true"> ·</span></td>
         {% if m.per_slot %}
-        <td class="cl-d" colspan="2">Preostalo <strong>{{ [m.slots_left, 0] | max }}</strong> od {{ m.slots }} {{ termin_word(m.slots) }}</td>
-        <td class="cl-state">{% if m.slots_left > 0 %}<span class="cl-on">aktivna</span>{% else %}<span class="cl-off">iskorišteno</span>{% endif %}</td>
+        {% set sl = row["slots"][m.plan] %}
+        <td class="cl-d" colspan="2">Preostalo <strong>{{ sl.left }}</strong> od {{ sl.of }} {{ termin_word(sl.of) }}{% if sl.dates %}<span class="cl-until">vrijede do: {{ sl.dates }}</span>{% elif sl.ended %}<span class="cl-until">neiskorišteni istekli {{ sl.ended.strftime("%-d.%-m.%Y.") }}</span>{% endif %}</td>
+        <td class="cl-state">{% if sl.left %}<span class="cl-on">aktivna</span>{% elif sl.ended %}<span class="cl-off">istekla</span>{% else %}<span class="cl-off">iskorišteno</span>{% endif %}</td>
         {% else %}
         <td class="cl-d"><span class="cl-cap">Sljedeća </span>{{ m.next_payment.strftime("%-d.%-m.%Y.") }}<span class="cl-sep" aria-hidden="true"> ·</span></td>
         <td class="cl-d"><span class="cl-cap">Dospijeće </span>{{ m.dospijece.strftime("%-d.%-m.%Y.") }}</td>
@@ -198,7 +203,7 @@
              selects' values with it (no named submitter) #}
           <form class="cl-pay" method="post" action="/clanarine/{{ row.user.id }}/uplata"
                 data-confirm-title="Evidentirati uplatu?"
-                data-confirm="{{ plan_labels[m.plan] }} za {{ who }} — {% if by_slot %}dodaje upisani broj termina.{% if not m.per_slot %} Mjesečna članarina ovog plana time prestaje.{% endif %}{% else %}produljuje do {{ nxt.strftime('%-d.%-m.') }} (vrijedi do {{ dosp.strftime('%-d.%-m.') }}){% endif %}"
+                data-confirm="{{ plan_labels[m.plan] }} za {{ who }} — {% if by_slot %}dodaje upisani broj termina, koji vrijede do {{ slots_until.strftime('%-d.%-m.%Y.') }}{% if not m.per_slot %} Mjesečna članarina ovog plana time prestaje.{% endif %}{% else %}produljuje do {{ nxt.strftime('%-d.%-m.') }} (vrijedi do {{ dosp.strftime('%-d.%-m.') }}){% endif %}"
                 data-confirm-cta="Evidentiraj">
             <input type="hidden" name="plan" value="{{ m.plan }}">
             {% if by_slot %}
@@ -223,11 +228,13 @@
           <div class="cl-quiet">
             {# "Produlji" (30.11.2026, staff alone; db.extend_membership): opens
                #extDlg for this plan. `data-paket`: it has a paket, so
-               trainings may be added; `data-next` its next payment #}
-            {% if not m.per_slot %}<button type="button" class="act" data-extend hidden aria-haspopup="dialog"
+               trainings may be added; `data-next` its next payment. Held by
+               termini, `data-packs`: the uplate whose unused termini may be
+               lengthened (none, no button) #}
+            {% if not m.per_slot or row["packs"].get(m.plan) %}<button type="button" class="act" data-extend hidden aria-haspopup="dialog"
                     data-action="/clanarine/{{ row.user.id }}/produlji" data-plan="{{ m.plan }}"
                     data-label="{{ plan_labels[m.plan] }}" data-who="{{ who }}"
-                    data-next="{{ m.next_payment.isoformat() }}" data-paket="{{ '1' if m.sessions_per_cycle else '0' }}"
+                    {% if m.per_slot %}data-packs="{{ row['packs'][m.plan] }}"{% else %}data-next="{{ m.next_payment.isoformat() }}"{% endif %} data-paket="{{ '1' if m.sessions_per_cycle else '0' }}"
                     aria-label="Produlji: {{ plan_labels[m.plan] }}, {{ who }}">Produlji</button>{% endif %}
             {# the plan's newest change undone (an uplata, 29.11.2026; an
                extension, 30.11.2026; staff alone): only where it can be
@@ -251,8 +258,8 @@
           </div>
           {% if row["longer"][m.plan] %}<div class="hint next-cycle">Produljeno za {{ row["longer"][m.plan] }}</div>{% endif %}
           {% if row["trust"][m.plan] %}<div class="trust">{{ row["trust"][m.plan] }}</div>{% endif %}
-          {% if m.per_slot and m.slots_left < 0 %}<div class="trust">{{ -m.slots_left }} {{ termin_word(-m.slots_left) }} bez uplate</div>{% endif %}
-          {% if by_slot %}<div class="hint next-cycle">Uplata dodaje upisani broj termina; ne istječu.</div>
+          {% if m.per_slot and m.unpaid_uses %}<div class="trust">{{ m.unpaid_uses | length }} {{ termin_word(m.unpaid_uses | length) }} bez uplate</div>{% endif %}
+          {% if by_slot %}<div class="hint next-cycle">Uplata dodaje upisani broj termina; vrijede do {{ slots_until.strftime("%-d.%-m.%Y.") }}</div>
           {% else %}<div class="hint next-cycle">Uplata produljuje do {{ nxt.strftime("%-d.%-m.") }} (vrijedi do {{ dosp.strftime("%-d.%-m.") }})</div>{% endif %}
         </td>
       </tr>
@@ -268,7 +275,7 @@
   <form class="cl-add" method="post" action="/clanarine/{{ row.user.id }}/uplata"
         data-confirm-title="Evidentirati uplatu?"
         data-confirm="{{ who }} — nova članarina od danas do {{ new_cycle[0].strftime('%-d.%-m.') }} (vrijedi do {{ new_cycle[1].strftime('%-d.%-m.') }}). Plan i paket su oni odabrani u obrascu."
-        data-slots="{{ who }} — novi plan s upisanim brojem termina; ne istječu."
+        data-slots="{{ who }} — novi plan s upisanim brojem termina, koji vrijede do {{ slots_until.strftime('%-d.%-m.%Y.') }}"
         data-confirm-cta="Evidentiraj">
     <select name="plan" aria-label="Plan">
       {% for p in missing %}<option value="{{ p }}"{% if p in slot_plans %} data-slots{% endif %}>{{ plan_labels[p] }}</option>{% endfor %}
@@ -304,6 +311,9 @@
     <p class="ext-who" id="extWho"></p>
     <form id="extForm" method="post" data-grace="{{ grace_days }}">
       <input type="hidden" name="plan" id="extPlan">
+      {# of a plan held by termini: which uplata's; one is no question #}
+      <div id="extPacks" class="ext-packs" hidden><label for="extPack">Koji termini</label>
+        <select id="extPack" name="pack" disabled></select></div>
       <div class="ext-fields">
         <div><label for="extDays">Dana</label>
           <input id="extDays" type="number" name="days" min="1" max="{{ extend_max[0] }}" step="1" inputmode="numeric" required></div>
@@ -348,21 +358,31 @@
   // starts from and no training added; as they are typed its line says
   // where the dates land (db.extend_membership's rule: the next payment
   // that many days later, dospijeće its grace week after it) and what
-  // becomes of the trainings. A number out of range keeps the last line;
+  // becomes of the trainings. Of a plan held by termini it is one uplata's
+  // unused ones (a choice when there are more): so many days after their
+  // last day, or after today once that has passed, the same rule. A number
+  // out of range keeps the last line;
   // the field's own check says what it takes. Escape and ✕ close it
   // natively, the backdrop and "Odustani" here.
   (function () {
     var dlg = document.getElementById("extDlg");
     if (!dlg || !dlg.showModal) return;
     function el(id) { return document.getElementById(id); }
-    var form = el("extForm"), days = el("extDays"), extra = el("extExtra"), next = "", paket = false;
-    function at(n) {                                   // the next payment + n days, "8.1.2027."
+    var form = el("extForm"), days = el("extDays"), extra = el("extExtra"), pick = el("extPack"),
+        today = "{{ today.isoformat() }}", next = "", paket = false, packs = null;
+    function at(n) {                                   // the next payment (the termini's last day) + n days, "8.1.2027."
       var p = next.split("-"), d = new Date(+p[0], +p[1] - 1, +p[2] + n);
       return d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear() + ".";
     }
     function say() {
       if (!days.checkValidity() || (paket && !extra.checkValidity())) return;
       var n = +days.value, more = paket ? +extra.value : 0;
+      if (packs) {
+        next = packs[pick.selectedIndex].until;
+        if (next < today) next = today;
+        el("extSays").textContent = "Vrijede do " + at(n);
+        return;
+      }
       el("extSays").textContent = "Sljedeća uplata " + at(n) + ", vrijedi do " + at(n + +form.dataset.grace)
         + (!paket ? "" : !more ? " Preostali treninzi ostaju isti."
            : " Uz preostale još " + more + (more % 10 === 1 && more !== 11 ? " trening." : " treninga."));
@@ -372,6 +392,11 @@
       b.hidden = false;
       b.addEventListener("click", function () {
         next = b.dataset.next; paket = b.dataset.paket === "1";
+        packs = b.dataset.packs ? JSON.parse(b.dataset.packs) : null;
+        pick.textContent = "";
+        (packs || []).forEach(function (p) { pick.add(new Option(p.text, p.id)); });
+        pick.disabled = !packs;                        // a disabled one is not sent
+        el("extPacks").hidden = !packs || packs.length < 2;
         form.setAttribute("action", b.dataset.action);
         el("extPlan").value = b.dataset.plan;
         el("extWhat").textContent = b.dataset.label;

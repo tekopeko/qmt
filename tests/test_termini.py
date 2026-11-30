@@ -3,9 +3,13 @@ rehabilitacija, reformer (models.SLOT_PLANS).
 
 The owner: "Individualni, rehabilitacija and reformer should be allowed to be
 bought per slot not per subscription i.e. a fixed number of time slots
-bought"; asked, they never expire. What is used is counted from the bookings
-themselves (db.fill_slots), so the count can never drift from them: these
-tests book, drop, cancel, count and undo, and ask what is left. The rest of
+bought"; that evening, from the gym owner: they "should also have an expiry
+date of one month, unless Amir prolongs them manually". So each uplata's
+termini have a date of their own (models.Pack), which only "Produlji" moves.
+What is used is read from the bookings themselves (db.fill_slots) and shared
+out among the uplate (models.share_out), never stored, so it can never drift
+from them: these tests book, drop, cancel, count, extend and undo, and ask
+what is left and until when. The rest of
 the uplata's rules (the ledger, the undo's order, the page) is
 tests/test_clanarina.py's; the gym training staff add, tests/test_dvoranski.py's.
 """
@@ -13,8 +17,10 @@ tests/test_clanarina.py's; the gym training staff add, tests/test_dvoranski.py's
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import pathlib
+import random
 import re
 import threading
 import time
@@ -26,15 +32,16 @@ os.environ["DATABASE_URL"] = "postgresql+psycopg:///qmt_test"
 os.environ["ALLOWED_EMAILS"] = "ivan@test.local,ana@test.local"
 os.environ["OWNER_EMAIL"] = "trener@test.local"
 
+import httpx
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect as sa_inspect, select, text as sa_text
 
-from qmt import auth, config, db, payments
-from qmt.models import (PLAN_TYPES, SLOT_PLANS, SLOTS_MAX, Base, Booking, Membership, Payment, TrainingSession, User,
-                        covered_days, member_status)
+from qmt import auth, config, db, mailer, payments, push, reminders
+from qmt.models import (PLAN_TYPES, SLOT_PLANS, SLOTS_MAX, Base, Booking, Membership, Pack, Payment, SlotUse,
+                        TrainingSession, User, add_month, covered_days, member_status, share_out)
 from qmt.web.app import app
 
 D = "%-d.%-m.%Y."
@@ -74,7 +81,29 @@ def held(uid: int, plan: str = "reformer") -> Membership | None:
 
 
 def left(uid: int, plan: str = "reformer") -> int:
-    return held(uid, plan).slots_left
+    return held(uid, plan).slots_left(config.today())
+
+
+def until(uid: int, plan: str = "reformer") -> list[tuple[date, int]]:
+    """What is left and until when, as the pages say it."""
+    return db.slots_by_date(held(uid, plan), config.today())
+
+
+def set_packs(uid: int, *packs: tuple[int, int, int], plan: str = "reformer") -> list[int]:
+    """The plan's uplate as if bought days ago: (how many, bought so many
+    days from today, last day so many days from today) for each, their
+    order the ledger's. Returns their ids."""
+    today = config.today()
+    with db.session_scope() as s:
+        m = s.scalar(select(Membership).where(Membership.user_id == uid, Membership.plan == plan))
+        rows = json.loads(m.packs)
+        assert len(rows) == len(packs)
+        for row, (n, since, end) in zip(rows, packs):
+            row.update(n=n, since=datetime.combine(today + timedelta(days=since), datetime.min.time(),
+                                                   tzinfo=config.TZ).isoformat(),
+                       until=(today + timedelta(days=end)).isoformat())
+        m.packs = json.dumps(rows)
+        return [row["id"] for row in rows]
 
 
 def said(html: str) -> str:
@@ -89,20 +118,24 @@ def member_card(page: str, email: str) -> str:
 
 # ---------- what an uplata of termini is ----------
 
-def test_an_uplata_buys_a_number_of_termini_and_they_add_up():
-    """A first uplata starts the count, a later one adds to it; no date of
-    any kind (no next payment, no dospijeće, no cycle), the ledger keeps how
-    many each bought. Only the three plans, 1 to SLOTS_MAX; a month's uplata
-    of a plan held by termini is refused: none may turn them into a month."""
+def test_each_uplata_buys_a_number_of_termini_for_a_month_of_their_own():
+    """An uplata's termini last a month from it (the last day the same day
+    next month); a later one adds its own and moves no earlier date: "unless
+    Amir prolongs them manually". No next payment, no dospijeće, no cycle;
+    the ledger keeps how many each bought. Only the three plans, 1 to
+    SLOTS_MAX; a month's uplata of a plan held by termini is refused: none
+    may turn them into a month."""
     assert SLOT_PLANS == ("individualni", "rehabilitacija", "reformer") and "poluindividualni" in PLAN_TYPES
-    uid = make_user("ivan@test.local")
+    uid, today = make_user("ivan@test.local"), config.today()
     before = datetime.now(config.TZ)
     m = db.record_payment(uid, "reformer", slots=5)
-    assert (m.slots, m.slots_left, m.per_slot, m.next_payment, m.dospijece) == (5, 5, True, None, None)
-    assert before <= m.slots_since <= datetime.now(config.TZ) and m.paid_on == config.today()
-    since = m.slots_since
-    m = db.record_payment(uid, "reformer", slots=10)
-    assert (m.slots, m.slots_left, m.slots_since) == (15, 15, since)
+    (pack,) = m.bought
+    assert (pack.n, pack.until, pack.id) == (5, add_month(today), db.payments_for(uid)[0].id)
+    assert before <= pack.since <= datetime.now(config.TZ)
+    assert (m.slots_left(today), m.per_slot, m.next_payment, m.dospijece, m.paid_on) == (5, True, None, None, today)
+    set_packs(uid, (5, -20, 10))
+    db.record_payment(uid, "reformer", slots=10)
+    assert until(uid) == [(today + timedelta(days=10), 5), (add_month(today), 10)] and left(uid) == 15
     assert [(p.plan, p.slots, p.method) for p in reversed(db.payments_for(uid))] == [
         ("reformer", 5, "dvorana"), ("reformer", 10, "dvorana")]
     for plan, n in (("grupni", 5), ("poluindividualni", 5), ("online", 5), ("reformer", 0), ("reformer", -1),
@@ -111,27 +144,110 @@ def test_an_uplata_buys_a_number_of_termini_and_they_add_up():
             db.record_payment(uid, plan, slots=n)
     with pytest.raises(ValueError):
         db.record_payment(uid, "reformer")
-    assert held(uid).slots == 15 and len(db.payments_for(uid)) == 2
-    with pytest.raises(db.BookingError, match="Kupljeni termini ne istječu"):       # nothing to extend
-        db.extend_membership(uid, "reformer", 10)
+    assert left(uid) == 15 and len(db.payments_for(uid)) == 2
     assert db.trust_counts(db.memberships_for(uid)) == {} and db.memberships_expiring(400) == []
-    assert covered_days(db.memberships_for(uid), date(2020, 1, 1), date(2030, 1, 1), config.today()) == {}
 
 
-def test_a_row_is_held_one_way_and_an_uncounted_one_is_an_error():
-    """The CHECK: by the month or by termini, never both nor neither. A row
-    nobody counted raises instead of reading as all its termini left."""
-    from sqlalchemy.exc import IntegrityError
+def test_a_month_is_clamped_as_every_month_here(monkeypatch):
+    """Bought on 31.1.: until 28.2., that day included."""
     uid = make_user("ivan@test.local")
-    now = datetime.now(config.TZ)
-    for fields in ({}, {"slots": 5}, {"slots_since": now}, {"slots": 5, "slots_since": now, "next_payment": config.today()},
-                   {"next_payment": config.today(), "slots": 5}):
+    monkeypatch.setattr(config, "today", lambda: date(2027, 1, 31))
+    assert db.record_payment(uid, "reformer", slots=1).bought[0].until == date(2027, 2, 28)
+    for day, n in ((date(2027, 2, 28), 1), (date(2027, 3, 1), 0)):
+        assert held(uid).slots_left(day) == n, day
+
+
+def test_a_row_is_held_one_way_and_an_uncounted_or_unreadable_one_sells_nothing():
+    """The CHECK: by the month or by termini, never both nor neither. A row
+    nobody counted raises instead of reading as all its termini left; text
+    that is no such array is no termini."""
+    from sqlalchemy.exc import IntegrityError
+    uid, today = make_user("ivan@test.local"), config.today()
+    for fields in ({}, {"packs": "[]", "next_payment": today}):
         with pytest.raises(IntegrityError), db.session_scope() as s:
-            s.add(Membership(user_id=uid, plan="reformer", paid_on=config.today(), **fields))
-    with pytest.raises(RuntimeError):
-        Membership(slots=5, slots_since=now).slots_left
-    with pytest.raises(RuntimeError):
-        Membership(slots=5, slots_since=now).is_active(config.today())
+            s.add(Membership(user_id=uid, plan="reformer", paid_on=today, **fields))
+    for ask in (lambda m: m.slots_left(today), lambda m: m.is_active(today), lambda m: m.takes([]),
+                lambda m: m.unpaid_uses):
+        with pytest.raises(RuntimeError):
+            ask(Membership(plan="reformer", packs="[]"))
+    db.record_payment(uid, "reformer", slots=3)
+    for bad in ("", "x", "{}", "[1]", "null", '[{"n": 5}]', '[{"id": 1, "n": "pet", "since": "x", "until": "y"}]'):
+        with db.session_scope() as s:
+            s.scalar(select(Membership)).packs = bad
+        assert held(uid).bought == () and left(uid) == 0, bad
+        with pytest.raises(db.MembershipRequired):
+            db.book(uid, termin(1))
+
+
+# ---------- which uplata's termini a booking uses ----------
+
+def most_covered(packs, uses) -> int:
+    """The most uses the packs can cover, by trying every way (augmenting
+    paths): what share_out must reach."""
+    units = [p for p in packs for _ in range(p.n)]
+    taken: dict[int, int] = {}
+
+    def place(u: int, seen: set) -> bool:
+        for k, p in enumerate(units):
+            if k not in seen and p.holds(uses[u]):
+                seen.add(k)
+                if k not in taken or place(taken[k], seen):
+                    taken[k] = u
+                    return True
+        return False
+
+    return sum(place(u, set()) for u in range(len(uses)))
+
+
+def test_as_many_bookings_as_can_be_are_covered_whatever_the_dates():
+    """share_out against every way there is, on 600 random sets of uplate
+    and bookings: it covers as many as can be covered (else a member would
+    be refused a termin he paid for), never more than an uplata bought, none
+    outside its dates; and `takes` says yes exactly when one more can be
+    covered beside all that is booked."""
+    rnd = random.Random(30112026)
+    day0 = date(2027, 1, 1)
+
+    def use(day: int, hour: int) -> SlotUse:
+        d = day0 + timedelta(days=day)
+        return SlotUse(datetime(d.year, d.month, d.day, hour, tzinfo=config.TZ), d)
+
+    for _ in range(600):
+        packs = []
+        for i in range(rnd.randint(1, 4)):
+            first = rnd.randint(0, 20)
+            packs.append(Pack(i + 1, rnd.randint(1, 3), use(first, rnd.randint(0, 23)).at,
+                              day0 + timedelta(days=first + rnd.randint(0, 15))))
+        uses = [use(rnd.randint(0, 36), rnd.randint(0, 23)) for _ in range(rnd.randint(0, 9))]
+        shares, without = share_out(packs, uses)
+        assert sum(map(len, shares)) == most_covered(packs, uses), (packs, uses)
+        assert sum(map(len, shares)) + len(without) == len(uses)
+        for pack, used in zip(packs, shares):
+            assert len(used) <= pack.n and all(pack.holds(u) for u in used)
+        m = Membership(plan="reformer", packs="[]")
+        m.packs = json.dumps([{"id": k.id, "n": k.n, "since": k.since.isoformat(), "until": k.until.isoformat()}
+                              for k in packs])
+        m.slot_uses = uses
+        one = use(rnd.randint(0, 36), 12)
+        more = most_covered(packs, [*uses, one]) > most_covered(packs, uses)
+        assert m.takes([one]) == int(more), (packs, uses, one)
+
+
+def test_what_ends_first_is_used_first():
+    uid, today = make_user("ivan@test.local"), config.today()
+    db.record_payment(uid, "reformer", slots=2)
+    db.record_payment(uid, "reformer", slots=3)
+    set_packs(uid, (2, -25, 5), (3, -1, 29))
+    db.book(uid, termin(2))
+    assert until(uid) == [(today + timedelta(days=5), 1), (today + timedelta(days=29), 3)]
+    late = termin(9)                                                  # after the first ones' last day: the second's
+    db.book(uid, late)
+    assert until(uid) == [(today + timedelta(days=5), 1), (today + timedelta(days=29), 2)]
+    db.book(uid, termin(3))
+    db.book(uid, termin(4))
+    assert until(uid) == [(today + timedelta(days=29), 1)]
+    db.cancel_booking(uid, late)                                      # each back where it was
+    assert until(uid) == [(today + timedelta(days=29), 2)]
 
 
 # ---------- booking ----------
@@ -164,11 +280,56 @@ def test_each_booking_uses_one_and_a_dropped_or_cancelled_one_comes_back():
     assert left(uid) == 0
 
 
-def test_there_is_no_last_day_to_book_until_but_the_window():
-    """No dospijeće: a termin on the booking window's last day is booked as
-    tomorrow's is, and one past it is refused for the window alone."""
+def test_a_termin_after_their_last_day_is_not_booked():
+    """Their last day included. What is left but ends before the termin
+    cannot pay for it, and the refusal says until when; unused ones that
+    have ended are gone, and it says that."""
+    uid, today = make_user("ivan@test.local"), config.today()
+    db.record_payment(uid, "reformer", slots=3)
+    set_packs(uid, (3, -20, 6))
+    end = today + timedelta(days=6)
+    on = db.add_oneoff_session("REFORMER", datetime(end.year, end.month, end.day, 23, 30, tzinfo=config.TZ), 60, 1,
+                               None, kind="reformer")
+    after = end + timedelta(days=1)
+    past = db.add_oneoff_session("REFORMER", datetime(after.year, after.month, after.day, 0, 5, tzinfo=config.TZ), 60,
+                                 1, None, kind="reformer")
+    db.book(uid, on)
+    with pytest.raises(db.MembershipRequired) as e:
+        db.book(uid, past)
+    assert str(e.value) == f"Tvoji termini za „Reformer” vrijede do {end:%-d.%-m.} — za kasnije termine ih dokupi."
+    assert e.value.kind == "reformer" and left(uid) == 2
+    db.record_payment(uid, "reformer", slots=1)                       # a new uplata reaches it, the old ones do not
+    db.book(uid, past)
+    assert until(uid) == [(end, 2)]
+    with pytest.raises(db.MembershipRequired, match="vrijede do"):
+        db.book(uid, termin(8))
+    db.cancel_booking(uid, on), db.cancel_booking(uid, past)
+    set_packs(uid, (3, -40, -1), (1, -35, -4))
+    assert left(uid) == 0 and db.active_plan_kinds(uid) == set()
+    with pytest.raises(db.MembershipRequired) as e:
+        db.book(uid, termin(1))
+    gone = today - timedelta(days=1)
+    assert str(e.value) == f"Tvoji termini za „Reformer” istekli su {gone:%-d.%-m.} — dokupi nove ili se javi treneru."
+
+
+def test_a_booked_termin_stays_when_the_unused_ones_end():
+    """Nothing is taken back: a booking made in time keeps its termin."""
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "reformer", slots=2)
+    set_packs(uid, (2, -10, 3))
+    sid = termin(2)
+    db.book(uid, sid)
+    m, after = held(uid), config.today() + timedelta(days=4)
+    assert db.user_booking_ids(uid, [sid]) == {sid} and m.slots_left(after) == 0 and m.unpaid_uses == []
+    assert [(k.n, n) for k, n in m.unused_packs(after)] == [(2, 1)]
+
+
+def test_the_window_bounds_a_booking_too():
+    """A termin on the booking window's last day is booked as tomorrow's
+    is, and one past it is refused for the window, whatever is left."""
     uid = make_user("ivan@test.local")
     db.record_payment(uid, "rehabilitacija", slots=3)
+    set_packs(uid, (3, 0, 60), plan="rehabilitacija")
     last = db.booking_window(config.today())[1]
     inside = db.add_oneoff_session("Rehabilitacija", datetime(last.year, last.month, last.day, 23, tzinfo=config.TZ),
                                    45, 1, None, kind="rehabilitacija")
@@ -223,7 +384,8 @@ def test_a_weekly_series_stops_when_the_termini_run_out():
     db.record_payment(uid, "reformer", slots=2)
     db.book(uid, sid)
     offer = db.series_preview(uid, sid)
-    assert (offer["n"], offer["last"], offer["until"]) == (1, day + timedelta(days=7), db.booking_window(config.today())[1])
+    assert (offer["n"], offer["last"]) == (1, day + timedelta(days=7))
+    assert offer["until"] == min(db.booking_window(config.today())[1], add_month(config.today()))
     c = client_for("ivan@test.local")
     r = c.post(f"/book/{sid}/series", data={"week": "", "day": ""}, follow_redirects=False)
     where = unquote(r.headers["location"])
@@ -234,19 +396,46 @@ def test_a_weekly_series_stops_when_the_termini_run_out():
     assert db.series_preview(uid, sid) is None
 
 
+def test_a_weekly_series_never_passes_the_last_day():
+    """Four termini left that end in the series' second week: two weeks
+    offered, two booked."""
+    uid = make_user("ivan@test.local")
+    today = config.today()
+    day = today - timedelta(days=today.weekday()) + timedelta(days=7)                        # next week's Monday
+    tid = db.add_template("REFORMER", day.weekday(), 18 * 60, 60, 1, None, kind="reformer")
+    db.materialize_week(day)
+    with db.session_scope() as s:
+        sid = s.scalar(select(TrainingSession.id).where(TrainingSession.template_id == tid))
+    db.record_payment(uid, "reformer", slots=4)
+    end = day + timedelta(days=8)                                                            # the week after, its Tuesday
+    set_packs(uid, (4, -20, (end - today).days))
+    db.book(uid, sid)
+    assert db.series_preview(uid, sid) == {"n": 1, "last": day + timedelta(days=7), "until": end}
+    report = db.book_series(uid, sid)
+    assert report["booked"] == [day + timedelta(days=7)] and report["stopped"] is None and left(uid) == 2
+    # one more that lasts longer: three are left, and one week can be booked
+    # past the others' last day, not three
+    db.record_payment(uid, "reformer", slots=1)
+    set_packs(uid, (4, -20, (end - today).days), (1, -1, 60))
+    offer = db.series_preview(uid, sid)
+    assert left(uid) == 3 and offer["n"] == 2 and offer["last"] == day + timedelta(days=14)
+
+
 # ---------- while the plan runs ----------
 
 def test_the_plan_runs_while_one_is_left_and_until_the_day_after_the_last(monkeypatch):
     """Runs (active_plan_kinds, the member's status, the lists, the gym tab):
-    while a termin is left, however long ago it was bought; with none left
-    until the end of the day after the last one booked, when that termin's
-    training is still the member's to write. Never due (amber): it is paid
-    before it is booked."""
+    while a termin is left, to its last day and no grace week after it; with
+    none left until the end of the day after the last one booked, when that
+    termin's training is still the member's to write. Never due (amber): it
+    is paid before it is booked."""
     uid = make_user("ivan@test.local")
     db.record_payment(uid, "reformer", slots=1)
     today = config.today()
-    far = today + timedelta(days=900)
-    assert db.active_plan_kinds(uid) == {"reformer"} and db.member_statuses([uid], far) == {uid: "active"}
+    far, end = today + timedelta(days=900), add_month(today)
+    assert db.active_plan_kinds(uid) == {"reformer"}
+    for on, status in ((end, "active"), (end + timedelta(days=1), "lapsed"), (far, "lapsed")):
+        assert db.member_statuses([uid], on) == {uid: status}, on
     sid = termin(2)
     db.book(uid, sid)
     with db.session_scope() as s:
@@ -264,51 +453,195 @@ def test_the_plan_runs_while_one_is_left_and_until_the_day_after_the_last(monkey
 
 def test_a_training_staff_count_against_the_plan_uses_one():
     """A training staff add outside a termin against a plan held by termini
-    uses one as a booking does, any day of it (no dospijeće); with none left
-    it is refused; moved to another day it keeps its own; deleted, it comes
-    back. Their form says how many are left."""
+    uses one as a booking does, of the day it was held; held when there was
+    none, one of the day it was recorded (he trained first and paid after).
+    Not after their last day, and refused with none left; moved to another
+    day it gives its own back first; deleted, it comes back. Their form
+    says how many are left."""
     from qmt.web import app as web
-    uid = make_user("ivan@test.local")
+    uid, today = make_user("ivan@test.local"), config.today()
     db.record_payment(uid, "reformer", slots=2)
-    today = config.today()
     assert ("reformer", "Reformer · još 2 termina") in web._gym_plans(uid)
     yesterday = db.add_gym_outside(uid, today - timedelta(days=1), plan="reformer")       # before it was bought: chosen
     assert left(uid) == 1 and ("reformer", "Reformer · još 1 termin") in web._gym_plans(uid)
-    ahead = db.add_gym_outside(uid, today + timedelta(days=40), plan="reformer")
-    assert left(uid) == 0 and held(uid).slot_use.last == today + timedelta(days=40)
+    end = add_month(today)
+    with pytest.raises(db.BookingError) as e:
+        db.add_gym_outside(uid, end + timedelta(days=1), plan="reformer")
+    assert str(e.value) == f"Termini člana vrijede do {end:%-d.%-m.} — za kasniji dan ih treba produljiti."
+    ahead = db.add_gym_outside(uid, end, plan="reformer")
+    assert left(uid) == 0 and max(u.day for u in held(uid).slot_uses) == end
     with pytest.raises(db.BookingError, match="^Član nema više kupljenih termina za ovaj plan.$"):
         db.add_gym_outside(uid, today, plan="reformer")
     with pytest.raises(db.MembershipRequired):
         db.book(uid, termin(1))
     with db.session_scope() as s:
-        t = s.get(db.GymTraining, ahead)
+        g = s.get(db.GymTraining, ahead)
         m = db._membership(s, uid, "reformer", lock=True)
-        db._gym_plan_room(s, m, today, skip=t)                                              # a move: its own place
-        with pytest.raises(db.BookingError):
-            db._gym_plan_room(s, m, today)
+        db._gym_plan_room(s, m, today, skip=g)                                              # a move: its own place
+        db._gym_plan_room(s, m, end, skip=g)
+        for day, kw in ((today, {}), (end + timedelta(days=1), {"skip": g})):
+            with pytest.raises(db.BookingError):
+                db._gym_plan_room(s, m, day, **kw)
         s.delete(s.get(db.GymTraining, yesterday))
     assert left(uid) == 1
+
+
+def test_a_training_is_paid_by_the_termini_of_the_day_it_was_held():
+    """Recorded late, after a new uplata: the old ones' that still had one
+    on its day, not the new ones'."""
+    uid, today = make_user("ivan@test.local"), config.today()
+    db.record_payment(uid, "reformer", slots=1)
+    db.record_payment(uid, "reformer", slots=2)
+    set_packs(uid, (1, -35, -5), (2, -3, 27))
+    db.add_gym_outside(uid, today - timedelta(days=6), plan="reformer")
+    assert until(uid) == [(today + timedelta(days=27), 2)] and held(uid).unpaid_uses == []
+    db.add_gym_outside(uid, today - timedelta(days=4), plan="reformer")                    # between the two: today's
+    assert left(uid) == 1
+
+
+# ---------- "Produlji" ----------
+
+def test_staff_prolong_one_uplata_s_termini_and_undo_it():
+    """"unless Amir prolongs them manually": so many days after their last
+    day, or after today once it has passed (they are his again), the
+    uplata chosen alone. What is used stays used, no other date moves,
+    nothing is paid. Nothing unused, or an uplata that is not his, is
+    refused. Its undo puts the date back, in one order with the uplate's."""
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid, today = make_user("ivan@test.local"), config.today()
+    with pytest.raises(db.BookingError, match="više nema ovu članarinu"):
+        db.extend_membership(uid, "reformer", 5)
+    for n in (2, 3, 1):
+        db.record_payment(uid, "reformer", slots=n)
+    ended, running, used_up = set_packs(uid, (2, -40, -10), (3, -20, 8), (1, -2, 28))
+    db.book(uid, termin(10))                                          # the last one's, all of it
+    assert [k.id for k, _ in held(uid).unused_packs(today)] == [running, ended]
+
+    def ends() -> dict[int, int]:
+        return {k.id: (k.until - today).days for k in held(uid).bought}
+
+    m = db.extend_membership(uid, "reformer", 7, extra=3, by=coach, pack=running)
+    assert ends() == {ended: -10, running: 15, used_up: 28} and m.slots_left(today) == 3     # extra: nothing here
+    # (the booking of day 10 takes what ends first that holds it, now this one's)
+    assert left(uid) == 3 and len(db.payments_for(uid)) == 3
+    db.void_last_extension(uid, "reformer", coach)
+    assert ends() == {ended: -10, running: 8, used_up: 28}
+    db.extend_membership(uid, "reformer", 4, by=coach, pack=ended)
+    assert ends() == {ended: 4, running: 8, used_up: 28} and left(uid) == 5
+    db.book(uid, termin(3))
+    assert until(uid)[0] == (today + timedelta(days=4), 1)
+    for bad in (used_up, 999999, 0, -1):
+        with pytest.raises(db.BookingError, match="^Nema neiskorištenih termina koji bi se produljili.$"):
+            db.extend_membership(uid, "reformer", 5, pack=bad)
+    for days in (0, -1, db.EXTEND_MAX_DAYS + 1):
+        with pytest.raises(db.BookingError, match="Upiši od 1 do"):
+            db.extend_membership(uid, "reformer", days, pack=running)
+    db.extend_membership(uid, "reformer", 1)                          # none named: the first that ends
+    assert ends()[ended] == 5
+    with pytest.raises(db.BookingError, match="prvo poništi produljenje"):
+        db.void_last_payment(uid, "reformer", coach)
+    db.void_last_extension(uid, "reformer", coach), db.void_last_extension(uid, "reformer", coach)
+    assert ends()[ended] == -10
+    db.void_last_payment(uid, "reformer", coach)
+    assert [k.id for k in held(uid).bought] == [ended, running]
+
+
+def test_a_new_uplata_after_an_extension_keeps_its_date():
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid, today = make_user("ivan@test.local"), config.today()
+    db.record_payment(uid, "reformer", slots=2)
+    set_packs(uid, (2, -20, 10))
+    db.extend_membership(uid, "reformer", 10, by=coach)
+    db.record_payment(uid, "reformer", slots=4)
+    assert until(uid) == [(today + timedelta(days=20), 2), (add_month(today), 4)]
+    with pytest.raises(db.BookingError, match="Nema produljenja"):     # the uplata is the newer: first undone
+        db.void_last_extension(uid, "reformer", coach)
+    db.void_last_payment(uid, "reformer", coach)
+    assert until(uid) == [(today + timedelta(days=20), 2)]
+
+
+def test_two_extensions_and_a_booking_at_once_lose_nothing():
+    uid, today = make_user("ivan@test.local"), config.today()
+    db.record_payment(uid, "reformer", slots=3)
+    set_packs(uid, (3, -20, 5))
+    sid, gate, failed = termin(2), threading.Barrier(5), []
+
+    def go(step) -> None:
+        gate.wait()
+        try:
+            step()
+        except Exception as e:                           # noqa: BLE001
+            failed.append(e)
+
+    threads = [threading.Thread(target=go, args=(step,)) for step in
+               [lambda: db.extend_membership(uid, "reformer", 3)] * 4 + [lambda: db.book(uid, sid)]]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join(20)
+    assert failed == [] and until(uid) == [(today + timedelta(days=17), 2)]
+
+
+# ---------- the reminder ----------
+
+def test_unused_termini_are_reminded_of_before_they_end_once_a_date(monkeypatch):
+    """As every plan before it ends (REMINDER_DAYS_BEFORE, 3), by email and
+    by a notification: how many and until when, once; nothing for one with
+    none unused or ended already; moved on by staff, the new date is a new
+    reminder."""
+    uid, spent, gone, far = (make_user(f"{n}@test.local") for n in ("ivan", "ana", "gone", "far"))
+    today = config.today()
+    for who in (uid, spent, gone, far):
+        db.record_payment(who, "reformer", slots=2)
+    set_packs(uid, (2, -28, 3)); set_packs(spent, (2, -28, 3)); set_packs(gone, (2, -28, -1)); set_packs(far, (2, -20, 4))
+    for k in (1, 2):
+        db.book(spent, termin(k))
+    end = today + timedelta(days=3)
+    assert [(u.id, m.plan, day, n) for u, m, day, n in db.slots_expiring(3)] == [(uid, "reformer", end, 2)]
+
+    db.add_push_device(uid, "https://fcm.googleapis.com/x", "p", "s")
+    mails, notes = [], []
+    monkeypatch.setattr(config, "email_enabled", lambda: True)
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, html: mails.append((to, subject, " ".join(html.split()))) or True)
+    monkeypatch.setattr(push, "send", lambda device, message, *a: notes.append(message) or "sent")
+    noon = datetime.now(config.TZ).replace(hour=12, minute=0)
+    assert reminders.run_once(noon) == {"clanarina": 1, "termin": 0, "push": 1, "failed": 0}
+    (to, subject, html), = mails
+    assert (to, subject) == ("ivan@test.local", "Termini uskoro istječu — Reformer")
+    assert f"<strong>2 termina</strong> (Reformer), do <strong>{end:{D}}</strong>" in html and "/raspored" in html
+    assert "Javi se treneru prije tog dana." in html
+    assert notes == [{"title": "Termini uskoro istječu", "body": f"Reformer: još 2 termina, do {end:{D}}",
+                      "url": "/raspored", "tag": "termini-reformer"}]
+    assert not any(reminders.run_once(noon).values())
+    db.extend_membership(uid, "reformer", 1)
+    assert not any(reminders.run_once(noon).values())                  # four days: not yet
+    monkeypatch.setattr(config, "today", lambda: today + timedelta(days=1))
+    db.drop_push_device(uid, "https://fcm.googleapis.com/x")
+    assert reminders.run_once(noon)["clanarina"] == 2 and mails[-2][0] == "ivan@test.local"      # and far's
+    for plan in SLOT_PLANS:
+        assert len(f"{plan}:termini:2026-12-30") <= db.ReminderLog.__table__.c.ref.type.length
 
 
 # ---------- the undo, the old monthly plans, the card payments ----------
 
 def test_an_undone_uplata_takes_its_termini_back_bookings_staying():
-    """Newest first, as every uplata: the second's ten go, the first's five
-    and their count stay; used meanwhile, what is left goes below nothing
-    (staff see how many have no uplata, the member reads 0 and books none)
-    until the next uplata pays for them; the first undone removes the plan.
-    Bought again afterwards, the termini still ahead that he booked count."""
+    """Newest first, as every uplata: the second's ten go, the first's two
+    stay with their date; a booking none of them covers stays too (staff see
+    how many have no uplata, the member reads 0 and books none) and the next
+    uplata covers it first, one already held as well; the first undone
+    removes the plan. Bought again afterwards, the termini still ahead that
+    he booked count."""
     coach = make_user("trener@test.local", is_trainer=True)
     uid = make_user("ivan@test.local")
     db.record_payment(uid, "reformer", slots=2)
-    since = held(uid).slots_since
+    first = held(uid).bought
     db.record_payment(uid, "reformer", slots=10)
     sids = [termin(k) for k in (1, 2, 3)]
     for sid in sids:
         db.book(uid, sid)
     assert left(uid) == 9
     p, m = db.void_last_payment(uid, "reformer", coach)
-    assert (p.slots, m.slots, m.slots_left, m.slots_since) == (10, 2, -1, since)
+    assert (p.slots, m.bought, m.slots_left(config.today()), len(m.unpaid_uses)) == (10, first, 0, 1)
     assert db.user_booking_ids(uid, sids) == set(sids)
     t, c = client_for("trener@test.local"), client_for("ivan@test.local")
     card = said(member_card(t.get("/clanarine").text, "ivan@test.local"))
@@ -323,6 +656,24 @@ def test_an_undone_uplata_takes_its_termini_back_bookings_staying():
     assert held(uid) is None and db.user_booking_ids(uid, sids) == set(sids)
     db.record_payment(uid, "reformer", slots=5)
     assert left(uid) == 2                                                             # the three still ahead are used
+
+
+def test_a_new_uplata_covers_first_what_was_held_without_one():
+    """A termin already held whose uplata was undone: the next one starts
+    with it, and its last day is still a month from that uplata."""
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid, today = make_user("ivan@test.local"), config.today()
+    db.record_payment(uid, "reformer", slots=1)
+    set_packs(uid, (1, -10, 20))
+    db.add_gym_outside(uid, today - timedelta(days=4), plan="reformer")
+    db.record_payment(uid, "reformer", slots=2)
+    db.add_gym_outside(uid, today, plan="reformer")
+    db.void_last_payment(uid, "reformer", coach)
+    owed = held(uid).unpaid_uses
+    assert len(owed) == 1 and left(uid) == 0
+    m = db.record_payment(uid, "reformer", slots=3)
+    assert m.unpaid_uses == [] and left(uid) == 2 and m.bought[-1].until == add_month(today)
+    assert m.bought[-1].since <= owed[0].at
 
 
 def test_a_monthly_plan_from_before_stays_until_its_next_uplata():
@@ -340,12 +691,13 @@ def test_a_monthly_plan_from_before_stays_until_its_next_uplata():
     card = member_card(t.get("/clanarine").text, "ivan@test.local")
     assert f"{due:{D}}" in card and 'name="slots"' in card and "Mjesečna članarina ovog plana time prestaje." in card
     r = t.post(f"/clanarine/{uid}/uplata", data={"plan": "individualni", "slots": "4"}, follow_redirects=False)
-    assert "uplata evidentirana — 4 termina, preostalo 3." in unquote(r.headers["location"])   # the one ahead is used
+    assert (f"uplata evidentirana — 4 termina do {add_month(config.today()):{D}}, ukupno preostalo 3."
+            in unquote(r.headers["location"]))                                         # the one ahead is used
     m = held(uid, "individualni")
-    assert (m.per_slot, m.next_payment, m.slots, m.slots_left) == (True, None, 4, 3)
+    assert (m.per_slot, m.next_payment, m.bought[0].n, left(uid, "individualni")) == (True, None, 4, 3)
     db.void_last_payment(uid, "individualni", coach)
     m = held(uid, "individualni")
-    assert (m.per_slot, m.next_payment, m.slots, m.slots_since) == (False, due, None, None)
+    assert (m.per_slot, m.next_payment, m.packs) == (False, due, None)
 
 
 def test_no_card_subscription_for_a_plan_sold_by_termini(monkeypatch):
@@ -358,40 +710,76 @@ def test_no_card_subscription_for_a_plan_sold_by_termini(monkeypatch):
 
 # ---------- the pages ----------
 
-def test_the_raspored_says_what_is_left_and_offers_nothing_with_none():
+def test_the_raspored_says_what_is_left_and_until_when():
     """Under the week and the month, what is left of each plan held by
-    termini with the way to more; with none left its termini say "nema više
-    termina" and offer nothing (a card or a phone's row), while a termin he
-    holds keeps its way out; a repeat is bounded by the window alone. The
-    month asks a member with only such plans for no membership."""
-    uid = make_user("ivan@test.local")
+    termini and until when, with the way to more. With none left its
+    termini say "nema više termina" and offer nothing (a card or a phone's
+    row), while a termin he holds keeps its way out; one after their last
+    day offers nothing either, as book() would refuse it; a repeat is
+    bounded by that day. The month asks a member with only such plans for
+    no membership."""
+    uid, today = make_user("ivan@test.local"), config.today()
     db.record_payment(uid, "reformer", slots=1)
     db.record_payment(uid, "individualni", slots=4)
+    end = f"{add_month(today):%-d.%-m.}"
     c = client_for("ivan@test.local")
     sid, other = termin(1), termin(1.1)
     with db.session_scope() as s:
         day = s.get(TrainingSession, sid).starts_at.astimezone(config.TZ).date()
     week = f"/raspored?week={day}&day={day}"
     page = c.get(week).text
-    assert "Preostali termini: Individualni trening 4 · Reformer 1" in said(page)
+    assert f"Preostali termini: Individualni trening 4 do {end} · Reformer 1 do {end}" in said(page)
     assert page.count(f'action="/book/{sid}"') == 1 and "nema više termina" not in said(page)
     assert "potrebna članarina" not in page and "Nemaš aktivnu članarinu" not in said(page)
     month = said(c.get("/raspored?view=month").text)
-    assert "Preostali termini: Individualni trening 4 · Reformer 1" in month and "Nemaš aktivnu članarinu" not in month
+    assert f"Individualni trening 4 do {end} · Reformer 1 do {end}" in month and "Nemaš aktivnu članarinu" not in month
     db.book(uid, sid)
     page = c.get(week).text
-    assert "Preostali termini: Individualni trening 4 · Reformer 0" in said(page)
+    assert f"Preostali termini: Individualni trening 4 do {end} · Reformer 0" in said(page)
     assert f'action="/book/{other}"' not in page and f'action="/cancel/{sid}"' in page
     assert page.count('<span class="need"><span class="t">nema više termina</span></span>') == 1   # the other's row
     r = c.post(f"/book/{other}", data={"week": ""}, follow_redirects=False)
     assert "Nemaš više termina za „Reformer”" in unquote(r.headers["location"]) and "cta=reformer" in r.headers["location"]
 
+    # two dates, and a termin after the only ones left
+    db.record_payment(uid, "individualni", slots=2)
+    set_packs(uid, (4, -25, 2), (2, -1, 29), plan="individualni")
+    a, b = today + timedelta(days=2), today + timedelta(days=29)
+    assert f"Individualni trening 4 do {a:%-d.%-m.}, 2 do {b:%-d.%-m.}" in said(c.get(week).text)
+    set_packs(uid, (4, -25, 2), (2, -28, 2), plan="individualni")
+    for days, offered in ((2, 1), (3, 0)):
+        d = today + timedelta(days=days)
+        x = db.add_oneoff_session("Individualni trening", datetime(d.year, d.month, d.day, 20, tzinfo=config.TZ), 60,
+                                  1, None, kind="individualni")
+        page = c.get(f"/raspored?week={d}&day={d}").text
+        assert (f'action="/book/{x}"' in page) == bool(offered), days
+        assert "nema više termina" not in said(page).split("Moje rezervacije")[0] or days == 2
 
-def test_moja_clanarina_shows_the_termini_and_no_date():
-    """A plan held by termini: what is left of what was bought, when it was
-    last paid, that they do not expire; no next payment, no "vrijedi do".
-    Used up, its chip says "iskorišteno"."""
-    uid = make_user("ivan@test.local")
+
+def test_the_days_they_last_are_green_and_no_day_amber():
+    """The month's and the strip's tint (30.11.2026): each uplata's days,
+    from it to their last one; all used, to the day of the last of them."""
+    uid, today = make_user("ivan@test.local"), config.today()
+    db.record_payment(uid, "reformer", slots=2)
+    db.record_payment(uid, "reformer", slots=1)
+    set_packs(uid, (2, -30, -8), (1, -3, 12))
+
+    def tinted() -> list[int]:
+        days = covered_days(db.memberships_for(uid), today - timedelta(days=60), today + timedelta(days=60), today)
+        assert set(days.values()) <= {"active"}
+        return sorted((d - today).days for d in days)
+
+    assert tinted() == [*range(-30, -7), *range(-3, 13)]
+    db.book(uid, termin(5))
+    assert tinted() == [*range(-30, -7), *range(-3, (held(uid).slot_uses[-1].day - today).days + 1)]
+
+
+def test_moja_clanarina_shows_the_termini_and_until_when():
+    """A plan held by termini: what is left of what was bought, until when
+    (each date its own), when it was last paid; no next payment. Used up,
+    its chip says "iskorišteno"; ended unused, "istekla", with the day and
+    whom to ask."""
+    uid, today = make_user("ivan@test.local"), config.today()
     db.record_payment(uid, "reformer", slots=3)
     db.book(uid, termin(1))
     c = client_for("ivan@test.local")
@@ -402,52 +790,87 @@ def test_moja_clanarina_shows_the_termini_and_no_date():
         return page[start:page.index("</section>", start)]
 
     seen = said(card())
-    assert "Preostalo termina 2 od 3" in seen and f"Uplaćeno {config.today():{D}}" in seen
-    assert "Kupljeni termini ne istječu. Otkazan na vrijeme, termin ti se vraća." in seen
-    assert "Sljedeća uplata" not in seen and "Vrijedi do" not in seen and 'class="chip ok"' in card()
-    db.book(uid, termin(2))
-    db.book(uid, termin(3))
+    assert f"Preostalo termina 2 od 3 Vrijede do {add_month(today):{D}}" in seen and f"Uplaćeno {today:{D}}" in seen
+    assert "Neiskorišteni termini istječu na taj datum. Otkazan na vrijeme, termin ti se vraća." in seen
+    assert "Sljedeća uplata" not in seen and 'class="chip ok"' in card()
+    db.record_payment(uid, "reformer", slots=8)
+    set_packs(uid, (3, -20, 9), (8, 0, 30))
+    a, b = today + timedelta(days=9), today + timedelta(days=30)
+    assert f"Preostalo termina 10 od 11 Vrijede do 2 do {a:{D}}, 8 do {b:{D}}" in said(card())
+    set_packs(uid, (3, -60, -12), (8, -32, -2))
     seen = said(card())
-    assert "Preostalo termina 0 od 3" in seen and "Nemaš više termina za rezervaciju." in seen
+    gone = today - timedelta(days=2)
+    assert f"Neiskorišteni termini istekli su {gone:{D}} Dokupi nove ili se javi treneru." in seen
+    assert "Preostalo termina 0 od 8" in seen and "Vrijede do" not in seen
+    other = make_user("ana@test.local")
+    db.record_payment(other, "reformer", slots=1)
+    db.book(other, termin(2))
+    c = client_for("ana@test.local")
+    seen = said(card())
+    assert "Preostalo termina 0 od 1" in seen and "Nemaš više termina za rezervaciju." in seen
     assert '<span class="chip off"><span class="t">iskorišteno</span></span>' in card()
 
 
-def test_staff_record_a_number_of_termini_and_undo_it():
+def test_staff_record_prolong_and_undo_termini():
     """/clanarine: a plan sold by termini takes their number (1 to 100), on
-    its row and in the add form; its row says what is left and no date, has
-    no "Produlji", and its undo says how many it takes back. A number out of
-    range, none, or a month's fields record nothing."""
+    its row and in the add form, which say until when they will last; its
+    row says what is left and until when, its "Produlji" offers the uplate
+    with unused termini, and each undo says what it takes back. A number
+    out of range, none, or a month's fields record nothing."""
     make_user("trener@test.local", is_trainer=True)
-    uid = make_user("ivan@test.local")
+    uid, today = make_user("ivan@test.local"), config.today()
+    end = f"{add_month(today):{D}}"
     t = client_for("trener@test.local")
     card = member_card(t.get("/clanarine").text, "ivan@test.local")
     assert re.findall(r'<option value="(\w+)"( data-slots)?>', card)[:len(PLAN_TYPES)] == [
         (p, " data-slots" if p in SLOT_PLANS else "") for p in PLAN_TYPES]
-    assert 'data-slots="ivan Test — novi plan s upisanim brojem termina; ne istječu."' in card
+    assert f'data-slots="ivan Test — novi plan s upisanim brojem termina, koji vrijede do {end}"' in card
 
-    def record(**data) -> str:
-        r = t.post(f"/clanarine/{uid}/uplata", data=data, follow_redirects=False)
+    def post(what: str, **data) -> str:
+        r = t.post(f"/clanarine/{uid}/{what}", data={"plan": "reformer", **data}, follow_redirects=False)
         return unquote(r.headers["location"])
 
     for data in ({}, {"slots": ""}, {"slots": "0"}, {"slots": "101"}, {"slots": "-5"}, {"slots": "x"}, {"sessions": "8"}):
-        assert record(plan="reformer", **data) == "/clanarine?error=Upiši od 1 do 100 termina.", data
+        assert post("uplata", **data) == "/clanarine?error=Upiši od 1 do 100 termina.", data
     assert held(uid) is None and db.payments_for(uid) == []
-    assert record(plan="reformer", slots="5") == "/clanarine?ok=Reformer: uplata evidentirana — 5 termina, preostalo 5."
-    assert record(plan="reformer", slots="1") == "/clanarine?ok=Reformer: uplata evidentirana — 1 termin, preostalo 6."
+    said_ = "/clanarine?ok=Reformer: uplata evidentirana — "
+    assert post("uplata", slots="5") == f"{said_}5 termina do {end}, ukupno preostalo 5."
+    assert post("uplata", slots="1") == f"{said_}1 termin do {end}, ukupno preostalo 6."
     db.book(uid, termin(1))
+    old, new = set_packs(uid, (5, -20, 10), (1, 0, 30))
+    a, b = (f"{today + timedelta(days=n):{D}}" for n in (10, 30))
     card = member_card(t.get("/clanarine").text, "ivan@test.local")
     seen = said(card)
-    assert "Preostalo 5 od 6 termina" in seen and "Uplata dodaje upisani broj termina; ne istječu." in seen
-    assert "data-extend" not in card and "Dospijeće " not in card and 'data-plan="reformer"' not in card
-    assert 'data-confirm="Reformer za ivan Test — dodaje upisani broj termina."' in card
-    newest = db.payments_for(uid)[0]
-    assert (f'data-confirm="Reformer za ivan Test — uplata od {config.today():{D}} za 1 termin. Kupljenih termina ostaje 5; '
+    assert f"Preostalo 5 od 6 termina vrijede do: 4 do {a}, 1 do {b}" in seen
+    assert f"Uplata dodaje upisani broj termina; vrijede do {end}" in seen and "Dospijeće " not in card
+    assert f'data-confirm="Reformer za ivan Test — dodaje upisani broj termina, koji vrijede do {end}"' in card
+    offered = json.loads(unescape(re.search(r'data-plan="reformer"[^>]*data-packs="([^"]*)"', card).group(1)))
+    assert offered == [{"id": old, "until": (today + timedelta(days=10)).isoformat(), "text": f"4 termina, do {a}"},
+                       {"id": new, "until": (today + timedelta(days=30)).isoformat(), "text": f"1 termin, do {b}"}]
+    assert (f'data-confirm="Reformer za ivan Test — uplata od {today:{D}} za 1 termin. Termini te uplate se brišu; '
             'rezervirani ostaju rezervirani."') in card
-    r = t.post(f"/clanarine/{uid}/ponisti", data={"plan": "reformer", "payment": str(newest.id)}, follow_redirects=False)
-    assert unquote(r.headers["location"]) == (f"/clanarine?ok=Reformer: uplata od {config.today():{D}} je poništena — "
-                                              "preostalo termina: 4.")
-    assert "Kupljeni termini ne istječu" in unquote(t.post(
-        f"/clanarine/{uid}/produlji", data={"plan": "reformer", "days": "5"}, follow_redirects=False).headers["location"])
+
+    longer = f"{today + timedelta(days=15):{D}}"
+    assert post("produlji", days="5", pack=str(old)) == (
+        f"/clanarine?ok=Reformer: produljeno za 5 dana — preostali termini vrijede: 4 do {longer}, 1 do {b}")
+    for pack in ("0", "x", "-1", str(new + 999)):
+        assert post("produlji", days="5", pack=pack) == "/clanarine?error=Nema neiskorištenih termina koji bi se produljili."
+    card = member_card(t.get("/clanarine").text, "ivan@test.local")
+    assert "produljenje za 5 dana, upisano " in card and "Termini se vraćaju na prijašnji datum." in card
+    ext = re.search(r'name="extension" value="(\d+)"', card).group(1)
+    assert post("ponisti-produljenje", extension=ext) == (
+        f"/clanarine?ok=Reformer: produljenje za 5 dana je poništeno — preostali termini vrijede: 4 do {a}, 1 do {b}")
+    newest = db.payments_for(uid)[0]
+    assert post("ponisti", payment=str(newest.id)) == (
+        f"/clanarine?ok=Reformer: uplata od {today:{D}} je poništena — preostalo termina: 4.")
+
+    # ended unused: said, and still offered; all used: no "Produlji"
+    set_packs(uid, (5, -40, -3))
+    card = member_card(t.get("/clanarine").text, "ivan@test.local")
+    gone = f"{today - timedelta(days=3):{D}}"
+    assert f"neiskorišteni istekli {gone}" in said(card) and f"isteklo {gone}" in unescape(card)
+    set_packs(uid, (1, -5, 25))
+    assert "data-packs" not in member_card(t.get("/clanarine").text, "ivan@test.local")
 
 
 def test_the_termini_are_counted_in_one_statement_for_any_number_of_members():
@@ -472,6 +895,96 @@ def test_the_termini_are_counted_in_one_statement_for_any_number_of_members():
 
     assert statements(lambda: db.memberships_for(ids[5])) + 1 == statements(lambda: db.memberships_for(ids[0]))
     assert statements(lambda: db.member_statuses(ids[:1])) == statements(lambda: db.member_statuses(ids))
+
+
+# ---------- "Produlji" in the browser ----------
+
+@pytest.fixture(scope="module")
+def server():
+    import uvicorn
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8119, log_level="warning", lifespan="off"))
+    th = threading.Thread(target=srv.run, daemon=True); th.start()
+    for _ in range(100):
+        try:
+            if httpx.get("http://127.0.0.1:8119/healthz", timeout=1).status_code == 200:
+                break
+        except Exception:
+            time.sleep(0.1)
+    yield "http://127.0.0.1:8119"
+    srv.should_exit = True; th.join(timeout=5)
+
+
+@pytest.mark.parametrize("width", [390, 360])
+def test_phone_the_dialog_prolongs_the_chosen_uplata_and_says_until_when(server, width):
+    """One dialog for every plan: of a plan held by termini it asks which
+    uplata's when there are more, and says the new last day as the days are
+    typed (from today for ended ones); opened for a monthly plan after that
+    it is as it was, with no choice and none sent."""
+    pw = pytest.importorskip("playwright.sync_api")
+    make_user("trener@test.local", is_trainer=True)
+    uid, ana, today = make_user("ivan@test.local"), make_user("ana@test.local"), config.today()
+    for n in (2, 3):
+        db.record_payment(uid, "reformer", slots=n)
+    ended, running = set_packs(uid, (2, -40, -10), (3, -20, 8))
+    db.record_payment(uid, "grupni")
+    db.record_payment(ana, "individualni", slots=4)
+    cookie = client_for("trener@test.local").cookies.get("session")
+
+    def day(n: int) -> str:
+        return f"{today + timedelta(days=n):{D}}"
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": width, "height": 800}, has_touch=True, is_mobile=True,
+                                  service_workers="block")
+        ctx.add_cookies([{"name": "session", "value": cookie, "url": server}])
+        page = ctx.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(server + "/clanarine", wait_until="load")
+        assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
+
+        def opened(who: str, plan: str) -> None:
+            b = f'button[data-extend][data-who="{who} Test"][data-plan="{plan}"]'
+            page.evaluate("s => document.querySelector(s).scrollIntoView({block: 'center', behavior: 'instant'})", b)
+            page.wait_for_timeout(400)
+            page.locator(b).tap()
+            page.wait_for_selector("#extDlg[open]")
+
+        def says() -> str:
+            return page.locator("#extSays").inner_text()
+
+        opened("ivan", "reformer")
+        assert page.locator("#extPack option").all_inner_texts() == [
+            f"3 termina, do {day(8)}", f"2 termina, isteklo {day(-10)}"]
+        assert page.locator("#extPacks").is_visible() and page.locator("#extMore").is_hidden()
+        assert says() == f"Vrijede do {day(15)}"                     # 7 days opened with
+        page.fill("#extDays", "10")
+        assert says() == f"Vrijede do {day(18)}"
+        page.select_option("#extPack", str(ended))
+        assert says() == f"Vrijede do {day(10)}"                     # from today, not from ten days ago
+        box = page.locator("#extDlg").bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width and box["y"] >= 0
+        page.locator("#extDlg [data-ext-close]").tap()
+
+        opened("ivan", "grupni")                                      # a monthly plan: no choice, nothing of it
+        assert page.locator("#extPacks").is_hidden() and page.locator("#extPack").is_disabled()
+        assert says().startswith("Sljedeća uplata ")
+        page.locator("#extDlg [data-ext-close]").tap()
+
+        opened("ana", "individualni")                                 # one uplata: no question, still named
+        assert page.locator("#extPacks").is_hidden() and not page.locator("#extPack").is_disabled()
+        page.locator("#extDlg [data-ext-close]").tap()
+
+        opened("ivan", "reformer")
+        page.select_option("#extPack", str(ended))
+        page.fill("#extDays", "5")
+        page.locator("#extForm [type=submit]").tap()
+        page.wait_for_url("**/clanarine?ok=*")
+        assert f"2 do {day(5)}, 3 do {day(8)}" in page.content()
+        assert errors == []
+        browser.close()
+    assert [(k.id, (k.until - today).days) for k in held(uid).bought] == [(ended, 5), (running, 8)]
 
 
 # ---------- the migration ----------
@@ -501,13 +1014,13 @@ def test_the_migration_adds_the_termini_and_takes_them_away():
     due = {p: db.record_payment(uid, p).next_payment for p in ("grupni", "individualni")}
     with db.engine.begin() as conn:
         conn.execute(sa_text("ALTER TABLE memberships DROP CONSTRAINT ck_memberships_month_or_slots"))
-        conn.execute(sa_text("ALTER TABLE memberships DROP COLUMN slots, DROP COLUMN slots_since"))
+        conn.execute(sa_text("ALTER TABLE memberships DROP COLUMN packs"))
         conn.execute(sa_text("ALTER TABLE memberships ALTER COLUMN next_payment SET NOT NULL"))
         conn.execute(sa_text("ALTER TABLE payments DROP COLUMN slots"))
     _run(mig.upgrade)
     with db.engine.connect() as conn:
         diffs = compare_metadata(MigrationContext.configure(conn), Base.metadata)
-    assert [d for d in diffs if re.search("slots|next_payment|month_or_slots", repr(d))] == []
+    assert [d for d in diffs if re.search("slots|packs|next_payment|month_or_slots", repr(d))] == []
     assert "ck_memberships_month_or_slots" in {c["name"] for c in sa_inspect(db.engine).get_check_constraints("memberships")}
     assert {m.plan: (m.next_payment, m.per_slot) for m in db.memberships_for(uid)} == {p: (d, False) for p, d in due.items()}
     db.record_payment(uid, "reformer", slots=3)

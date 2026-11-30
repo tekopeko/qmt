@@ -51,7 +51,11 @@ def ui_fingerprint() -> str:
 
 BASELINE = pathlib.Path(__file__).resolve().parent.parent / "references" / "audit-baseline.json"
 # ?ok= / ?error= pages: the flash alerts are text nobody audits otherwise
-ANON = ["/", "/cjenik", "/login", "/signup", "/forgot", "/prehrana",
+# The two legal texts (30.11.2026) are everyone's; the payment windows and an
+# online tier's confirmation (monthly: the seed's yearly price is "na upit",
+# the contact alone) a member's, each as its own page; the account and its
+# prices staff's.
+ANON = ["/", "/cjenik", "/login", "/signup", "/forgot", "/prehrana", "/uvjeti-koristenja",
         "/login?ok=Lozinka+je+promijenjena", "/login?error=Pogre%C5%A1an+email+ili+lozinka."]
 # /upitnik opens on the guide through the training (29.10.2026), ?od=1 on its first question; /vodic is the guide alone.
 # The programmes' days (30.10.2026): "trening:1" is the first programme on
@@ -82,7 +86,7 @@ ANON = ["/", "/cjenik", "/login", "/signup", "/forgot", "/prehrana",
 CLIENT = ["/", "/raspored", "/raspored?ok=Rezervirano+%E2%9C%93", "/raspored?view=month", "/karton", "/dvoranski",
           "gym:filled", "gym:osvrt", "gym:open", "gym:krug", "gym:stanica", "gym:setup", "/moja-clanarina", "/prehrana",
           "/profil", "/treninzi", "trening:1", "dan:1", "kreni:1", "krug:1", "kraj:1", "/upitnik", "/upitnik?od=1",
-          "/vodic"]
+          "/vodic", "/uplata/reformer?n=5", "/uplata/grupni", "/pretplata/start?razdoblje=month", "/pretplata/start"]
 # the library of exercises (30.10.2026): its list, and one exercise's page,
 # "vjezba:<name>", found on the list by the seed's name (scripts/seed_demo.py:
 # a reseed gives the exercises new ids). Goblet čučanj has tags, similar
@@ -112,7 +116,7 @@ CLIENT = ["/", "/raspored", "/raspored?ok=Rezervirano+%E2%9C%93", "/raspored?vie
 # the member view's calendar), staff's own karton and tab with no search,
 # /treninzi the list by razina, Moja članarina.
 OWNER = ["/", "/raspored", "/raspored?view=month", "/kartoni", "/dvoranski/clanovi", "/dvoranski/predlosci", "gymtpl:Kružni trening",
-         "/admin", "/clanarine", "/korisnici", "/statistika", "/programi", "/treninzi/vjezbe", "vjezba:Goblet čučanj",
+         "/admin", "/clanarine", "/clanarine/podaci", "/korisnici", "/statistika", "/programi", "/treninzi/vjezbe", "vjezba:Goblet čučanj",
          "dan:1:uredi", "predlozak:uredi", "predlozak:dan", "/profil", "/tekstovi", "/kao", "/kao/zapisi",
          "pogled:member", "/", "/raspored", "/karton", "/dvoranski", "/treninzi", "/moja-clanarina"]
 TEMPLATE_TITLE = "Predložak — kružni trening"          # scripts/seed_demo.py's TEMPLATE

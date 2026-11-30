@@ -7,6 +7,9 @@ Two kinds, one idempotent pass:
 - **članarina**: dospijeće falls within REMINDER_DAYS_BEFORE days → one mail per
   plan per cycle (the ref carries the cycle's next_payment date, so the next
   paid month naturally re-arms the reminder).
+  Of a plan held by termini (30.11.2026: each uplata's last a month) the
+  same for the unused ones, as many days before their last day, once a date:
+  one that staff move on is a new date. None unused, none.
 - **termin**: booked, live sessions happening TOMORROW → one mail per client per
   day listing them (each session is claimed individually, so a booking made
   after today's run still gets picked up by tomorrow morning's).
@@ -43,9 +46,10 @@ Driven two ways, same function:
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from typing import Callable, NamedTuple
 
 from . import config, db, mailer, push
-from .models import PAY_PLANS, PLAN_LABELS, WEEKDAYS_SHORT
+from .models import PAY_PLANS, PLAN_LABELS, WEEKDAYS_SHORT, plural
 
 # the hours of the Zagreb clock (29.11.2026, the owner's: "termin reminders
 # from 17:00 the day before and none between 21:00 and 08:00", membership
@@ -55,6 +59,42 @@ QUIET_UNTIL = 8          # … until 08:00: no email at all, of either kind
 MEMBERSHIP_FROM = 9      # the membership's "dospijeva" from 09:00
 TERMIN_FROM = 17         # "Sutra imaš trening", for tomorrow's termini, from 17:00
 TICK_SECONDS = 3600      # the app's loop: a pass every hour (app._lifespan)
+
+
+class Due(NamedTuple):
+    """One "uskoro ističe": whose, what it is about (the plan and its date,
+    so a new date is a new reminder), its email (sends it; whether it went)
+    and its notification."""
+
+    user_id: int
+    ref: str
+    email: Callable[[], bool]
+    push: dict
+
+
+def _due() -> list[Due]:
+    """The plans whose dospijeće is near, then the bought termini whose last
+    day is. Each ref is told apart from the other kind's: a plan is held one
+    way at a time, but its reminders are kept."""
+    found = []
+    for user, m in db.memberships_expiring(config.REMINDER_DAYS_BEFORE):
+        label = PLAN_LABELS.get(m.plan, m.plan)
+        found.append(Due(
+            user.id, f"{m.plan}:{m.next_payment.isoformat()}",
+            lambda user=user, m=m, label=label: mailer.send_membership_reminder(
+                user.email, label, m.dospijece, plan=m.plan, next_payment=m.next_payment),
+            {"title": "Članarina uskoro ističe", "body": f"{label}: vrijedi do {m.dospijece:%-d.%-m.%Y.}",
+             "url": f"/uplata/{m.plan}" if m.plan in PAY_PLANS else "/moja-clanarina",
+             "tag": f"clanarina-{m.plan}"}))
+    for user, m, until, n in db.slots_expiring(config.REMINDER_DAYS_BEFORE):
+        label = PLAN_LABELS.get(m.plan, m.plan)
+        found.append(Due(
+            user.id, f"{m.plan}:termini:{until.isoformat()}",
+            lambda user=user, label=label, n=n, until=until: mailer.send_slots_reminder(user.email, label, n, until),
+            {"title": "Termini uskoro istječu",
+             "body": f"{label}: još {n} {plural(n, 'termin', 'termina', 'termina')}, do {until:%-d.%-m.%Y.}",
+             "url": "/raspored", "tag": f"termini-{m.plan}"}))
+    return found
 
 
 def run_once(now: datetime | None = None, force: bool = False) -> dict[str, int]:
@@ -74,8 +114,7 @@ def run_once(now: datetime | None = None, force: bool = False) -> dict[str, int]
     mail, devices = config.email_enabled(), db.push_devices()
     if not mail and not devices:
         return counts
-    expiring = (db.memberships_expiring(config.REMINDER_DAYS_BEFORE)
-                if force or now.hour >= MEMBERSHIP_FROM else [])
+    expiring = _due() if force or now.hour >= MEMBERSHIP_FROM else []
     tomorrow = (db.bookings_on(now.date() + timedelta(days=1)) if force or now.hour >= TERMIN_FROM else [])
     if mail:
         _emails(expiring, tomorrow, counts)
@@ -99,16 +138,14 @@ def _by_user(tomorrow: list) -> dict[int, tuple[str, list]]:
 
 
 def _emails(expiring: list, tomorrow: list, counts: dict[str, int]) -> None:
-    # --- članarina: dospijeće approaching ---
-    for user, m in expiring:
-        ref = f"{m.plan}:{m.next_payment.isoformat()}"
-        if not db.claim_reminder(user.id, "clanarina", ref):
+    # --- članarina: a plan's dospijeće, bought termini's last day ---
+    for due in expiring:
+        if not db.claim_reminder(due.user_id, "clanarina", due.ref):
             continue
-        if mailer.send_membership_reminder(user.email, PLAN_LABELS.get(m.plan, m.plan),
-                                           m.dospijece, plan=m.plan, next_payment=m.next_payment):
+        if due.email():
             counts["clanarina"] += 1
         else:
-            db.release_reminder(user.id, "clanarina", ref)
+            db.release_reminder(due.user_id, "clanarina", due.ref)
             counts["failed"] += 1
 
     # --- termin: tomorrow's booked sessions, one mail per client ---
@@ -154,14 +191,10 @@ def _notifications(expiring: list, tomorrow: list, devices: dict[int, list], cou
     """The same reminders, for the members with a device (the module's
     docstring). Their words are the emails', short; the membership's leads
     where its email does."""
-    for user, m in expiring:
-        refs = _claim(user.id, "p:clanarina", [f"{m.plan}:{m.next_payment.isoformat()}"], devices)
+    for due in expiring:
+        refs = _claim(due.user_id, "p:clanarina", [due.ref], devices)
         if refs:
-            _deliver(user.id, "p:clanarina", refs, devices[user.id], {
-                "title": "Članarina uskoro ističe",
-                "body": f"{PLAN_LABELS.get(m.plan, m.plan)}: vrijedi do {m.dospijece:%-d.%-m.%Y.}",
-                "url": f"/uplata/{m.plan}" if m.plan in PAY_PLANS else "/moja-clanarina",
-                "tag": f"clanarina-{m.plan}"}, TTL_MEMBERSHIP, counts)
+            _deliver(due.user_id, "p:clanarina", refs, devices[due.user_id], due.push, TTL_MEMBERSHIP, counts)
     for uid, (_, sessions) in _by_user(tomorrow).items():
         refs = _claim(uid, "p:termin", [str(s.id) for s in sessions], devices)
         if refs:

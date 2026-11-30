@@ -1,5 +1,6 @@
 # The library versions the image installs (Dockerfile): production's own, so a deploy builds exactly what runs.
 # Production's `pip freeze --exclude-editable`, taken from the running container on the night of 28.11.2026 (Python 3.12).
+# 30.11.2026, added by hand: pdf417gen, cryptography, cffi, pycparser (DEPLOY.md), nothing else changed.
 # A new version comes only when this file is changed on purpose: DEPLOY.md, "Library versions", says how.
 alembic==1.20.1
 annotated-doc==0.0.7

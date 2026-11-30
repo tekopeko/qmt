@@ -36,7 +36,18 @@ pages, the service worker, or anything that must hold on every screen. The look 
 - Emailed links are built from `PUBLIC_BASE_URL`, never from the request. `_safe_next`
   keeps every `next` on this site.
 - Guests log in through a modal (`#authDlg`, opened by `data-auth` links); `/login` and
-  `/signup` are the no-JS fallback. The texts of both are the same slots (`auth.*`).
+  `/signup` are the no-JS fallback, and where a wrong password comes back to. The texts
+  of both are the same slots (`auth.*`), the login's fields one partial
+  (`_login_fields.html`) and their look the same: the logo, the title and a line,
+  centred, and, while sign-up is closed, whom to ask for an account.
+- A link's `data-next` is where that login leads (else the page it is on), its `data-for`
+  what the window says he goes on to ("Nastavljaš na: Reformer"). A plan's button comes
+  back to `/?plan=<plan>`, which opens its window once and drops out of the address.
+- **Never put `position` on a class a `<dialog>` wears**: it replaces the `fixed` of an
+  open modal, so the window opens at the document's top and drags a scrolled page up
+  with it (30.11.2026, found by a test that scrolls first).
+- A password reset and a logout also switch off push notifications (`docs/booking.md`,
+  Reminders).
 - The login's osvrt prompt (`#fbPrompt`) and what it owes: `docs/gym-training.md`,
   rule 8.
 
@@ -126,6 +137,12 @@ it.
 A manifest, icons and a root-scoped service worker (`static/sw.js`, served at `/sw.js`).
 The worker never caches HTML or `/media`; it caches `/static/` cache-first, good answers
 only. **Bump its `VERSION` when a cached asset changes.**
+
+Since `v4` (30.11.2026) it also shows the members' notifications (`docs/booking.md`,
+Reminders). **Every message shows one**, one it cannot read too: a browser takes the
+permission from an app that gets a message and shows nothing. A tap opens a path of this
+site alone, in a window already on that page or a new one, and never leads away a window
+on another page: a training may be half written there.
 
 ## Every screen works on every device
 

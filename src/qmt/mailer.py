@@ -128,6 +128,22 @@ def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, 
       </div>""")
 
 
+def send_slots_reminder(to: str, plan_label: str, n: int, until) -> bool:
+    """Bought termini end unused soon (30.11.2026: each uplata's last a
+    month): how many, of which plan, their last day."""
+    from .models import plural
+
+    what = f"{n} {plural(n, 'termin', 'termina', 'termina')}"
+    return _send(to, f"Termini uskoro istječu — {plan_label}", f"""
+      <div style="font-family:sans-serif;max-width:480px">
+        <h2>Quality Movement Training</h2>
+        <p>Neiskorišteno: <strong>{what}</strong> ({plan_label}), do <strong>{until:%-d.%-m.%Y.}</strong>
+        Nakon tog dana ih više ne možeš rezervirati.</p>
+        <p>{_button(config.PUBLIC_BASE_URL + "/raspored", "Otvori raspored")}</p>
+        <p style="color:#777;font-size:13px">Ne stigneš ih iskoristiti? Javi se treneru prije tog dana.</p>
+      </div>""")
+
+
 def send_termin_reminder(to: str, termini: list[tuple[str, str]]) -> bool:
     """Day-before nudge: (title, "pon 8.9. 18:00") pairs, one mail per client.
     The title escaped (29.11.2026): the trainer's text, "Pilates & <core>",

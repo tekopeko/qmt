@@ -147,6 +147,7 @@ ALLOWED: dict[str, set[str]] = {
         # a value's sentence: the repeat's count, the paket's size, the hours, the weeks, the places
         "— još", "Paket od", "treninga je popunjen, ostatak nije rezerviran.", "h prije termina", "h prije termina.",
         "unaprijed.", "mjesta",
+        "do",                                # "2 do 5.12., 8 do 30.12.": bought termini and their last day
         # a staff account's member view (28.11.2026): its line in the booking
         # gate's place, staff's own chrome, which a member never reads
         "Admin račun ne rezervira termine.",
@@ -294,9 +295,10 @@ def test_a_member_facing_template_prints_no_literal_text_but_the_allowed():
     # "Predlošci treninga →" gone from the tab; 144 since build 3 of the
     # admin view, the same day: a member's status's four words for a screen
     # reader, _status.html's; 147 since 30.11.2026: the editor's "Gumb
-    # otvara" on a gym card and two of its choices): a long list means texts
-    # were left out
-    assert sum(len(v) for v in ALLOWED.values()) <= 147
+    # otvara" on a gym card and two of its choices; 148 the same evening, the
+    # "do" between bought termini and their last day): a long list means
+    # texts were left out
+    assert sum(len(v) for v in ALLOWED.values()) <= 148
 
 
 def test_the_scan_sees_a_new_literal_and_strips_what_is_code():
@@ -350,7 +352,7 @@ BUILD_PREFIXES = ("raspored.", "treninzi.", "program.", "dan.", "player.", "kraj
 BUILD_KEYS = {
     "clanarina.h.title", "clanarina.plan.kicker", "clanarina.fact.price", "clanarina.fact.paid",
     "clanarina.fact.next", "clanarina.fact.until", "clanarina.fact.paket", "clanarina.fact.used",
-    "clanarina.fact.extended", "clanarina.fact.slots",
+    "clanarina.fact.extended", "clanarina.fact.slots", "clanarina.fact.slots_until",
     "clanarina.portal", "clanarina.switch.kicker", "clanarina.switch.cta", "clanarina.to_card.hint",
     "clanarina.to_card.go", "clanarina.subscribe", "clanarina.lapsed.hint", "clanarina.add.featured",
     "clanarina.addon.gym", "clanarina.addon.online", "clanarina.bills.portal", "clanarina.bills.col_date",
@@ -378,8 +380,9 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     same evening, the month's legend for the grace week; then 279, the
     plans held by termini; then 282, the login window's line, what it goes
     on to and whom to ask (auth.modal.*); then 294, the profile's
-    "Obavijesti" (profil.push.*)."""
-    assert len(BUILD) == 294
+    "Obavijesti" (profil.push.*); then 297, until when bought termini last
+    and that they have ended."""
+    assert len(BUILD) == 297
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

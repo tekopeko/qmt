@@ -2,15 +2,16 @@
 
 30.11.2026. The owner: "Individualni, rehabilitacija and reformer should be
 allowed to be bought per slot not per subscription i.e. a fixed number of
-time slots bought"; asked whether they expire: never.
+time slots bought"; that evening, from the gym owner: they "should also have
+an expiry date of one month, unless Amir prolongs them manually".
 
 A membership is held either by the month (next_payment, as every one was) or
-by termini: how many were bought in all (memberships.slots) since when
-(slots_since); what is used is counted from the bookings, never stored
-(db.fill_slots). So:
+by termini: what each uplata bought, how many, from when and until when
+(memberships.packs, a JSON array, models.Pack); what is used is counted from
+the bookings, never stored (db.fill_slots). So:
 
-- memberships.next_payment may be NULL, and slots (integer) and slots_since
-  (timestamptz) are added, NULL on every row there;
+- memberships.next_payment may be NULL, and packs (text) is added, NULL on
+  every row there;
 - the CHECK ck_memberships_month_or_slots: exactly one of the two;
 - payments.slots (integer, NULL on every row there): how many termini an
   uplata bought, NULL for a month's.
@@ -44,10 +45,8 @@ CK = "ck_memberships_month_or_slots"
 def upgrade() -> None:
     """Upgrade schema: a plan may be held by termini; none is yet."""
     op.alter_column("memberships", "next_payment", existing_type=sa.Date(), nullable=True)
-    op.add_column("memberships", sa.Column("slots", sa.Integer(), nullable=True))
-    op.add_column("memberships", sa.Column("slots_since", sa.DateTime(timezone=True), nullable=True))
-    op.create_check_constraint(
-        CK, "memberships", "(slots IS NULL) = (slots_since IS NULL) AND (slots IS NULL) = (next_payment IS NOT NULL)")
+    op.add_column("memberships", sa.Column("packs", sa.Text(), nullable=True))
+    op.create_check_constraint(CK, "memberships", "(packs IS NULL) = (next_payment IS NOT NULL)")
     op.add_column("payments", sa.Column("slots", sa.Integer(), nullable=True))
 
 
@@ -56,6 +55,5 @@ def downgrade() -> None:
     op.drop_column("payments", "slots")
     op.drop_constraint(CK, "memberships", type_="check")
     op.execute("UPDATE memberships SET next_payment = paid_on + INTERVAL '1 month' WHERE next_payment IS NULL")
-    op.drop_column("memberships", "slots_since")
-    op.drop_column("memberships", "slots")
+    op.drop_column("memberships", "packs")
     op.alter_column("memberships", "next_payment", existing_type=sa.Date(), nullable=False)

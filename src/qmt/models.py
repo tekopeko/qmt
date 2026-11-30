@@ -29,8 +29,9 @@ PLAN_TYPES = SESSION_KINDS + ("online", "prehrana")
 # The plans sold by the number of termini, not by the month (30.11.2026, the
 # owner: "Individualni, rehabilitacija and reformer should be allowed to be
 # bought per slot not per subscription i.e. a fixed number of time slots
-# bought"; they never expire, his choice; poluindividualni stays monthly
-# until he has asked the gym owner). What a member holds is said by his row
+# bought"; each uplata's termini last a month unless staff extend them, the
+# gym owner's rule of that evening; poluindividualni stays monthly, on
+# /moja-clanarina and never on the front page). What a member holds is said by his row
 # (Membership.per_slot), not by this list: one who holds such a plan by the
 # month from before keeps it so until his next uplata.
 SLOT_PLANS = ("individualni", "rehabilitacija", "reformer")
@@ -39,7 +40,7 @@ SLOTS_MAX = 100                  # the most termini one uplata may buy
 # gym memberships and all services in that section will be paid via the
 # account"): each has a payment window (/uplata/<plan>), the group's by its
 # paket (PAKETI, the trainings a month), the others by the number of termini.
-# Poluindividualni has none until he has asked the gym owner about it.
+# Poluindividualni has none: it is arranged with the gym owner.
 PAY_PLANS = ("grupni",) + SLOT_PLANS
 PAKETI = (8, 12, 16)
 # the prices that window needs, PaymentDetails.prices' keys: each paket's and
@@ -274,14 +275,49 @@ class Extension(NamedTuple):
     extra: int
 
 
-class SlotUse(NamedTuple):
-    """What a plan bought by termini has had used (db.fill_slots counts it,
-    never stored, so it cannot drift from the bookings): `used`, the live
-    bookings of its kind and the trainings staff counted against it, since
-    it was bought; `last`, the day of the latest of them, None for none."""
+class Pack(NamedTuple):
+    """The termini one uplata bought (30.11.2026; Membership.packs): `id` the
+    uplata's, `n` how many, `since` the moment from which a termin may use
+    them, `until` the last day one may. That is a month after the uplata,
+    and staff's "Produlji" alone moves it (the gym owner's rule: "an expiry
+    date of one month, unless Amir prolongs them manually"), never another
+    uplata: each uplata's termini have a date of their own."""
 
-    used: int
-    last: SADate | None
+    id: int
+    n: int
+    since: datetime
+    until: SADate
+
+    def holds(self, use: "SlotUse") -> bool:
+        return self.since <= use.at and use.day <= self.until
+
+
+class SlotUse(NamedTuple):
+    """One thing that uses a bought termin (db.fill_slots reads them, never
+    stored, so they cannot drift from the bookings): a live booking of the
+    plan's kind, or a training staff made outside a termin against the plan
+    (`training`, its id). `at` its moment, `day` that moment's day in
+    Zagreb."""
+
+    at: datetime
+    day: SADate
+    training: int | None = None
+
+
+def share_out(packs, uses) -> tuple[list[list[SlotUse]], list[SlotUse]]:
+    """Which uplata's termini each use takes: the uses in the order of their
+    moments, each from the pack that ends first among those that hold it and
+    have one left. As many uses as can have a termin get one, whatever order
+    they were booked in (each pack is one stretch of time, so no other
+    choice leaves room for more), and what ends soonest is used first.
+    Returns each pack's uses, in the packs' order, and the uses no pack has
+    room for."""
+    shares: list[list[SlotUse]] = [[] for _ in packs]
+    without = []
+    for use in sorted(uses, key=lambda u: u.at):
+        room = [i for i, p in enumerate(packs) if len(shares[i]) < p.n and p.holds(use)]
+        (shares[min(room, key=lambda i: (packs[i].until, packs[i].id))] if room else without).append(use)
+    return shares, without
 
 
 class Membership(Base):
@@ -295,11 +331,11 @@ class Membership(Base):
     Staff may push both on by some days ("Produlji": db.extend_membership,
     `extended`).
 
-    **By termini** (`slots`, SLOT_PLANS): the termini bought in all since
-    `slots_since`, which never expire. Each live booking of its kind uses
-    one, a cancelled one gives it back (both by counting the bookings
-    themselves: SlotUse). No dates: no dospijeće, no grace week, no
-    reminder, nothing to extend.
+    **By termini** (`packs`, SLOT_PLANS): what each uplata bought, with a
+    date of its own, a month after it (Pack; staff's "Produlji" moves one).
+    Each live booking of its kind uses one, a cancelled one gives it back
+    (both by reading the bookings themselves: SlotUse), and what is unused
+    after its date is gone. No cycle, no dospijeće, no grace week.
     """
 
     __tablename__ = "memberships"
@@ -311,12 +347,11 @@ class Membership(Base):
     plan: Mapped[str] = mapped_column(String(20))          # one of PLAN_TYPES
     paid_on: Mapped[SADate] = mapped_column(Date)
     next_payment: Mapped[SADate | None] = mapped_column(Date, nullable=True)      # NULL: by termini
-    # by termini (migration e7b3a9c15d42): how many were bought in all, and
-    # when the first were; a termin from then on counts as used
-    slots: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    slots_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # what of them is used: put on the rows read by db.fill_slots, no column
-    slot_use = None
+    # by termini (migration e7b3a9c15d42): what each uplata bought, a JSON
+    # array `bought` reads: [{"id", "n", "since" (ISO, Zagreb), "until"}]
+    packs: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # what uses them: put on the rows read by db.fill_slots, no column
+    slot_uses = None
     # Set while a Stripe subscription renews this plan; cleared when Stripe
     # reports it deleted. The DATES still gate access — a cancelled
     # subscription just stops extending them, and the plan lapses on its own.
@@ -341,29 +376,69 @@ class Membership(Base):
 
     __table_args__ = (
         UniqueConstraint("user_id", "plan", name="uq_membership_user_plan"),
-        CheckConstraint("(slots IS NULL) = (slots_since IS NULL) AND (slots IS NULL) = (next_payment IS NOT NULL)",
-                        name="ck_memberships_month_or_slots"),
+        CheckConstraint("(packs IS NULL) = (next_payment IS NOT NULL)", name="ck_memberships_month_or_slots"),
     )
 
     @property
     def per_slot(self) -> bool:
         """Held by termini, not by the month."""
-        return self.slots is not None
+        return self.packs is not None
 
     @property
-    def slots_used(self) -> int:
-        """The termini used (a plan held by termini). A row db.fill_slots
-        has not counted is a mistake of the code: an error, never a 0 that
+    def bought(self) -> tuple[Pack, ...]:
+        """`packs` read; () for none, or for text that is no such array (no
+        termini: nothing is booked on what cannot be read)."""
+        try:
+            return tuple(Pack(int(p["id"]), int(p["n"]), datetime.fromisoformat(p["since"]),
+                              SADate.fromisoformat(p["until"])) for p in json.loads(self.packs or "[]"))
+        except (ValueError, KeyError, TypeError):
+            return ()
+
+    def _shared(self) -> tuple[list[list[SlotUse]], list[SlotUse]]:
+        """share_out of this row's. One db.fill_slots has not read the uses
+        of is a mistake of the code: an error, never "none used", which
         would sell the termini again."""
-        if self.slot_use is None:
+        if self.slot_uses is None:
             raise RuntimeError("the membership's termini were not counted (db.fill_slots)")
-        return self.slot_use.used
+        return share_out(self.bought, self.slot_uses)
 
     @property
-    def slots_left(self) -> int:
-        """The termini left to book; below 0 when more were used than paid
-        for (an uplata undone after they were booked)."""
-        return self.slots - self.slots_used
+    def unpaid_uses(self) -> list[SlotUse]:
+        """The uses no uplata's termini cover (one undone after they were
+        booked); the next uplata covers them first."""
+        return self._shared()[1]
+
+    def unused_packs(self, today: SADate) -> list[tuple[Pack, int]]:
+        """Each uplata that still has unused termini, and how many: the ones
+        that still run first (the soonest to end first), then the ended ones
+        (the latest first). The ended ones' are gone unless staff extend
+        them."""
+        found = [(p, p.n - len(used)) for p, used in zip(self.bought, self._shared()[0]) if len(used) < p.n]
+        return (sorted((x for x in found if today <= x[0].until), key=lambda x: (x[0].until, x[0].id))
+                + sorted((x for x in found if x[0].until < today), key=lambda x: (x[0].until, x[0].id), reverse=True))
+
+    def open_packs(self, today: SADate) -> list[tuple[Pack, int]]:
+        """unused_packs' running ones: what can still be booked, and until when."""
+        return [x for x in self.unused_packs(today) if today <= x[0].until]
+
+    def slots_left(self, today: SADate) -> int:
+        """The termini left to book."""
+        return sum(left for _, left in self.open_packs(today))
+
+    def takes(self, uses, without: int | None = None) -> int:
+        """How many of `uses` there are termini for, taken in their order up
+        to the first there is none for, beside all that is booked: ONE rule
+        for booking, its series and a training staff add. Counting what is
+        left would not do: a termin left may have ended by that day.
+        `without`: a training being moved, which keeps its own."""
+        packs, held = self.bought, [u for u in self.slot_uses or () if without is None or u.training != without]
+        owed, n = len(self._shared()[1] if without is None else share_out(packs, held)[1]), 0
+        for use in uses:
+            held.append(use)
+            if len(share_out(packs, held)[1]) > owed:
+                break
+            n += 1
+        return n
 
     @property
     def auto_renew(self) -> bool:
@@ -443,13 +518,13 @@ class Membership(Base):
 
     def is_active(self, today: SADate) -> bool:
         """Does the plan run? By the month until dospijeće passes; by termini
-        while one is left, and with none left until the end of the day after
-        the last one booked (or staff's counted training): until then its
-        member still comes, and that termin's training is his to write
-        (docs/gym-training.md, rule 1)."""
+        while one is left that has not ended, and then until the end of the
+        day after the last one booked (or staff's counted training): until
+        then its member still comes, and that termin's training is his to
+        write (docs/gym-training.md, rule 1)."""
         if self.per_slot:
-            return self.slots_left > 0 or (self.slot_use.last is not None
-                                           and today <= self.slot_use.last + timedelta(days=1))
+            last = max((u.day for u in self.slot_uses or ()), default=None)
+            return self.slots_left(today) > 0 or (last is not None and today <= last + timedelta(days=1))
         return today <= self.dospijece
 
     def is_due(self, today: SADate) -> bool:
@@ -495,10 +570,11 @@ def covered_days(memberships, first: SADate, last: SADate, today: SADate) -> dic
     color the dates for which the subscription plan is active and in amber
     … for the grace period").
 
-    Only the plans that book termini count (SESSION_KINDS) and are held by
-    the month; online and prehrana hold no termin, and termini bought by
-    number have no period, so they cover no day. Each such plan covers its
-    paid period, from the start of its cycle (Membership.cycle_bounds,
+    Only the plans that book termini count (SESSION_KINDS); online and
+    prehrana hold no termin. Termini bought by number cover, each uplata's
+    on its own, the days from it to their last one, and once all are used to
+    the day of the last of them: never a grace week. A plan held by the
+    month covers its paid period, from the start of its cycle (Membership.cycle_bounds,
     anchored on next_payment, an extended cycle whole) to next_payment, then
     its grace week from next_payment through dospijeće (is_due's days),
     inclusive: it books until dospijeće passes (is_active). The cycle is the
@@ -512,7 +588,15 @@ def covered_days(memberships, first: SADate, last: SADate, today: SADate) -> dic
     amber."""
     days: dict[SADate, str] = {}
     for m in memberships:
-        if m.plan not in SESSION_KINDS or m.per_slot:
+        if m.plan not in SESSION_KINDS:
+            continue
+        if m.per_slot:
+            for pack, used in zip(m.bought, m._shared()[0]):
+                stop = min(pack.until if len(used) < pack.n else used[-1].day, last)
+                day = max(pack.since.date(), first)
+                while day <= stop:
+                    days[day] = "active"
+                    day += timedelta(days=1)
             continue
         start = m.cycle_bounds(m.last_paid_day(today))[0]
         day, stop = max(start, first), min(m.dospijece, last)
@@ -843,9 +927,9 @@ class Payment(Base):
     it, `prior` reads it): {"existed": false} for a plan the member did not
     hold, else {"existed": true, "paid_on", "next_payment" (ISO dates),
     "sessions_per_cycle", "tier", "stripe_subscription_id",
-    "cancel_at_period_end", "extended", "slots", "slots_since" (these three
-    since 30.11.2026, none before: NULL; "next_payment" is null for a plan
-    held by termini)}; what an undo puts back. `slots` is how many termini
+    "cancel_at_period_end", "extended", "packs" (these two since
+    30.11.2026, none before: NULL; "next_payment" is null for a plan held by
+    termini)}; what an undo puts back. `slots` is how many termini
     the uplata bought (30.11.2026), NULL for a month's. NULL on a Stripe
     payment and on every row from before 29.11.2026 (migration
     7f2c9e4b1a63): those cannot be undone.
@@ -878,7 +962,7 @@ class Payment(Base):
     def prior(self) -> dict | None:
         """`before` read: the membership as it was just before this uplata
         ({"existed": False} for a plan not held; a held one's dates parsed,
-        "paid_on", "next_payment" and "slots_since"), None for an uplata
+        "paid_on" and "next_payment"), None for an uplata
         that keeps none (a Stripe payment, a row from before 29.11.2026) or
         one whose text is no such object."""
         if not self.before:
@@ -891,8 +975,6 @@ class Payment(Base):
                 state["paid_on"] = SADate.fromisoformat(state["paid_on"])
                 if state["next_payment"] is not None:
                     state["next_payment"] = SADate.fromisoformat(state["next_payment"])
-                since = state.get("slots_since")
-                state["slots_since"] = datetime.fromisoformat(since) if since else None
         except (ValueError, KeyError, TypeError):
             return None
         return state
@@ -915,7 +997,9 @@ class PlanExtension(Base):
     the two undos never cross. A number, no foreign key: it is compared,
     never followed. `before` is the membership's two fields as they were, a
     JSON object {"next_payment" (ISO date), "extended"}: what the undo puts
-    back."""
+    back. Of a plan held by termini (30.11.2026) it lengthened one uplata's
+    termini, and `before` is {"next_payment": null, "extended": null,
+    "packs"}."""
 
     __tablename__ = "plan_extensions"
 
@@ -932,9 +1016,11 @@ class PlanExtension(Base):
     voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
     @property
-    def prior_next_payment(self) -> SADate:
-        """The next payment the plan had before this extension."""
-        return SADate.fromisoformat(json.loads(self.before)["next_payment"])
+    def prior_next_payment(self) -> SADate | None:
+        """The next payment the plan had before this extension; None for a
+        plan held by termini."""
+        nxt = json.loads(self.before)["next_payment"]
+        return SADate.fromisoformat(nxt) if nxt else None
 
 
 class PaymentDetails(Base):

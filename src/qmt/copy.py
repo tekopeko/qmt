@@ -669,6 +669,8 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.fact.used": Slot("Iskorišteno", CAP, "Članarina · plan: Iskorišteno", required=True),
     # a plan held by termini (30.11.2026): "3 od 5" (code)
     "clanarina.fact.slots": Slot("Preostalo termina", CAP, "Članarina · plan: Preostalo termina", required=True),
+    "clanarina.fact.slots_until": Slot("Vrijede do", CAP, "Članarina · plan: Vrijede do (kupljeni termini)",
+                                       required=True),
     # staff's "Produlji" (30.11.2026), while the cycle it lengthened is his: "10 dana", "10 dana i 2 treninga" (code)
     "clanarina.fact.extended": Slot("Produljeno za", CAP, "Članarina · plan: Produljeno za", required=True),
     # the status box: each state's fixed words around its dates
@@ -687,10 +689,14 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.status.valid": Slot("Članarina vrijedi do", CAP, "Članarina · stanje: aktivna, prije datuma"),
     "clanarina.status.next": Slot("Sljedeću uplatu obavi do", CAP, "Članarina · stanje: aktivna, sljedeća uplata do"),
     "clanarina.status.where": Slot("— na račun.", CAP, "Članarina · stanje: aktivna, gdje se plaća"),
-    "clanarina.status.slots": Slot("Kupljeni termini ne istječu. Otkazan na vrijeme, termin ti se vraća.", CAP,
+    "clanarina.status.slots": Slot("Neiskorišteni termini istječu na taj datum. Otkazan na vrijeme, termin ti se vraća.", CAP,
                                    "Članarina · stanje: ima kupljenih termina"),
     "clanarina.status.spent": Slot("Nemaš više termina za rezervaciju.", CAP,
                                    "Članarina · stanje: kupljeni termini iskorišteni"),
+    "clanarina.status.slots_ended": Slot("Neiskorišteni termini istekli su", CAP,
+                                         "Članarina · stanje: kupljeni termini istekli, prije datuma"),
+    "clanarina.status.slots_ask": Slot("Dokupi nove ili se javi treneru.", CAP,
+                                       "Članarina · stanje: kupljeni termini istekli, nakon datuma"),
     "clanarina.portal": Slot("Kartica, računi, otkazivanje", CAP, "Članarina · plan: gumb Stripe portala", required=True),
     "clanarina.switch.kicker": Slot("Promijeni paket", CAP, "Članarina · plan: mala oznaka promjene paketa"),
     "clanarina.switch.cta": Slot("Promijeni", CAP, "Članarina · promjena paketa: gumb potvrde", required=True),
@@ -734,7 +740,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "uplata.code.phone": Slot("Na ovom mobitelu spremi sliku koda i otvori je u aplikaciji banke ako ona to može, "
                               "ili kopiraj podatke.", CAP, "Uplata · kod: tekst na mobitelu"),
     "uplata.code.save": Slot("Spremi sliku koda", CAP, "Uplata · kod: gumb Spremi sliku", required=True),
-    "uplata.after_slots": Slot("Kad uplata stigne, trener ti upiše termine i možeš rezervirati.", CAP,
+    "uplata.after_slots": Slot("Kad uplata stigne, trener ti upiše termine. Od tog dana vrijede mjesec dana.", CAP,
                                "Uplata: što slijedi, za termine"),
     "uplata.after_month": Slot("Kad uplata stigne, trener ti aktivira članarinu.", CAP,
                                "Uplata: što slijedi, za članarinu"),

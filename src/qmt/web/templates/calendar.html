@@ -671,10 +671,11 @@
 {% endif %}
 
 {% if slots_left and not can_edit_copy %}
-{# the plans held by termini (30.11.2026): what is left of each, under the
+{# the plans held by termini (30.11.2026): what is left of each and until
+   when ("Reformer 2 do 5.12., 8 do 30.12."), under the
    week and the month alike, and the way to more. The sentence is one span,
    as the line above: the line is a flex row #}
-<p class="hint gate-line"><span>{{ c.t("raspored.slots.left") }} {% for key, name, n in slots_left %}{{ name }} <strong>{{ n }}</strong>{% if not loop.last %} · {% endif %}{% endfor %}</span> <a class="act" href="/moja-clanarina#plan-{{ slots_left[0][0] }}">{{ c.t("raspored.slots.more") }}</a></p>
+<p class="hint gate-line"><span>{{ c.t("raspored.slots.left") }} {% for key, name, parts in slots_left %}{{ name }} {% for n, until in parts %}<strong>{{ n }}</strong>{% if until %} do {{ until }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if not loop.last %} · {% endif %}{% endfor %}</span> <a class="act" href="/moja-clanarina#plan-{{ slots_left[0][0] }}">{{ c.t("raspored.slots.more") }}</a></p>
 {% endif %}
 
 {% if mine_days and not can_edit_copy %}

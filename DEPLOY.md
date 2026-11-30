@@ -52,12 +52,21 @@ version arrives only when the lock is changed on purpose. The laptop's
 Pillow 12.3 on Python 3.10 when the lock came): rebuild it from the lock
 before trusting the suite for a library's behaviour.
 
+Four were added by hand on 30.11.2026, nothing else changed: `pdf417gen`
+(the payment window's scan-to-pay code), `cryptography` (push
+notifications) and the two it needs, `cffi` and `pycparser`. Their ready
+builds for the server (Python 3.12, x86_64) were checked with pip's dry
+run, so the image compiles nothing. Push needs no variable and no account:
+the app makes its key pair on first use and keeps it in the database
+(`push_keys`), so it is in every dump; a database restored without it
+switches every member's notifications off, and each switches them on anew.
+
 To refresh the lock (a library's new version on purpose):
 
 1. In a clean Python 3.12 (on the box, from `/opt/webhost`:
    `docker run --rm -v "$PWD/qmt:/src:ro" python:3.12-slim sh -c 'cp -r /src /app && cd /app && pip install -q -e . && pip freeze --exclude-editable'`),
    install the project from `pyproject.toml` and freeze what it pulled.
-2. Put that list under the lock's three comment lines, their date and story
+2. Put that list under the lock's comment lines, their date and story
    updated.
 3. Run the suite on those versions (a venv made with `pip install -r
    requirements.lock`, then `pip install --no-deps -e .` and the dev tools),

@@ -191,10 +191,23 @@ def main() -> None:
 
     from datetime import timedelta
     from qmt.models import sub_month
+    # two uplate of ivan's individualni with a last day each, the older one's
+    # in four days: the pages that say both dates, for the audit to measure
+    ivan = db.get_user_by_email("ivan@qmt.local").id
+    if "individualni" in PLANS["ivan@qmt.local"]:
+        db.record_payment(ivan, "individualni", slots=3)
+        with db.session_scope() as s:
+            m = s.scalar(select(Membership).where(Membership.user_id == ivan, Membership.plan == "individualni"))
+            first = m.bought[0]
+            back = timedelta(days=27)
+            db._set_packs(m, [first._replace(since=first.since - back, until=config.today() + timedelta(days=4)),
+                              *m.bought[1:]])
+        print("  Ivanov individualni u dvije uplate, svaka sa svojim rokom")
+
     with db.session_scope() as s:
         for email, late in LATE.items():
             uid = db.get_user_by_email(email).id
-            for m in s.scalars(select(Membership).where(Membership.user_id == uid, Membership.slots.is_(None))):
+            for m in s.scalars(select(Membership).where(Membership.user_id == uid, Membership.packs.is_(None))):
                 m.next_payment = config.today() - timedelta(days=late)
                 m.paid_on = sub_month(m.next_payment)
     print(f"  {len(LATE)} namjerno nisu aktivne: luka dospijeva, marko istekla (boje statusa)")

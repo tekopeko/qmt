@@ -15,6 +15,11 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `GET /admin/session/{id}`, `POST …/cancel` | staff | a termin's roster; cancelling a termin |
 | `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan removed |
 | `GET /moja-clanarina` (`GET /cjenik` redirects to it, query and `#plan-<key>` kept) | member; staff see it to edit its texts | a member's plans, the plans to add, his "Računi" |
+| `GET /uplata/{plan}`, `…/podaci` (JSON), `…/kod.png` | member (a visitor logs in first) | a plan's payment window: the account, the amount, the reference, the code |
+| `GET`/`POST /clanarine/podaci` | staff | "Podaci za uplatu": the account, the contact, the exact prices |
+| `GET`/`POST /pretplata/{tier}` | member; the POST closed while staff act as him | an online tier's confirmation before its payment |
+| `GET /uvjeti-koristenja`, `GET /ugovor-o-pretplati` | public | the owner's two legal texts (`docs/copy.md`) |
+| `POST /profil/obavijesti`, `…/stanje`, `…/iskljuci`, `…/proba` | member alone (no staff, not while acting) | push notifications in this browser (JSON) |
 | `POST /placanje/{plan}`, `…/promjena`, `POST /placanje/portal`, `POST /stripe/webhook` | member; Stripe | card subscriptions (dormant: no keys) |
 | `GET /korisnici`, `POST /korisnici/{user_id}/trainer` | owner | every account; granting and taking the trainer role |
 | `GET /statistika` | owner | uplate per plan and month, from the ledger |
@@ -62,9 +67,10 @@ they came to be is in `roadmap/STATUS.md` and git.
   window), **članarina** (no running plan of the termin's kind: `MembershipRequired`),
   **razdoblje** (the termin is after the plan's dospijeće), **već rezervirano** (he holds
   it already, asked before the three below so a second POST never says "popunjen"),
-  **termini** (a plan held by termini has none left: a `MembershipRequired` too, so the
+  **termini** (a plan held by termini has none for that day: none left, the ones left end
+  before it, or unused ones have ended, each said so; a `MembershipRequired` too, so the
   page offers the way to more), **paket** (a tiered plan's cycle is spent), **popunjen**.
-- The paket and the termini left are counted under the member's membership row FOR
+- The paket and the bought termini are counted under the member's membership row FOR
   UPDATE, taken after the session row. Everywhere both are taken, the session row comes first.
 - **Cancelling** is allowed until `CANCEL_CUTOFF_HOURS` (4) before the termin: one rule,
   `db.cancel_deadline`, asked by `cancel_booking` and by both calendar buttons; its
@@ -73,8 +79,8 @@ they came to be is in `roadmap/STATUS.md` and git.
   place of its ✕. The same moment opens the termin's gym training for its member.
 - **A weekly series** (`db.book_series`, offered after booking a templated session, or at
   once with `series=1`): the same slot on every later week of the window, cut at the
-  plan's dospijeće (a plan held by termini: at the window, and no more weeks than it has
-  termini left). Each date is materialized and judged by `book()`'s own rules; full,
+  plan's dospijeće (a plan held by termini: at the last day of the last of them, and no
+  more weeks than it has termini for). Each date is materialized and judged by `book()`'s own rules; full,
   cancelled, closed and already-held dates are skipped and reported, a spent paket stops
   the run. A run that left a date out opens the dialog `#seriesDlg` (the redirect carries
   `booked=`, `skipped=`, `paket=`).
@@ -119,23 +125,40 @@ they came to be is in `roadmap/STATUS.md` and git.
   unless the member has a running plan of the termin's kind.
 - **A plan is held in one of two ways** (the CHECK `ck_memberships_month_or_slots`):
   **by the month** (`next_payment`: everything below about cycles, dospijeće, grace and
-  pakets) or **by termini** (`slots`, `slots_since`).
+  pakets) or **by termini** (`packs`).
 - **By termini** (`models.SLOT_PLANS`: individualni, rehabilitacija, reformer; the owner,
-  30.11.2026; poluindividualni stays monthly until he says otherwise). An uplata buys 1 to
-  `SLOTS_MAX` (100), added to what was bought; they **never expire**, so there is no next
-  payment, dospijeće, grace week, trust, reminder, tint or "Produlji". **What is used is
-  counted, never stored** (`db.fill_slots`, one statement a list, under the row's lock
-  where it decides): the live bookings of the kind from `slots_since` on, and the
-  trainings staff count against the plan. So a booking dropped in time, or a termin the
-  trainer cancels, gives its termin back by itself. A row nobody counted raises
-  (`Membership.slots_used`): never read one past `fill_slots`. The plan runs while one is
-  left, and with none left until the end of the day after the last one booked (that
-  termin's training is still the member's to write); never amber. With none left its
-  termini say "nema više termina"; what is left is said under the week and the month.
-  An uplata undone may leave more used than bought: the member reads 0, staff "2 termina
-  bez uplate". A member who holds one of the three by the month from before keeps it so
-  until his next uplata of it (the undo brings the month back). No card subscription sells
-  them (`payments.sellable_plans`).
+  30.11.2026; poluindividualni is by the month, on `/moja-clanarina`, **never on the front
+  page**). An uplata buys 1 to `SLOTS_MAX` (100).
+  - **Each uplata's termini last a month** (the gym owner, the evening of 30.11.2026:
+    "an expiry date of one month, unless Amir prolongs them manually"; until then they
+    never expired): `Pack`, its last day (`until`) the same day next month, that day
+    included, with no grace week. **Only "Produlji" moves a date, never another uplata**,
+    so a member may hold several, each with its own. Unused after its last day, they are
+    gone unless staff prolong them; a booking already made stays.
+  - **What is used is read from the bookings, never stored** (`db.fill_slots`, one
+    statement a list, under the row's lock where it decides): the live bookings of the
+    kind from the first uplata on, and the trainings staff count against the plan (one
+    held when there were none uses one of the day it was recorded). So a booking dropped
+    in time, or a termin the trainer cancels, gives its termin back by itself. A row
+    nobody read raises: never ask one past `fill_slots`.
+  - **`models.share_out`** gives each use a termin of the uplata that ends first among
+    those that hold its day, so as many are covered as can be (checked against every way
+    there is). **`Membership.takes`** is the one rule for booking, the series and staff's
+    trainings: one is booked only when every use, it included, is covered. Never compare
+    `slots_left` with a day: a termin left may end before it.
+  - **"Produlji"** asks which uplata's unused termini (the last three ended ones too) and
+    adds the days to their last day, or to today once that has passed. Its undo shares
+    one order with the uplate's.
+  - The plan runs while a termin is left that has not ended, and then until the end of
+    the day after the last one booked (its training is still the member's to write);
+    never amber. The tint is green from an uplata to its last day, or, once all are used,
+    to the last of them.
+  - How many are left and until when is on `/moja-clanarina`, under the raspored and on
+    `/clanarine`; unused ones are reminded of before they end (Reminders).
+  - An uplata undone may leave uses nothing covers: staff read "2 termina bez uplate",
+    and the next uplata starts with them. A member who holds one of the three by the month
+    from before keeps it so until his next uplata of it (its undo brings the month back).
+    No card subscription sells them (`payments.sellable_plans`).
 - **`Membership` by the month holds only the current cycle**: `paid_on`, `next_payment`, and
   `dospijece` = `next_payment` + `GRACE_DAYS` (7). The plan admits booking until
   dospijeće passes, termini up to dospijeće.
@@ -208,7 +231,7 @@ they came to be is in `roadmap/STATUS.md` and git.
   (`db._extension_on_top`). Both take the member's row, then the membership's.
 - **`/clanarine`**: a card per member in the alphabet's order (his name in his status's
   colour), a search over them (kept after a write), and per plan: its dates (for one held
-  by termini "Preostalo 3 od 5 termina"; its form takes how many an uplata buys), what an
+  by termini "Preostalo 3 od 5 termina" and until when; its form takes how many an uplata buys), what an
   uplata recorded now buys ("Uplata produljuje do 1.6. (vrijedi do 8.6.)"), "Evidentiraj
   uplatu" (asks first, naming the member, the plan and the dates), "Produlji" (one dialog
   for every plan, `#extDlg`, which says where the dates land as the days are typed and is
@@ -229,12 +252,70 @@ they came to be is in `roadmap/STATUS.md` and git.
   dvorani on Mjesečno); "Računi", the ledger newest first. Prices and texts:
   `docs/copy.md`.
 
+## Paying to the account
+
+The gym's services are paid to the studio's account for now (the owner, 30.11.2026); what
+members agree with the gym owner in person is named nowhere. A transfer is recorded by
+hand, as every uplata: nothing reads the bank.
+
+- **The plans with a window** are `PAY_PLANS`: grupni by its paket (`PAKETI`), the three
+  `SLOT_PLANS` by the number of termini. **Poluindividualni has none** until the owner has
+  asked the gym owner whether it stays. A gym card's button opens its plan's window
+  (`GymCard.pay_plan`: the first such plan it stands for, else `buys`, which staff pick in
+  edit mode, "Gumb otvara"); `/moja-clanarina` has "Dokupi termine →", "Podaci za uplatu
+  →" and "Odaberi plan →". The payment reminder leads there too.
+- **Members alone see the account.** A visitor's button opens the login window, which
+  leads back to the same window (`?plan=`, `docs/shell.md`). Every answer is
+  `private, no-store`.
+- **`PaymentDetails`**, one row, is staff's to edit on `/clanarine/podaci`: the recipient,
+  its address, the IBAN, the phone, and each price of `PRICE_KEYS` with its bazna cijena.
+  These are the only prices that are numbers; what members read elsewhere ("od 40 €")
+  stays the owner's text slots, and the two are changed apart. With no IBAN or recipient,
+  or no price for a service, its window shows the contact alone.
+- **The IBAN**: Croatian, its control digits asked (`uplatnica.read_iban`), and **every
+  change of it is emailed to `OWNER_EMAIL`**, the last four digits only, whoever made it:
+  anyone who got into a staff account could otherwise send the members' money to himself
+  unseen. Read under the row's lock, so two saves at once are two emails.
+- **The server does the sums** (`app._pay_view`). The script asks `/podaci` for each new
+  number, takes only the newest answer, and while one is on its way, or after one failed,
+  dims the old amounts and lets nothing be copied.
+- **The reference** is `HR00 <member>-<plan>-<how many>` ("28-5-10"): the member's id (on
+  his card on `/clanarine`), `uplatnica.PLAN_NO`, the termini or the paket. `PLAN_NO` is
+  fixed for good: it is on people's statements.
+- **The code** is what Croatian bank apps read off a payment slip: the HUB-3A slip's
+  PDF417 barcode, **not a QR code**, by the Croatian Banking Association's specification
+  (`uplatnica.py` names it): 14 fields, only its characters, binary encoding, 9 columns,
+  error correction 4. Nobody can scan their own screen, so a phone offers the copy
+  buttons and "Spremi sliku koda". Decoded byte for byte in development, but **not yet
+  tried in a bank's app**: try one with the real account before members use it.
+- The only IBAN in the code, the seed and the tests is the specification's example. The
+  real one is typed on `/clanarine/podaci` alone.
+
+## An online tier's confirmation
+
+"Odaberi plan →" on a QMove card opens `/pretplata/<tier>` in a window: what the member
+has, the new tier with its price slots for the chosen period (yearly unless
+`razdoblje=month`), the period's two dates, two boxes, "Nastavi na plaćanje". The server
+asks for both boxes too. **Until Stripe sells the online plan it says online payment is
+coming, charges nothing and keeps nothing**; after that it goes on to
+`POST /placanje/online`. A price that is no number has the contact in place of the form,
+and the tier a member holds is not sold to him again.
+
+Owed before live payments, beside the section on card payments: a Stripe Price for each
+tier **and period** (the checkout ignores the period today), a stored record of what a
+member agreed to and when (nothing is stored now), whether the yearly price ("15 € /
+mjesečno") is charged monthly or once a year (the text says it renews every year), the
+two legal texts, and a lawyer's look at the second box's sentence, which is a neutral
+draft.
+
 ## Reminders
 
-They are **emails**, nothing else (`mailer.py`, the only file that talks to Resend;
-`reminders.py`). Two kinds: "Sutra imaš trening" (one mail a member, listing tomorrow's
+They are **emails**, and since 30.11.2026 **push notifications** too (the last part of
+this section). `mailer.py` is the only file that talks to Resend, `push.py` the only one
+that posts to a push service; `reminders.py` decides. Two kinds: "Sutra imaš trening" (one mail a member, listing tomorrow's
 booked termini) and the membership's "dospijeva" (`REMINDER_DAYS_BEFORE`, 3, days before
-dospijeće). Each is claimed in the `reminders` table before it is sent, so restarts and
+dospijeće; as many before the last day of unused bought termini, "Termini uskoro istječu",
+once a date, so one staff move on is reminded of anew). Each is claimed in the `reminders` table before it is sent, so restarts and
 two processes never send one twice; a failed send (a refusal, a timeout, a network error)
 releases its claim. The app's loop runs a pass every hour (`TICK_SECONDS`), and
 `reminders.run_once(now, force)` decides by the Zagreb clock: nothing from 21:00 to 08:00,
@@ -242,6 +323,29 @@ the membership's from 09:00, tomorrow's termini from 17:00 (a booking made after
 tomorrow gets none). `scripts/send_reminders.py` forces a pass whatever the hour. Verifying
 an email notifies the owner, once (`send_new_user_notice`); a failed send never blocks a
 verification.
+
+**Push** (the owner: "Push now, WhatsApp later", the emails keep going out). A member
+switches it on in each browser by itself, on his profile's card "Obavijesti".
+
+- The same two reminders, at the same hours. **Each way claims its own** (`termin` the
+  email, `p:termin` the notification, `p:clanarina` likewise), so neither's failure, nor
+  a switch made after the email went, changes the other. They go without email
+  configured. No device took one: its claim is released.
+- **The server posts only to the browser makers' push services** (`push.HOSTS`), over
+  https, with no port, asked when an address is stored and again before every send, and
+  follows no redirect: the address comes from anyone logged in. No log line names one.
+- The key pair is made once and kept (`PushKeys`); a device subscribed with another is
+  switched on anew. A browser belongs to whoever switched it on there last; a member has
+  at most ten (`PUSH_DEVICES_MAX`), the newest.
+- A device goes when it is switched off, at a logout in that browser (`/logout`'s
+  `uredaj`, which base.html's script fills in), **with every device of the account at a
+  password reset**, when its push service answers 404 or 410, and with the account.
+- Staff have none. While they act as a member the card is not drawn and its routes
+  refuse: the browser is theirs, so his reminders would reach their phone.
+- An iPhone has push only in the app on its home screen (iOS 16.4 or newer), and the card
+  says how to put it there. The suite never posts (`tests/conftest.py`).
+- **WhatsApp** comes after the trial: it needs a Meta business account, a phone number
+  for it, approved templates and each member's opt-in, and it is paid by the message.
 
 ## Card payments (built, dormant)
 
@@ -266,15 +370,22 @@ needs a booking inside the cutoff makes the booking row directly.
 
 `models.py`: `SessionTemplate`, `TrainingSession`, `Booking`, `Membership` (`is_active`,
 `is_due`, `dospijece`, `cycle_bounds`, `extension`, `extended_on`, `quota_on`,
-`last_paid_day`), `Payment`, `PlanExtension`, `ReminderLog`; `PLAN_TYPES`,
+`last_paid_day`), `Payment`, `PlanExtension`, `ReminderLog`, `PaymentDetails`, `PushKeys`,
+`PushDevice`; `PAY_PLANS`, `PAKETI`, `PRICE_KEYS`, `PLAN_TYPES`,
 `SESSION_KINDS`, `PLAN_LABELS`, `ONLINE_TIERS`, `PAYMENT_METHODS`, `member_status`.
-`db.py`: the sections "timetable", "booking", "weekly series", "memberships". `app.py`:
-"calendar", "trainer admin", "članarine", "korisnici". Templates: `calendar.html`,
+`db.py`: the sections "timetable", "booking", "weekly series", "memberships", "push
+notifications". `uplatnica.py` (a transfer and its code) and `push.py` are pure. `app.py`:
+"calendar", "trainer admin", "članarine", "korisnici", "paying to the account", "push
+notifications". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
+`pretplata.html` (each a page, and its inside in `_window.html`'s dialog with
+`?okvir=1`), `_pay_style.html`, `_pay_script.html`, `uplata_podaci.html`, `calendar.html`,
 `admin.html`, `template_edit.html`, `roster.html`, `clanarine.html`,
 `moja_clanarina.html`, `korisnici.html`, `statistika.html`.
 
 ## Tests
 
 `tests/test_booking.py`, `test_termini.py` (the plans held by termini),
+`test_uplata.py` (the account, the windows, the confirmation, the login window),
+`test_push.py` (the notifications),
 `test_raspored_ui.py`, `test_clanarina.py`, `test_payments.py`,
 `test_reminders.py`, `test_one_send.py` (double taps on the forms here).

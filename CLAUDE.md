@@ -26,7 +26,7 @@ trainer role and runs the gym day to day. Staff is either (`app._is_staff`). Det
 
 | Before touching … | read |
 |---|---|
-| the calendar, booking, the timetable, memberships, uplate, reminders, Stripe | `docs/booking.md` |
+| the calendar, booking, the timetable, memberships, uplate, the account and its payment window, reminders, push, Stripe | `docs/booking.md` |
 | the karton, the profile, uploads, `/media` | `docs/karton.md` |
 | a member's training in the gym, its blocks, the templates, `/dvoranski` | `docs/gym-training.md` |
 | programmes, the library of exercises, the player, the questionnaire, the guide | `docs/online.md` |
@@ -47,7 +47,7 @@ python scripts/seed_demo.py                # dev RESET: users, timetable, plans,
 python serve.py [--reload] [--port 8100]   # 8100; 8000 is mojimakrosi's local port
 
 createdb qmt_test                          # once
-pytest -q                                  # 848 tests, must stay green (15 to 25 min)
+pytest -q                                  # 940 tests, must stay green (15 to 25 min)
 PYTHONPATH=tests pytest -q -p qmt_webkit tests/test_raspored_ui.py   # a UI file in Safari's engine
 python .claude/skills/qmt-design/scripts/audit.py [--phone]         # the design audit (dev server on 8100)
 ```
@@ -76,6 +76,8 @@ the box before every deploy. Production actions stay with the main model.
 | `src/qmt/copy.py`, `grammar.py` | the registry of editable texts; the slash forms by the reader's sex |
 | `src/qmt/upitnik.py` | what stays code of the questionnaire: steps, scoring, safety rules |
 | `src/qmt/mailer.py`, `reminders.py` | the only importer of the email service; the reminder passes |
+| `src/qmt/push.py` | push notifications: their keys, encryption and sending (pure); the hosts it may post to |
+| `src/qmt/uplatnica.py` | a transfer to the studio's account and its scan-to-pay code (pure) |
 | `src/qmt/storage.py`, `payments.py` | media on disk or Cloudflare R2; Stripe (dormant) |
 | `src/qmt/web/app.py` | every route; `current_user()`, `_ctx`, the middlewares |
 | `src/qmt/web/templates/` | Jinja2; `base.html` is the shell (tokens, bar, shared scripts) |
@@ -165,11 +167,13 @@ the conversation beats the flag.
 ## Roadmap
 
 1. Done: booking, memberships and uplate by hand, the karton, gym trainings, the admin
-   view, the online programmes and player (built, not released), card payments (built,
-   dormant: `docs/booking.md`).
+   view, the online programmes and player (built, not released), paying to the account
+   with a scan-to-pay code, push notifications, card payments (built, dormant:
+   `docs/booking.md`).
 2. **Now: the gym members' trial release (about 12.12.2026).** What is open is in
    `roadmap/2026-11-29-code-check.md` (sections A and D).
 3. Later: the online side's release, the owner's exercise videos, card payments live,
+   WhatsApp reminders, logging in with Google,
    a mini-cookbook and a deeper MojiMakrosi link-up.
 
 See `roadmap/2026-09-03-owner-voice-note.md` for the owner's wish list.

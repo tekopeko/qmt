@@ -1544,6 +1544,19 @@ def _extension_text(days: int, extra: int) -> str:
     return said + (f" i {extra} {plural(extra, 'trening', 'treninga', 'treninga')}" if extra else "")
 
 
+def _slots_view(m, today: date) -> dict:
+    """A plan held by termini as its pages show it: "left" of "of" (those of
+    the uplate that still have some; with none, of the newest uplata),
+    "dates" as "2 do 5.12.2026., 8 do 28.12.2026." (one date alone:
+    "28.12.2026."), and "ended", the day unused ones ended when none is
+    left."""
+    open_, unused = m.open_packs(today), m.unused_packs(today)
+    dates = db.slots_by_date(m, today)
+    said = [f"{until:%-d.%-m.%Y.}" if len(dates) == 1 else f"{n} do {until:%-d.%-m.%Y.}" for until, n in dates]
+    return {"left": sum(n for _, n in dates), "of": sum(p.n for p, _ in open_) or (m.bought[-1].n if m.bought else 0),
+            "dates": ", ".join(said), "ended": unused[0][0].until if unused and not open_ else None}
+
+
 @app.get("/moja-clanarina", response_class=HTMLResponse)
 def moja_clanarina(request: Request):
     """The member's plans and money in one place (18.10.2026, Shape Club's
@@ -1587,7 +1600,8 @@ def moja_clanarina(request: Request):
         # "dospijeva" is Membership.is_due since 28.11.2026, the test a
         # member's status asks too (amber): until then `dospijeće − today ≤ 7`
         # here, the same days (dospijeće is next_payment + GRACE_DAYS)
-        if m.per_slot and m.slots_left <= 0:
+        slots = _slots_view(m, today) if m.per_slot else None
+        if slots and not slots["left"] and not slots["ended"]:
             chip = ("spent", "off" if active else "lapsed", "")      # "off": the last one is still ahead
         elif not active:
             chip = ("lapsed", "lapsed", "")
@@ -1604,8 +1618,8 @@ def moja_clanarina(request: Request):
                       # lapsed while the month that began at the due date still
                       # runs: an uplata buys that month (db.next_cycle), not one from today
                       "continues": not m.per_slot and not active and today < add_month(m.next_payment),
-                      # held by termini (30.11.2026): (left, bought), no dates
-                      "slots": (max(0, m.slots_left), m.slots) if m.per_slot else None,
+                      # held by termini (30.11.2026): what is left and until when
+                      "slots": slots,
                       "paid_on": m.paid_on, "next_payment": m.next_payment, "dospijece": m.dospijece,
                       "sessions": m.sessions_per_cycle,
                       # the online plan's QMove tier, its Paket fact (NULL: the base tier);
@@ -2107,10 +2121,13 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         # repeat stops at the earlier of it and the window's last day
         # (db._series_dates). Never the trainer's: he does not book.
         paid_until = {} if staff else {m.plan: m.dospijece for m in plans if m.is_active(today) and not m.per_slot}
-        # held by termini (30.11.2026): no dospijeće, so the window alone
-        # bounds a repeat; with none left its termini offer nothing
-        by_slot = set() if staff else {m.plan for m in plans if m.is_active(today) and m.per_slot}
-        spent = set() if staff else {m.plan for m in plans if m.plan in by_slot and m.slots_left <= 0}
+        # held by termini (30.11.2026): no dospijeće; the last day of the
+        # last of them bounds a repeat, none left offers nothing, and
+        # whether there is one for a termin's own day is book()'s rule
+        # (Membership.takes)
+        by_slot = {} if staff else {m.plan: m for m in plans if m.is_active(today) and m.per_slot}
+        slots_end = {plan: max(p.until for p, _ in m.open_packs(today)) for plan, m in by_slot.items()
+                     if m.open_packs(today)}
 
         # the strip's tint, the month's (30.11.2026): paid days green, the
         # grace week's amber; staff hold no plan
@@ -2128,10 +2145,17 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
                 if local.date() != d:
                     continue
                 until = paid_until.get(sess.kind)
-                bound = min(until, window_last) if until else window_last if sess.kind in by_slot else None
+                last_day = until or slots_end.get(sess.kind)
+                bound = min(last_day, window_last) if last_day else None
                 after_period = bool(until) and d > until
                 if after_period:
                     period_until = min(period_until or until, until)
+                spent = sess.kind in by_slot and sess.kind not in slots_end
+                # the ones left end before it: no offer here either, and the
+                # line under the termini says until when each lasts
+                if (sess.kind in slots_end and sess.starts_at > now and sess.id not in mine
+                        and not by_slot[sess.kind].takes([db.slot_use(sess.starts_at)])):
+                    after_period = True
                 sessions.append({
                     "id": sess.id, "title": sess.title,
                     "time": local.strftime("%H:%M"),
@@ -2148,7 +2172,7 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
                     # may this client book this kind? (trainer never books via UI)
                     "allowed": staff or sess.kind in my_plans,
                     # his, but the bought termini are used up
-                    "spent": sess.kind in spent,
+                    "spent": spent,
                     # after his plan's dospijeće: nothing to book here yet
                     "after_period": after_period,
                     # from the weekly timetable: the phone's sheet offers the
@@ -2249,10 +2273,13 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         # books termini (SESSION_KINDS; 29.11.2026: online or prehrana alone
         # never said so)
         has_active_plan=any(m.plan in SESSION_KINDS and m.is_active(today) for m in plans),
-        # what is left of the plans held by termini (30.11.2026), said under
-        # the week and the month: (the plan's key, its name, how many)
-        slots_left=[] if staff else [(m.plan, PLAN_LABELS[m.plan], max(0, m.slots_left)) for m in sorted(
-            plans, key=lambda m: PLAN_TYPES.index(m.plan)) if m.per_slot and m.is_active(today)],
+        # what is left of the plans held by termini and until when
+        # (30.11.2026), said under the week and the month: (the plan's key,
+        # its name, [(how many, "30.12.")], a 0 with no date for none)
+        slots_left=[] if staff else [
+            (m.plan, PLAN_LABELS[m.plan],
+             [(n, f"{until:%-d.%-m.}") for until, n in db.slots_by_date(m, today)] or [(0, "")])
+            for m in sorted(plans, key=lambda m: PLAN_TYPES.index(m.plan)) if m.per_slot and m.is_active(today)],
         view="month" if month_view else "week", **overview,
     ))
 
@@ -4193,7 +4220,7 @@ def _gym_plans(user_id: int) -> list[tuple[str, str]]:
         if kind in held:
             m = held[kind]
             usage = None if m.per_slot else db.cycle_usage(user_id, kind)
-            left = max(0, m.slots_left) if m.per_slot else 0
+            left = m.slots_left(today) if m.per_slot else 0
             count = (f" · još {left} {_termin(left)}" if m.per_slot
                      else f" · {usage['used']} od {usage['quota']} u ovom ciklusu" if usage else "")
             out.append((kind, PLAN_LABELS[kind] + count))
@@ -7086,8 +7113,7 @@ def _undo_text(label: str, who: str, p) -> str:
         return said + " Prije te uplate člana nije bilo na ovom planu: plan se uklanja."
     nxt = prior["next_payment"]
     if nxt is None:                          # held by termini before it too
-        n = prior.get("slots") or 0
-        return said + f" Kupljenih termina ostaje {n}; rezervirani ostaju rezervirani."
+        return said + " Termini te uplate se brišu; rezervirani ostaju rezervirani."
     due = nxt + timedelta(days=db.Membership.GRACE_DAYS)
     return said + f" Članarina se vraća na: sljedeća uplata {nxt.strftime('%-d.%-m.%Y.')}, vrijedi do {due.strftime('%-d.%-m.%Y.')}"
 
@@ -7098,16 +7124,31 @@ def _undo_offer(row, label: str, who: str) -> dict:
     that names the row it shows, its button and its question."""
     if isinstance(row, db.PlanExtension):
         nxt = row.prior_next_payment
-        due = nxt + timedelta(days=db.Membership.GRACE_DAYS)
         when = row.created_at.astimezone(config.TZ).strftime("%-d.%-m.%Y.")
+        if nxt is None:                      # one uplata's termini
+            back = "Termini se vraćaju na prijašnji datum."
+        else:
+            due = nxt + timedelta(days=db.Membership.GRACE_DAYS)
+            back = (f"Članarina se vraća na: sljedeća uplata {nxt.strftime('%-d.%-m.%Y.')}, "
+                    f"vrijedi do {due.strftime('%-d.%-m.%Y.')}")
         return {"id": row.id, "to": "ponisti-produljenje", "field": "extension",
                 "button": "Poništi produljenje", "title": "Poništiti produljenje?", "cta": "Poništi produljenje",
                 "text": f"{label} za {who} — produljenje za {_extension_text(row.days, row.extra_sessions)}, "
-                        f"upisano {when} Članarina se vraća na: sljedeća uplata {nxt.strftime('%-d.%-m.%Y.')}, "
-                        f"vrijedi do {due.strftime('%-d.%-m.%Y.')}"}
+                        f"upisano {when} {back}"}
     return {"id": row.id, "to": "ponisti", "field": "payment",
             "button": "Poništi zadnju uplatu", "title": "Poništiti uplatu?", "cta": "Poništi uplatu",
             "text": _undo_text(label, who, row)}
+
+
+def _extendable(m, today: date) -> list[dict]:
+    """What "Produlji" may lengthen of a plan held by termini, for its
+    dialog: each uplata's unused termini (its id, its last day, its words),
+    the running ones, then the last three that ended."""
+    running = len(m.open_packs(today))
+    return [{"id": p.id, "until": p.until.isoformat(),
+             "text": f"{n} {_termin(n)}, " + (f"do {p.until:%-d.%-m.%Y.}" if p.until >= today
+                                              else f"isteklo {p.until:%-d.%-m.%Y.}")}
+            for p, n in m.unused_packs(today)[:running + 3]]
 
 
 # the days "Produlji" opens with
@@ -7156,6 +7197,11 @@ def clanarine_page(request: Request):
         # the plan's newest change on its row while it can be undone
         row["undo"] = {m.plan: _undo_offer(undo[(u.id, m.plan)], PLAN_LABELS[m.plan], row["who"])
                        for m in row["plans"] if (u.id, m.plan) in undo}
+        # the plans held by termini: what is left and until when, and what
+        # "Produlji" may lengthen of them (its dialog's choices, JSON)
+        row["slots"] = {m.plan: _slots_view(m, today) for m in row["plans"] if m.per_slot}
+        row["packs"] = {m.plan: json.dumps(_extendable(m, today), ensure_ascii=False)
+                        for m in row["plans"] if m.per_slot and m.unused_packs(today)}
         # what "Produlji" gave the cycle that is his now (30.11.2026)
         longer = {m.plan: m.extended_on(m.last_paid_day(today)) for m in row["plans"]}
         row["longer"] = {plan: _extension_text(ext.days, ext.extra) if ext is not None else ""
@@ -7170,7 +7216,8 @@ def clanarine_page(request: Request):
         new_cycle=db.next_cycle(None, today),
         # (each member's number, in his transfers' reference, is his id)
         # the plans sold by termini: a number in their forms, 1 to slots_max
-        slot_plans=SLOT_PLANS, slots_max=SLOTS_MAX, termin_word=_termin,
+        # (bought today, they last until slots_until)
+        slot_plans=SLOT_PLANS, slots_max=SLOTS_MAX, termin_word=_termin, slots_until=add_month(today),
         # "Produlji"'s dialog: the days it opens with, its fields' limits, the grace week
         extend_days=EXTEND_DAYS, extend_max=(db.EXTEND_MAX_DAYS, db.EXTEND_MAX_EXTRA),
         grace_days=db.Membership.GRACE_DAYS,
@@ -7201,8 +7248,9 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
         if not 1 <= n <= SLOTS_MAX:
             return _clanarine_back(request, error=f"Upiši od 1 do {SLOTS_MAX} termina.")
         m = db.record_payment(user_id, plan, slots=n)
-        return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: uplata evidentirana — {n} {_termin(n)}, "
-                                           f"preostalo {m.slots_left}.")
+        return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: uplata evidentirana — {n} {_termin(n)} "
+                                           f"do {m.bought[-1].until:%-d.%-m.%Y.}, ukupno preostalo "
+                                           f"{m.slots_left(config.today())}.")
     # the treninga a month only mean something for grupni; anything else is unlimited
     quota = sessions if (plan in config.STRIPE_TIER_PRICES and sessions in config.GRUPNI_TIERS) else None
     # the QMove tier only for online (none named: record_payment keeps the row's, START for a new one)
@@ -7247,7 +7295,8 @@ def clanarine_ponisti(request: Request, user_id: int, plan: str = Form(...), pay
         p, m = db.void_last_payment(user_id, plan, user.id, payment_id=payment)
     except db.BookingError as e:
         return _clanarine_back(request, error=str(e))
-    now = ("plan je uklonjen." if m is None else f"preostalo termina: {m.slots_left}." if m.per_slot else
+    now = ("plan je uklonjen." if m is None else
+           f"preostalo termina: {m.slots_left(config.today())}." if m.per_slot else
            f"sljedeća uplata {m.next_payment.strftime('%-d.%-m.%Y.')} (vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})")
     msg = f"{PLAN_LABELS[plan]}: uplata od {p.paid_on.strftime('%-d.%-m.%Y.')} je poništena — {now}"
     return _clanarine_back(request, ok=msg)
@@ -7353,13 +7402,20 @@ def _whole(value: str) -> int:
     return int(value) if value.isascii() and value.isdigit() and len(value) < 6 else -1
 
 
+def _slots_said(m) -> str:
+    """"5 do 8.1.2027.", or that none is left."""
+    today = config.today()
+    return ", ".join(f"{n} do {until:%-d.%-m.%Y.}" for until, n in db.slots_by_date(m, today)) or "nema ih."
+
+
 @app.post("/clanarine/{user_id}/produlji")
 def clanarine_produlji(request: Request, user_id: int, plan: str = Form(...), days: str = Form(""),
-                       extra: str = Form("0")):
+                       extra: str = Form("0"), pack: str = Form("")):
     """"Produlji" (30.11.2026), staff alone, any plan a member holds, at any
     time: its next payment and dospijeće `days` later, what is left of its
-    trainings as it was, with `extra` more where staff add some
-    (db.extend_membership, whose refusals show as the error)."""
+    trainings as it was, with `extra` more where staff add some; of a plan
+    held by termini, one uplata's unused termini (`pack`, its id) `days`
+    later (db.extend_membership, whose refusals show as the error)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -7367,9 +7423,12 @@ def clanarine_produlji(request: Request, user_id: int, plan: str = Form(...), da
         raise HTTPException(status_code=400, detail="Nepoznat plan.")
     n, more = _whole(days), _whole(extra)
     try:
-        m = db.extend_membership(user_id, plan, n, more, by=user.id)
+        m = db.extend_membership(user_id, plan, n, more, by=user.id, pack=_whole(pack) if pack.strip() else None)
     except db.BookingError as e:
         return _clanarine_back(request, error=str(e))
+    if m.per_slot:
+        return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: produljeno za {_extension_text(n, 0)} — "
+                                           f"preostali termini vrijede: {_slots_said(m)}")
     # a plan without a paket takes no trainings, whatever was posted
     given = _extension_text(n, more if m.sessions_per_cycle else 0)
     return _clanarine_back(request, ok=(
@@ -7393,9 +7452,11 @@ def clanarine_ponisti_produljenje(request: Request, user_id: int, plan: str = Fo
         ext, m = db.void_last_extension(user_id, plan, user.id, extension_id=extension)
     except db.BookingError as e:
         return _clanarine_back(request, error=str(e))
+    undone = f"{PLAN_LABELS[plan]}: produljenje za {_extension_text(ext.days, ext.extra_sessions)} je poništeno — "
+    if m.per_slot:
+        return _clanarine_back(request, ok=f"{undone}preostali termini vrijede: {_slots_said(m)}")
     return _clanarine_back(request, ok=(
-        f"{PLAN_LABELS[plan]}: produljenje za {_extension_text(ext.days, ext.extra_sessions)} je poništeno — "
-        f"sljedeća uplata {m.next_payment.strftime('%-d.%-m.%Y.')} "
+        f"{undone}sljedeća uplata {m.next_payment.strftime('%-d.%-m.%Y.')} "
         f"(vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})"))
 
 
