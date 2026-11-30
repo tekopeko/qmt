@@ -45,7 +45,7 @@
   </form>
   <p class="hint tx-found" aria-live="polite" hidden><span class="tx-n">{{ total }}</span> od {{ total }} · <a class="tlink" href="/tekstovi">prikaži sve</a></p>
   <p class="tx-none" hidden>Nijedan tekst ne odgovara traženju „<span class="tx-q"></span>”.</p>
-  {% for page, href, lists, areas in TEXT_PAGES %}{% set n = loop.index %}
+  {% for page, href, lists, areas in text_pages %}{% set n = loop.index %}
   <section class="tx-page" aria-labelledby="tx-{{ n }}">
     <div class="tx-head">
       <h2 id="tx-{{ n }}">{{ page }}</h2>

@@ -32,7 +32,7 @@ from .models import (FEELING_LABELS, ONLINE_TIERS, PLAN_LABELS, SECTIONS, SESSIO
                      Exercise, GYM_BLOCK_KINDS, GymCard, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
                      GymTrainingItem, LimitationFile, Membership,
                      OnboardingResponse,
-                     Payment, Program, ProgramDay,
+                     Payment, PlanExtension, Program, ProgramDay,
                      ProgramDayCircuit, ProgramDayItem, ProgramDayPart, ProgressPhoto, ReminderLog, SessionTemplate,
                      SiteCopy,
                      TrainingLog, TrainingSession,
@@ -735,10 +735,18 @@ def set_trainer(email: str, is_trainer: bool = True) -> bool:
 
 # ---------- timetable ----------
 
+def _kind_order(column):
+    """Termini of one hour in one order, SESSION_KINDS' (30.11.2026): a
+    group and a reformer run side by side, and by the time alone the two
+    traded places from hour to hour, as the rows happened to be read."""
+    return case({kind: i for i, kind in enumerate(SESSION_KINDS)}, value=column, else_=len(SESSION_KINDS))
+
+
 def list_templates() -> list[SessionTemplate]:
     with session_scope() as s:
         return list(s.scalars(
-            select(SessionTemplate).order_by(SessionTemplate.weekday, SessionTemplate.start_min)
+            select(SessionTemplate).order_by(SessionTemplate.weekday, SessionTemplate.start_min,
+                                             _kind_order(SessionTemplate.kind), SessionTemplate.id)
         ).all())
 
 
@@ -869,7 +877,8 @@ def materialize_week(monday) -> None:
 
 
 def sessions_between(start: datetime, end: datetime, now: datetime | None = None) -> list[dict]:
-    """Sessions in [start, end) with booking counts, oldest first. `closed`
+    """Sessions in [start, end) with booking counts, oldest first, those of
+    one hour in _kind_order. `closed`
     is is_closed() at `now` (the page's own moment, so a row and the page
     around it agree; the current time when none is given)."""
     now = now or datetime.now(config.TZ)
@@ -879,7 +888,7 @@ def sessions_between(start: datetime, end: datetime, now: datetime | None = None
             .join(Booking, Booking.session_id == TrainingSession.id, isouter=True)
             .where(TrainingSession.starts_at >= start, TrainingSession.starts_at < end)
             .group_by(TrainingSession.id)
-            .order_by(TrainingSession.starts_at)
+            .order_by(TrainingSession.starts_at, _kind_order(TrainingSession.kind), TrainingSession.id)
         ).all()
         return [{"session": sess, "booked": n, "closed": is_closed(sess, n, now)} for sess, n in rows]
 
@@ -1026,11 +1035,12 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
     if _holds(s, user_id, sess.id):
         return "već rezervirano", BookingError("Već si rezervirao/la ovaj termin.")
     # tiered plan: this termin's cycle must still have a trening left
-    if m.sessions_per_cycle:
+    quota = m.quota_on(day)
+    if quota:
         start, end = m.cycle_bounds(day)
-        if _cycle_used(s, user_id, sess.kind, start, end) >= m.sessions_per_cycle:
+        if _cycle_used(s, user_id, sess.kind, start, end) >= quota:
             return "paket", BookingError(
-                f"Iskoristio/la si svih {m.sessions_per_cycle} treninga u ciklusu "
+                f"Iskoristio/la si svih {quota} treninga u ciklusu "
                 f"{start:%-d.%-m.}–{(end - timedelta(days=1)):%-d.%-m.} — "
                 "otkaži neki termin ili pričekaj sljedeći ciklus.")
     if taken >= sess.capacity:
@@ -1087,7 +1097,9 @@ def _cycle_used(s, user_id: int, kind: str, start: date, end: date) -> int:
 
 def cycle_usage(user_id: int, plan: str, on: date | None = None) -> dict | None:
     """{"used", "quota", "start", "end"} for a tiered plan's cycle containing
-    `on` (today by default); None when the plan is unlimited or absent."""
+    `on` (today by default; its quota Membership.quota_on's, an extended
+    cycle's added trainings in it); None when the plan is unlimited or
+    absent."""
     on = on or config.today()
     with session_scope() as s:
         m = s.scalar(select(Membership).where(Membership.user_id == user_id,
@@ -1096,7 +1108,7 @@ def cycle_usage(user_id: int, plan: str, on: date | None = None) -> dict | None:
             return None
         start, end = m.cycle_bounds(on)
         return {"used": _cycle_used(s, user_id, plan, start, end),
-                "quota": m.sessions_per_cycle, "start": start, "end": end}
+                "quota": m.quota_on(on), "start": start, "end": end}
 
 
 def cancel_deadline(sess: TrainingSession | datetime) -> datetime:
@@ -1247,7 +1259,7 @@ def book_series(user_id: int, session_id: int) -> dict:
             occurrences.append((day, s.execute(select(TrainingSession).where(
                 TrainingSession.template_id == t.id, TrainingSession.starts_at == starts,
             ).with_for_update()).scalar_one_or_none()))
-        booked, skipped, stopped = [], [], None
+        booked, skipped, stopped, quota = [], [], None, m.sessions_per_cycle
         for day, occ in occurrences:         # then each judged (the membership row's lock: _refusal)
             refused = _refusal(s, user_id, occ, now)
             if refused is None:
@@ -1257,13 +1269,13 @@ def book_series(user_id: int, session_id: int) -> dict:
                 continue
             reason, err = refused             # a date of their own is "već rezervirano" (_refusal asks it first)
             if reason == "paket":
-                stopped = "paket"
+                stopped, quota = "paket", m.quota_on(day)      # the full cycle's own (an extended one's too)
                 break
             if reason == "članarina":
                 raise err                    # the plan lapsed mid-run: book nothing
             skipped.append((day, reason))
         return {"booked": booked, "skipped": skipped, "stopped": stopped,
-                "until": until, "quota": m.sessions_per_cycle}
+                "until": until, "quota": quota}
 
 
 # ---------- memberships (članarine) ----------
@@ -1336,13 +1348,12 @@ def covered_days(user_id: int, first: date, last: date) -> set[date]:
     """The days in [first, last] that the client's paid period covers: the
     days /raspored's month view tints ("članarina aktivna").
 
-    Only the plans that book termini count (SESSION_KINDS: grupni,
-    individualni, poluindividualni, rehabilitacija); online and prehrana hold
-    no termin, so they cover no day. Each such plan covers its paid period:
-    from the start of its cycle (Membership.cycle_bounds, anchored on
-    next_payment) through its dospijeće, inclusive, because the plan admits
-    booking until dospijeće passes (Membership.is_active): the grace week
-    counts. The cycle is the one today falls in, cycle_usage's "ovaj ciklus",
+    Only the plans that book termini count (SESSION_KINDS); online and
+    prehrana hold no termin, so they cover no day. Each such plan covers its
+    paid period: from the start of its cycle (Membership.cycle_bounds,
+    anchored on next_payment, an extended cycle whole) through its
+    dospijeće, inclusive, because the plan admits booking until dospijeće
+    passes (Membership.is_active): the grace week counts. The cycle is the one today falls in, cycle_usage's "ovaj ciklus",
     so a client who paid a month ahead is covered from the cycle they are in
     now, not only the month just paid; once next_payment has passed (the
     grace week, a lapsed plan) it is the last paid cycle. Days of the period
@@ -1353,7 +1364,7 @@ def covered_days(user_id: int, first: date, last: date) -> set[date]:
     with session_scope() as s:
         for m in s.scalars(select(Membership).where(Membership.user_id == user_id,
                                                     Membership.plan.in_(SESSION_KINDS))):
-            start = m.cycle_bounds(min(today, m.next_payment - timedelta(days=1)))[0]
+            start = m.cycle_bounds(m.last_paid_day(today))[0]
             day, stop = max(start, first), min(m.dospijece, last)
             while day <= stop:
                 days.add(day)
@@ -1473,19 +1484,29 @@ def trust_counts(memberships) -> dict[tuple[int, str], int]:
 
 # The methods of an uplata staff record by hand (/clanarine): the ones an
 # undo may take back (db.void_last_payment), the ones that keep `before`.
-MANUAL_METHODS = ("gotovina", "kartica")
+# Recorded since 30.11.2026 as "dvorana" (models.PAYMENT_METHODS: no page
+# asks or says how it was paid); gotovina and kartica are the rows before it.
+MANUAL_METHODS = ("dvorana", "gotovina", "kartica")
 NO_UNDO = "Nema uplate koja se može poništiti."
+UNDO_EXTENSION_FIRST = "Nakon te uplate članarina je produljena — prvo poništi produljenje."
+# "Produlji" (30.11.2026, extend_membership): the most days one extension
+# adds (longer: extend again) and the most trainings added with it.
+EXTEND_MAX_DAYS, EXTEND_MAX_EXTRA = 180, 16
+BAD_EXTENSION = f"Upiši od 1 do {EXTEND_MAX_DAYS} dana i od 0 do {EXTEND_MAX_EXTRA} dodatnih treninga."
+NO_PLAN_TO_EXTEND = "Član više nema ovu članarinu."
+NO_EXTENSION_UNDO = "Nema produljenja koje se može poništiti."
 
 
 def _membership_state(m: Membership | None) -> dict:
     """A membership as Payment.before keeps it, the moment before an uplata
     changes it: {"existed": False} for none, else its dates (ISO), its
-    paket, its tier and its two Stripe fields."""
+    paket, its tier, its two Stripe fields and its extension as stored."""
     if m is None:
         return {"existed": False}
     return {"existed": True, "paid_on": m.paid_on.isoformat(), "next_payment": m.next_payment.isoformat(),
             "sessions_per_cycle": m.sessions_per_cycle, "tier": m.tier,
-            "stripe_subscription_id": m.stripe_subscription_id, "cancel_at_period_end": bool(m.cancel_at_period_end)}
+            "stripe_subscription_id": m.stripe_subscription_id, "cancel_at_period_end": bool(m.cancel_at_period_end),
+            "extended": m.extended}
 
 
 def _member_locked(s: Session, user_id: int) -> None:
@@ -1500,13 +1521,13 @@ def _member_locked(s: Session, user_id: int) -> None:
     s.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
 
 
-def record_payment(user_id: int, plan: str, method: str = "gotovina",
+def record_payment(user_id: int, plan: str, method: str = "dvorana",
                    amount_eur=None, stripe_invoice_id: str | None = None,
                    stripe_subscription_id: str | None = None,
                    sessions_per_cycle: int | None = None,
                    tier: str | None = None) -> Membership:
-    """An uplata — cash/card at the gym, or a paid Stripe invoice: start the
-    plan or extend it by a month.
+    """An uplata — recorded by staff in the gym, or a paid Stripe invoice:
+    start the plan or prolong it by a month.
 
     Each uplata restates the plan's tier: grupni's treninga a month
     (`sessions_per_cycle`), and the online plan's QMove tier (`tier`, one of
@@ -1527,12 +1548,17 @@ def record_payment(user_id: int, plan: str, method: str = "gotovina",
     Every call also appends to the `payments` ledger — memberships hold only
     the current cycle, the ledger holds the owner's history; a row is never
     deleted or rewritten, a mistaken one is marked void (void_last_payment).
-    A manual uplata (MANUAL_METHODS: gotovina, kartica) keeps in its row the
-    membership as it was just before it (Payment.before, _membership_state:
+    A manual uplata (MANUAL_METHODS) keeps in its row the membership as it
+    was just before it (Payment.before, _membership_state:
     {"existed": false} for a plan not held), what an undo puts back; a
     Stripe invoice keeps none (29.11.2026). A Stripe invoice id already in
     the ledger means a redelivered webhook: the current membership is
     returned untouched, no second month is granted.
+
+    An extension (30.11.2026, extend_membership) stays with the cycle it
+    lengthened: an uplata for the month after it keeps it (a member who pays
+    ahead is still in that cycle), one that starts afresh from today drops
+    it (its boundaries are no longer the plan's).
 
     Under the member's row (_member_locked, FOR NO KEY UPDATE), then the
     membership's (FOR UPDATE), since 29.11.2026: two first uplate of one
@@ -1556,6 +1582,8 @@ def record_payment(user_id: int, plan: str, method: str = "gotovina",
             m = Membership(user_id=user_id, plan=plan, paid_on=today, next_payment=next_payment)
             s.add(m)
         else:
+            if today >= _add_month(m.next_payment):      # next_cycle starts afresh: a grid of its own
+                m.extended = None
             m.paid_on, m.next_payment = today, next_payment
         if stripe_subscription_id:
             # a paid invoice is proof the subscription is live again
@@ -1582,19 +1610,24 @@ def void_last_payment(user_id: int, plan: str, by: int | None,
     when it is a manual one that kept a `before` and the membership still
     stands (a plan since removed with "Ukloni" has nothing to undo). In one
     transaction the membership goes back to `before` (its paid_on,
-    next_payment, sessions_per_cycle, tier and the two Stripe fields), or is
-    deleted when the plan was not held before it (`existed` false), and the
-    payment is marked void: `voided_at` now, `voided_by` `by` (the staff
-    member). Nothing else changes: the bookings and trainings made
-    meanwhile stay, and the grace week's count and the booking rules read
-    the dates as they are now. Undone, the uplata before it is the newest
-    and may be undone in turn.
+    next_payment, sessions_per_cycle, tier, the two Stripe fields and its
+    extension), or is deleted when the plan was not held before it
+    (`existed` false), and the payment is marked void: `voided_at` now,
+    `voided_by` `by` (the staff member). Nothing else changes: the bookings
+    and trainings made meanwhile stay, and the grace week's count and the
+    booking rules read the dates as they are now. Undone, the uplata before
+    it is the newest and may be undone in turn.
 
     `payment_id`, the uplata the page showed (its form posts it): it must be
     that newest one, so two undo requests at once (a double send, two staff
     on the page) undo one uplata, not that one and the one before it, and a
     page drawn before a newer uplata never undoes the newer one. None: the
     newest, whichever.
+
+    While the plan's extension made after that uplata stands
+    (_extension_on_top, 30.11.2026) the uplata is not undone: `before` is
+    from before the extension, which would be lost without a word. Refused
+    with UNDO_EXTENSION_FIRST; undo the extension, then the uplata.
 
     Under the member's row, then the membership's (_member_locked, as
     record_payment: an undo and a new uplata at once take turns, one order
@@ -1604,19 +1637,20 @@ def void_last_payment(user_id: int, plan: str, by: int | None,
     with session_scope() as s:
         _member_locked(s, user_id)
         m = _membership(s, user_id, plan, lock=True)
-        p = s.scalar(select(Payment).where(Payment.user_id == user_id, Payment.plan == plan,
-                                           Payment.voided_at.is_(None))
-                     .order_by(Payment.id.desc()).limit(1))
+        p = _newest_live(s, Payment, user_id, plan)
         prior = p.prior if p is not None else None
         if (m is None or p is None or p.method not in MANUAL_METHODS or prior is None
                 or (payment_id is not None and p.id != payment_id)):
             raise BookingError(NO_UNDO)
+        if _extension_on_top(_newest_live(s, PlanExtension, user_id, plan), p):
+            raise BookingError(UNDO_EXTENSION_FIRST)
         if prior["existed"]:
             m.paid_on, m.next_payment = prior["paid_on"], prior["next_payment"]     # Payment.prior: dates
             m.sessions_per_cycle = prior.get("sessions_per_cycle")
             m.tier = prior.get("tier")
             m.stripe_subscription_id = prior.get("stripe_subscription_id")
             m.cancel_at_period_end = bool(prior.get("cancel_at_period_end"))
+            m.extended = prior.get("extended")           # none in a `before` from before 30.11.2026
             kept = m
         else:
             s.delete(m)
@@ -1626,21 +1660,142 @@ def void_last_payment(user_id: int, plan: str, by: int | None,
         return p, kept
 
 
-def voidable_payments(user_ids) -> dict[tuple[int, str], Payment]:
-    """The uplata "Poništi zadnju uplatu" would undo, by (user_id, plan),
-    for a page of members (/clanarine), in ONE query: each pair's newest
-    payment that is not void, when it is a manual one that kept a `before`
-    (void_last_payment's rule; that the membership stands is the page's,
-    which offers it on a plan's row alone). A pair with none is absent."""
+def _newest_live(s: Session, model, user_id: int, plan: str):
+    """The plan's newest row of `model` (Payment or PlanExtension) that is
+    not void, by id; None for none."""
+    return s.scalar(select(model).where(model.user_id == user_id, model.plan == plan, model.voided_at.is_(None))
+                    .order_by(model.id.desc()).limit(1))
+
+
+def _extension_on_top(ext: PlanExtension | None, p: Payment | None) -> bool:
+    """Is the plan's newest live extension newer than its newest live
+    uplata? The two ledgers count their own ids, so an extension keeps the
+    newest uplata of its moment (PlanExtension.payment_id): it is the newer
+    one while no later uplata stands. Of the two, the newer alone may be
+    undone, so a plan's changes come off in the order they went on."""
+    if ext is None:
+        return False
+    return p is None or (ext.payment_id is not None and ext.payment_id >= p.id)
+
+
+def extend_membership(user_id: int, plan: str, days: int, extra: int = 0,
+                      by: int | None = None) -> Membership:
+    """"Produlji" (30.11.2026, staff alone, on /clanarine; the owner: "Amir
+    and admins should be able to extend the training plan of any user at any
+    given time for a certain amount of days. This means the 'datum
+    dospijeca' and everything else just translates"): `days` (1 to
+    EXTEND_MAX_DAYS) added to the plan's next payment, and with it to all
+    that is read from that date: dospijeće, the termini he may book, the
+    grace week, the reminder (a new date's own), his status, the tint.
+
+    **The trainings stay the ones he paid for.** The cycle that holds today
+    (in the grace week and after it the last paid one,
+    Membership.last_paid_day) keeps its start and its paket and ends `days`
+    later, so what he used stays used and what is left has that much longer.
+    Nothing is scaled (the owner's question, his choice of 30.11.2026: "Keep
+    count + optional extra"): he lost days, not trainings. `extra` (0 to
+    EXTEND_MAX_EXTRA, 0 unless staff chose some) adds trainings to that one
+    cycle of a plan with a paket; a plan without one ignores it. A month
+    already paid ahead moves on whole, by the same days, its own paket as it
+    was. A second extension of the same cycle adds to the first.
+
+    Any plan he holds, running or lapsed, whatever its dates; none is
+    BookingError NO_PLAN_TO_EXTEND, numbers out of range BAD_EXTENSION,
+    nothing changed. No booking moves, and no uplata is written: an
+    extension costs nothing and is in no "Računi" and no /statistika. It
+    keeps a row of its own (PlanExtension: who, when, how much, what was
+    before), which void_last_extension undoes.
+
+    Under the member's row, then the membership's (_member_locked, as
+    record_payment), so two extensions, or one and an uplata or a booking
+    that counts the paket, take turns. Returns the membership as it is now."""
+    if not 1 <= days <= EXTEND_MAX_DAYS or not 0 <= extra <= EXTEND_MAX_EXTRA:
+        raise BookingError(BAD_EXTENSION)
+    with session_scope() as s:
+        _member_locked(s, user_id)
+        m = _membership(s, user_id, plan, lock=True)
+        if m is None:
+            raise BookingError(NO_PLAN_TO_EXTEND)
+        if not m.sessions_per_cycle:
+            extra = 0
+        p = _newest_live(s, Payment, user_id, plan)
+        s.add(PlanExtension(user_id=user_id, plan=plan, days=days, extra_sessions=extra, created_by=by,
+                            payment_id=p.id if p is not None else None,
+                            before=_json({"next_payment": m.next_payment.isoformat(), "extended": m.extended})))
+        now = m.last_paid_day(config.today())
+        had = m.extended_on(now)
+        # the boundaries from this cycle's start to next_payment (more than
+        # one cycle for a member who paid ahead), all but the start moved on.
+        # Each by the same days: a month counted again from the new end would
+        # not be (28, 30 or 31 of them), and his dates would move by another
+        # number than the one typed
+        marks = [m.cycle_bounds(now)[0]]
+        while marks[-1] < m.next_payment:
+            marks.append(min(m.cycle_bounds(marks[-1])[1], m.next_payment))
+        marks[1:] = [d + timedelta(days=days) for d in marks[1:]]
+        m.extended = _json({"marks": [d.isoformat() for d in marks],
+                            "days": days + (had.days if had is not None else 0),
+                            "extra": extra + (had.extra if had is not None else 0)})
+        m.next_payment = marks[-1]
+        s.flush()
+        return m
+
+
+def void_last_extension(user_id: int, plan: str, by: int | None,
+                        extension_id: int | None = None) -> tuple[PlanExtension, Membership]:
+    """"Poništi produljenje" (30.11.2026, staff alone, on /clanarine): the
+    plan's newest extension that is not void undone, while it is the plan's
+    newest change (_extension_on_top: no uplata stands after it) and the
+    membership stands: its next payment and its cycles go back to what they
+    were (PlanExtension.before), the row is marked void. Bookings and
+    trainings made meanwhile stay, as after an undone uplata.
+    `extension_id`, the one the page showed, must be that one, so two undo
+    requests at once undo one extension. Under the member's row, then the
+    membership's. Anything else is BookingError NO_EXTENSION_UNDO, nothing
+    changed. Returns the voided extension and the membership as it is now."""
+    with session_scope() as s:
+        _member_locked(s, user_id)
+        m = _membership(s, user_id, plan, lock=True)
+        ext = _newest_live(s, PlanExtension, user_id, plan)
+        if (m is None or not _extension_on_top(ext, _newest_live(s, Payment, user_id, plan))
+                or (extension_id is not None and ext.id != extension_id)):
+            raise BookingError(NO_EXTENSION_UNDO)
+        m.next_payment = ext.prior_next_payment
+        m.extended = json.loads(ext.before).get("extended")
+        ext.voided_at, ext.voided_by = datetime.now(config.TZ), by
+        s.flush()
+        return ext, m
+
+
+def undoable(user_ids) -> dict[tuple[int, str], Payment | PlanExtension]:
+    """The one change of each plan an undo would take back, by (user_id,
+    plan), for a page of members (/clanarine), in two queries: the plan's
+    newest live extension while it is newer than its newest live uplata
+    (void_last_extension's rule), else that uplata, when it is a manual one
+    that kept a `before` (void_last_payment's). That the membership stands
+    is the page's: it offers an undo on a plan's row alone. A plan with
+    neither is absent."""
     ids = {int(i) for i in user_ids}
     if not ids:
         return {}
     with session_scope() as s:
-        newest = list(s.scalars(
-            select(Payment).where(Payment.user_id.in_(ids), Payment.voided_at.is_(None))
-            .distinct(Payment.user_id, Payment.plan)
-            .order_by(Payment.user_id, Payment.plan, Payment.id.desc())))
-    return {(p.user_id, p.plan): p for p in newest if p.method in MANUAL_METHODS and p.prior is not None}
+        paid, longer = ({(r.user_id, r.plan): r for r in s.scalars(
+            select(model).where(model.user_id.in_(ids), model.voided_at.is_(None))
+            .distinct(model.user_id, model.plan)
+            .order_by(model.user_id, model.plan, model.id.desc()))} for model in (Payment, PlanExtension))
+    found: dict[tuple[int, str], Payment | PlanExtension] = {}
+    for key in paid.keys() | longer.keys():
+        p, ext = paid.get(key), longer.get(key)
+        if _extension_on_top(ext, p):
+            found[key] = ext
+        elif p is not None and p.method in MANUAL_METHODS and p.prior is not None:
+            found[key] = p
+    return found
+
+
+def voidable_payments(user_ids) -> dict[tuple[int, str], Payment]:
+    """undoable's uplate alone: the ones "Poništi zadnju uplatu" would undo."""
+    return {key: row for key, row in undoable(user_ids).items() if isinstance(row, Payment)}
 
 
 def set_stripe_customer(user_id: int, customer_id: str) -> None:
@@ -1698,8 +1853,9 @@ def payments_for(user_id: int, limit: int = 50) -> list[Payment]:
 
 
 def payment_stats(months: int = 12) -> dict:
-    """Ledger rollup for the owner: per-month × per-plan counts + method
-    split. A void uplata (29.11.2026) counts nowhere."""
+    """Ledger rollup for the owner: per-month × per-plan counts (how each
+    was paid, until 30.11.2026 a line of its own, is asked and said nowhere
+    for now). A void uplata (29.11.2026) counts nowhere."""
     today = config.today()
     y, mo = today.year, today.month
     keys = []                                    # newest month first
@@ -1708,23 +1864,20 @@ def payment_stats(months: int = 12) -> dict:
         y, mo = (y - 1, 12) if mo == 1 else (y, mo - 1)
     start = date(int(keys[-1][:4]), int(keys[-1][5:]), 1)
     with session_scope() as s:
-        rows = s.execute(select(Payment.paid_on, Payment.plan, Payment.method)
+        rows = s.execute(select(Payment.paid_on, Payment.plan)
                          .where(Payment.paid_on >= start, Payment.voided_at.is_(None))).all()
     per_month: dict[str, dict[str, int]] = {k: {} for k in keys}
     plan_totals: dict[str, int] = {}
-    method_totals: dict[str, int] = {}
-    for paid_on, plan, method in rows:
+    for paid_on, plan in rows:
         k = f"{paid_on.year:04d}-{paid_on.month:02d}"
         if k in per_month:
             per_month[k][plan] = per_month[k].get(plan, 0) + 1
         plan_totals[plan] = plan_totals.get(plan, 0) + 1
-        method_totals[method] = method_totals.get(method, 0) + 1
     return {
         "months": [{"key": k, "label": f"{int(k[5:])}/{k[:4]}",
                     "per_plan": per_month[k], "total": sum(per_month[k].values())}
                    for k in keys],
         "plan_totals": plan_totals,
-        "method_totals": method_totals,
     }
 
 
@@ -2005,7 +2158,10 @@ def _to_half(x: Fraction) -> float:
     return math.floor(x * 2 + Fraction(1, 2)) / 2
 
 
-OUTSIDE_TERMIN = "Trening izvan termina"      # where a training outside a termin was (exercise_history)
+# where a training outside a termin was (exercise_history); "Trening izvan
+# termina" until 30.11.2026 (the owner: "lets rename 'trening izvan termina'
+# to just 'trening'", here as everywhere a person reads it)
+OUTSIDE_TERMIN = "Trening"
 
 
 def gone_key(name: str) -> int:
@@ -2061,7 +2217,7 @@ def _logged_sets(user_id: int) -> list[tuple]:
             continue
         time = f"{starts.astimezone(config.TZ):%H:%M}" if starts is not None else ""
         # its title, else (made outside a termin) OUTSIDE_TERMIN, then its time when it has one:
-        # "Grupni trening · 18:00", "Trening izvan termina · 10:00" (staff's planned one, 28.11.2026)
+        # "Grupni trening · 18:00", "Trening · 10:00" (staff's planned one, 28.11.2026)
         where = " · ".join(w for w in (title or OUTSIDE_TERMIN, time) if w)
         entry = {"exercise_id": ex if ex is not None else gone_key(name), "name": name, "sets": sets}
         found.append((on, 1, row_id, (block_at, position), "gym", where, entry))   # its place: its block's, then its own
@@ -4202,13 +4358,14 @@ def _gym_plan_room(s: Session, m: Membership, day: date, skip: GymTraining | Non
     BookingError, nothing written."""
     if day > m.dospijece:
         raise BookingError(gym_after_due(m.dospijece))
-    if m.sessions_per_cycle:
+    quota = m.quota_on(day)
+    if quota:
         start, end = m.cycle_bounds(day)
         used = _cycle_used(s, m.user_id, m.plan, start, end)
         if skip is not None and skip.plan == m.plan and skip.session_id is None and start <= skip.held_on < end:
             used -= 1
-        if used >= m.sessions_per_cycle:
-            raise BookingError(gym_paket_full(m.sessions_per_cycle, start, end))
+        if used >= quota:
+            raise BookingError(gym_paket_full(quota, start, end))
 
 
 def add_gym_outside(user_id: int, day: date, at: dtime | None = None, plan: str | None = None) -> int:

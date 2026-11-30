@@ -560,7 +560,7 @@ def test_a_training_outside_a_termin_is_always_its_members():
     tid = t.id
     assert location(r) == f"/dvoranski/trening/{tid}"
     page = bare(ci.get(page_url(tid)).text)
-    assert "<h1>Trening izvan termina</h1>" in page and 'class="gt-state"' not in page
+    assert "<h1>Trening</h1>" in page and 'class="gt-state"' not in page
     assert '<span>četvrtak 4.3.2021.</span>' in page and f'action="/dvoranski/trening/{tid}/datum"' in page
     assert 'data-confirm-title="Obrisati trening?"' in page and "/isprazni" not in page
     r = ci.post(f"/dvoranski/trening/{tid}/blok", data={"vrsta": "stanica"}, follow_redirects=False)
@@ -1709,7 +1709,7 @@ def test_its_saved_sets_count_for_the_history_and_the_maxes_at_once():
     and "Povijest vježbe" as soon as they are saved, no osvrt needed (a
     Stanica's, a Kružni set's rows' sets too, in the blocks' order): source
     "dvorana", where the training's title and time ("Snaga · 18:00"), or
-    "Trening izvan termina"; an empty block is in none; an exercise deleted
+    "Trening"; an empty block is in none; an exercise deleted
     from the library since stays in both under its name (db.gone_key, a
     negative key the history's ?vjezba= takes)."""
     ivan = make_user("ivan@test.local")
@@ -1731,18 +1731,18 @@ def test_its_saved_sets_count_for_the_history_and_the_maxes_at_once():
     db.save_gym_round(k, ivan, 1, {rows[0]: {"reps": 3, "kg": 100.0}, rows[1]: {"seconds": 30}})
     assert [(h.on, h.where, h.sets) for h in db.exercise_history(ivan, eid)] == [
         (start.astimezone(config.TZ).date(), f"Snaga · {at}", ("6 × 90 kg", "5 × 90 kg")),
-        (date(2026, 1, 5), "Trening izvan termina", ("3 × 100 kg",))]
+        (date(2026, 1, 5), "Trening", ("3 × 100 kg",))]
     assert [(e.exercise_id, e.times) for e in db.logged_exercises(ivan)] == [(eid, 2), (plank, 1)]
     assert db.estimated_maxes(ivan)[0].value_text == "110 kg"
     ci = client_for("ivan@test.local")
     page = ci.get(f"/karton?vjezba={eid}").text
-    assert f"Snaga · {at}" in page and "Trening izvan termina" in page and "110 kg" in page
+    assert f"Snaga · {at}" in page and "Trening" in page and "110 kg" in page
     db.delete_exercise(eid)
     key = db.gone_key("Goblet čučanj")
     assert key < 0 and key == db.gone_key("goblet ČUČANJ")
     [m] = [x for x in db.estimated_maxes(ivan) if x.exercise_id == key]
     assert (m.name, m.value_text) == ("Goblet čučanj", "110 kg")
-    assert [h.where for h in db.exercise_history(ivan, key)] == [f"Snaga · {at}", "Trening izvan termina"]
+    assert [h.where for h in db.exercise_history(ivan, key)] == [f"Snaga · {at}", "Trening"]
     page = ci.get(f"/karton?vjezba={key}").text
     assert f"Snaga · {at}" in page and "Ta vježba nije u ovom kartonu." not in page
 
@@ -2473,7 +2473,7 @@ def test_the_diary_lists_each_training_in_its_state():
     with "Upiši trening" (→ /dvoranski/termin/<id>) and "Nisam bio/la",
     after it "Trening nije upisan." with "Nisam bio/la" alone; a training
     opened and left empty (blocks alone hold nothing) its termin's row; one
-    outside a termin a row of its own ("Trening izvan termina", no time,
+    outside a termin a row of its own ("Trening", no time,
     "Otvori trening" always); an old TrainingLog row as it was. Newest
     first. The trainer's view the same rows with no button; staff acting as
     the member "Upiši trening" past the window too."""
@@ -2537,7 +2537,7 @@ def test_the_diary_lists_each_training_in_its_state():
     assert (f"/dvoranski/termin/{stale}" not in st and f'action="/karton/absent/{stale}"' in st
             and '<div class="hint le-state"><span class="t">Trening nije upisan.</span></div>' in st)
     o = row(diary, f"gt-{out}")
-    assert ('<div class="le-kicker"><span class="t">Trening izvan termina</span></div>' in o
+    assert ('<div class="le-kicker"><span class="t">Trening</span></div>' in o
             and " · " not in o.split('<span class="when">')[1].split("</span>")[0]
             and f'href="/dvoranski/trening/{out}"' in o and "Plank: zadano 2 × 30 s — odrađeno —" in shown(o)
             and '<div class="hint le-sub le-ex">1 vježba</div>' in o)

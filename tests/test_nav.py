@@ -359,8 +359,8 @@ def test_the_owner_is_staff_by_rule_whatever_his_trainer_flag():
     everything the trainer sees the admin (me) sees"; app._is_staff, the
     templates' can_edit_copy): with his trainer flag OFF he logs in as a
     trainer does (no profile asked first) and is in the admin view, and gets
-    the trainer's /raspored (the rosters' links, no gate line, no "Tjedan |
-    Mjesec" switch), the admin's table of programmes (/programi) and, in the
+    the trainer's /raspored (the rosters' links, no gate line; the week's
+    and the month's icons, as a member, since 30.11.2026), the admin's table of programmes (/programi) and, in the
     member view, Online treninzi and staff's /treninzi list, a programme's
     and a day's page with "Uredi …", the player and its finish screen with
     staff's bar (not the one-task pill), his own /karton as staff's, every
@@ -385,7 +385,7 @@ def test_the_owner_is_staff_by_rule_whatever_his_trainer_flag():
     week = f"/raspored?week={starts.date().isoformat()}"
     raspored, theirs = c.get(week).text, ci.get(week).text
     assert f'action="/admin/session/{sid}"' in raspored and f'action="/admin/session/{sid}"' not in theirs
-    assert 'class="view-switch"' not in raspored and 'class="view-switch"' in theirs
+    assert 'class="view-switch"' in raspored and 'class="view-switch"' in theirs
     assert 'class="hint gate-line"' not in raspored
     assert items_of(raspored) == OWNER_MENUS and ("/programi", "Online treninzi") in items_of(raspored)["Treninzi"]
     assert 'id="a2hs"' not in raspored and 'id="phoneCard"' not in raspored and 'id="a2hs"' in theirs

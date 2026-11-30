@@ -1308,7 +1308,8 @@ def test_every_slot_is_on_a_page_and_only_editors_see_the_editor():
     and the gym's cards' (rows, not slots) included. Since 25.11.2026
     /tekstovi carries every plain slot's span (plan.online.name too, which
     heads a member's own online card alone and was on no page the editor
-    opened until then); that each new text prints on its own page is
+    opened until then), but since 30.11.2026 the card payments' while those
+    are off (copy.CARD_TEXTS: no page prints one then); that each new text prints on its own page is
     test_an_edited_member_text_shows_where_it_is_printed's, and that no
     slot is left unprinted tests/test_copy_rule.py's."""
     make_user("ivan@test.local", plans=("grupni",)); make_user("trener@test.local", is_trainer=True)
@@ -1342,7 +1343,7 @@ def test_every_slot_is_on_a_page_and_only_editors_see_the_editor():
     # 21.10.2026 ("Dodaj plan"'s online cards are the three QMove tiers,
     # named by their landing titles), and the editor holds no plans: it is
     # on /tekstovi since 25.11.2026, as every plain slot
-    assert set(seen) == set(copy.SLOTS), f"slots on no page: {set(copy.SLOTS) - set(seen)}"
+    assert set(seen) == set(copy.SLOTS) - copy.CARD_TEXTS, f"slots on no page: {set(copy.SLOTS) - set(seen)}"
     assert seen["addon.online"] == seen["addon.dvorana"] == ["/moja-clanarina", "/tekstovi"], seen["addon.online"]
     for c in (TestClient(app), client_for("ivan@test.local")):
         for path in PAGES:
@@ -1371,6 +1372,7 @@ SHOP = {
     "individualni": ("35", "/ trening"),
     "poluindividualni": ("25", "/ trening"),
     "rehabilitacija": ("od 30", "/ tretman"),
+    "reformer": ("od 40", "/ trening"),       # not the shop's: the gym owner's own, 30.11.2026
     "online": ("50", "/ mjesečno"),
     "prehrana": ("od 3", "/ mjesečno"),
 }
@@ -1405,7 +1407,7 @@ def prices(markup: str) -> list[tuple[str, str, str | None]]:
 def test_the_price_slots_start_as_the_shops_prices():
     """The reference prices are copy slots since 18.10.2026, plain texts the
     editor opens like any other: per plan an amount and a unit, for the
-    gym's five plans a yearly amount and unit too (21.10.2026, "na upit"
+    gym's six plans a yearly amount and unit too (21.10.2026, "na upit"
     until typed; online's tiers have their landing cards'), and the
     MojiMakrosi add-on's amount beside online and beside the dvorana. Their
     defaults are the table the site printed before, so nothing says a
@@ -1919,9 +1921,10 @@ def test_the_migration_makes_each_plan_card_one_text_and_carries_the_yearly_pric
     for plan in mig.OLD_LEADS:                                              # its own copy of the old defaults
         for key in mig.text_keys(plan):                                     # agrees with the new slots' (online's
             then = mig.default_text(plan)                                   # lead lost " i cilju" on 23.11.2026, when
-            now = then.replace(" i cilju", "") if plan == "online" else then   # the type stopped gating: the one drift)
-            assert copy.SLOTS[key].default == now and then != now or plan != "online", key
-            assert copy.SLOTS[key].default == now, key
+            now = then.replace(" i cilju", "") if plan == "online" else then   # the type stopped gating)
+            assert (now != then) == (plan == "online"), key
+            last = "\nMjesečno, otkazivo bilo kad. Ili gotovinom u dvorani."   # every text's last line until 30.11.2026
+            assert now.endswith(last) and copy.SLOTS[key].default == now.removesuffix(last), key
     for plan in mig.GYM_PLANS:
         assert (copy.SLOTS[f"price.{plan}.year_amount"].default, copy.SLOTS[f"price.{plan}.year_unit"].default) == mig.YEAR_DEFAULT
     assert (copy.GYM_CARD_BLANK["year_price"], copy.GYM_CARD_BLANK["year_unit"]) == mig.YEAR_DEFAULT
@@ -2384,7 +2387,7 @@ def test_an_emptied_karton_text_prints_nothing_for_a_member():
     online = mine.split('<div class="log-entry online"')[1].split('<div class="log-entry')[0]
     assert "le-kicker" not in online and '<div class="le-head">' in online       # the online pass: no kicker
     assert mine.count('<div class="le-kicker"><span class="t">') == 1            # the other kicker stays
-    assert '<div class="le-kicker"><span class="t">Trening izvan termina</span></div>' in mine
+    assert '<div class="le-kicker"><span class="t">Trening</span></div>' in mine
     assert '<div class="le-kicker">Grupni trening</div>' in mine                  # a gym training's: its title, no slot
     assert '<p class="hint">\n  <span class="k-body">' in mine                    # his lead emptied: the body line alone
     ana = client_for("ana@test.local").get("/karton").text                       # her own: no plan, nothing written
@@ -2473,7 +2476,7 @@ NEW_OPTIONAL = {
     "player.step.extra_set", "player.list.circuit", "player.list.swapped",
     "kraj.kicker_done", "kraj.kicker_stale", "kraj.stale_tail", "kraj.effort_low", "kraj.effort_high",
     "kraj.note_placeholder", "leave.lead_player", "leave.lead_kraj",
-    "profil.head.lead", "profil.welcome", "profil.form.phone_placeholder", "profil.form.sex_hint", "profil.account.since",
+    "profil.head.lead", "profil.welcome", "profil.form.phone_placeholder", "profil.account.since",
     "auth.login.lead", "auth.login.no_account", "auth.login.invite_only", "auth.closed", "auth.signup.lead_open",
     "auth.signup.invite", "auth.signup.name_placeholder", "auth.signup.have_account", "auth.forgot.lead",
     "auth.reset.lead", "auth.verify.sent_to", "auth.verify.click", "auth.verify.hours", "auth.verify.reset_valid",
@@ -2487,7 +2490,6 @@ NEW_BEFORE = {
     "raspored.series.until": "Isti termin svaki tjedan do",
     "raspored.report.why_prozor": "termin je predaleko unaprijed",
     "raspored.week.prev": "← prošli tjedan",
-    "raspored.month.prev": "‹ prošli mjesec",
     "raspored.gate.none": "Nemaš aktivnu članarinu — bez nje rezervacija nije moguća.",
     "raspored.gate.renew": "— za kasnije termine produlji članarinu.",
     "raspored.state.mine": "rezervirano ✓",
@@ -2508,7 +2510,7 @@ NEW_BEFORE = {
     "app.confirm.title": "Jesi li siguran/na?",
     "app.door.online": "Otvori online treninge",
     "clanarina.status.grace": "— članarina vrijedi još do",
-    "clanarina.bills.col_plan": "Plan · način",
+    "clanarina.status.valid": "Članarina vrijedi do",
     "prehrana.text_b": "— aplikaciju u koju opišeš što si jeo svojim riječima, a ona izračuna kalorije i "
                        "makronutrijente te ih usporedi s tvojim ciljevima.",
     "landing.cta.choose": "Odaberi plan →",
@@ -2540,15 +2542,20 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     day, a dvoranski day's empty slot on the day's page (dan.slot,
     "Prazno mjesto", required); 274 since 27.11.2026, the profile's
     "Spol" (profil.form.sex, its label, and .sex_none, its none option,
-    required; .sex_hint, its hint, optional)."""
-    assert len(NEW) == 274
+    required; .sex_hint, its hint, optional); 270 since 30.11.2026: that
+    hint left, with the raspored's views' and months' words (icons and
+    arrows since: raspored.view.*, raspored.month.prev / .next), and
+    "Produljeno za" came (clanarina.fact.extended, required). Three of
+    their defaults changed that day, when how an uplata is paid left every
+    text."""
+    assert len(NEW) == 270
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 121
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 120
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),
@@ -2716,8 +2723,10 @@ def test_an_emptied_optional_member_text_prints_no_element():
 def test_the_texts_page_is_staffs_and_lists_every_plain_text():
     """/tekstovi (Admin ▾ → Tekstovi, 25.11.2026; the admin's Sadržaj → Tekstovi since 28.11.2026): a guest goes to log in, a
     client is refused (403, as on any staff page); the trainer gets every
-    plain slot's span once, page by page in the nav's order under its h2
-    (copy.TEXT_PAGES), "Otvori stranicu →" beside the h2 of a page he can
+    plain slot's span once, but the card payments' while those are off
+    (copy.CARD_TEXTS, 30.11.2026: no word of a kartica; with Stripe's keys
+    they are back), page by page in the nav's order under its h2
+    (copy.text_pages), "Otvori stranicu →" beside the h2 of a page he can
     open, the lists' line under the landing's, the upitnik's and the
     guide's, each area under its caption (h3), every row its label over its
     text, "(prazno)" beside each for an emptied one; no list, table, switch
@@ -2730,17 +2739,25 @@ def test_the_texts_page_is_staffs_and_lists_every_plain_text():
     t = client_for("trener@test.local")
     page = t.get("/tekstovi").text
     tx = page.split('<div class="tx">', 1)[1].split("</main>", 1)[0]                # the list (base.html's dialogs aside)
-    plain = [k for k, s in copy.SLOTS.items() if type(s) is copy.Slot]
+    every = [k for k, s in copy.SLOTS.items() if type(s) is copy.Slot]
+    assert {"clanarina.subscribe", "clanarina.to_card.go", "clanarina.portal"} <= copy.CARD_TEXTS <= set(every)
+    assert not any(f'data-copy="{key}"' in tx for key in copy.CARD_TEXTS)
+    assert "gotovin" not in tx.lower() and not re.search(r"karticom|na karticu\b", tx.lower())
+    listed = copy.text_pages(False)
+    assert [(p, a, k) for p, _, _, areas in listed for a, keys in areas for k in keys] == [
+        (p, a, k) for p, _, _, areas in copy.TEXT_PAGES for a, keys in areas for k in keys if k not in copy.CARD_TEXTS]
+    assert copy.text_pages(True) == copy.TEXT_PAGES
+    plain = [k for k in every if k not in copy.CARD_TEXTS]
     assert all(tx.count(f'data-copy="{key}"') == 1 for key in plain)
     assert not any(f'data-copy="{key}"' in tx for key, s in copy.SLOTS.items() if type(s) is not copy.Slot)
-    assert re.findall(r'<h2 id="tx-\d+">([^<]*)</h2>', page) == [p for p, *_ in copy.TEXT_PAGES]
+    assert re.findall(r'<h2 id="tx-\d+">([^<]*)</h2>', page) == [p for p, *_ in listed]
     opens = re.findall(r'<a class="act" href="([^"]+)">Otvori stranicu →</a>', page)
-    assert opens == [href for _, href, *_ in copy.TEXT_PAGES if href]
+    assert opens == [href for _, href, *_ in listed if href]
     assert all(t.get(href).status_code == 200 for href in opens)
     assert page.count('<p class="tx-lists">Liste, tablice i kartice uređuju se na samoj stranici.</p>') == 3
-    assert [unescape(h) for h in re.findall(r"<h3>([^<]*)</h3>", tx)] == [a for *_, areas in copy.TEXT_PAGES for a, _ in areas]
+    assert [unescape(h) for h in re.findall(r"<h3>([^<]*)</h3>", tx)] == [a for *_, areas in listed for a, _ in areas]
     rows = re.findall(r'<div class="tx-row"><dt>([^<]*)</dt><dd><span class="ed t" data-copy="([^"]+)"', tx)
-    assert [key for _, key in rows] == [k for *_, areas in copy.TEXT_PAGES for _, keys in areas for k in keys]
+    assert [key for _, key in rows] == [k for *_, areas in listed for _, keys in areas for k in keys]
     assert all(unescape(label) == copy.SLOTS[key].label for label, key in rows)
     assert tx.count('<span class="tx-empty">(prazno)</span>') == len(plain)
     nav = page.split("</header>", 1)[0]
@@ -2910,7 +2927,7 @@ LANDING = r"""([w, strict]) => {
         if (Math.abs(off) > 4) out.push(`the featured ${what} card is ${Math.round(off)}px off its row's centre`); }
     } else {
       if (dots.length) out.push(`dots under the ${what} cards on a wide screen`);
-      const cols = getComputedStyle(row).gridTemplateColumns.split(' ').length;
+      const cols = new Set(cards.map(c => Math.round(c.getBoundingClientRect().left))).size;
       if (cols !== n) out.push(`the ${what} cards are in ${cols} columns`);
       const t = cards.map(top); if (Math.max(...t) - Math.min(...t) > slack) out.push(`the ${what} cards are not one row: ${t.join(', ')}`);
     }
@@ -3040,9 +3057,10 @@ EDIT_ROW = r"""() => {
 
 # The gym's cards (#dvorana; rows since 20.10.2026), n of them shown, measured
 # with the default texts (a price is one line, so their tops can be compared).
-# From 900px a grid of min(n, 3) columns, each at most 380px: two cards the
-# 760px they always were, three as wide as the tiers' row; centred, the shown
-# prices' tops level in each row of the grid. Below 900px the swipe row: every
+# From 900px rows of min(n, 3) cards, two for four (30.11.2026), each at most
+# 380px: two cards the 760px they always were, three as wide as the tiers'
+# row; centred, a short last row too, every card of one width, the shown
+# prices' tops level in each row. Below 900px the swipe row: every
 # card 92% of the row's content, a sliver of the next in view, a dot per card
 # (none for one). Never wider than the page.
 GYM = r"""(n) => {
@@ -3053,8 +3071,17 @@ GYM = r"""(n) => {
   if (cards.length !== n) out.push(`${cards.length} gym cards shown, not ${n}`);
   if (de.scrollWidth - de.clientWidth > 0) out.push(`the page overflows by ${de.scrollWidth - de.clientWidth}px`);
   if (innerWidth >= 900) {
-    const cols = Math.min(n, 3), got = getComputedStyle(row).gridTemplateColumns.split(' ').length;
-    if (got !== cols) out.push(`the gym cards are in ${got} columns, not ${cols}`);
+    const cols = n === 4 ? 2 : Math.min(n, 3), at = {};
+    for (const c of cards) (at[Math.round(box(c).top)] ||= []).push(box(c));
+    const got = Object.values(at).map(a => a.length).join('+'), full = Math.floor(n / cols), short = n % cols;
+    const plan = [...Array(full).fill(cols), ...(short ? [short] : [])].join('+');
+    if (got !== plan) out.push(`the gym cards are in rows of ${got}, not ${plan}`);
+    for (const a of Object.values(at)) {
+      const mid = (a[0].left + a[a.length - 1].right) / 2;
+      if (Math.abs(mid - de.clientWidth / 2) > 1) out.push(`a row of ${a.length} gym cards is ${Math.round(mid - de.clientWidth / 2)}px off the centre`);
+    }
+    const widths = cards.map(c => box(c).width);
+    if (Math.max(...widths) - Math.min(...widths) > 1) out.push(`the gym cards are ${widths.map(Math.round).join(', ')}px wide`);
     const r = box(row), want = Math.min(cols * 380, row.parentElement.clientWidth);
     if (Math.abs(r.width - want) > 1) out.push(`the gym row is ${r.width}px wide, not ${want}px`);
     if (Math.abs(r.left + r.width / 2 - de.clientWidth / 2) > 1) out.push(`the gym row is not centred: ${r.left}-${r.right}`);
@@ -4474,25 +4501,79 @@ def test_the_karton_is_edited_in_place_on_a_phone(server):
     assert not problems and not errs, f"{len(problems + errs)} problems, listed above"
 
 
+def test_the_gym_cards_stand_in_even_rows(server):
+    """The owner, of his landing's three gym cards and one under them at the
+    left (30.11.2026): "lets put the rehab together with reformer in the
+    second row. This is asymmetrical and ugly." On a computer (1280 and
+    900px) four are two rows of two, in their order; one to three stand in
+    one row, five to eight three to a row, a short last row centred; every
+    card of one width, at most 380px, never one wrapped by a rounding, the
+    prices level in each row. The trainer's edit mode counts a hidden card
+    too: four, one of them off, are three to a visitor and two rows of two
+    to him. On a phone they stay one swipe row."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    make_user("trener@test.local", is_trainer=True)
+    problems, errs = [], []
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        pages = {}
+        for w in (1280, 1101, 900, 390):
+            pg = browser.new_context(viewport={"width": w, "height": 900}, has_touch=w < 600, is_mobile=w < 600).new_page()
+            pg.on("pageerror", lambda e, w=w: errs.append(f"{w}px: {e}"))
+            pages[w] = pg
+        ids = []
+        for n in range(1, db.MAX_GYM_CARDS + 1):
+            ids.append(db.add_gym_card(None).id)
+            db.set_gym_card_field(ids[-1], "title", f"Ponuda {n}", None)
+            for w, pg in pages.items():
+                pg.goto(server + "/"); pg.wait_for_load_state("networkidle"); pg.evaluate("document.fonts.ready")
+                problems += [f"{w}px, {n} cards: {p}" for p in pg.evaluate(GYM, n)]
+                seen = pg.evaluate("[...document.querySelectorAll('#dvorana .offer h3')].map(h => h.textContent.trim())")
+                if seen != [f"Ponuda {k}" for k in range(1, n + 1)]:
+                    problems.append(f"{w}px, {n} cards: their order {seen}")
+        for card_id in ids[4:]:
+            db.delete_gym_card(card_id)
+        db.set_gym_card_shown(ids[1], False)                           # four, one off
+        pg = pages[1280]
+        pg.goto(server + "/login")
+        pg.fill("main input[name=email]", "trener@test.local"); pg.fill("main input[name=password]", "lozinka123")
+        pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
+        pg.goto(server + "/"); pg.wait_for_load_state("networkidle")
+        problems += [f"the trainer, one off: {p}" for p in pg.evaluate(GYM, 3)]
+        pg.click("#copyToggle")
+        tops = pg.evaluate("[...document.querySelectorAll('#dvorana .offer')].map(c => Math.round(c.getBoundingClientRect().top))")
+        if len(tops) != 4 or tops[0] != tops[1] or tops[2] != tops[3] or tops[1] >= tops[2]:
+            problems.append(f"edit mode, four with one off: their tops {tops}")
+        browser.close()
+    print("\n".join(problems + errs))
+    assert not problems and not errs, f"{len(problems + errs)} problems, listed above"
+
+
 def test_the_raspored_and_the_player_are_edited_in_place_on_a_phone(server):
     """The member pages' texts edited in place (25.11.2026), at 390px on a
     touch screen. The trainer on /raspored turns edit mode on: a tap on the
     heading opens it, its label in the bar; retyped and saved, it is stored.
-    A tap on "idući tjedan →"'s words (a link in a button's clothes) opens
-    them and does not follow the link, nor does a space typed into them;
-    saved, stored. In the player, on a normal step, a tap on Spremi's words
+    A tap on a termin's "Polaznici" (a word inside the row, which is a link
+    to its roster; the desktop's "idući tjedan →" until 30.11.2026, when
+    the phone's week buttons went) opens it and does not follow the link,
+    nor does a space typed into it; saved, stored. In the player, on a normal step, a tap on Spremi's words
     opens them, and neither the tap nor a space typed sends the set log (no
     set is saved, the page stays); saved, stored. A tap on "← Natrag"'s
     words (a link that leaves the pass) opens them, and not the leave
     dialog. Reloaded (edit mode off),
-    each shows; and ivan, a member, reads the same words on his raspored and
-    his player, with no editor markup. Nothing scrolls sideways, in edit
+    each shows; and ivan, a member, reads the same words on his raspored
+    (its heading; the roster's word is staff's) and his player, with no
+    editor markup. Nothing scrolls sideways, in edit
     mode or out of it; no page errors."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     make_user("trener@test.local", is_trainer=True); ivan = online_member("ivan@test.local")
     d = online_day()
-    db.book(ivan, db.add_oneoff_session("Grupni trening", datetime.now(config.TZ) + timedelta(days=2), 60, 8, None))
+    at = datetime.now(config.TZ) + timedelta(days=2)
+    db.book(ivan, db.add_oneoff_session("Grupni trening", at, 60, 8, None))
+    its_day = f"/raspored?week={at.date() - timedelta(days=at.weekday())}&day={at.date()}"
     problems, errs = [], []
     overflow = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
 
@@ -4523,7 +4604,7 @@ def test_the_raspored_and_the_player_are_edited_in_place_on_a_phone(server):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         pg = opened(browser, "trener@test.local")
-        pg.goto(server + "/raspored"); pg.wait_for_load_state("networkidle"); pg.evaluate("document.fonts.ready")
+        pg.goto(server + its_day); pg.wait_for_load_state("networkidle"); pg.evaluate("document.fonts.ready")
         start = pg.url
         check(pg.evaluate(overflow) == 0, f"/raspored overflows by {pg.evaluate(overflow)}px")
         pg.tap("#copyToggle")
@@ -4532,13 +4613,13 @@ def test_the_raspored_and_the_player_are_edited_in_place_on_a_phone(server):
         check(bar(pg) == "Raspored: naslov", f"a tap on the heading: the bar says {bar(pg)!r}")
         heading.fill("Termini")
         saved(pg, "raspored.head.title", "Termini")
-        words = pg.locator('.week-nav a[href^="/raspored?week="]').nth(1).locator(".ed")   # idući tjedan →
+        words = pg.locator('.day-col.is-on a.sess-row .rs .ed')              # Polaznici, in the row to the roster
         words.tap(); pg.wait_for_timeout(300)
-        check(pg.url == start and bar(pg) == "Raspored · tjedan: gumb idući tjedan",
+        check(pg.url == start and bar(pg) == "Raspored · termin: trenerov gumb Polaznici",
               f"a tap on the link's words: {pg.url}, the bar {bar(pg)!r}")
         pg.keyboard.type(" sada"); pg.wait_for_timeout(300)
         check(pg.url == start, f"a space typed into the link's words followed it: {pg.url}")
-        saved(pg, "raspored.week.next", "idući tjedan → sada")
+        saved(pg, "raspored.trainer.roster", "Polaznici sada")
         check(pg.evaluate(overflow) == 0, f"/raspored in edit mode overflows by {pg.evaluate(overflow)}px")
 
         pg.goto(server + d["base"]); pg.wait_for_load_state("networkidle")  # the player, a normal step
@@ -4567,11 +4648,14 @@ def test_the_raspored_and_the_player_are_edited_in_place_on_a_phone(server):
 
         for email in ("trener@test.local", "ivan@test.local"):             # out of edit mode, and a member
             page = pg if email.startswith("trener") else opened(browser, email)
-            page.goto(server + "/raspored"); page.wait_for_load_state("networkidle")
+            if page is pg:                                                 # the player left him in the member view
+                page.request.post(server + "/pogled", form={"view": "admin"})
+            page.goto(server + its_day); page.wait_for_load_state("networkidle")
             seen = page.evaluate("""() => [document.querySelector('.week-head h1').textContent,
-              document.querySelectorAll('.week-nav a[href^="/raspored?week="]')[1].textContent.trim(),
+              [...document.querySelectorAll('.day-col.is-on a.sess-row .rs > span:first-child')].map(s => s.textContent.trim()).join(),
               document.body.classList.contains('editing'), document.querySelectorAll('[data-copy]').length > 0]""")
-            check(seen == ["Termini", "idući tjedan → sada", False, email.startswith("trener")], f"{email} /raspored: {seen}")
+            staff = email.startswith("trener")
+            check(seen == ["Termini", "Polaznici sada 1/8" if staff else "", False, staff], f"{email} /raspored: {seen}")
             check(page.evaluate(overflow) == 0, f"{email}: /raspored overflows by {page.evaluate(overflow)}px")
             if email.startswith("ivan"):
                 page.goto(server + d["base"]); page.wait_for_load_state("networkidle")
@@ -4606,7 +4690,8 @@ def test_the_texts_page_searches_as_it_is_typed_and_edits_in_place(server):
     from qmt.models import fold
     make_user("trener@test.local", is_trainer=True); ivan = make_user("ivan@test.local", plans=("grupni",))
     db.book(ivan, db.add_oneoff_session("Grupni trening", datetime.now(config.TZ) + timedelta(days=2), 60, 8, None))
-    plain = [k for *_, areas in copy.TEXT_PAGES for _, keys in areas for k in keys]   # the page's order
+    listed = copy.text_pages(False)                                                   # no card payments here
+    plain = [k for *_, areas in listed for _, keys in areas for k in keys]            # the page's order
     problems, errs = [], []
     overflow = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
     SEEN = """() => ({rows: [...document.querySelectorAll('.tx-row')].filter(r => r.offsetParent).map(r => r.querySelector('.ed').dataset.copy),
@@ -4635,12 +4720,12 @@ def test_the_texts_page_searches_as_it_is_typed_and_edits_in_place(server):
             pg.goto(server + "/tekstovi"); pg.wait_for_load_state("networkidle"); pg.evaluate("document.fonts.ready")
             where = f"[/tekstovi {w}px]"
             box = pg.locator("form.tx-search input")
-            check(box.is_visible() and pg.evaluate(SEEN) == {"rows": plain, "pages": len(copy.TEXT_PAGES), "count": None,
+            check(box.is_visible() and pg.evaluate(SEEN) == {"rows": plain, "pages": len(listed), "count": None,
                                                               "none": None}, f"{where} on load: the box or the rows")
             for typed in ("cucnju", "čučnju", "raspored gumb", "Rezerviraj"):
                 box.fill(typed)
                 seen, rows = pg.evaluate(SEEN), want(typed)
-                pages = sum(1 for *_, areas in copy.TEXT_PAGES if any(k in rows for _, keys in areas for k in keys))
+                pages = sum(1 for *_, areas in listed if any(k in rows for _, keys in areas for k in keys))
                 check(rows and seen == {"rows": rows, "pages": pages, "count": f"{len(rows)} od {len(plain)} · prikaži sve",
                                         "none": None}, f"{where} {typed!r}: {seen['count']}, {len(seen['rows'])} rows of {len(rows)}")
                 check(pg.evaluate(overflow) == 0, f"{where} {typed!r}: overflows by {pg.evaluate(overflow)}px")
@@ -4861,7 +4946,9 @@ def test_the_migration_starts_every_typed_price_as_its_own_base_and_back():
     too, and leaves the rest."""
     mig = _migration("8a67c43d0bb4_bazna_cijena.py")
     assert (mig.revision, mig.down_revision) == ("8a67c43d0bb4", "45c543c860f3")
-    assert mig.BASE_OF == copy.BASE_OF and mig.LABEL in copy.SLOTS
+    since = {p: b for p, b in copy.BASE_OF.items() if p.startswith("price.reformer.")}   # the reformer's (30.11.2026)
+    assert mig.BASE_OF == {p: b for p, b in copy.BASE_OF.items() if p not in since} and mig.LABEL in copy.SLOTS
+    assert since == {"price.reformer.amount": "price.reformer.base", "price.reformer.year_amount": "price.reformer.year_base"}
     for price, base in copy.BASE_OF.items():                                 # a base starts as its price
         assert copy.SLOTS[base].default == copy.SLOTS[price].default and copy.SLOTS[base].required, base
     uid = make_user("trener@test.local", is_trainer=True)

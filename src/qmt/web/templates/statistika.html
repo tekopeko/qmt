@@ -3,8 +3,7 @@
 {% block content %}
 <h1>Statistika uplata</h1>
 <p class="hint">
-  Svaka evidentirana uplata (gotovina i kartica u dvorani; kasnije i Stripe) ostaje trajno
-  zapisana — ovo je pregled zadnjih 12 mjeseci po planovima.
+  Svaka evidentirana uplata ostaje trajno zapisana — ovo je pregled zadnjih 12 mjeseci po planovima.
 </p>
 <p class="hint" style="margin-bottom:20px; font-size:.78rem;">
   <strong>Planovi:</strong>
@@ -36,10 +35,4 @@
   </tbody>
 </table>
 </div>
-
-<p class="hint" style="margin-top:18px;">
-  <strong>Način plaćanja (12 mj.):</strong>
-  {% for key, n in stats.method_totals.items() %}{{ method_labels.get(key, key) }} — <strong style="color:var(--text);">{{ n }}</strong>{% if not loop.last %} &nbsp;·&nbsp; {% endif %}
-  {% else %}još nema uplata{% endfor %}
-</p>
 {% endblock %}

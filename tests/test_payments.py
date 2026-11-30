@@ -362,7 +362,7 @@ def test_moja_clanarina_follows_how_each_plan_is_paid(stripe_on):
     db.set_stripe_customer(ivan, "cus_7")
     stripe_on["subs"]["sub_1"] = {"id": "sub_1", "metadata": {"qmt_user_id": str(ivan), "qmt_plan": "grupni"}}
     post_event(invoice_paid("in_1", "sub_1", cents=7000))          # grupni by card, 12 treninga
-    db.record_payment(ivan, "online")                              # online in cash
+    db.record_payment(ivan, "online")                              # online in the gym
     m = {x.plan: x for x in db.memberships_for(ivan)}
     c = client_for("ivan@test.local")
 
@@ -386,12 +386,12 @@ def test_moja_clanarina_follows_how_each_plan_is_paid(stripe_on):
     add = page[page.index('aria-labelledby="mcAdd"'):page.index('aria-labelledby="mcBills"')]
     assert 'id="plan-grupni"' not in add and 'id="plan-online"' not in add
     assert "Pretplati se karticom" not in add                      # what is left has no Stripe price
-    assert add.count("Za upis se javi treneru u dvorani.") == 4
+    assert add.count("Za upis se javi treneru u dvorani.") == 5
 
     bills = page[page.index('aria-labelledby="mcBills"'):]
     assert "Računi i kartica u Stripe portalu" in bills            # the portal's invoices
-    assert '<th class="r"><span class="t">Iznos</span></th>' in bills and "70,00 €" in bills and "Stripe" in bills
-    assert "—" in bills                                            # the cash uplata, no amount
+    assert '<th class="r"><span class="t">Iznos</span></th>' in bills and "70,00 €" in bills
+    assert "—" in bills                                            # the uplata recorded in the gym, no amount
 
     # cancelled in the portal: it says so, and until when
     post_event({"type": "customer.subscription.updated",
@@ -415,7 +415,7 @@ def test_moja_clanarina_offers_the_card_for_a_cash_plan_a_lapsed_one_and_one_not
     o = _card(page, "online")
     assert '<span class="chip lapsed"><span class="t">istekla</span></span>' in o
     assert '><span class="t">Pretplati se karticom</span></button>' in o and "Prebaci na karticu" not in o
-    assert "Mjesečno, otkazivo bilo kad. Ili gotovinom u dvorani." in o
+    assert '<span class="hint"><span class="t">Mjesečno, otkazivo bilo kad.</span></span>' in o and "gotovin" not in page
     assert "Pretplati se karticom" not in page[page.index('aria-labelledby="mcAdd"'):]   # nothing else is sold by card
     assert "Stripe portalu" not in page                            # no subscription: no portal
 

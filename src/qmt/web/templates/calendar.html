@@ -7,9 +7,36 @@
                gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
   .week-head h1 { font-size: clamp(1.5rem, 3.5vw, 2.1rem); }
   .week-head .range { color: var(--muted); font-weight: 600; font-size: .95rem; }
-  /* wraps onto a second line when long labels do not fit one (25.11.2026:
-     their words are copy slots); the page's own fit one at 360px */
+  /* the desktop's three buttons: wrap onto a second line when long labels
+     do not fit one (25.11.2026: their words are copy slots) */
   .week-nav { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* ===== a phone's head (≤860px; 30.11.2026, the owner: "remove the
+     'prosli tjedan', 'danas' and 'iduci tjedan' buttons and put only
+     arrows"): the title with the two views' icons at its right end, then,
+     right above the days it names (under a member's next-termin card), the
+     interval centred between its two arrows, the shown week's or month's
+     (.span-nav). The desktop keeps its range under the title and its three
+     buttons; a month there (?view=month, never offered) has the arrows
+     too. ===== */
+  .span-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+              max-width: 480px; margin: 0 auto 12px; }
+  .span-nav .span { min-width: 0; text-align: center; font-weight: 700; font-size: 1rem;
+                    font-variant-numeric: tabular-nums; }
+  /* 44px at every pointer; with nowhere to go (a member's last week) its
+     room stays, so the interval keeps the middle */
+  .span-nav .go { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+  .span-nav a.go { color: var(--text); background: var(--surface); border: 1px solid var(--line);
+                   text-decoration: none; transition: background .15s; }
+  .span-nav a.go:hover { background: var(--surface-2); }
+  .span-nav svg, .view-switch svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor;
+                                    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  @media (min-width: 861px) { .span-nav.week-span { display: none; } }
+  @media (max-width: 860px) {
+    .week-head { align-items: center; flex-wrap: nowrap; margin-bottom: 14px; }
+    .week-head > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+    .week-head .range, .week-head .week-nav { display: none; }
+  }
 
   /* 7 day columns on desktop; a single scrolling list on phones. */
   .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; }
@@ -261,23 +288,24 @@
                       border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: env(safe-area-inset-bottom); }
   }
 
-  /* ===== Tjedan | Mjesec (phones, clients; 18.10.2026): two views of the
-     raspored, each its own URL (?view=month), so they are links. The
-     landing's .period switch: two pills in a --surface track with a
-     hairline, the chosen one (aria-pressed) in the accent tint with its own
-     ink (AA there; over --surface-2 it was not). .view-row is the switch's
-     own line: in .week-head it takes the whole width under the week
-     buttons. The desktop keeps the week grid and never offers the month. */
-  .view-row { flex: 0 0 100%; }
-  .view-switch { display: flex; gap: 3px; width: fit-content; max-width: 100%; padding: 3px; border-radius: 999px;
+  /* ===== the two views, week and month (phones; 18.10.2026, staff's too
+     and icons alone since 30.11.2026, the owner: "the [Mjesec] and
+     [Tjedan] text should be removed with an appropriate button layout"):
+     each its own URL (?view=month), so they are links. The landing's
+     .period switch: two pills in a --surface track with a hairline, the
+     one on (aria-current) in the accent tint with its own ink (AA there;
+     over --surface-2 it was not), so the pair always says which view this
+     is. Each icon is a calendar's page, its week one filled row, its month
+     the days as dots; the words are its name (aria-label, title). The
+     desktop keeps the week grid and never offers the month. ===== */
+  .view-switch { flex: none; display: flex; gap: 2px; padding: 3px; border-radius: 999px;
                  background: var(--surface); border: 1px solid var(--line); }
-  .view-switch a { min-width: 0; }
-  .view-switch a { display: inline-flex; align-items: center; min-height: 36px; padding: 8px 18px;
-                   border-radius: 999px; color: var(--muted); text-decoration: none;
-                   font: 600 .85rem var(--font-body); transition: background .15s, color .15s; }
+  .view-switch a { display: grid; place-items: center; width: 48px; height: 40px; border-radius: 999px;
+                   color: var(--muted); text-decoration: none; transition: background .15s, color .15s; }
   .view-switch a:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
   .view-switch a[aria-current] { background: var(--accent-dim); color: var(--accent-tint-ink); }
-  @media (min-width: 861px) { .view-row { display: none; } }
+  .view-switch .on { fill: currentColor; stroke: none; }
+  @media (min-width: 861px) { .view-switch { display: none; } }
 
   /* ===== the month view (?view=month; 18.10.2026): Shape's "Moj napredak"
      month grid, the page's own (no week grid, strip or sheet). Every day is
@@ -286,12 +314,8 @@
      "you have this", light as the owner asked; my bookings the strip's dot,
      today the strip's ring. Other months' days are context only: muted,
      never tinted or dotted. ===== */
-  /* the nav is as wide as the grid under it (a tablet's 768px would push
-     its buttons far past the 480px card) */
-  .month-nav { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 12px;
-               flex-wrap: wrap; max-width: 480px; margin: 14px 0 12px; }
-  .month-nav .range { color: var(--muted); font-weight: 600; font-size: .95rem; }
-  .month { max-width: 480px; padding: 10px 8px 12px; }
+  /* as wide as its arrows' line above it, centred with it on a tablet */
+  .month { max-width: 480px; margin-inline: auto; padding: 10px 8px 12px; }
   .mhead, .mweek { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .mhead { margin-bottom: 4px; }
   .mhead span { text-align: center; font: 600 .72rem var(--font-body); letter-spacing: .04em;
@@ -319,7 +343,8 @@
   .month-legend > span { display: inline-flex; align-items: center; gap: 7px; }
   .month-legend .sw { flex: none; width: 16px; height: 16px; border-radius: 5px; }
   .month-legend .sw-mine { width: 6px; height: 6px; border-radius: 50%; margin: 0 5px; }
-  .month-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: 12px; }
+  .month-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
+                max-width: 480px; margin: 12px auto 0; }
 </style>
 {% endblock %}
 {% block ok_alert %}
@@ -354,18 +379,26 @@
           <button type="submit" class="unbook-x" aria-label="{{ 'Makni' if s.canceled else 'Otkaži' }} {{ s.title }} {{ s.date.strftime('%-d.%-m.') }} u {{ s.time }}">✕</button>
         </form>
 {% endmacro %}
-{# Tjedan | Mjesec (phones, clients): "Tjedan" is the week of the shown day,
-   "Mjesec" that day's month; the script keeps both on the day the strip shows #}
+{# the two views (phones): the week of the shown day, that day's month; the
+   script keeps both on the day the strip shows. Icons, no words: their
+   names are code, as every aria-label #}
 {% macro view_switch(current) %}
-<div class="view-row">
-  <div class="view-switch" role="group" aria-label="Prikaz rasporeda">
-    <a href="/raspored?week={{ monday.isoformat() }}&day={{ selected_day.isoformat() }}" data-view="week"
-      {% if current == 'week' %} aria-current="page"{% endif %}>{{ c.t("raspored.view.week") }}</a>
-    <a href="/raspored?view=month&month={{ selected_day.isoformat()[:7] }}" data-view="month"
-      {% if current == 'month' %} aria-current="page"{% endif %}>{{ c.t("raspored.view.month") }}</a>
-  </div>
+<div class="view-switch" role="group" aria-label="Prikaz rasporeda">
+  <a href="/raspored?week={{ monday.isoformat() }}&day={{ selected_day.isoformat() }}" data-view="week"
+     aria-label="Tjedni prikaz" title="Tjedni prikaz"{% if current == 'week' %} aria-current="page"{% endif %}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M8.5 3.5v3.5M15.5 3.5v3.5M4 10.2h16"/><rect class="on" x="6.8" y="12.6" width="10.4" height="3.8" rx="1.4"/></svg></a>
+  <a href="/raspored?view=month&month={{ selected_day.isoformat()[:7] }}" data-view="month"
+     aria-label="Mjesečni prikaz" title="Mjesečni prikaz"{% if current == 'month' %} aria-current="page"{% endif %}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M8.5 3.5v3.5M15.5 3.5v3.5M4 10.2h16"/><g class="on"><circle cx="8.2" cy="13.3" r="1.15"/><circle cx="12" cy="13.3" r="1.15"/><circle cx="15.8" cy="13.3" r="1.15"/><circle cx="8.2" cy="16.8" r="1.15"/><circle cx="12" cy="16.8" r="1.15"/><circle cx="15.8" cy="16.8" r="1.15"/></g></svg></a>
 </div>
 {% endmacro %}
+{# an interval between its two arrows (the shown week's on phones, the
+   month's); no address: an empty place, so the interval stays centred #}
+{% macro span_arrow(href, label, points) %}
+{%- if href %}<a class="go" href="{{ href }}" aria-label="{{ label }}" title="{{ label }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ points }}"/></svg></a>
+{%- else %}<span class="go"></span>{% endif %}
+{% endmacro %}
+{% set ARROW_LEFT, ARROW_RIGHT = "M14.5 5.5 8 12l6.5 6.5", "M9.5 5.5 16 12l-6.5 6.5" %}
 
 {% if series_report %}
 {# a weekly series that left dates out (the redirect's booked= / skipped= /
@@ -392,20 +425,22 @@
 </dialog>
 {% endif %}
 
+{% set week_span = monday.strftime("%-d.%-m.") ~ " – " ~ days[-1].date.strftime("%-d.%-m.%Y.") if view != "month" else "" %}
 <div class="week-head">
   <div>
     <h1>{{ c.t("raspored.head.title") }}</h1>
-    {% if view != "month" %}<span class="range">{{ monday.strftime("%-d.%-m.") }} – {{ days[-1].date.strftime("%-d.%-m.%Y.") }}</span>{% endif %}
+    {% if view != "month" %}<span class="range">{{ week_span }}</span>{% endif %}
   </div>
   {% if view != "month" %}
+  {# the desktop's: a phone has the arrows around its interval (.span-nav) #}
   <div class="week-nav">
     <a class="btn btn-ghost btn-sm" href="/raspored?week={{ prev_week }}">{{ c.t("raspored.week.prev") }}</a>
     <a class="btn btn-ghost btn-sm" href="/raspored">{{ c.t("raspored.week.today") }}</a>
     {# none past the booking window's last week for a client #}
     {% if next_week %}<a class="btn btn-ghost btn-sm" href="/raspored?week={{ next_week }}">{{ c.t("raspored.week.next") }}</a>{% endif %}
   </div>
-  {% if not can_edit_copy %}{{ view_switch("week") }}{% endif %}
   {% endif %}
+  {{ view_switch(view) }}
 </div>
 
 {% if next_booking and not can_edit_copy %}
@@ -427,17 +462,13 @@
 {% endif %}
 
 {% if view == "month" %}
-{# the month overview (?view=month, clients): the page is the month, under
-   the next-termin card. A day's link opens its week on that day. #}
-{{ view_switch("month") }}
-<div class="month-nav">
-  <span class="range">{{ month_label }}</span>
-  <div class="week-nav">
-    <a class="btn btn-ghost btn-sm" href="/raspored?view=month&month={{ prev_month }}">{{ c.t("raspored.month.prev") }}</a>
-    {% if not this_month %}<a class="btn btn-ghost btn-sm" href="/raspored?view=month">{{ c.t("raspored.week.today") }}</a>{% endif %}
-    <a class="btn btn-ghost btn-sm" href="/raspored?view=month&month={{ next_month }}">{{ c.t("raspored.month.next") }}</a>
-  </div>
-</div>
+{# the month overview (?view=month): the page is the month, under a
+   member's next-termin card. A day's link opens its week on that day. #}
+<nav class="span-nav" aria-label="Mjesec">
+  {{ span_arrow("/raspored?view=month&month=" ~ prev_month, "Prošli mjesec", ARROW_LEFT) }}
+  <span class="span">{{ month_label }}</span>
+  {{ span_arrow("/raspored?view=month&month=" ~ next_month, "Idući mjesec", ARROW_RIGHT) }}
+</nav>
 <div class="month card">
   {# the cells' labels name the day: the header is for the eye only #}
   <div class="mhead" aria-hidden="true">{% for wd in weekdays_short %}<span>{{ wd }}</span>{% endfor %}</div>
@@ -451,10 +482,13 @@
     {%- endfor %}
   </div>
   {% endfor %}
-  {# a legend's word emptied: its swatch goes with it (none left, no legend) #}
-  {% set legend = (("raspored.month.legend_covered", "sw-covered"), ("raspored.month.legend_mine", "sw-mine"),
+  {# a legend's word emptied: its swatch goes with it (none left, no
+     legend); staff's month has no tint and no dot, so today's alone #}
+  {% set legend = (("raspored.month.legend_today", "sw-today"),) if can_edit_copy else
+                  (("raspored.month.legend_covered", "sw-covered"), ("raspored.month.legend_mine", "sw-mine"),
                    ("raspored.month.legend_today", "sw-today")) %}
-  {% if copy_on(legend[0][0]) or copy_on(legend[1][0]) or copy_on(legend[2][0]) %}
+  {% set said = namespace(any=false) %}{% for key, _ in legend %}{% if copy_on(key) %}{% set said.any = true %}{% endif %}{% endfor %}
+  {% if said.any %}
   <div class="month-legend hint">
     {% for key, sw in legend %}{% if copy_on(key) %}
     <span{% if can_edit_copy %} data-opt{% endif %}><span class="sw {{ sw }}" aria-hidden="true"></span>{{ c.t(key) }}</span>
@@ -462,12 +496,20 @@
   </div>
   {% endif %}
 </div>
-{% if valid_until %}
+{% if can_edit_copy %}
+{% elif valid_until %}
 <p class="hint month-note"><span>{{ c.t("raspored.plan.until") }} {{ valid_until.strftime("%-d.%-m.%Y.") }}</span></p>
 {% else %}
 <p class="hint month-note">{{ c.t("raspored.month.none") }} <a class="act" href="/moja-clanarina">{{ c.t("raspored.gate.link") }}</a></p>
 {% endif %}
 {% else %}
+{# a phone's week: its interval between the arrows, above the days (shown
+   for an empty week too: it is the way on) #}
+<nav class="span-nav week-span" aria-label="Tjedan">
+  {{ span_arrow("/raspored?week=" ~ prev_week, "Prošli tjedan", ARROW_LEFT) }}
+  <span class="span">{{ week_span }}</span>
+  {{ span_arrow("/raspored?week=" ~ next_week if next_week else "", "Idući tjedan", ARROW_RIGHT) }}
+</nav>
 {% set week_empty = days | map(attribute="sessions") | map("length") | sum == 0 %}
 {% if not week_empty %}
 {# phones: the week as seven days to pick from (hidden until the script runs:
@@ -590,7 +632,7 @@
   {% endfor %}
 </div>
 {% endif %}
-{%- if no_book %}
+{%- if no_book and view != "month" %}
 {# staff's member view (28.11.2026): the booking gate's place, one muted line of their own (no slot) #}
 <p class="hint gate-line">Admin račun ne rezervira termine.</p>
 {%- endif %}
@@ -669,8 +711,8 @@
 <script>
   // Phones (≤860px): one day at a time. The strip picks the day; the URL
   // keeps it (?week=&day=, so a reload comes back on it), and so do the
-  // forms that carry the shown day (data-shown-day) and the Tjedan | Mjesec
-  // switch (the shown day's week and month). A sideways swipe on the
+  // forms that carry the shown day (data-shown-day) and the two views'
+  // icons (the shown day's week and month). A sideways swipe on the
   // list moves one day, past Sunday / before Monday into the next / previous
   // week. The desktop grid ignores all of it: the CSS acts only ≤860px.
   (function () {
@@ -703,7 +745,7 @@
       while (i < btns.length && btns[i].getAttribute("data-day") !== cur) i++;
       i += n;
       if (i >= 0 && i < btns.length) { show(btns[i].getAttribute("data-day"), true); return; }
-      // over the week's edge: the idući / prošli tjedan link, on the day next to this one
+      // over the week's edge: where the arrow leads, on the day next to this one
       // (none past the booking window's last week for a client)
       var to = week.getAttribute(n > 0 ? "data-next" : "data-prev");
       if (!to) return;

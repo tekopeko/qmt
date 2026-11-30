@@ -60,7 +60,7 @@
 <h2 style="font-size:1.1rem; margin-bottom:12px;">Nova stavka rasporeda</h2>
 <form method="post" action="/admin/templates" style="max-width:560px;">
   <div class="field"><label for="t-title">Naziv</label>
-    <input id="t-title" type="text" name="title" placeholder="npr. Grupni trening / Individualni trening / Rehabilitacija" required></div>
+    <input id="t-title" type="text" name="title" placeholder="npr. Grupni trening / Individualni trening / Reformer" required></div>
   <div class="field"><label for="t-kind">Tip termina (određuje koja članarina vrijedi)</label>
     <select id="t-kind" name="kind">
       {% for k in kinds %}<option value="{{ k }}">{{ kind_labels[k] }}</option>{% endfor %}

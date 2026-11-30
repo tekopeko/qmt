@@ -68,7 +68,9 @@ the announcement cards, one per view, moving on by itself every 5 s (quiet while
 hidden or under reduced motion); the photo card that leads to the offer. **The offer
 (`#usluge`)** is the online plan's three tiers, QMove START / PRO (featured) / ELITE, with
 a Mjesečno / Godišnje switch (yearly first); on phones a swipe row that opens on PRO.
-**The gym (`#dvorana`)**: its cards, with their own switch (monthly first). Gallery,
+**The gym (`#dvorana`)**: its cards, with their own switch (monthly first); on a computer
+as many to a row as there are, up to three, four as two rows of two, a short last row
+centred. Gallery,
 contact, the opening hours. A card's button follows the visitor: the plan's owner → into
 the app; a member → "Odaberi plan" → that plan on `/moja-clanarina`; a guest →
 "Registriraj se" when sign-up is open, else "Javi nam se".
@@ -109,8 +111,9 @@ the app; a member → "Odaberi plan" → that plan on `/moja-clanarina`; a guest
   and the crumbs; the editor's own controls; staff's own chrome (the strip, "Otvori kao
   član", "Vidi samo trener"); the studio's address, phone and email. Staff-only templates
   are literals.
-- **`/tekstovi`** lists every plain slot by page and area (`copy.TEXT_PAGES`), with a
-  search, so the texts only a member or a guest sees are in the editor's reach.
+- **`/tekstovi`** lists every plain slot by page and area (`copy.text_pages`; the card
+  payments' own, `copy.CARD_TEXTS`, only with Stripe's keys), with a search, so the texts
+  only a member or a guest sees are in the editor's reach.
 - **The rule is tested**: `tests/test_copy_rule.py` scans every member-facing template
   for literal text; each must be a slot or in its allowlist with the reason.
   `tests/test_copy.py` checks every slot is on a page and, in a real browser at 360 /

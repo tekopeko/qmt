@@ -21,13 +21,17 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 # Session kinds double as the bookable membership plans; "online" and "prehrana"
 # are plans without sessions (course access / nutrition tracking, billed apart).
-SESSION_KINDS = ("grupni", "individualni", "poluindividualni", "rehabilitacija")
+# "reformer" (30.11.2026, migration c4e8b1d7a290) is the 1:1 training on the
+# reformer, its own plan beside individualni (the owner: "We need a new
+# training type alongside group, individual etc called reformer").
+SESSION_KINDS = ("grupni", "individualni", "poluindividualni", "rehabilitacija", "reformer")
 PLAN_TYPES = SESSION_KINDS + ("online", "prehrana")
 PLAN_LABELS = {
     "grupni": "Grupni trening",
     "individualni": "Individualni trening",
     "poluindividualni": "Poluindividualni trening",
     "rehabilitacija": "Rehabilitacija",
+    "reformer": "Reformer",
     "online": "Online trening",
     "prehrana": "Prehrana",
 }
@@ -96,6 +100,7 @@ PLAN_ABBR = {
     "individualni": "IT",
     "poluindividualni": "PI",
     "rehabilitacija": "RH",
+    "reformer": "RF",
     "online": "OT",
     "prehrana": "PR",
 }
@@ -233,13 +238,25 @@ class Booking(Base):
     user: Mapped[User] = relationship()
 
 
+class Extension(NamedTuple):
+    """Membership.extended read: the cycle boundaries as the extension moved
+    them (`marks`, ascending: the extended cycle is [marks[0], marks[1]),
+    the last mark is the next_payment of that moment), and what that cycle
+    got in all: `days` and, for a plan with a paket, `extra` trainings."""
+
+    marks: tuple[SADate, ...]
+    days: int
+    extra: int
+
+
 class Membership(Base):
     """One paid plan for one client — the manual precursor to real payments.
 
-    The trainer records each uplata by hand (cash or card at the gym); dates do
-    the gating. `next_payment` lands a month after a payment, dospijeće (the
+    The trainer records each uplata by hand, in the gym; dates do the
+    gating. `next_payment` lands a month after a payment, dospijeće (the
     grace deadline) a week after that, and the plan admits booking of its
-    session kind until dospijeće passes.
+    session kind until dospijeće passes. Staff may push both on by some days
+    (30.11.2026, "Produlji": db.extend_membership, `extended`).
     """
 
     __tablename__ = "memberships"
@@ -257,13 +274,20 @@ class Membership(Base):
     stripe_subscription_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     # The shop sells grupni as 8/12/16 treninga a month; NULL means unlimited
-    # (every other plan, and cash uplate recorded without a tier).
+    # (every other plan, and an uplata recorded without a tier). What one
+    # cycle allows is quota_on's answer, not this number alone.
     sessions_per_cycle: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # The online plan's tier (20.10.2026): one of ONLINE_TIERS, the
     # landing's QMove card that is the member's, for an online membership;
     # NULL for every other plan. Each uplata restates it (db.record_payment);
     # a NULL on an online row reads as "start", the base tier.
     tier: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # The extension of a cycle (30.11.2026, migration c4e8b1d7a290), a JSON
+    # object {"marks": [ISO dates], "days", "extra"} that `extension` reads;
+    # NULL for a plan never extended, and again once an uplata starts afresh
+    # (db.record_payment). Kept on this row, not read off the extensions'
+    # own (PlanExtension), because every count of a cycle reads it.
+    extended: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (UniqueConstraint("user_id", "plan", name="uq_membership_user_plan"),)
@@ -271,6 +295,19 @@ class Membership(Base):
     @property
     def auto_renew(self) -> bool:
         return bool(self.stripe_subscription_id) and not self.cancel_at_period_end
+
+    @property
+    def extension(self) -> Extension | None:
+        """`extended` read; None for none, or for text that is no such object."""
+        if not self.extended:
+            return None
+        try:
+            data = json.loads(self.extended)
+            marks = tuple(SADate.fromisoformat(d) for d in data["marks"])
+            days, extra = int(data["days"]), int(data["extra"])
+        except (ValueError, KeyError, TypeError):
+            return None
+        return Extension(marks, days, extra) if len(marks) > 1 and list(marks) == sorted(set(marks)) else None
 
     def cycle_bounds(self, on: SADate) -> tuple[SADate, SADate]:
         """[start, end) of the monthly cycle containing `on`.
@@ -280,13 +317,47 @@ class Membership(Base):
         [next_payment − 1 mj, next_payment) and quotas never smear across an
         early renewal. Dates beyond next_payment fall into the following
         window — booking ahead spends next month's quota, not this month's.
+
+        An extended cycle (30.11.2026) is longer than a month, so a month
+        back from its end is not its start: its first days' trainings would
+        fall out of the count and come back to the member as free ones. Its
+        boundaries are therefore kept (`extension`'s marks); before the first
+        the months run back from it, after the last they run on from it (the
+        dates each later uplata buys).
         """
-        start, end = sub_month(self.next_payment), self.next_payment
+        ext = self.extension
+        marks = ext.marks if ext is not None else (sub_month(self.next_payment), self.next_payment)
+        for start, end in zip(marks, marks[1:]):
+            if start <= on < end:
+                return start, end
+        start, end = (sub_month(marks[0]), marks[0]) if on < marks[0] else (marks[-1], add_month(marks[-1]))
         while on >= end:
             start, end = end, add_month(end)
         while on < start:
             start, end = sub_month(start), start
         return start, end
+
+    def extended_on(self, on: SADate) -> Extension | None:
+        """The extension, when the cycle that holds `on` is the one it
+        lengthened; else None (a month before it, or one paid after it)."""
+        ext = self.extension
+        return ext if ext is not None and ext.marks[0] <= on < ext.marks[1] else None
+
+    def quota_on(self, on: SADate) -> int | None:
+        """The trainings the cycle that holds `on` allows: the paket, and in
+        an extended cycle what staff added to it (`Extension.extra`); None
+        for a plan without a paket. ONE rule (30.11.2026) for booking, the
+        series, a training staff add and every "n od N"."""
+        if not self.sessions_per_cycle:
+            return None
+        ext = self.extended_on(on)
+        return self.sessions_per_cycle + (ext.extra if ext is not None else 0)
+
+    def last_paid_day(self, today: SADate) -> SADate:
+        """`today`, or once next_payment has come (the grace week, a lapsed
+        plan) the last paid day, the one before it: the day whose cycle is
+        the member's own now (its extension, its tint in the month view)."""
+        return min(today, self.next_payment - timedelta(days=1))
 
     user: Mapped[User] = relationship()
 
@@ -331,7 +402,12 @@ def member_status(memberships, today: SADate) -> str:
     return "lapsed" if plans else "none"
 
 
-PAYMENT_METHODS = {"gotovina": "Gotovina", "kartica": "Kartica", "stripe": "Stripe"}
+# How an uplata came, as the ledger keeps it. No page names it (30.11.2026,
+# the owner: "There shouldnt be for now any mention of 'gotovina' or
+# 'kartica' … Only Amir activates their subscritpion"): an uplata staff
+# record is "dvorana", and one recorded before that day keeps the gotovina
+# or kartica it was recorded with.
+PAYMENT_METHODS = ("dvorana", "gotovina", "kartica", "stripe")
 
 
 class SiteCopy(Base):
@@ -586,15 +662,16 @@ class Payment(Base):
 
     Memberships hold only the CURRENT cycle (paid_on/next_payment get
     replaced on renewal); the owner's traffic reporting — how many payments,
-    which plan, cash vs card — needs history, and later the Stripe webhook
-    writes here too. `amount_eur` stays NULL until prices exist. The user FK
+    which plan — needs history, and later the Stripe webhook writes here
+    too. `amount_eur` stays NULL until prices exist. The user FK
     is SET NULL: deleting an account must not delete the accounting trail.
     `before` (29.11.2026) is the membership as it was just before a manual
-    uplata (gotovina, kartica), a JSON object (db.record_payment writes it,
-    `prior` reads it): {"existed": false} for a plan the member did not
+    uplata (any method but stripe), a JSON object (db.record_payment writes
+    it, `prior` reads it): {"existed": false} for a plan the member did not
     hold, else {"existed": true, "paid_on", "next_payment" (ISO dates),
     "sessions_per_cycle", "tier", "stripe_subscription_id",
-    "cancel_at_period_end"}; what an undo puts back. NULL on a Stripe
+    "cancel_at_period_end", "extended" (since 30.11.2026; none before:
+    NULL)}; what an undo puts back. NULL on a Stripe
     payment and on every row from before 29.11.2026 (migration
     7f2c9e4b1a63): those cannot be undone.
     """
@@ -605,8 +682,8 @@ class Payment(Base):
     user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     plan: Mapped[str] = mapped_column(String(20))
-    method: Mapped[str] = mapped_column(String(12), server_default=text("'gotovina'"),
-                                        default="gotovina")   # PAYMENT_METHODS key
+    method: Mapped[str] = mapped_column(String(12), server_default=text("'dvorana'"),
+                                        default="dvorana")    # one of PAYMENT_METHODS
     amount_eur = mapped_column(Numeric(8, 2), nullable=True)
     paid_on: Mapped[SADate] = mapped_column(Date, index=True)
     # Stripe delivers webhooks at-least-once; the invoice id's uniqueness is
@@ -640,6 +717,45 @@ class Payment(Base):
         except (ValueError, KeyError, TypeError):
             return None
         return state
+
+
+class PlanExtension(Base):
+    """One "Produlji" on /clanarine (30.11.2026, migration c4e8b1d7a290; the
+    owner: "Amir and admins should be able to extend the training plan of
+    any user at any given time for a certain amount of days … in cases of
+    extraordinardy circumstances"; db.extend_membership): whose plan, by how
+    many `days`, with how many `extra_sessions` added to its paket (0 but
+    where staff chose some: the trainings paid for stay as they are), when
+    and by whom. A row is never deleted or rewritten: "Poništi produljenje"
+    marks it void (`voided_at`, `voided_by`, db.void_last_extension), as an
+    uplata is.
+
+    `payment_id` is the plan's newest live uplata at that moment (NULL for
+    none), so an uplata and an extension of one plan have one order and the
+    newest of the two is the one an undo takes back (db._extension_on_top):
+    the two undos never cross. A number, no foreign key: it is compared,
+    never followed. `before` is the membership's two fields as they were, a
+    JSON object {"next_payment" (ISO date), "extended"}: what the undo puts
+    back."""
+
+    __tablename__ = "plan_extensions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    plan: Mapped[str] = mapped_column(String(20))
+    days: Mapped[int] = mapped_column(SmallInteger)
+    extra_sessions: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"), default=0)
+    payment_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    before: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    @property
+    def prior_next_payment(self) -> SADate:
+        """The next payment the plan had before this extension."""
+        return SADate.fromisoformat(json.loads(self.before)["next_payment"])
 
 
 class ActingLog(Base):

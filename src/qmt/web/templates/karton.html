@@ -517,7 +517,7 @@
 {# An exercise's times on the karton (25.11.2026, "Povijest vježbe";
    db.exercise_history): a row a training, newest first, its date, muted
    where it was logged ("dvorana" / "online") and where (the termin's
-   title, "Trening izvan termina", the online day's label), its sets under
+   title, "Trening", the online day's label), its sets under
    it as the history prints them #}
 {% macro history_rows(rows) -%}
 <ul class="hx-list">
@@ -1012,7 +1012,7 @@
     {# a gym training (26.11.2026, build 3): a termin's once it holds
        anything, on its termin's row; one outside a termin (or let go of
        its termin) a row of its own. Its kicker its title (outside a termin
-       "Trening izvan termina"), the day, date and time, napor and osjećaj
+       "Trening"), the day, date and time, napor and osjećaj
        as a termin's, its comment, "5 vježbi" and "Serije", each exercise
        what was given and what was done (GymTraining.lines); "Otvori
        trening" while the viewer may write it (his window, staff acting as

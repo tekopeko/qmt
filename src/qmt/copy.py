@@ -144,7 +144,7 @@ karton.osvrt.*, karton.diary.fill, karton.outside.save,
 karton.staff.no_osvrt), and a termin's row and the upcoming termini say the
 training's state and its way in (karton.diary.gym_*, karton.termini.gym_*).
 Since 27.11.2026 (build 2 of the dvoranski treninzi: the tab) the karton
-keeps the record and the tab the forms: "+ Dodaj trening izvan termina" and
+keeps the record and the tab the forms: "+ Dodaj trening izvan termina" (as it was called) and
 its form's words (karton.outside.add, .title, .create, .cancel) and the
 upcoming termini's hint (karton.termini.gym_before, .gym_after) left the
 registry; their "Upiši trening →" is the raspored's card's alone.
@@ -315,6 +315,7 @@ REFERENCE_PRICES = {
     "individualni": ("35", "/ trening"),
     "poluindividualni": ("25", "/ trening"),
     "rehabilitacija": ("od 30", "/ tretman"),
+    "reformer": ("od 40", "/ trening"),       # not the shop's: the gym owner's card of 30.11.2026
     "online": ("50", "/ mjesečno"),
     "prehrana": ("od 3", "/ mjesečno"),
 }
@@ -342,10 +343,15 @@ PLAN_TEXTS = {
     "individualni": ("Rad 1:1 s trenerom, termini po dogovoru.",),
     "poluindividualni": ("Trening u dvoje ili troje — pola puta između grupe i 1:1.",),
     "rehabilitacija": ("Programi povratka nakon ozljede, 1:1 stručno vođeni.", "paketi od 5 i 10 tretmana"),
+    "reformer": ("Trening na reformeru 1:1 s trenerom, po tvojoj mjeri.",),
     "online": ("Programi po tvojoj razini, s video uputama — gdje god jesi.",),
     "prehrana": ("Vođenje prehrane uz aplikaciju MojiMakrosi i zdrave recepte.",),
 }
-PLAN_TEXT_END = ("Za upis se javi treneru u dvorani.", "Mjesečno, otkazivo bilo kad. Ili gotovinom u dvorani.")
+# (Since 30.11.2026 the first hint alone: no text names a way of paying, the
+# owner's "There shouldnt be for now any mention of 'gotovina' or 'kartica'
+# … Only Amir activates their subscritpion"; the second, of the card
+# button, was "Mjesečno, otkazivo bilo kad. Ili gotovinom u dvorani.".)
+PLAN_TEXT_END = ("Za upis se javi treneru u dvorani.",)
 
 # MojiMakrosi (the prehrana app) as a monthly add-on, as the owner set it on
 # 5.10.2026: cheaper beside a plan in the dvorana, dearer for online-only
@@ -627,7 +633,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # editor sees it too, under a caption, so its two sentences are in reach
     "clanarina.none.title": Slot("Nemaš aktivnu članarinu — bez nje rezervacija nije moguća.", CAP,
                                  "Članarina: bez plana, prva rečenica"),
-    "clanarina.none.text": Slot("Za upis se javi treneru u dvorani — plaćanje gotovinom ili karticom.", CAP,
+    "clanarina.none.text": Slot("Za upis se javi treneru u dvorani.", CAP,
                                 "Članarina: bez plana, druga rečenica"),
     "clanarina.bills.empty": Slot("Još nema zabilježenih uplata.", CAP, "Članarina: nema uplata"),
     # what was still a literal on the page until 25.11.2026, in its order:
@@ -654,6 +660,8 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.fact.until": Slot("Vrijedi do", CAP, "Članarina · plan: Vrijedi do", required=True),
     "clanarina.fact.paket": Slot("Paket", CAP, "Članarina · plan: Paket (broj treninga ili razina)", required=True),
     "clanarina.fact.used": Slot("Iskorišteno", CAP, "Članarina · plan: Iskorišteno", required=True),
+    # staff's "Produlji" (30.11.2026), while the cycle it lengthened is his: "10 dana", "10 dana i 2 treninga" (code)
+    "clanarina.fact.extended": Slot("Produljeno za", CAP, "Članarina · plan: Produljeno za", required=True),
     # the status box: each state's fixed words around its dates
     "clanarina.status.lapsed": Slot("Članarina je istekla", CAP, "Članarina · stanje: istekla, prije datuma"),
     "clanarina.status.restart": Slot("Nova uplata počinje od", CAP, "Članarina · stanje: istekla, nova uplata od"),
@@ -665,11 +673,11 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.status.by_card": Slot("karticom.", CAP, "Članarina · stanje: pretplata karticom, iza datuma"),
     "clanarina.status.overdue": Slot("Uplata je dospjela", CAP, "Članarina · stanje: dospjela uplata, prije datuma"),
     "clanarina.status.grace": Slot("— članarina vrijedi još do", CAP, "Članarina · stanje: dospjela uplata, vrijedi još do"),
-    "clanarina.status.pay_gym": Slot("Uplatu obavi u dvorani, gotovinom ili karticom.", CAP,
+    "clanarina.status.pay_gym": Slot("Uplatu obavi u dvorani.", CAP,
                                      "Članarina · stanje: dospjela uplata, gdje se plaća"),
     "clanarina.status.valid": Slot("Članarina vrijedi do", CAP, "Članarina · stanje: aktivna, prije datuma"),
     "clanarina.status.next": Slot("Sljedeću uplatu obavi do", CAP, "Članarina · stanje: aktivna, sljedeća uplata do"),
-    "clanarina.status.where": Slot("— u dvorani, gotovinom ili karticom.", CAP, "Članarina · stanje: aktivna, gdje se plaća"),
+    "clanarina.status.where": Slot("— u dvorani.", CAP, "Članarina · stanje: aktivna, gdje se plaća"),
     "clanarina.portal": Slot("Kartica, računi, otkazivanje", CAP, "Članarina · plan: gumb Stripe portala", required=True),
     "clanarina.switch.kicker": Slot("Promijeni paket", CAP, "Članarina · plan: mala oznaka promjene paketa"),
     "clanarina.switch.cta": Slot("Promijeni", CAP, "Članarina · promjena paketa: gumb potvrde", required=True),
@@ -677,7 +685,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                    "Članarina · plan: uz prelazak na karticu"),
     "clanarina.to_card.go": Slot("Prebaci na karticu", CAP, "Članarina · plan: gumb Prebaci na karticu", required=True),
     "clanarina.subscribe": Slot("Pretplati se karticom", CAP, "Članarina: gumb Pretplati se karticom", required=True),
-    "clanarina.lapsed.hint": Slot("Mjesečno, otkazivo bilo kad. Ili gotovinom u dvorani.", CAP,
+    "clanarina.lapsed.hint": Slot("Mjesečno, otkazivo bilo kad.", CAP,
                                   "Članarina · plan: ispod gumba istekle članarine"),
     "clanarina.add.featured": Slot("Najpopularnije", CAP, "Članarina · dodaj plan: oznaka istaknutog plana"),
     "clanarina.addon.gym": Slot("uz dvoranu", CAP, "Članarina · prehrana: iza iznosa uz dvoranu"),
@@ -685,7 +693,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.bills.portal": Slot("Računi i kartica u Stripe portalu", CAP, "Članarina · računi: gumb Stripe portala",
                                    required=True),
     "clanarina.bills.col_date": Slot("Datum", CAP, "Članarina · računi: stupac Datum", required=True),
-    "clanarina.bills.col_plan": Slot("Plan · način", CAP, "Članarina · računi: stupac Plan · način", required=True),
+    "clanarina.bills.col_plan": Slot("Plan", CAP, "Članarina · računi: stupac Plan", required=True),
     "clanarina.bills.col_amount": Slot("Iznos", CAP, "Članarina · računi: stupac Iznos", required=True),
     # The plans' names on /moja-clanarina and nowhere else: the headings of
     # its cards, a plan held and a plan to add. Their defaults are
@@ -862,7 +870,9 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "karton.diary.lead": Slot("Svaki odrađeni termin završi ovdje — upiši trening (vježbe, serije, osvrt) ili "
                               "označi da nisi bio/la.", CAP, "Karton · dnevnik: uvodna rečenica"),
     "karton.diary.online": Slot("Online trening", CAP, "Karton · dnevnik: oznaka online treninga"),
-    "karton.diary.outside": Slot("Trening izvan termina", CAP, "Karton · dnevnik: oznaka treninga izvan termina"),
+    # a training outside a termin is called just "Trening" everywhere since
+    # 30.11.2026 ("Trening izvan termina" until then; the owner's rename)
+    "karton.diary.outside": Slot("Trening", CAP, "Karton · dnevnik: oznaka treninga bez termina"),
     "karton.diary.edit": Slot("Uredi", CAP, "Karton · dnevnik: gumb Uredi", required=True),
     "karton.diary.delete": Slot("Obriši", CAP, "Karton · dnevnik: gumb Obriši", required=True),
     "karton.diary.absent_chip": Slot("Nisam bio/la", CAP, "Karton · dnevnik: oznaka izostanka"),
@@ -883,7 +893,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # form); the form that made a new one ("+ Dodaj trening izvan termina",
     # its heading, "Dodaj trening", "Odustani") went to the tab on
     # 27.11.2026 (build 2 of the dvoranski treninzi: gym.tab.*)
-    "karton.outside.day": Slot("Datum", CAP, "Karton · trening izvan termina: polje Datum", required=True),
+    "karton.outside.day": Slot("Datum", CAP, "Karton · trening bez termina: polje Datum", required=True),
     "karton.osvrt.effort": Slot("Napor (1 lagano – 10 maksimalno)", CAP, "Karton · osvrt: polje Napor", required=True),
     "karton.osvrt.feeling": Slot("Osjećaj", CAP, "Karton · osvrt: polje Osjećaj", required=True),
     "karton.osvrt.note_edit": Slot("Komentar", CAP, "Karton · osvrt: polje Komentar pri uređivanju", required=True),
@@ -902,7 +912,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                       "Karton · brisanje osvrta: tekst", required=True),
     "karton.confirm.osvrt_cta": Slot("Obriši osvrt", CAP, "Karton · brisanje osvrta: gumb", required=True),
     "karton.confirm.outside_title": Slot("Obrisati trening?", CAP, "Karton · brisanje treninga: naslov", required=True),
-    "karton.confirm.outside_text": Slot("Trening izvan termina bit će trajno obrisan: datum, napor, osjećaj, "
+    "karton.confirm.outside_text": Slot("Trening će biti trajno obrisan: datum, napor, osjećaj, "
                                         "komentar i vježbe.", CAP, "Karton · brisanje treninga: tekst", required=True),
     "karton.confirm.outside_cta": Slot("Obriši trening", CAP, "Karton · brisanje treninga: gumb", required=True),
     "karton.confirm.absent_title": Slot("Nisi bio/la na terminu?", CAP, "Karton · izostanak: naslov", required=True),
@@ -963,17 +973,16 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "raspored.report.ok": Slot("U redu", CAP, "Raspored · izvještaj ponavljanja: gumb U redu (i u prozoru termina)",
                                required=True),
     "raspored.head.title": Slot("Raspored", CAP, "Raspored: naslov", required=True),
-    "raspored.week.prev": Slot("← prošli tjedan", CAP, "Raspored · tjedan: gumb prošli tjedan", required=True),
-    "raspored.week.today": Slot("danas", CAP, "Raspored · tjedan: gumb danas (i u mjesecu)", required=True),
-    "raspored.week.next": Slot("idući tjedan →", CAP, "Raspored · tjedan: gumb idući tjedan", required=True),
-    "raspored.view.week": Slot("Tjedan", CAP, "Raspored · prikaz: Tjedan", required=True),
-    "raspored.view.month": Slot("Mjesec", CAP, "Raspored · prikaz: Mjesec", required=True),
+    # the desktop's three buttons; a phone's week and month have an arrow on
+    # each side of their interval and two icons for the views, no words
+    # (30.11.2026: raspored.view.*, raspored.month.prev / .next until then)
+    "raspored.week.prev": Slot("← prošli tjedan", CAP, "Raspored · tjedan (računalo): gumb prošli tjedan", required=True),
+    "raspored.week.today": Slot("danas", CAP, "Raspored · tjedan (računalo): gumb danas", required=True),
+    "raspored.week.next": Slot("idući tjedan →", CAP, "Raspored · tjedan (računalo): gumb idući tjedan", required=True),
     "raspored.next.kicker": Slot("Tvoj sljedeći termin", CAP, "Raspored · sljedeći termin: mala oznaka"),
     "raspored.next.canceled": Slot("OTKAZANO", CAP, "Raspored · sljedeći termin: oznaka otkazanog (i u Moje rezervacije)"),
     "raspored.next.cutoff": Slot("Otkazivanje do", CAP,
                                  "Raspored · sljedeći termin: Otkazivanje do, prije broja sati (i u Moje rezervacije)"),
-    "raspored.month.prev": Slot("‹ prošli mjesec", CAP, "Raspored · mjesec: gumb prošli mjesec", required=True),
-    "raspored.month.next": Slot("idući mjesec ›", CAP, "Raspored · mjesec: gumb idući mjesec", required=True),
     "raspored.month.legend_covered": Slot("članarina aktivna", CAP, "Raspored · mjesec: legenda, članarina aktivna"),
     "raspored.month.legend_mine": Slot("tvoja rezervacija", CAP, "Raspored · mjesec: legenda, tvoja rezervacija"),
     "raspored.month.legend_today": Slot("danas", CAP, "Raspored · mjesec: legenda, danas"),
@@ -1028,7 +1037,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "treninzi.head.lead": Slot("Programi tvoje razine — određuje je upitnik.", CAP, "Online treninzi · popis: uvodna rečenica"),
     "treninzi.no_plan.title": Slot("Online treninzi su dio zasebne članarine.", CAP,
                                    "Online treninzi · popis: bez online članarine, prva rečenica"),
-    "treninzi.no_plan.text": Slot("Javi se treneru za pristup — plaćanje gotovinom ili karticom u dvorani.", CAP,
+    "treninzi.no_plan.text": Slot("Javi se treneru za pristup.", CAP,
                                   "Online treninzi · popis: bez online članarine, druga rečenica"),
     "treninzi.upitnik.title": Slot("Ispuni upitnik za online trening", CAP, "Online treninzi · popis: naslov upitnika",
                                    required=True),
@@ -1148,7 +1157,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # its title and lead, the gate of a member with no gym plan, "Otvoreni
     # treninzi" (an open termin's two buttons; none open, the next termin's
     # caption and the words around the hours, when its training opens, or
-    # the empty line and its link), "Trening izvan termina" (its heading and
+    # the empty line and its link), "Trening", one outside a termin (its heading and
     # button; its Datum is the training page's date field, gym.head.date_field),
     # the link to the karton at the page's foot ("Zadnji treninzi", its
     # heading, a row's button and its empty line, went on the evening of
@@ -1180,9 +1189,9 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "gym.tab.none": Slot("Nemaš otvorenih treninga.", CAP, "Dvoranski treninzi · otvoreni: kad nema otvorenih"),
     "gym.tab.none_link": Slot("Raspored →", CAP, "Dvoranski treninzi · otvoreni: poveznica na raspored",
                               required=True),
-    "gym.tab.outside_title": Slot("Trening izvan termina", CAP, "Dvoranski treninzi · izvan termina: naslov",
+    "gym.tab.outside_title": Slot("Trening", CAP, "Dvoranski treninzi · trening bez termina: naslov",
                                   required=True),
-    "gym.tab.outside_create": Slot("Dodaj trening", CAP, "Dvoranski treninzi · izvan termina: gumb Dodaj trening",
+    "gym.tab.outside_create": Slot("Dodaj trening", CAP, "Dvoranski treninzi · trening bez termina: gumb Dodaj trening",
                                    required=True),
     "gym.tab.last_all": Slot("Svi tvoji treninzi su u kartonu →", CAP, "Dvoranski treninzi: poveznica na karton",
                              required=True),
@@ -1202,7 +1211,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # krug 2/4"), a mark ("2/3"), a set's and the plan's numbers, the osvrt's
     # facts ("napor 7/10 · Dobro"), the record's lines (the model's words) ----
     "gym.head.kicker": Slot("Trening u dvorani", CAP, "Trening u dvorani: mala oznaka"),
-    "gym.head.outside": Slot("Trening izvan termina", CAP, "Trening u dvorani: naslov treninga izvan termina",
+    "gym.head.outside": Slot("Trening", CAP, "Trening u dvorani: naslov treninga bez termina",
                              required=True),
     "gym.head.date_change": Slot("promijeni datum", CAP, "Trening u dvorani: gumb promijeni datum", required=True),
     "gym.head.date_field": Slot("Datum", CAP, "Trening u dvorani: polje Datum", required=True),
@@ -1304,7 +1313,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                    "Trening u dvorani · pražnjenje: tekst", required=True),
     "gym.confirm.empty_cta": Slot("Isprazni", CAP, "Trening u dvorani · pražnjenje: gumb", required=True),
     "gym.confirm.delete_title": Slot("Obrisati trening?", CAP, "Trening u dvorani · brisanje: naslov", required=True),
-    "gym.confirm.delete_text": Slot("Trening izvan termina briše se sa svim vježbama, serijama i osvrtom.", CAP,
+    "gym.confirm.delete_text": Slot("Trening se briše sa svim vježbama, serijama i osvrtom.", CAP,
                                     "Trening u dvorani · brisanje: tekst", required=True),
     "gym.confirm.delete_cta": Slot("Obriši trening", CAP, "Trening u dvorani · brisanje: gumb", required=True),
     "gym.confirm.station_title": Slot("Ukloniti stanicu?", CAP, "Trening u dvorani · uklanjanje stanice: naslov",
@@ -1335,13 +1344,10 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "profil.form.born": Slot("Datum rođenja", CAP, "Profil: polje Datum rođenja", required=True),
     # "Spol" (27.11.2026, optional, models.SEXES: the slash forms of what the
     # member reads resolved by it, grammar.gendered): the field's label, its
-    # none option (a select's words: printed plain, edited on /tekstovi) and
-    # the hint under the field (its „bio/la” in quotes: no slash form, so it
-    # reads the same whatever the reader's sex)
+    # none option (a select's words: printed plain, edited on /tekstovi); no
+    # line under the field since 30.11.2026 (profil.form.sex_hint until then)
     "profil.form.sex": Slot("Spol (neobavezno)", CAP, "Profil: polje Spol", required=True),
     "profil.form.sex_none": Slot("Ne želim navesti", CAP, "Profil: polje Spol, odgovor bez spola", required=True),
-    "profil.form.sex_hint": Slot("Da ti se aplikacija obraća u pravom rodu: „bio” ili „bila”, ne „bio/la”.", CAP,
-                                 "Profil: savjet ispod polja Spol"),
     "profil.form.phone": Slot("Telefon (neobavezno)", CAP, "Profil: polje Telefon", required=True),
     "profil.form.phone_placeholder": Slot("09x xxx xxxx", CAP, "Profil: primjer u polju Telefon"),
     # (no height since 26.11.2026: the karton's, karton.weight.height_*)
@@ -1453,7 +1459,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
 KARTON_AREAS = {"head": "Zaglavlje", "upitnik": "Upitnik", "limits": "Ograničenja i bolovi",
                 "weight": "Tjelesna kompozicija", "photos": "Napredak — fotografije", "maxes": "Procijenjeni maksimumi",
                 "history": "Povijest vježbe",
-                "termini": "Nadolazeći termini", "diary": "Dnevnik treninga", "outside": "Trening izvan termina",
+                "termini": "Nadolazeći termini", "diary": "Dnevnik treninga", "outside": "Trening bez termina",
                 "osvrt": "Osvrt na trening", "confirm": "Prozori za potvrdu",
                 "staff": "Pogled trenera i karton osoblja"}
 # (caption, the area's keys in registry order) per area, for the panel
@@ -1479,7 +1485,7 @@ _TEXT_RULES = (
         ("Radno vrijeme i kontakt", ("info.",)),
         ("Podnožje", ("footer",)))),
     ("Raspored", "/raspored", False, (
-        ("Zaglavlje i tjedan", ("raspored.head.", "raspored.week.", "raspored.view.")),
+        ("Zaglavlje i tjedan", ("raspored.head.", "raspored.week.")),
         ("Tvoj sljedeći termin", ("raspored.next.",)),
         ("Mjesec", ("raspored.month.",)),
         ("Članarina", ("raspored.plan.", "raspored.gate.")),
@@ -1573,6 +1579,26 @@ def _text_pages() -> tuple:
 
 # (page caption, href or None, has lists of its own, ((area caption, keys), …)), the nav's order
 TEXT_PAGES = _text_pages()
+
+# The texts of card payments (Stripe: built, off): no page prints one while
+# they are off, and since 30.11.2026 /tekstovi lists none then either (the
+# owner: "There shouldnt be for now any mention of 'gotovina' or 'kartica'").
+CARD_TEXTS = frozenset(key for key in SLOTS if key.startswith((
+    "clanarina.status.renews", "clanarina.status.by_card", "clanarina.status.cancelling", "clanarina.chip.cancelling",
+    "clanarina.portal", "clanarina.switch.", "clanarina.to_card.", "clanarina.subscribe", "clanarina.lapsed.hint",
+    "clanarina.bills.portal")))
+
+
+def text_pages(cards: bool) -> tuple:
+    """TEXT_PAGES as /tekstovi lists it: whole with card payments on
+    (`cards`), without CARD_TEXTS while they are off."""
+    if cards:
+        return TEXT_PAGES
+    pages = []
+    for page, href, lists, areas in TEXT_PAGES:
+        rows = tuple((area, tuple(k for k in keys if k not in CARD_TEXTS)) for area, keys in areas)
+        pages.append((page, href, lists, tuple(r for r in rows if r[1])))
+    return tuple(pages)
 
 # Every price the site shows -> the slot of its bazna cijena (23.11.2026;
 # Croatia's Pravilnik o isticanju bazne cijene proizvoda, NN 132/2026, in

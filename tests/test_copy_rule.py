@@ -339,6 +339,7 @@ BUILD_PREFIXES = ("raspored.", "treninzi.", "program.", "dan.", "player.", "kraj
 BUILD_KEYS = {
     "clanarina.h.title", "clanarina.plan.kicker", "clanarina.fact.price", "clanarina.fact.paid",
     "clanarina.fact.next", "clanarina.fact.until", "clanarina.fact.paket", "clanarina.fact.used",
+    "clanarina.fact.extended",
     "clanarina.portal", "clanarina.switch.kicker", "clanarina.switch.cta", "clanarina.to_card.hint",
     "clanarina.to_card.go", "clanarina.subscribe", "clanarina.lapsed.hint", "clanarina.add.featured",
     "clanarina.addon.gym", "clanarina.addon.online", "clanarina.bills.portal", "clanarina.bills.col_date",
@@ -360,8 +361,10 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     came (app.phone.*); 271 the same day, a dvoranski day's empty slot on
     the day's page (dan.slot, "Prazno mjesto"); 274 since 27.11.2026, the
     profile's "Spol": its label, its none option and its hint
-    (profil.form.sex*)."""
-    assert len(BUILD) == 274
+    (profil.form.sex*); 270 since 30.11.2026: that hint left, and the
+    raspored's two views' words and its month's two arrows' (icons since),
+    and a plan's "Produljeno za" came (clanarina.fact.extended)."""
+    assert len(BUILD) == 270
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

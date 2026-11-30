@@ -27,7 +27,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import auth, config, copy, db, grammar, mailer, payments, reminders, storage, upitnik
-from ..models import (FEELING_LABELS, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PAYMENT_METHODS, PLAN_ABBR,
+from ..models import (FEELING_LABELS, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_ABBR,
                       PLAN_LABELS, PLAN_TYPES, SECTIONS, SESSION_KINDS, SEXES, WEEKDAYS as DAY_WEEKDAYS, WEEKDAYS_SHORT,
                       add_month, alpha_key, duration_text, effort_of, fold, matches, member_status, plural, sub_month)
 
@@ -198,8 +198,6 @@ def _copy_on(ctx, key: str) -> bool:
 
 
 templates.env.globals["copy_on"] = _copy_on
-# /tekstovi (25.11.2026): every plain text by page and area (copy.TEXT_PAGES)
-templates.env.globals["TEXT_PAGES"] = copy.TEXT_PAGES
 
 
 def _numeric(text) -> bool:
@@ -217,7 +215,7 @@ templates.env.globals["GYM_BASE_OF"] = copy.GYM_CARD_BASE_OF
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
 WEEKDAYS = ["Ponedjeljak", "Utorak", "Srijeda", "Četvrtak", "Petak", "Subota", "Nedjelja"]
-# the month view's label, "listopad 2026." (the nominative: it stands alone)
+# the month view's label, "Listopad 2026." (the nominative: it stands alone)
 MONTHS = ["siječanj", "veljača", "ožujak", "travanj", "svibanj", "lipanj",
           "srpanj", "kolovoz", "rujan", "listopad", "studeni", "prosinac"]
 
@@ -229,6 +227,7 @@ PLAN_LINKS = {
     "individualni": ("/raspored", "app.door.raspored"),
     "poluindividualni": ("/raspored", "app.door.raspored"),
     "rehabilitacija": ("/raspored", "app.door.raspored"),
+    "reformer": ("/raspored", "app.door.raspored"),
     "online": ("/treninzi", "app.door.online"),
     "prehrana": ("/prehrana", "app.door.prehrana"),
 }
@@ -396,8 +395,7 @@ def _has_gym(user) -> bool:
     the tab only to members with a gym plan. Similarly how a online training
     tab shows only to members with an online plan.")? _has_online's twin:
     staff always; a member while a plan that books termini runs
-    (SESSION_KINDS: grupni, individualni, poluindividualni,
-    rehabilitacija; active as active_plan_kinds has it, until dospijeće):
+    (SESSION_KINDS; active as active_plan_kinds has it, until dospijeće):
     the group "dvorana" (_member_groups, since 28.11.2026: the lists' rule).
     While staff act as a member it is asked of the member (current_user):
     his plans decide, as for every tab."""
@@ -1495,13 +1493,20 @@ def cjenik(request: Request):
 
 def _subscribed_tier(m, table: dict) -> dict | None:
     """The tier ({"sessions", "amount"}) a card subscription of a tiered plan
-    pays for, from Stripe's prices; None for cash, a flat plan, or no prices.
+    pays for, from Stripe's prices; None with no subscription, a flat plan, or no prices.
     The tier switch offers the others. The card's Cijena is the price slots
     like every price since 18.10.2026; its Paket fact says the tier."""
     pr = table.get(m.plan)
     if not (m.stripe_subscription_id and pr and pr.get("tiers")):
         return None
     return next((t for t in pr["tiers"] if t["sessions"] == m.sessions_per_cycle), None)
+
+
+def _extension_text(days: int, extra: int) -> str:
+    """What an extension gave, in words: "10 dana", with trainings added
+    "10 dana i 2 treninga" (the member's card, staff's page, its flashes)."""
+    said = f"{days} {plural(days, 'dan', 'dana', 'dana')}"
+    return said + (f" i {extra} {plural(extra, 'trening', 'treninga', 'treninga')}" if extra else "")
 
 
 @app.get("/moja-clanarina", response_class=HTMLResponse)
@@ -1532,9 +1537,15 @@ def moja_clanarina(request: Request):
     order = {p: i for i, p in enumerate(PLAN_TYPES)}
     plans = []
     # active plans first, lapsed after, each in PLAN_TYPES order
+    # with card payments off nothing renews by card, whatever subscription a
+    # row still names: the plan reads as any other (30.11.2026, no word of a
+    # card while they are off)
+    cards = payments.enabled()
     for m in sorted(memberships, key=lambda m: (not m.is_active(today), order.get(m.plan, len(order)))):
         active = m.is_active(today)
-        cancelling = bool(m.stripe_subscription_id) and m.cancel_at_period_end
+        cancelling = cards and bool(m.stripe_subscription_id) and m.cancel_at_period_end
+        # staff's "Produlji" (30.11.2026), while the cycle it lengthened is his
+        ext = m.extended_on(m.last_paid_day(today))
         # the state in words; the colour only reinforces it. (its words' slot,
         # clanarina.chip.<kind>, since 25.11.2026 the gym owner's text; its
         # class; the relative day after "dospijeva", code: "sutra", "za 3 dana").
@@ -1564,12 +1575,12 @@ def moja_clanarina(request: Request):
                                    if m.plan == "online" else None),
                       # "n od N u ovom ciklusu" means something only while the plan runs
                       "usage": db.cycle_usage(user.id, m.plan) if active else None,
-                      "subscribed": bool(m.stripe_subscription_id),
-                      "auto_renew": m.auto_renew, "cancelling": cancelling,
+                      "extended": _extension_text(ext.days, ext.extra) if ext is not None else "",
+                      "subscribed": cards and bool(m.stripe_subscription_id),
+                      "auto_renew": cards and m.auto_renew, "cancelling": cancelling,
                       "tier": _subscribed_tier(m, table)})
     held = {m.plan for m in memberships}
-    ledger = [{"paid_on": p.paid_on, "label": PLAN_LABELS.get(p.plan, p.plan),
-               "method": PAYMENT_METHODS.get(p.method, p.method), "amount": p.amount_eur}
+    ledger = [{"paid_on": p.paid_on, "label": PLAN_LABELS.get(p.plan, p.plan), "amount": p.amount_eur}
               for p in db.payments_for(user.id)]
     return templates.TemplateResponse(request, "moja_clanarina.html", _ctx(
         request, user, copy_texts=texts, plans=plans,
@@ -1731,16 +1742,17 @@ def _month_start(value: str | None, today: date) -> date:
     return first.replace(day=1)
 
 
-def _month_overview(user_id: int, first: date, today: date, booked: set[date]) -> dict:
-    """The month view (phones, clients): Monday-first weeks of seven days,
-    from the Monday on or before the 1st to the Sunday on or after the last
-    day. Each day carries what its cell says (the paid period's tint from
-    db.covered_days, the dot of a booking of mine, today's ring) and the
-    week a tap on it opens."""
+def _month_overview(user_id: int | None, first: date, today: date, booked: set[date]) -> dict:
+    """The month view (phones): Monday-first weeks of seven days, from the
+    Monday on or before the 1st to the Sunday on or after the last day. Each
+    day carries what its cell says (a member's paid period's tint from
+    db.covered_days and the dot of a booking of his, today's ring) and the
+    week a tap on it opens. Staff (30.11.2026, `user_id` None) hold no plan
+    and book nothing: their month is the days alone, today's ringed."""
     nxt = add_month(first)
     start, stop = _monday_of(first), nxt - timedelta(days=1)
     stop += timedelta(days=6 - stop.weekday())                  # that week's Sunday
-    covered = db.covered_days(user_id, start, stop)
+    covered = db.covered_days(user_id, start, stop) if user_id is not None else set()
     weeks = []
     for w in range((stop - start).days // 7 + 1):
         monday = start + timedelta(days=7 * w)
@@ -1748,9 +1760,9 @@ def _month_overview(user_id: int, first: date, today: date, booked: set[date]) -
                        "past": d < today, "covered": d in covered, "has_mine": d in booked,
                        "week": monday.isoformat()}
                       for d in (monday + timedelta(days=i) for i in range(7))])
-    return {"month": first, "month_label": f"{MONTHS[first.month - 1]} {first.year}.",
+    return {"month": first, "month_label": f"{MONTHS[first.month - 1].capitalize()} {first.year}.",
             "prev_month": sub_month(first).isoformat()[:7], "next_month": nxt.isoformat()[:7],
-            "this_month": first == today.replace(day=1), "month_weeks": weeks}
+            "month_weeks": weeks}
 
 
 # A series run that left dates out comes back with them in the query
@@ -1799,7 +1811,7 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         from urllib.parse import quote
         return RedirectResponse(f"/login?next={quote('/raspored')}", status_code=303)
     # the trainer's week, by rule staff's (_is_staff, 26.11.2026: the owner's
-    # too, whatever his trainer flag): no month view, no booking window, no
+    # too, whatever his trainer flag): every termin, no booking window, no
     # gate, the rosters, no series
     staff = _is_staff(user)
 
@@ -1813,9 +1825,9 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
     last_monday = window_last - timedelta(days=6)
     plans = _member_plans(request, user)              # _ctx's read too (29.11.2026): one a page
     beyond_window, period_until = False, None
-    # ?view=month: a client's month overview (the phone's "Mjesec") in the
-    # week grid's place. A trainer has no month view: the week page it is.
-    month_view = view == "month" and not staff
+    # ?view=month: the month overview (the phone's month icon) in the week
+    # grid's place, for staff too since 30.11.2026
+    month_view = view == "month"
     if month_view:
         shown_month = _month_start(month, today)
         # no grid, strip or sheet to fill: the week is only where "Tjedan"
@@ -1837,6 +1849,17 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         rows = [] if beyond_window else db.sessions_between(start, start + timedelta(days=7), now)
         mine = db.user_booking_ids(user.id, [r["session"].id for r in rows])
         my_plans = set(_running(plans, today))       # the kinds he may book: db.active_plan_kinds', from his rows
+        # A member sees the termini of his own gym plans (30.11.2026, the
+        # owner: "Users should be shown time slots in the schedule only of
+        # gym programmes they have a subscription to, not every type of
+        # training in the gym. Admin view sees everrything obviously"), and
+        # any he holds already, so he can always drop it. With no gym plan
+        # running he sees them all, none to book (the owner's choice that
+        # day: what the studio has). What he may book is book()'s rule
+        # (db._refusal), not this list's: it hides, it never admits.
+        own = my_plans & set(SESSION_KINDS)
+        if own and not staff:
+            rows = [r for r in rows if r["session"].kind in own or r["session"].id in mine]
         # a client's running plans and their dospijeće: a termin after it
         # cannot be booked (db._refusal's "razdoblje"), so its row offers
         # nothing and the week says until when the plan runs; a weekly
@@ -1951,7 +1974,8 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
 
     overview = {}
     if month_view:
-        overview = _month_overview(user.id, shown_month, today, {d["date"] for d in mine_days})
+        overview = _month_overview(None if staff else user.id, shown_month, today,
+                                   set() if staff else {d["date"] for d in mine_days})
         # "Članarina vrijedi do …": the furthest dospijeće of an active plan that books termini
         overview["valid_until"] = max((m.dospijece for m in plans
                                        if m.plan in SESSION_KINDS and m.is_active(today)), default=None)
@@ -2627,8 +2651,10 @@ def tekstovi_page(request: Request):
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    total = sum(len(keys) for *_, areas in copy.TEXT_PAGES for _, keys in areas)
-    return templates.TemplateResponse(request, "tekstovi.html", _ctx(request, user, total=total))
+    # without the card payments' texts while those are off (copy.text_pages, 30.11.2026)
+    pages = copy.text_pages(payments.enabled())
+    total = sum(len(keys) for *_, areas in pages for _, keys in areas)
+    return templates.TemplateResponse(request, "tekstovi.html", _ctx(request, user, text_pages=pages, total=total))
 
 
 @app.get("/admin", response_class=HTMLResponse)
@@ -4177,7 +4203,7 @@ def dvoranski_page(request: Request):
     saved: one made outside a termin dated yesterday or later (since
     28.11.2026: staff plan one ahead, his from the moment it is made), one
     let go of its termin today or yesterday as before (the termin's own
-    rule, "until the end of the day after it"): "Trening izvan termina"
+    rule, "until the end of the day after it"): "Trening"
     where it has no title of its own, its date and its time when it has
     one, for one staff made against a gym plan of his "Broji se u
     članarinu: …", what it holds, the same two buttons, → its page; and for
@@ -4187,7 +4213,7 @@ def dvoranski_page(request: Request):
     28.11.2026 the cards in one order by when they are (a termin's start, a
     training's time, or its day's start with no time). None of them: his
     next booked termin and when its training opens, or "Nemaš otvorenih
-    treninga.". "Trening izvan termina", the form (POST /dvoranski/trening;
+    treninga.". "Trening", the form (POST /dvoranski/trening;
     a refused date's sentence in it): the day, today or before; for staff
     acting as him the day up to GYM_PLAN_DAYS ahead, a time of day and the
     gym plan it counts against (_gym_plans). Staff's own page is their own
@@ -4290,7 +4316,7 @@ def dvoranski_find(request: Request, clan: str = Form(""), natrag: str = Form(""
 
 @app.post("/dvoranski/trening")
 def gym_outside(request: Request, day: str = Form(""), time: str = Form(""), plan: str = Form("")):
-    """"Dodaj trening" on the tab's "Trening izvan termina" (27.11.2026,
+    """"Dodaj trening" on the tab's "Trening" (27.11.2026,
     build 2; the Karton's "+ Dodaj trening izvan termina" from 26.11.2026
     until then, POST /karton/trening): a gym training outside a termin on
     that date (db.read_day: not before 2020, not in the future;
@@ -6689,7 +6715,7 @@ def nutricionizam_legacy(request: Request):
     return RedirectResponse("/prehrana", status_code=301)
 
 
-# ---------- članarine (trainer records cash/card payments by hand) ----------
+# ---------- članarine (staff record the uplate by hand and extend the plans) ----------
 
 def _clanarine_back(request: Request, **flash: str) -> RedirectResponse:
     """Back to /clanarine after one of its writes, with its flash (`ok=` or
@@ -6724,17 +6750,38 @@ def _undo_text(label: str, who: str, p) -> str:
     return said + f" Članarina se vraća na: sljedeća uplata {nxt.strftime('%-d.%-m.%Y.')}, vrijedi do {due.strftime('%-d.%-m.%Y.')}"
 
 
+def _undo_offer(row, label: str, who: str) -> dict:
+    """The undo a plan's row offers on /clanarine (db.undoable): an uplata's
+    or, since 30.11.2026, an extension's. Where its form posts, the field
+    that names the row it shows, its button and its question."""
+    if isinstance(row, db.PlanExtension):
+        nxt = row.prior_next_payment
+        due = nxt + timedelta(days=db.Membership.GRACE_DAYS)
+        when = row.created_at.astimezone(config.TZ).strftime("%-d.%-m.%Y.")
+        return {"id": row.id, "to": "ponisti-produljenje", "field": "extension",
+                "button": "Poništi produljenje", "title": "Poništiti produljenje?", "cta": "Poništi produljenje",
+                "text": f"{label} za {who} — produljenje za {_extension_text(row.days, row.extra_sessions)}, "
+                        f"upisano {when} Članarina se vraća na: sljedeća uplata {nxt.strftime('%-d.%-m.%Y.')}, "
+                        f"vrijedi do {due.strftime('%-d.%-m.%Y.')}"}
+    return {"id": row.id, "to": "ponisti", "field": "payment",
+            "button": "Poništi zadnju uplatu", "title": "Poništiti uplatu?", "cta": "Poništi uplatu",
+            "text": _undo_text(label, who, row)}
+
+
+# the days "Produlji" opens with
+EXTEND_DAYS = 7
+
+
 @app.get("/clanarine", response_class=HTMLResponse)
 def clanarine_page(request: Request):
     """"Trenutne članarine": every member's card, his plans and their
     uplate (the trainer's ledger by hand). Its reads are the same for 5
     members as for 500 (29.11.2026): the overview's two, the edited texts,
-    the newest undoable uplata of every plan on the page
-    (db.voidable_payments) and the trust counts of every lapsed one
-    (db.trust_counts), one statement each. `?q=` keeps the cards whose
-    member's name or email holds every word typed (models.matches, folded):
-    the page without its script, which filters the same way as it is typed;
-    the rest are drawn hidden."""
+    the newest undoable change of every plan on the page (db.undoable's
+    two) and the trust counts of every lapsed one (db.trust_counts's one).
+    `?q=` keeps the cards whose member's name or email holds every word
+    typed (models.matches, folded): the page without its script, which
+    filters the same way as it is typed; the rest are drawn hidden."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -6746,7 +6793,7 @@ def clanarine_page(request: Request):
     rows = sorted(db.memberships_overview(), key=lambda r: alpha_key(r["user"].full_name or r["user"].email))
     q = request.query_params.get("q", "").strip()
     trust = db.trust_counts([m for row in rows for m in row["plans"] if not m.is_active(today)])
-    undo = db.voidable_payments([row["user"].id for row in rows])
+    undo = db.undoable([row["user"].id for row in rows])
     for row in rows:
         u = row["user"]
         row["who"] = u.full_name or u.email
@@ -6763,11 +6810,13 @@ def clanarine_page(request: Request):
             n = trust.get((u.id, m.plan), 0) if not m.is_active(today) else 0
             if n:
                 row["trust"][m.plan] = f"{n} {_termin(n)} na povjerenje — neplaćeno"
-        # "Poništi zadnju uplatu" on a plan's row while its newest uplata can
-        # be undone: the payment's id (the form posts it) and the question
-        row["undo"] = {m.plan: {"id": undo[(u.id, m.plan)].id,
-                                "text": _undo_text(PLAN_LABELS[m.plan], row["who"], undo[(u.id, m.plan)])}
+        # the plan's newest change on its row while it can be undone
+        row["undo"] = {m.plan: _undo_offer(undo[(u.id, m.plan)], PLAN_LABELS[m.plan], row["who"])
                        for m in row["plans"] if (u.id, m.plan) in undo}
+        # what "Produlji" gave the cycle that is his now (30.11.2026)
+        longer = {m.plan: m.extended_on(m.last_paid_day(today)) for m in row["plans"]}
+        row["longer"] = {plan: _extension_text(ext.days, ext.extra) if ext is not None else ""
+                         for plan, ext in longer.items()}
     # the online tiers by name for the forms' Paket selects: the QMove
     # cards' titles, the gym owner's text (renaming a card renames the tier)
     return templates.TemplateResponse(request, "clanarine.html", _ctx(
@@ -6776,17 +6825,23 @@ def clanarine_page(request: Request):
         q=q, found=sum(1 for row in rows if row["hit"]),
         # a plan not held starts from today (the add form's line)
         new_cycle=db.next_cycle(None, today),
+        # "Produlji"'s dialog: the days it opens with, its fields' limits, the grace week
+        extend_days=EXTEND_DAYS, extend_max=(db.EXTEND_MAX_DAYS, db.EXTEND_MAX_EXTRA),
+        grace_days=db.Membership.GRACE_DAYS,
         online_tier_names=copy.online_tier_names(texts)))
 
 
 @app.post("/clanarine/{user_id}/uplata")
 def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
-                     method: str = Form("gotovina"), sessions: int | None = Form(None),
-                     tier: str | None = Form(None)):
+                     sessions: int | None = Form(None), tier: str | None = Form(None)):
+    """"Evidentiraj uplatu", staff alone: the plan started or prolonged by a
+    month (db.record_payment). How it was paid is not asked (30.11.2026;
+    until then a select, gotovina or kartica): a page drawn before that
+    still posts its `method`, which is not read."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    if plan not in PLAN_TYPES or method not in ("gotovina", "kartica"):
+    if plan not in PLAN_TYPES:
         raise HTTPException(status_code=400, detail="Nepoznat plan.")
     with db.session_scope() as s:
         target = s.get(db.User, user_id)
@@ -6796,7 +6851,7 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
     quota = sessions if (plan in config.STRIPE_TIER_PRICES and sessions in config.GRUPNI_TIERS) else None
     # the QMove tier only for online (none named: record_payment keeps the row's, START for a new one)
     online_tier = tier if (plan == "online" and tier in ONLINE_TIERS) else None
-    m = db.record_payment(user_id, plan, method, sessions_per_cycle=quota, tier=online_tier)
+    m = db.record_payment(user_id, plan, sessions_per_cycle=quota, tier=online_tier)
     from urllib.parse import quote
     # the flash names the tier as grupni's names its treninga: by its card's title
     named = f" ({copy.online_tier_names(db.copy_texts())[m.tier]})" if plan == "online" else ""
@@ -6840,6 +6895,59 @@ def clanarine_ponisti(request: Request, user_id: int, plan: str = Form(...), pay
            if m is not None else "plan je uklonjen.")
     msg = f"{PLAN_LABELS[plan]}: uplata od {p.paid_on.strftime('%-d.%-m.%Y.')} je poništena — {now}"
     return _clanarine_back(request, ok=msg)
+
+
+def _whole(value: str) -> int:
+    """A form's whole number; -1, which no rule takes, for anything else
+    (an empty field, a sign, a fraction, a number no one types)."""
+    value = value.strip()
+    return int(value) if value.isascii() and value.isdigit() and len(value) < 6 else -1
+
+
+@app.post("/clanarine/{user_id}/produlji")
+def clanarine_produlji(request: Request, user_id: int, plan: str = Form(...), days: str = Form(""),
+                       extra: str = Form("0")):
+    """"Produlji" (30.11.2026), staff alone, any plan a member holds, at any
+    time: its next payment and dospijeće `days` later, what is left of its
+    trainings as it was, with `extra` more where staff add some
+    (db.extend_membership, whose refusals show as the error)."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    if plan not in PLAN_TYPES:
+        raise HTTPException(status_code=400, detail="Nepoznat plan.")
+    n, more = _whole(days), _whole(extra)
+    try:
+        m = db.extend_membership(user_id, plan, n, more, by=user.id)
+    except db.BookingError as e:
+        return _clanarine_back(request, error=str(e))
+    # a plan without a paket takes no trainings, whatever was posted
+    given = _extension_text(n, more if m.sessions_per_cycle else 0)
+    return _clanarine_back(request, ok=(
+        f"{PLAN_LABELS[plan]}: produljeno za {given} — sljedeća uplata {m.next_payment.strftime('%-d.%-m.%Y.')} "
+        f"(vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})"))
+
+
+@app.post("/clanarine/{user_id}/ponisti-produljenje")
+def clanarine_ponisti_produljenje(request: Request, user_id: int, plan: str = Form(...),
+                                  extension: int | None = Form(None)):
+    """"Poništi produljenje" (30.11.2026), staff alone: the plan's newest
+    extension undone while nothing newer stands on it
+    (db.void_last_extension). `extension` is the one the page showed, as
+    "Poništi zadnju uplatu" posts its uplata."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    if plan not in PLAN_TYPES:
+        raise HTTPException(status_code=400, detail="Nepoznat plan.")
+    try:
+        ext, m = db.void_last_extension(user_id, plan, user.id, extension_id=extension)
+    except db.BookingError as e:
+        return _clanarine_back(request, error=str(e))
+    return _clanarine_back(request, ok=(
+        f"{PLAN_LABELS[plan]}: produljenje za {_extension_text(ext.days, ext.extra_sessions)} je poništeno — "
+        f"sljedeća uplata {m.next_payment.strftime('%-d.%-m.%Y.')} "
+        f"(vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})"))
 
 
 # ---------- the error pages ----------
@@ -6969,8 +7077,7 @@ def statistika(request: Request):
         return redirect
     return templates.TemplateResponse(request, "statistika.html", _ctx(
         request, user, stats=db.payment_stats(),
-        plans=PLAN_TYPES, plan_abbr=PLAN_ABBR, plan_labels=PLAN_LABELS,
-        method_labels=PAYMENT_METHODS))
+        plans=PLAN_TYPES, plan_abbr=PLAN_ABBR, plan_labels=PLAN_LABELS))
 
 
 # ---------- korisnici (owner only: roster + trainer grants) ----------

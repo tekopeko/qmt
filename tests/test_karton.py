@@ -609,7 +609,7 @@ def test_an_old_row_lists_its_exercises_and_edits_without_them():
         assert "<p>Dobar dan.</p>" in row and '<div class="hint le-sub le-ex">2 vježbe</div>' in row
         assert sets_lines(row) == ["Potisak s klupe: 6 × 90 kg · 5 × 92,5 kg", "Zgibovi: 9"]
         row = bare(read_part(entry(page, outside)))
-        assert row.index('<div class="le-kicker">Trening izvan termina</div>') < row.index('<span class="when">')
+        assert row.index('<div class="le-kicker">Trening</div>') < row.index('<span class="when">')
         assert '<span class="when">sri 1.1.2020.</span>' in row and sets_lines(row) == ["Potisak s klupe: 8 × 80 kg"]
     page = ci.get("/karton").text
     for log_id in (osvrt, outside):
@@ -664,10 +664,10 @@ def test_the_karton_keeps_a_training_outside_a_termin_and_makes_none():
     db.add_gym_block(t.id, ivan, "stanica")
     db.set_gym_station(db.gym_training(t.id, ivan).blocks[0].id, ivan, db.create_exercise("Plank"), 2, seconds=30)
     row = bare(ci.get("/karton").text).split(f'id="gt-{t.id}"')[1].split('<div class="log-entry')[0]
-    assert '<div class="le-kicker">Trening izvan termina</div>' in row and '<span class="when">sri 1.1.2020.</span>' in row
+    assert '<div class="le-kicker">Trening</div>' in row and '<span class="when">sri 1.1.2020.</span>' in row
     assert f'<a class="act" href="/dvoranski/trening/{t.id}">Otvori trening</a>' in row
     view = bare(ct.get(f"/karton/{ivan}").text).split(f'id="gt-{t.id}"')[1].split('<div class="log-entry')[0]
-    assert '<div class="le-kicker">Trening izvan termina</div>' in view and "/dvoranski/" not in view
+    assert '<div class="le-kicker">Trening</div>' in view and "/dvoranski/" not in view
     r = ct.post("/dvoranski/trening", data={"day": config.today().isoformat()}, follow_redirects=False)
     [mine] = db.gym_trainings(trener)
     assert location(r) == f"/dvoranski/trening/{mine.id}" and ct.get(location(r)).status_code == 200
@@ -1725,7 +1725,7 @@ def history_world() -> tuple[int, int, dict[str, int]]:
 def test_logged_exercises_and_an_exercises_history():
     """db.logged_exercises and db.exercise_history (25.11.2026) read what
     the maxes read: a termin's osvrt (where: the termin's title), a training
-    outside a termin ("Trening izvan termina") and the finished online
+    outside a termin ("Trening") and the finished online
     passes (where: the day's label as the pass keeps it; a swapped exercise
     under the swap, never the plan's), never another member's. Each
     exercise once, in the alphabet's order, named by the library now
@@ -1748,15 +1748,15 @@ def test_logged_exercises_and_an_exercises_history():
         return [(d.on, d.source, d.source_text, d.where, list(d.sets)) for d in db.exercise_history(uid, ex[name])]
 
     assert history(ivan, "Potisak s klupe") == [
-        (ago(6), "gym", "dvorana", "Trening izvan termina", ["6 × 92,5 kg"]),
+        (ago(6), "gym", "dvorana", "Trening", ["6 × 92,5 kg"]),
         (ago(10), "gym", "dvorana", "Snaga", ["6 × 90 kg", "8 × 80 kg", "5 × 95 kg"])]
     assert history(ivan, "Plank") == [(ago(2), "online", "online", "Trening 1", ["45 s"]),
                                       (ago(4), "online", "online", "Trening 1", ["40 s"])]
     assert history(ivan, "Goblet čučanj") == [(ago(4), "online", "online", "Trening 1", ["10 × 20 kg"])]   # not the swap's
     assert history(ivan, "Prednji čučanj") == [(ago(2), "online", "online", "Trening 1", ["8 × 30 kg"])]
-    assert history(ivan, "Zgibovi") == [(ago(6), "gym", "dvorana", "Trening izvan termina", ["9"])]
+    assert history(ivan, "Zgibovi") == [(ago(6), "gym", "dvorana", "Trening", ["9"])]
     assert history(ivan, "Iskorak") == [(ago(10), "gym", "dvorana", "Snaga", ["10 × 20 kg"])]       # deleted: still his
-    assert history(ana, "Potisak s klupe") == [(today, "gym", "dvorana", "Trening izvan termina", ["5 × 150 kg"])]
+    assert history(ana, "Potisak s klupe") == [(today, "gym", "dvorana", "Trening", ["5 × 150 kg"])]
     assert db.exercise_history(ivan, 999999) == [] and db.exercise_history(ana, ex["Plank"]) == []
     assert [len(db.exercise_history(ivan, e.exercise_id)) for e in db.logged_exercises(ivan)] == \
         [e.times for e in db.logged_exercises(ivan)]                                    # times: the rows of its history
@@ -1812,7 +1812,7 @@ def test_the_history_card_on_the_three_views():
         assert max_line == "111 kg"                                                     # 92,5 × 6, its best set
         assert '<p class="hx-max">Procjena maksimuma: <strong>111 kg</strong></p>' in hc
         assert [text_of(li) for li in re.findall(r"<li>(.*?)</li>", hc, re.S)] == [
-            f"{ago(6)} dvorana · Trening izvan termina 6 × 92,5 kg",
+            f"{ago(6)} dvorana · Trening 6 × 92,5 kg",
             f"{ago(10)} dvorana · Snaga 6 × 90 kg · 8 × 80 kg · 5 × 95 kg"]
         assert "<details" not in hc
         hc = hist_card(c.get(f"{path}?vjezba={ex['Plank']}").text)                    # timed: no max
@@ -1830,7 +1830,7 @@ def test_the_history_card_on_the_three_views():
     hc = hist_card(ci.get(f"/karton?vjezba={ex['Zgibovi']}").text)
     shown, folded = hc.split('<details class="sets"><summary>prikaži sve</summary>')
     assert len(re.findall(r"<li>", shown)) == 10 and len(re.findall(r"<li>", folded)) == 3
-    assert text_of(re.findall(r"<li>(.*?)</li>", folded, re.S)[-1]) == f"{(today - timedelta(days=31)).strftime('%-d.%-m.%Y.')} dvorana · Trening izvan termina 12"
+    assert text_of(re.findall(r"<li>(.*?)</li>", folded, re.S)[-1]) == f"{(today - timedelta(days=31)).strftime('%-d.%-m.%Y.')} dvorana · Trening 12"
 
     hc = hist_card(client_for("amir@test.local").get("/karton").text)                 # a staff member's own: nothing yet
     assert '<p class="kc-empty">Još nema upisanih vježbi.</p>' in hc and "<form" not in hc and "hx-json" not in hc
@@ -2081,18 +2081,22 @@ def test_a_members_page_reads_his_plans_once(monkeypatch):
     from one read, /raspored's plans the same one (its bookable kinds
     derived from them, no read of their own), his karton's questionnaire
     card and its title's status too. Counted: his first /raspored after the
-    login went from 11 statements to 7 (five reads of his plans to one),
-    /karton from 26 to 20 (four to one, and his sets read once, the next
-    test), with ?vjezba= from 29 to 20. The pages are byte for byte as
-    before (their own tests hold every word)."""
+    login went from 12 statements to 8 (five reads of his plans to one; the
+    week of his termin, so the same on every weekday: a week with none of
+    it asks for no bookings, one statement fewer), /karton from 26 to 20
+    (four to one, and his sets read once, the next test), with ?vjezba=
+    from 29 to 20. The pages are byte for byte as before (their own tests
+    hold every word)."""
     ivan, goblet = _member_with_a_record()
     ci = client_for("ivan@test.local")
-    counts = {path: _counted(ci, path)[0] for path in ("/raspored", "/karton", f"/karton?vjezba={goblet}")}
-    assert counts == {"/raspored": 7, "/karton": 20, f"/karton?vjezba={goblet}": 20}, counts
+    week = f"/raspored?week={config.today() + timedelta(days=3)}"
+    paths = (week, "/karton", f"/karton?vjezba={goblet}")
+    counts = {path: _counted(ci, path)[0] for path in paths}
+    assert counts == dict(zip(paths, (8, 20, 20))), counts
     reads = []
     real = db.memberships_for
     monkeypatch.setattr(db, "memberships_for", lambda uid: reads.append(uid) or real(uid))
-    for path in ("/raspored", "/karton", f"/karton?vjezba={goblet}"):
+    for path in paths:
         reads.clear()
         ci.get(path)
         assert reads == [ivan], (path, reads)

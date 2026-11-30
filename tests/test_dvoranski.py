@@ -23,7 +23,7 @@ of its termin today or yesterday), and for staff acting as him every later
 booked termin however far ahead (db.gym_later_termini: "He can see all booked
 slots by the users, no matter how far ahead they are"), since 28.11.2026 in
 one order by when they are; none open his next termin or "Nemaš otvorenih
-treninga."; "Trening izvan termina" (the Karton's form, moved: POST
+treninga."; "Trening" (the Karton's form, moved: POST
 /dvoranski/trening and its refusals, who may make one); the way to the karton
 at the page's foot; the texts (gym.tab.*). Since 28.11.2026 (the owner: "I
 would also like to add an admin privelege where Amir can add a training
@@ -389,7 +389,7 @@ def test_none_open_says_his_next_termin_or_that_there_is_none():
     assert f'<p class="hint dv-none"><span class="t">Sljedeći termin:</span> Snaga, {day} u 18:00</p>' in sec
 
 
-# ---------- "Trening izvan termina" ----------
+# ---------- "Trening" ----------
 
 def test_a_training_outside_a_termin_is_made_on_the_tab():
     """The Karton's form of 26.11.2026, moved (27.11.2026): Datum (today by
@@ -501,7 +501,7 @@ def test_a_training_outside_a_termin_is_open_today_and_yesterday_until_its_osvrt
     planned ones' test below), since 28.11.2026 every card in one order by
     when it is (a time, else its day's start; two at one moment as they
     were made; "the newest first" until then); a card each (id
-    dv-gt-<training>): "Trening izvan termina" (or, let go of its termin by
+    dv-gt-<training>): "Trening" (or, let go of its termin by
     a cancelled booking, the title it kept), its date (with its time for one
     that kept its start), what it holds, and "Upiši trening" while it holds
     no block, else "Nastavi trening", → its page. Not there: one held two
@@ -544,7 +544,7 @@ def test_a_training_outside_a_termin_is_open_today_and_yesterday_until_its_osvrt
         assert (f'<p class="dv-holds">{holds}</p>' in card) if holds else 'class="dv-holds"' not in card, tid
         assert 'class="dv-state"' not in card, tid                          # always his to write: no state line
     y = today - timedelta(days=1)
-    assert '<h3><span class="t">Trening izvan termina</span></h3>' in body[f"dv-gt-{blank}"]
+    assert '<h3><span class="t">Trening</span></h3>' in body[f"dv-gt-{blank}"]
     assert f'<p class="dv-when">{WEEKDAYS[today.weekday()]} {today.day}.{today.month}.{today.year}.</p>' in body[f"dv-gt-{blank}"]
     assert f'<p class="dv-when">{WEEKDAYS[y.weekday()]} {y.day}.{y.month}.{y.year}.</p>' in body[f"dv-gt-{started}"]
     assert "<h3>Mobilnost</h3>" in body[f"dv-gt-{let_go}"] and " · " in body[f"dv-gt-{let_go}"].split("dv-when")[1]
@@ -673,7 +673,7 @@ def test_staff_acting_as_a_member_plan_his_training_ahead_at_a_time():
     """The owner: "Amir can add a training outside of the booked slots for a
     specific user. For example a he adds a training for a user coming to the
     gym on his own on a saturday at some time slot." While staff act as a
-    member (the whole app, a tab's view), the tab's "Trening izvan termina"
+    member (the whole app, a tab's view), the tab's "Trening"
     takes the day up to 60 days ahead (db.GYM_PLAN_DAYS: the date's max),
     "Vrijeme (neobavezno)" (type=time, empty for none) and his gym plan (one
     plan: its words and its hidden value); the member's own form stays the
@@ -740,7 +740,7 @@ def test_a_planned_training_is_on_his_tab_from_the_moment_it_is_made():
     """"Otvoreni treninzi" lists his trainings made outside a termin with no
     osvrt dated yesterday, today or later: one staff planned is his from the
     moment it is made, to open and to write (rule 1: a training outside a
-    termin is always his). Its card: "Trening izvan termina", its day and
+    termin is always his). Its card: "Trening", its day and
     its time when it has one ("subota 5.12.2026. · 10:00"), what it holds,
     "Upiši trening" / "Nastavi trening". The cards in one order by when they
     are: a termin's start, a training's time, or its day's start with no
@@ -773,7 +773,7 @@ def test_a_planned_training_is_on_his_tab_from_the_moment_it_is_made():
     assert [k for k, _ in cards(page)] == expected and f"dv-gt-{gone}" not in page
     body = dict(cards(page))
     card = body[f"dv-gt-{planned}"]
-    assert '<h3><span class="t">Trening izvan termina</span></h3>' in card
+    assert '<h3><span class="t">Trening</span></h3>' in card
     assert f'<p class="dv-when">{day_text(ahead)} · 10:00</p>' in card and 'class="dv-state"' not in card
     assert (f'<a class="btn btn-sm dv-go" href="/dvoranski/trening/{planned}"><span class="t">Upiši trening</span></a>'
             in card)
@@ -878,10 +878,10 @@ def test_the_page_says_the_day_and_the_time_and_the_diary_lists_a_planned_one():
     for tid, when in ((timed, f"{day_text(ahead)} · 10:00"), (untimed, day_text(ahead))):
         page = ci.get(f"/dvoranski/trening/{tid}").text
         head = " ".join(page.split('<div class="gt-head">')[1].split('<div class="pl-grid')[0].split())
-        assert '<h1><span class="t">Trening izvan termina</span></h1>' in head
+        assert '<h1><span class="t">Trening</span></h1>' in head
         assert f'<div class="gt-when"> <span>{when}</span>' in head, tid
         assert head.count('<p class="gt-state">') == 1 and counted("Grupni trening", "gt-state") in head, tid
-        assert f"<title>Trening izvan termina — {when} — QMT</title>" in page
+        assert f"<title>Trening — {when} — QMT</title>" in page
     db.set_gym_station(db.add_gym_block(timed, ivan, "stanica", staff=True), ivan, db.create_exercise("Goblet čučanj"),
                        3, 10, staff=True)
     own = db.add_gym_outside(ivan, today)                                     # his own, today: under them
@@ -889,7 +889,7 @@ def test_the_page_says_the_day_and_the_time_and_the_diary_lists_a_planned_one():
     row = karton.split(f'id="gt-{timed}"')[1].split('<div class="log-entry')[0]
     short = ("pon", "uto", "sri", "čet", "pet", "sub", "ned")[ahead.weekday()]
     assert f'<span class="when">{short} {ahead.day}.{ahead.month}.{ahead.year}. · 10:00</span>' in row
-    assert '<div class="le-kicker"><span class="t">Trening izvan termina</span></div>' in row
+    assert '<div class="le-kicker"><span class="t">Trening</span></div>' in row
     assert f'href="/dvoranski/trening/{timed}"' in row and "1 vježba" in row and "Broji se" not in row
     order = re.findall(r'class="log-entry gym" id="gt-(\d+)"', karton)          # the diary: newest first, at its day
     assert order == [str(timed), str(untimed), str(own)]
@@ -932,7 +932,7 @@ def test_the_migration_adds_the_plan_and_its_check_and_back():
 
     mig = _migration("a3f6c1e8d47b_gym_trainings_plan.py")
     assert (mig.revision, mig.down_revision) == ("a3f6c1e8d47b", "9b4e2d7f1c58")
-    assert mig.PLANS == SESSION_KINDS                                        # its own copy agrees with the model's
+    assert (*mig.PLANS, "reformer") == SESSION_KINDS                         # its own copy: the plans of its day
     ivan = make_user("ivan@test.local")
     tids = [db.add_gym_outside(ivan, config.today()), db.add_gym_outside(ivan, config.today(), plan="grupni")]
     with db.engine.begin() as conn:                                          # the table as before the revision
@@ -946,9 +946,9 @@ def test_the_migration_adds_the_plan_and_its_check_and_back():
     assert col["nullable"] and str(col["type"]) == "VARCHAR(20)" and col["default"] is None
     assert [db.gym_training(t, ivan).plan for t in tids] == [None, None]
     assert "ck_gym_trainings_plan" in {c["name"] for c in sa_inspect(db.engine).get_check_constraints("gym_trainings")}
-    for value in (*SESSION_KINDS, None):
+    for value in (*mig.PLANS, None):
         assert _takes("UPDATE gym_trainings SET plan = :v WHERE id = :i", v=value, i=tids[0]), value
-    for value in ("online", "prehrana", "", "Grupni", "x"):
+    for value in ("online", "prehrana", "", "Grupni", "x", "reformer"):       # the reformer's is c4e8b1d7a290's
         assert not _takes("UPDATE gym_trainings SET plan = :v WHERE id = :i", v=value, i=tids[0]), value
     _run(mig.downgrade)
     assert "plan" not in {c["name"] for c in sa_inspect(db.engine).get_columns("gym_trainings")}
@@ -1244,7 +1244,7 @@ def test_every_text_of_the_tab_is_a_slot_with_its_words():
     """The tab's texts are slots, gym.tab.* (14: its title and lead, the
     gate's sentence, "Otvoreni treninzi" and its two buttons, the next
     termin's caption and the words around the hours, the empty line and its
-    link, "Trening izvan termina" and "Dodaj trening", the link to the
+    link, "Trening" and "Dodaj trening", the link to the
     karton; 17 until the evening of 27.11.2026, when "Zadnji treninzi", a
     row's "Otvori trening" and its empty line went with the section),
     labelled "Dvoranski treninzi…" in the editor's bar, required but for the

@@ -49,7 +49,22 @@
   /* a tier's name is the gym owner's text, of any length: capped, so it never widens the table */
   .cl-pay select { width: auto; max-width: 12rem; padding: 5px 8px; font-size: .78rem; }
   .cl-quiet { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; margin-top: 5px; }
-  .cl-quiet form { margin: 0; }
+  .cl-quiet > form { margin: 0; }
+  /* "Produlji" (30.11.2026): a pill among the quiet ones (hidden until the
+     script can work it) that opens ONE dialog, the .fb-modal idiom, filled
+     from the pill's data-*: whose plan, the days and, for a plan with a
+     paket, the trainings added, two fields side by side, and one line that
+     says where the dates land as they are typed. It is the question too, so
+     its form carries no data-confirm (the raspored's sheet's rule). */
+  .ext-dlg .fb-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em; text-transform: uppercase;
+                        color: var(--accent); margin-bottom: 6px; padding-right: 36px; }
+  .ext-dlg h2 { overflow-wrap: anywhere; }
+  .ext-who { color: var(--muted); font-size: .92rem; overflow-wrap: anywhere; }
+  .ext-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+  .ext-fields > div { display: flex; flex-direction: column; justify-content: flex-end; }
+  .ext-fields input { min-height: 44px; font-variant-numeric: tabular-nums; }
+  .ext-says { margin-top: 14px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2);
+              font-size: .9rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   /* a select's height is set itself, not its min-height: WebKit (Safari)
      resets a styled select's padding and min-height and honours its height
      alone (measured 29.11.2026 in Playwright's WebKit: 21px otherwise); its
@@ -65,7 +80,7 @@
      .next-cycle line (the Status column, at its narrowest, broke the note
      word by word) */
   .trust { margin-top: 4px; color: var(--warn); font-size: .78rem; font-weight: 600; }
-  /* a plan not held: its plan, paket, tier and way of paying, then the button */
+  /* a plan not held: its plan, paket and tier, then the button */
   .cl-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 560px; margin: 12px 0 0; }
   .cl-add select { width: auto; max-width: 100%; }
   .cl-add select[name="plan"] { flex: 1; min-width: 150px; }
@@ -75,6 +90,7 @@
      form's selects 44px, base.html's padding inside them */
   @media (pointer: coarse) {
     .cl-card button, .cl-search button { min-height: 40px; }
+    .ext-dlg .fb-x button { min-width: 36px; min-height: 36px; }
     .cl-act select { height: 40px; }
     .cl-add select { height: 44px; }
   }
@@ -89,7 +105,7 @@
      one muted line of its three dates, each after its caption, wrapping
      between them, never inside one; its form, the selects side by side and
      "Evidentiraj uplatu" under them at the card's width; then, quiet,
-     "Poništi zadnju uplatu" and "Ukloni" on one line; then the trust note
+     "Produlji", the undo and "Ukloni"; then the trust note
      and what an uplata buys. The add form's button at the card's width
      too. */
   @container cl (max-width: 650px) {
@@ -118,12 +134,11 @@
 {% block content %}
 <h1>Trenutne članarine</h1>
 <p class="hint">
-  Ručna evidencija uplata (gotovina ili kartica u dvorani) — plaćanje kroz aplikaciju stiže
-  kasnije. Mjesec članarine je fiksan: uplata ga produljuje za <strong>mjesec dana od datuma
-  sljedeće uplate</strong>, ne od dana kad je plaćeno, a <strong>dospijeće</strong> je tjedan
-  nakon toga — do njega se trenira na povjerenje. Bez aktivne članarine polaznik ne može
-  rezervirati termine tog tipa. Pogrešnu uplatu poništava „Poništi zadnju uplatu”: članarina
-  se vraća na datume prije nje.
+  Uplata produljuje članarinu za <strong>mjesec dana od datuma sljedeće uplate</strong>, ne od
+  dana kad je plaćeno. <strong>Dospijeće</strong> je tjedan nakon toga: do njega se trenira na
+  povjerenje, a bez aktivne članarine nema rezervacija tog tipa. <strong>Produlji</strong>
+  (bolest, put, zatvorena dvorana) pomiče oba datuma, a plaćeni treninzi ostaju isti. Zadnja
+  uplata ili produljenje može se poništiti.
 </p>
 
 {% if rows %}
@@ -179,22 +194,27 @@
               {% for t, name in online_tier_names.items() %}<option value="{{ t }}"{% if t == current %} selected{% endif %}>{{ name }}</option>{% endfor %}
             </select>
             {% endif %}
-            <select name="method" aria-label="Način plaćanja">
-              <option value="gotovina">Gotovina</option><option value="kartica">Kartica</option>
-            </select>
             <button class="btn-sm btn-quiet" type="submit">Evidentiraj uplatu</button>
           </form>
           <div class="cl-quiet">
-            {# the newest uplata undone (29.11.2026, staff alone): only where
-               it can be (a manual one that kept what was before it); its form
-               names the uplata the page shows (payment), so a second send
-               undoes nothing more #}
+            {# "Produlji" (30.11.2026, staff alone; db.extend_membership): opens
+               #extDlg for this plan. `data-paket`: it has a paket, so
+               trainings may be added; `data-next` its next payment #}
+            <button type="button" class="act" data-extend hidden aria-haspopup="dialog"
+                    data-action="/clanarine/{{ row.user.id }}/produlji" data-plan="{{ m.plan }}"
+                    data-label="{{ plan_labels[m.plan] }}" data-who="{{ who }}"
+                    data-next="{{ m.next_payment.isoformat() }}" data-paket="{{ '1' if m.sessions_per_cycle else '0' }}"
+                    aria-label="Produlji: {{ plan_labels[m.plan] }}, {{ who }}">Produlji</button>
+            {# the plan's newest change undone (an uplata, 29.11.2026; an
+               extension, 30.11.2026; staff alone): only where it can be
+               (db.undoable); its form names the row the page shows, so a
+               second send undoes nothing more #}
             {% if undo %}
-            <form method="post" action="/clanarine/{{ row.user.id }}/ponisti"
-                  data-confirm-title="Poništiti uplatu?" data-confirm="{{ undo['text'] }}" data-confirm-cta="Poništi uplatu">
+            <form method="post" action="/clanarine/{{ row.user.id }}/{{ undo['to'] }}"
+                  data-confirm-title="{{ undo['title'] }}" data-confirm="{{ undo['text'] }}" data-confirm-cta="{{ undo['cta'] }}">
               <input type="hidden" name="plan" value="{{ m.plan }}">
-              <input type="hidden" name="payment" value="{{ undo['id'] }}">
-              <button class="act act-quiet" type="submit">Poništi zadnju uplatu</button>
+              <input type="hidden" name="{{ undo['field'] }}" value="{{ undo['id'] }}">
+              <button class="act act-quiet" type="submit">{{ undo['button'] }}</button>
             </form>
             {% endif %}
             <form method="post" action="/clanarine/{{ row.user.id }}/ukloni"
@@ -205,6 +225,7 @@
               <button class="btn-sm btn-ghost" type="submit">Ukloni</button>
             </form>
           </div>
+          {% if row["longer"][m.plan] %}<div class="hint next-cycle">Produljeno za {{ row["longer"][m.plan] }}</div>{% endif %}
           {% if row["trust"][m.plan] %}<div class="trust">{{ row["trust"][m.plan] }}</div>{% endif %}
           <div class="hint next-cycle">Uplata produljuje do {{ nxt.strftime("%-d.%-m.") }} (vrijedi do {{ dosp.strftime("%-d.%-m.") }})</div>
         </td>
@@ -234,9 +255,6 @@
     <select name="tier" aria-label="Paket (samo online)">
       {% for t, name in online_tier_names.items() %}<option value="{{ t }}">{{ name }}</option>{% endfor %}
     </select>
-    <select name="method" aria-label="Način plaćanja">
-      <option value="gotovina">Gotovina</option><option value="kartica">Kartica</option>
-    </select>
     <button class="btn-sm btn-signal" type="submit">Dodaj + evidentiraj uplatu</button>
   </form>
   <p class="hint next-cycle">Uplata: od danas do {{ new_cycle[0].strftime("%-d.%-m.") }} (vrijedi do {{ new_cycle[1].strftime("%-d.%-m.") }})</p>
@@ -245,6 +263,32 @@
 {% else %}
 <p class="hint">Još nema polaznika.</p>
 {% endfor %}
+
+{% if rows %}
+{# "Produlji": one dialog for every plan's pill (the script fills it) #}
+<dialog id="extDlg" class="fb-modal ext-dlg" aria-labelledby="extWhat">
+  <div class="fb-box">
+    <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
+    <p class="fb-kicker">Produlji članarinu</p>
+    <h2 id="extWhat"></h2>
+    <p class="ext-who" id="extWho"></p>
+    <form id="extForm" method="post" data-grace="{{ grace_days }}">
+      <input type="hidden" name="plan" id="extPlan">
+      <div class="ext-fields">
+        <div><label for="extDays">Dana</label>
+          <input id="extDays" type="number" name="days" min="1" max="{{ extend_max[0] }}" step="1" inputmode="numeric" required></div>
+        <div id="extMore"><label for="extExtra">Dodatni treninzi</label>
+          <input id="extExtra" type="number" name="extra" min="0" max="{{ extend_max[1] }}" step="1" inputmode="numeric" required></div>
+      </div>
+      <p class="ext-says" id="extSays" aria-live="polite"></p>
+      <div class="fb-actions">
+        <button type="button" class="btn-ghost btn-sm" data-ext-close>Odustani</button>
+        <button type="submit" class="btn btn-sm">Produlji</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
@@ -262,6 +306,51 @@
     plan.addEventListener("change", fit);
     fit();
   });
+  // "Produlji": a plan's pill opens the one dialog for it, with the days it
+  // starts from and no training added; as they are typed its line says
+  // where the dates land (db.extend_membership's rule: the next payment
+  // that many days later, dospijeće its grace week after it) and what
+  // becomes of the trainings. A number out of range keeps the last line;
+  // the field's own check says what it takes. Escape and ✕ close it
+  // natively, the backdrop and "Odustani" here.
+  (function () {
+    var dlg = document.getElementById("extDlg");
+    if (!dlg || !dlg.showModal) return;
+    function el(id) { return document.getElementById(id); }
+    var form = el("extForm"), days = el("extDays"), extra = el("extExtra"), next = "", paket = false;
+    function at(n) {                                   // the next payment + n days, "8.1.2027."
+      var p = next.split("-"), d = new Date(+p[0], +p[1] - 1, +p[2] + n);
+      return d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear() + ".";
+    }
+    function say() {
+      if (!days.checkValidity() || (paket && !extra.checkValidity())) return;
+      var n = +days.value, more = paket ? +extra.value : 0;
+      el("extSays").textContent = "Sljedeća uplata " + at(n) + ", vrijedi do " + at(n + +form.dataset.grace)
+        + (!paket ? "" : !more ? " Preostali treninzi ostaju isti."
+           : " Uz preostale još " + more + (more % 10 === 1 && more !== 11 ? " trening." : " treninga."));
+    }
+    form.addEventListener("input", say);
+    [].forEach.call(document.querySelectorAll("button[data-extend]"), function (b) {
+      b.hidden = false;
+      b.addEventListener("click", function () {
+        next = b.dataset.next; paket = b.dataset.paket === "1";
+        form.setAttribute("action", b.dataset.action);
+        el("extPlan").value = b.dataset.plan;
+        el("extWhat").textContent = b.dataset.label;
+        el("extWho").textContent = b.dataset.who;
+        days.value = {{ extend_days }}; extra.value = 0;
+        el("extMore").hidden = !paket;
+        say();
+        dlg.showModal();
+        // the keyboard would cover the dialog on a phone: its button there
+        if (window.matchMedia && matchMedia("(pointer: fine)").matches) { days.focus(); days.select(); }
+        else form.querySelector("[type=submit]").focus();
+      });
+    });
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg || e.target.closest("[data-ext-close]")) dlg.close();
+    });
+  })();
   // The search over the cards (29.11.2026), base.html's qmtFilter (/kao's
   // and /tekstovi's): a card is kept when every word typed is in its
   // member's name or email (its data-find), folded; "3 od 41 · prikaži

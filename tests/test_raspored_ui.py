@@ -11,11 +11,14 @@ next-termin card is the first thing under the week's head. It never submits
 the sheet's forms: the route tests cover what they post. At 1280px the week
 is the seven-column grid it always was, with no strip and no rows.
 
-The month view (18.10.2026): the Tjedan | Mjesec switch under the week
-buttons follows the day the strip shows, "Mjesec" opens the month (no strip,
-no sheet), every number on the paid period's tint is AA in both themes, a
-tap on a day opens its week on that day, and "Tjedan" leads back. At 1280px
-there is no switch.
+The head and the month view (18.10.2026; two icons and arrows since
+30.11.2026): the title with the two views' icons at its right end, the
+interval centred between its two arrows right above the days, none of the
+desktop's three buttons; the icons follow the day the strip shows, the
+month's opens the month (no strip, no sheet), every number on the paid
+period's tint is AA in both themes, a tap on a day opens its week on that
+day, and the week's leads back; staff alike. At 1280px the head is the
+desktop's, with no icons and no arrows.
 """
 
 from __future__ import annotations
@@ -335,7 +338,8 @@ VIEW = r"""() => {
   return {
     overflow: de.scrollWidth - de.clientWidth, search: location.search,
     switch: shown(sw),
-    pressed: sw ? [...sw.querySelectorAll('a[aria-current="page"]')].map(a => a.textContent.trim()) : [],
+    pressed: sw ? [...sw.querySelectorAll('a[aria-current="page"]')].map(a => a.getAttribute('aria-label')) : [],
+    words: sw ? sw.textContent.trim() : '',
     links: sw ? Object.fromEntries([...sw.querySelectorAll('a')].map(a => [a.dataset.view, a.getAttribute('href')])) : {},
     month: shown(document.querySelector('.month')), grid: !!document.querySelector('.week[data-selected]'),
     strip: !!strip, sheet: !!document.getElementById('sheet'),
@@ -418,7 +422,7 @@ def test_phone_switches_to_the_month_and_back(server):
         where = "[390px]"
         go(pg, "/raspored")
         st = pg.evaluate(VIEW)
-        if not st["switch"] or st["pressed"] != ["Tjedan"] or st["links"] != {
+        if not st["switch"] or st["pressed"] != ["Tjedni prikaz"] or st["words"] or st["links"] != {
                 "week": f"/raspored{week_of(today)}", "month": f"/raspored?view=month&month={this_month}"}:
             problems.append(f"{where} the week page's switch: {st}")
         pg.click(f'.day-strip button[data-day="{other}"]')                    # the switch follows the strip
@@ -430,7 +434,7 @@ def test_phone_switches_to_the_month_and_back(server):
         tap(pg, '.view-switch a[data-view="month"]')                           # Mjesec
         st = pg.evaluate(VIEW)
         if st["search"] != f"?view=month&month={this_month}" or not st["month"] or st["strip"] or st["sheet"] \
-                or st["grid"] or st["pressed"] != ["Mjesec"] or not st["fit"] or st["cells"] != 7 * st["rows"] \
+                or st["grid"] or st["pressed"] != ["Mjesečni prikaz"] or not st["fit"] or st["cells"] != 7 * st["rows"] \
                 or st["overflow"]:
             problems.append(f"{where} Mjesec did not open the month page: {st}")
         target = pg.evaluate("""() => { const c = [...document.querySelectorAll('.month .mday.covered:not(.past)')];
@@ -446,7 +450,7 @@ def test_phone_switches_to_the_month_and_back(server):
             tap(pg, '.view-switch a[data-view="month"]')
             tap(pg, '.view-switch a[data-view="week"]')                        # Tjedan: back to the week
             st = pg.evaluate(VIEW)
-            if st["search"] != week_of(today) or st["day"] != str(today) or st["pressed"] != ["Tjedan"] \
+            if st["search"] != week_of(today) or st["day"] != str(today) or st["pressed"] != ["Tjedni prikaz"] \
                     or st["month"]:
                 problems.append(f"{where} Tjedan did not lead back to the week: {st}")
         problems += [f"{where} js: {e}" for e in errs]
@@ -487,6 +491,126 @@ def test_phone_switches_to_the_month_and_back(server):
         st = pg.evaluate(VIEW)
         if st["switch"] or not st["grid"]:
             problems.append(f"[1280px] the switch shows on the desktop: {st}")
+        ctx.close()
+        browser.close()
+    print("\n".join(problems))
+    assert not problems, f"{len(problems)} problems, listed above"
+
+
+# the head's geometry (30.11.2026): every box in px, null for one not shown
+HEAD = r"""() => {
+  const box = s => { const el = document.querySelector(s); if (!el) return null;
+    const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+    return r.height && st.display !== 'none' && st.visibility !== 'hidden'
+      ? {l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height, x: (r.left + r.right) / 2,
+         y: (r.top + r.bottom) / 2, text: el.textContent.trim(), href: el.getAttribute('href')} : null; };
+  return {title: box('.week-head h1'), views: box('.view-switch'), week: box('.view-switch a[data-view="week"]'),
+          month: box('.view-switch a[data-view="month"]'), range: box('.week-head .range'), buttons: box('.week-head .week-nav'),
+          span: box('.span-nav .span'), prev: box('.span-nav .go:first-child'), next: box('.span-nav .go:last-child'),
+          days: box('.day-strip'), first: box('.day-strip button:first-child'), last: box('.day-strip button:last-child'),
+          grid: box('.month'), card: box('.next-termin'), main: innerWidth,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
+}"""
+
+
+def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server):
+    """The owner (30.11.2026): no "prošli tjedan", "danas" and "idući
+    tjedan" buttons on a phone but an arrow on each side of the centred
+    interval, above the days, and a button without words that turns the
+    week into the month, where a tapped day opens its week. Measured at 390
+    and 360px, in both themes, for a member (his next-termin card between
+    the head and the interval) and for staff: the icons on the title's
+    line at its right end, the interval in the middle of the screen, its
+    arrows at the strip's two ends, every target 40px at least, the arrows
+    44; the arrows walk the weeks and the months; a member's last week
+    keeps the middle with no arrow on. At 1280px the desktop's head as it
+    was."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+
+    make_user("trener@test.local", is_trainer=True)
+    uid = make_user("ivan@test.local", plans=("grupni",))
+    for wd in range(7):
+        db.add_template("Grupni trening", wd, 18 * 60, 60, 8, None)
+    db.book(uid, db.add_oneoff_session("Snaga", datetime.now(config.TZ) + timedelta(days=1), 60, 8, None))
+    today = config.today()
+    mon = today - timedelta(days=today.weekday())
+    last_mon = db.booking_window(today)[1] - timedelta(days=6)
+    problems = []
+
+    def said(d: date) -> str:
+        return f"{d:%-d.%-m.} – {d + timedelta(days=6):%-d.%-m.%Y.}"
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for email, w, theme in (("ivan@test.local", 390, "dark"), ("ivan@test.local", 360, "light"),
+                                ("trener@test.local", 390, "light"), ("trener@test.local", 360, "dark")):
+            where, staff = f"[{email} {w}px {theme}]", email.startswith("trener")
+            ctx = browser.new_context(viewport={"width": w, "height": 800}, has_touch=True, is_mobile=True)
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e, where=where: problems.append(f"{where} js: {e}"))
+            pg.goto(server + "/login")
+            pg.evaluate("t => { localStorage.setItem('qmt-a2hs', 'installed'); localStorage.setItem('qmt-phone', String(Date.now())); "
+                        "localStorage.setItem('qmt-theme', t); }", theme)
+            pg.fill("main input[name=email]", email); pg.fill("main input[name=password]", "lozinka123")
+            pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
+
+            def look(path: str | None = None, tap: str | None = None) -> dict:
+                if path:
+                    pg.goto(server + path)
+                else:
+                    with pg.expect_navigation():
+                        pg.tap(tap)
+                pg.wait_for_load_state("networkidle"); pg.evaluate("document.fonts.ready")
+                return pg.evaluate(HEAD)
+
+            h = look("/raspored")
+            check(not h["overflow"] and h["range"] is None and h["buttons"] is None, f"{where} the desktop's head: {h}")
+            check(bool(h["views"]) and abs(h["views"]["y"] - h["title"]["y"]) <= 4 and h["views"]["l"] > h["title"]["r"]
+                  and abs(h["views"]["r"] - h["last"]["r"]) <= 1 and h["views"]["text"] == "", f"{where} the icons: {h['views']}")
+            check(min(h["week"]["w"], h["week"]["h"], h["month"]["w"], h["month"]["h"]) >= 40, f"{where} the icons' size: {h['week']}")
+            check(h["span"]["text"] == said(mon) and abs(h["span"]["x"] - w / 2) <= 1, f"{where} the interval: {h['span']}")
+            check(min(h[k][s] for k in ("prev", "next") for s in ("w", "h")) >= 44
+                  and abs(h["prev"]["l"] - h["first"]["l"]) <= 1 and abs(h["next"]["r"] - h["last"]["r"]) <= 1
+                  and h["prev"]["r"] <= h["span"]["l"] and h["span"]["r"] <= h["next"]["l"]
+                  and abs(h["prev"]["y"] - h["span"]["y"]) <= 1, f"{where} the arrows: {h['prev']} {h['next']}")
+            check(h["title"]["b"] < h["prev"]["t"] and h["prev"]["b"] < h["days"]["t"], f"{where} the order: {h}")
+            check(staff == (h["card"] is None) and (staff or h["title"]["b"] < h["card"]["t"] < h["card"]["b"] < h["prev"]["t"]),
+                  f"{where} the next-termin card: {h['card']}")
+            h = look(tap=".span-nav .go:last-child")
+            check(h["span"]["text"] == said(mon + timedelta(days=7)), f"{where} the arrow on: {h['span']}")
+            h = look(tap=".span-nav .go:first-child")
+            check(h["span"]["text"] == said(mon), f"{where} the arrow back: {h['span']}")
+            h = look(f"/raspored?week={last_mon}")
+            check(abs(h["span"]["x"] - w / 2) <= 1 and (h["next"]["href"] is None) == (not staff),
+                  f"{where} the window's last week: {h['span']} {h['next']}")
+            # the month: the same line over the grid, a day back to its week
+            h = look(tap='.view-switch a[data-view="month"]')
+            check(h["grid"] is not None and h["days"] is None and not h["overflow"] and abs(h["span"]["x"] - w / 2) <= 1
+                  and abs(h["prev"]["l"] - h["grid"]["l"]) <= 1 and abs(h["next"]["r"] - h["grid"]["r"]) <= 1
+                  and h["prev"]["b"] < h["grid"]["t"] and h["buttons"] is None, f"{where} the month: {h}")
+            shown = h["span"]["text"]
+            check(look(tap=".span-nav .go:last-child")["span"]["text"] != shown
+                  and look(tap=".span-nav .go:first-child")["span"]["text"] == shown, f"{where} the months' arrows")
+            target = pg.locator(".month a.mday:not(.other)").nth(9)
+            day = date.fromisoformat(target.get_attribute("href").rsplit("day=", 1)[1])
+            h = look(tap=f'.month a.mday[href$="day={day}"]')
+            check(h["grid"] is None and h["span"]["text"] == said(day - timedelta(days=day.weekday())), f"{where} a day's week: {h['span']}")
+            ctx.close()
+
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        pg = ctx.new_page()
+        pg.goto(server + "/login")
+        pg.fill("main input[name=email]", "trener@test.local"); pg.fill("main input[name=password]", "lozinka123")
+        pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
+        pg.goto(server + "/raspored"); pg.wait_for_load_state("networkidle")
+        h = pg.evaluate(HEAD)
+        check(h["views"] is None and h["span"] is None and h["prev"] is None and h["range"]["text"] == said(mon)
+              and h["buttons"] is not None, f"[1280px] the head: {h}")
         ctx.close()
         browser.close()
     print("\n".join(problems))

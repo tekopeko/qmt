@@ -111,7 +111,7 @@ CLIENT = ["/", "/raspored", "/raspored?ok=Rezervirano+%E2%9C%93", "/raspored?vie
 # tabs as staff have them: the front page and the raspored in it (shared:
 # the member view's calendar), staff's own karton and tab with no search,
 # /treninzi the list by razina, Moja članarina.
-OWNER = ["/", "/raspored", "/kartoni", "/dvoranski/clanovi", "/dvoranski/predlosci", "gymtpl:Kružni trening",
+OWNER = ["/", "/raspored", "/raspored?view=month", "/kartoni", "/dvoranski/clanovi", "/dvoranski/predlosci", "gymtpl:Kružni trening",
          "/admin", "/clanarine", "/korisnici", "/statistika", "/programi", "/treninzi/vjezbe", "vjezba:Goblet čučanj",
          "dan:1:uredi", "predlozak:uredi", "predlozak:dan", "/profil", "/tekstovi", "/kao", "/kao/zapisi",
          "pogled:member", "/", "/raspored", "/karton", "/dvoranski", "/treninzi", "/moja-clanarina"]

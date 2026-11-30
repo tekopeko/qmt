@@ -327,17 +327,22 @@
      (20.10.2026: they are rows now, and the owner's friend adds his own
      offers beside Dvorana and Individualno), each column 380px at most: two
      cards are the 760px they always were, three as wide as the tiers' row,
-     one a tier's width, centred; a fourth and on wrap into a second row of
-     the grid, where the .foot pin keeps the prices level again. The
-     template counts them: --cols is the cards a visitor sees (an editor
+     one a tier's width, centred. Four are two rows of two (30.11.2026, the
+     owner, of three and one under them: "lets put the rehab together with
+     reformer in the second row. This is asymmetrical and ugly"), and five
+     or more, three to a row, centre the last row when it is short (so a
+     wrapping flex row, not a grid, which would leave it at the left). In
+     every row the .foot pin keeps the prices level. A column is a tenth of
+     a pixel short of its share, so a row's rounding never wraps its last
+     card. The template counts them: --cols is the cards a visitor sees (an editor
      outside edit mode sees what a visitor does), --cols-edit every card,
      for edit mode, where a hidden one shows too. Below 900px a swipe row
      like the tiers (.swipe-row); edit mode stacks it there (further down). */
   @media (min-width: 900px) {
-    .gym-grid { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 16px;
-                max-width: calc(var(--cols, 2) * 380px); margin-inline: auto; }
-    body.editing .gym-grid { grid-template-columns: repeat(var(--cols-edit, var(--cols, 2)), minmax(0, 1fr));
-                             max-width: calc(var(--cols-edit, var(--cols, 2)) * 380px); }
+    .gym-grid { --row: var(--cols, 2); display: flex; flex-wrap: wrap; justify-content: center; gap: 16px;
+                max-width: calc(var(--row) * 380px); margin-inline: auto; }
+    body.editing .gym-grid { --row: var(--cols-edit, var(--cols, 2)); }
+    .gym-grid > .offer { flex: none; width: calc((100% - (var(--row) - 1) * 16px) / var(--row) - .1px); }
   }
   /* Edit mode, below 900px: the gym's cards one under the other, each the
      row's width, as the announcements' are (body.editing .evs), so the
@@ -813,8 +818,10 @@
    karticu" (a plain form its pill sends at the second tap) and, under the
    row, "+ Dodaj karticu" while there are fewer than eight (can_add_gym):
    with every card deleted, that form is how he starts again. The grid's
-   columns follow the cards (--cols: the cards a visitor sees, up to three;
-   --cols-edit: every card, for edit mode; see .gym-grid). #}
+   columns follow the cards (--cols: for the cards a visitor sees, as many
+   as there are up to three, two for four; --cols-edit: for every card, for
+   edit mode; see .gym-grid). #}
+{% macro gym_cols(n) %}{{ 2 if n == 4 else [[n, 1] | max, 3] | min }}{% endmacro %}
 {# an emptied unit (20.10.2026) takes the space before it along: a
    visitor gets neither, the editor both in .unit, an empty .ed a box in
    edit mode, gone outside it (.price-note .unit, above). After the price
@@ -848,7 +855,7 @@
       <div class="sec-kicker">{{ c.t("gym.kicker") }}</div>
       <h2>{{ c.t("gym.h2") }}</h2>
     </div>
-    <div class="gym-grid swipe-row" style="--cols: {{ [[gym_shown, 1] | max, 3] | min }}{% if can_edit_copy %}; --cols-edit: {{ [[gym_cards | length, 1] | max, 3] | min }}{% endif %}">
+    <div class="gym-grid swipe-row" style="--cols: {{ gym_cols(gym_shown) }}{% if can_edit_copy %}; --cols-edit: {{ gym_cols(gym_cards | length) }}{% endif %}">
       {% for card in gym_cards %}{% set note = plan_note(card.plan_keys) %}
       {{ offer(card.plan_keys, "dvorana." ~ card.id, tier=true, real=card.plan_keys | length > 0,
                note=note if note else none, room=gym_room.note if (not note and gym_room.note) else none,

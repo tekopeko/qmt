@@ -41,8 +41,9 @@ first; a new class is a last resort and needs a comment explaining the gap.
 | `.sess-row` | calendar (≤860px, one-day view) | one termin as one row, min-height 56px (the row is the tap target): time (700, tabular) · title on one line (a `-webkit-line-clamp: 1` clamp, so a long title ends in "…" without widening the row) + `.tag-11` outside the clamp · the state at the right end in .8rem: `n/8 ›` (count `--good`), "slobodno ›" (1:1), "rezervirano ✓ ›" (`--good`, inset accent bar), "puno" / "zauzeto" (`--danger`), "potrebna članarina" (muted, may break in two), "otkazano" (`--danger`, title struck), "zatvoreno" (29.10.2026: an empty termin `CLOSE_EMPTY_HOURS` or less before its start, `db.is_closed`; the state's muted .8rem, the row `.closed`, never struck: a line through means the trainer canceled it; the trainer's row says it in place of "Polaznici", still a link). A `<button>` when a tap does something for a client (`data-state` book / mine / mine-late opens `#sheet`; book only when the termin is open and inside his paid period: a row after his dospijeće keeps its count, no chevron), the trainer's `<a>` to `/admin/session/{id}` ("Polaznici n/8 ›"), else a plain `div`; past, canceled and closed at .45. The desktop's `.sess` card the same: "zatvoreno" in its `.cap`, `.sess.closed` at .45, no Rezerviraj (nor after dospijeće) Shown instead of the `.sess` cards only once the script marks the week `.one-day` |
 | `#sheet` `.fb-modal.sheet` | calendar (clients) | the bottom sheet a row opens: ONE dialog filled from the row's `data-*` (kicker day, h2 "07:00–08:00 · Grupni trening" + chip, `.fb-lead` "0 od 8 mjesta zauzeto" / "Termin je slobodan." / "Rezervirano"), then ONE action: Odustani + "Rezerviraj" (`POST /book/{id}`, with the "Isti termin svaki tjedan do 23.11." checkbox, `series=1`, on weekly slots: the date the row's `data-until`, the earlier of the booking window's last day and the client's dospijeće, and no checkbox when no later week fits it; its label's text one `span`, so the flex gap does not split "do" from the date), Odustani + "Otkaži rezervaciju" (`POST /cancel/{id}`; the sheet is the confirmation, no `data-confirm`), or, inside the 12 h, the sentence and "U redu". ≤860px it is docked to the bottom (full width, top corners `--r-lg`, `env(safe-area-inset-bottom)`); the ✕, Escape, the backdrop and Odustani close it; the primary action takes the focus |
 | `#seriesDlg` `.fb-modal.series-dlg` | calendar (clients) | a weekly series that left dates out (29.10.2026, the owner's "popup warning"): rendered `open` when the page's query carries `skipped=` (`date:key`) or `paket=` (with `booked=`, ISO dates; `app._series_report`), and the script makes it the modal at load (`close()` then `showModal()`); without JS it is a card in the page's flow under the alert (`:not(:modal)` → `position: static`). The h2 "Nisu rezervirani svi termini", `.fb-lead` "Rezervirano: 5.11., 12.11." (or "ništa"), "Nije rezervirano:" and `.sd-list`, one `--text` line per date ("19.11. — termin je popunjen"; the reasons' words are the template's: popunjen, otkazan, već imaš rezervaciju, zatvoren, već prošao), the paket's sentence as a lead, and ONE button, "U redu" (`.btn.btn-sm`, `autofocus`, a `method="dialog"` form); Escape and the backdrop close it too. No ✕. A run that booked every date gets the alert alone |
-| `.view-switch` in `.view-row` | calendar (≤860px, clients) | "Tjedan \| Mjesec" (18.10.2026): the landing's `.period` idiom as two links with `aria-pressed` (each view is its own URL): a `--surface` track with a hairline, 36px pills in muted 600 .85rem, the chosen one `--accent-dim` with `--accent-tint-ink`. "Tjedan" → `?week=&day=` of the shown day, "Mjesec" → `?view=month&month=` of its month; the strip's script keeps both on the day it shows. On the week page under the week buttons (`.view-row` takes `.week-head`'s whole line), on the month page under the next-termin card. Hidden from 861px, never rendered for the trainer |
-| `.month` / `.mday` | calendar (`?view=month`, clients) | the month overview, Shape's "Moj napredak" grid: a `.card` (max 480px, padding 10px 8px 12px), a `.mhead` row PON … NED (600 .72rem uppercase, muted, `aria-hidden`), then Monday-first `.mweek` rows of seven `<a class="mday">`: 44px tall, `--r-md`, the number 700 .95rem tabular over a 6px dot slot, each a link to `?week=<its Monday>&day=<date>` with `aria-label="pon 20.10., članarina aktivna, rezervacija"`. States compose: `.covered` (the paid period, `db.covered_days`) a `--good` tint at 12% (in both themes: at the planned 16 / 14% the past days' muted numbers fell under AA; at 12% the lowest is 4.87:1 dark, 4.51:1 light); `.mine` the strip's accent dot; `.today` a 2px inset `--accent` ring + `aria-current="date"`; `.past` a muted number; `.other` (another month) muted 400, never tinted or dotted. A mouse's hover rings the cell (1px, `--text` at 30%): a deeper tint would take the muted numbers under AA. `.month-legend` at the card's foot (swatch, dot, ring), `.month-note` under it ("Članarina vrijedi do …", or "Nemaš aktivnu članarinu" + "Pogledaj cjenik →"), `.month-nav` above it, as wide as the card: the label (`.range`, "listopad 2026.") and ‹ prošli mjesec · danas · idući mjesec › (`.week-nav`; "danas" only away from today's month), the buttons on a line of their own on a phone |
+| `.view-switch` | calendar (≤860px, members and staff) | the two views as two icons, no words (30.11.2026, the owner: "the [Mjesec] and [Tjedan] text should be removed with an appropriate button layout"; "Tjedan \| Mjesec" from 18.10.2026): the landing's `.period` idiom as two links (each view is its own URL) in a `--surface` track with a hairline, each 48×40px with a 22px line icon, a calendar's page: the week one filled row, the month the days as dots. Muted; the view that is on (`aria-current="page"`) `--accent-dim` with `--accent-tint-ink`, so the pair always says which it is. Named by `aria-label` and `title` ("Tjedni prikaz", "Mjesečni prikaz"). Week → `?week=&day=` of the shown day, month → `?view=month&month=` of its month; the strip's script keeps both on the day it shows. At the right end of the title's line. Hidden from 861px |
+| `.span-nav` | calendar (a phone's week, `.week-span`; the month at every width) | an interval between its two arrows (30.11.2026, the owner: "remove the 'prosli tjedan', 'danas' and 'iduci tjedan' buttons and put only arrows"): a flex row, 480px at most and centred, right above the days or the month it names; the interval 700 1rem tabular in the middle, each arrow a 44px round `a.go` (a hairline on `--surface`, a 22px chevron; `aria-label` and `title`), at 390 and 360px level with the strip's two ends. Nowhere to go (a member's last week): an empty `span.go` keeps the interval centred. The desktop's week has its `.range` and `.week-nav` instead |
+| `.month` / `.mday` | calendar (`?view=month`) | the month overview, Shape's "Moj napredak" grid: a `.card` (max 480px, padding 10px 8px 12px), a `.mhead` row PON … NED (600 .72rem uppercase, muted, `aria-hidden`), then Monday-first `.mweek` rows of seven `<a class="mday">`: 44px tall, `--r-md`, the number 700 .95rem tabular over a 6px dot slot, each a link to `?week=<its Monday>&day=<date>` with `aria-label="pon 20.10., članarina aktivna, rezervacija"`. States compose: `.covered` (the paid period, `db.covered_days`) a `--good` tint at 12% (in both themes: at the planned 16 / 14% the past days' muted numbers fell under AA; at 12% the lowest is 4.87:1 dark, 4.51:1 light); `.mine` the strip's accent dot; `.today` a 2px inset `--accent` ring + `aria-current="date"`; `.past` a muted number; `.other` (another month) muted 400, never tinted or dotted. A mouse's hover rings the cell (1px, `--text` at 30%): a deeper tint would take the muted numbers under AA. `.month-legend` at the card's foot (swatch, dot, ring), `.month-note` under it ("Članarina vrijedi do …", or "Nemaš aktivnu članarinu" + "Pogledaj cjenik →"), `.span-nav` above it, as wide as the card ("Listopad 2026."), both centred. Staff's month (30.11.2026) is the days alone, today's ringed: no tint, no dot, no note, the legend's "danas" only |
 
 ## Buttons and links
 
@@ -194,11 +195,11 @@ view (**Aktualno**, below).
 since 20.10.2026), rows of the `gym_cards` table since 20.10.2026 (`offer(…, card=, n=)` prints
 one: its texts under virtual keys `dvorana.<id>.<field>`, `c.field` and
 `c.field_points`), not featured. `.gym-grid` has as many columns as the
-cards a visitor sees, up to three (`--cols`, set by the template; in edit
+cards a visitor sees, up to three, two for four (30.11.2026, two rows of two) (`--cols`, set by the template; in edit
 mode `--cols-edit`, every card, a hidden one too), each column 380px at
 most: two cards the 760px they always were, three the tiers' 1100px row,
-one a tier's width, centred; a fourth and on wrap into a second row of the
-grid. Below 900px the swipe row, a dot per card; edit mode stacks it there
+one a tier's width, centred; five and on wrap three to a row, a short last
+row centred (a wrapping flex row, not a grid). Below 900px the swipe row, a dot per card; edit mode stacks it there
 (one card under the other, no dots), as it does `.evs`. A card with plans
 is priced by its first plan's slots and names its other plans' prices in a
 muted `.price-note` under its `.price` (Individualno's; each price in it one
@@ -306,16 +307,17 @@ here, over the italic uppercase `h3`) and the `.chip` (above). **The facts**
 (`dl.facts`): label over value, a 2-column grid on phones, 3 from 700px; `dt`
 700 .7rem uppercase `--muted`, `dd` 600 tabular-nums; Cijena (the
 `_plan_price.html` macro), Uplaćeno, Sljedeća uplata, Vrijedi do, and for a
-tiered plan Paket "12 treninga mjesečno" and, while it runs, Iskorišteno
-"5 od 12 u ovom ciklusu". **The status box** (`.pc-status`): `--surface-2`,
-`--r-md`, 12px 14px, .9rem, one plain sentence (cash: "Članarina vrijedi do …
-Sljedeću uplatu obavi do … — u dvorani, gotovinom ili karticom."; card: "Pretplata
+tiered plan Paket "12 treninga mjesečno", Produljeno za "10 dana i 2 treninga"
+while an extended cycle is his and, while the plan runs, Iskorišteno
+"5 od 14 u ovom ciklusu". **The status box** (`.pc-status`): `--surface-2`,
+`--r-md`, 12px 14px, .9rem, one plain sentence ("Članarina vrijedi do …
+Sljedeću uplatu obavi do … — u dvorani."; with Stripe's keys, a card's: "Pretplata
 se obnavlja automatski … karticom."; cancelled, lapsed); a date ends in its own
 full stop. Then `.foot` (pinned to the bottom, wrapping pills), rendered only
 when it holds something: the plan's door `.btn.btn-sm` while it runs, a card
 subscriber's portal `.act` and the tier switch (`.switch`: a hairline, the
 `.pc-kicker` "Promijeni paket", the other tiers as `.act` forms with
-`data-confirm`), a cash member's "Prebaci na karticu" `.switch` form once Stripe
+`data-confirm`), any other member's "Prebaci na karticu" `.switch` form once Stripe
 is configured. **Dodaj plan** (two groups since 21.10.2026, the owner:
 "every tab is one big text cell except the number"): each a
 `section.mc-group` (a `[data-period-group]`, 30px apart) whose
@@ -408,7 +410,7 @@ comment. No `.le-actions`: nothing on the karton edits or deletes a pass. Under
 it `details.sets` "Serije" (base.html, below): the trainer's view's only until
 23.11.2026, the client's too since.
 **A training's exercises** (23.11.2026): an old osvrt row (and an old training
-outside a termin's, `.le-kicker` "Trening izvan termina" over its head, where a
+outside a termin's, `.le-kicker` "Trening" over its head, where a
 termin's row says its title) puts under its comment a muted `.le-sub.le-ex`
 ("3 vježbe") and `details.sets`; both give way to the edit form while it is
 open (`.editing`), as the comment does. A row with no exercise shows neither.
@@ -442,13 +444,13 @@ in small: the title an h3 (1.02rem, the display face), `.dv-when` (700 tabular,
 never muted), `.dv-state` and `.dv-holds` (muted .88rem), then ONE `.btn.btn-sm`
 (`.dv-go`, 12px over it: the card's primary action, no glow), the cards 12px apart
 (`.dv-list`); none open, one muted `.hint.dv-none` (its link a `.tlink`).
-"Trening izvan termina" (`#trening-novi`): a `.card.dv-new` holding the form
+"Trening" (`#trening-novi`): a `.card.dv-new` holding the form
 (`.dv-form`: the date `.field`, 260px at most, then `.btn.btn-sm`; since 28.11.2026 for staff acting as the
 member two more fields stacked under it, each 260px at most: "Vrijeme (neobavezno)", a `type=time` input,
 and "Članarina", a select of his gym plans, or with one plan its words in 600, `.dv-plan-one`, over a
 hidden value), a refusal's
 `.alert` inside the card, over the field (the page's top shows none). Since the evening of 27.11.2026 the list goes on with the same card for a training
-outside a termin still open (`#dv-gt-<id>`: "Trening izvan termina" in the title's place, its date, what it
+outside a termin still open (`#dv-gt-<id>`: "Trening" in the title's place, its date, what it
 holds, no state line; its time after its date when it has one, and for one staff made against a gym
 plan `.dv-plan`, a muted .88rem line under the date, "Broji se u članarinu: Grupni trening.", since
 28.11.2026) and, for staff acting as the member alone, a later booked termin of his (the state
@@ -820,13 +822,21 @@ the line, the three date cells as one muted .82rem line, each its caption
 line wraps between dates, never inside one; then the action cell at the row's
 width: the uplata's form (`.cl-pay`) its selects side by side (`flex: 1 1 0`) and
 "Evidentiraj uplatu" under them at the form's width (`.btn-sm.btn-quiet`, no
-glow), then `.cl-quiet` on one line, "Poništi zadnju uplatu" (`.act.act-quiet`,
-only where the newest uplata can be undone) and "Ukloni" (`.btn-sm.btn-ghost`),
-then the trust note (`.trust`, amber) and "Uplata produljuje do …"
+glow), then `.cl-quiet`, "Produlji" (`.act`, 30.11.2026), the undo of the plan's
+newest change, "Poništi zadnju uplatu" or "Poništi produljenje" (`.act.act-quiet`,
+only where there is one), and "Ukloni" (`.btn-sm.btn-ghost`; at 360px on a second
+line), then "Produljeno za …" (`.next-cycle`) while that cycle is his, the trust note (`.trust`, amber) and "Uplata produljuje do …"
 (`.next-cycle`); a hairline over each block and under the last. Every control one
 footprint: 32px, 40px on a coarse pointer (a select's `height`: WebKit, Forms
 above), the add form's selects 44px there. Both uplata forms and the undo ask
-first (`data-confirm`: the plan, the member, the dates). The search over the cards
+first (`data-confirm`: the plan, the member, the dates). **"Produlji" opens ONE
+dialog** (`#extDlg`, `.fb-modal.ext-dlg`, filled from the pill's `data-*`): the
+`.fb-kicker`, the plan, the member muted, "Dana" and (a plan with a paket)
+"Dodatni treninzi" side by side in 44px fields, a `--surface-2` box (`.ext-says`)
+saying where the dates land as the numbers change, then "Odustani" and "Produlji".
+It is the question itself, so its form carries no `data-confirm` (the sheet's
+rule); on a touch screen the focus is its button, not a field, whose keyboard
+would cover it. The search over the cards
 (`form.cl-search`, visible without JS, "Traži" sending `?q=` to the server's
 filter) is `qmtFilter`'s (Forms above): the count line `.cl-found`, the none line
 `.cl-none`. Staff's own words (a staff-only template).
@@ -1340,13 +1350,14 @@ window shows no termin, only the `.hint` "Termini se objavljuju 4 tjedna
 unaprijed." in the empty week's place, and his "idući tjedan →" is not on
 the window's last week.
 `.sess.mine` = accent tint + inset bar,
-`.past`/`.canceled` at .45 opacity, `.today .day-head` red. A client's
-phone also has a month view (18.10.2026): `.view-switch` "Tjedan | Mjesec"
-opens `?view=month`, a page of its own (no grid, strip or sheet; the week's
-head keeps only its h1): the next-termin card, the switch, `.month-nav`, the
-`.month` grid of `.mday` links, its legend and "Članarina vrijedi do …", then
-the gate line (a client with no plan running) and "Moje rezervacije" as on
-the week page.
+`.past`/`.canceled` at .45 opacity, `.today .day-head` red. **A phone's head**
+(30.11.2026): the h1 with `.view-switch`'s two icons at its right end, a
+member's next-termin card, `.span-nav` (the interval between its arrows),
+then the strip. The month (18.10.2026, staff's too since 30.11.2026) is
+`?view=month`, a page of its own (no grid, strip or sheet) under the same
+head: `.span-nav`, the `.month` grid of `.mday` links, its legend and, for a
+member, "Članarina vrijedi do …" and "Moje rezervacije" as on the week page.
+A member sees his own plans' termini alone (`docs/booking.md`).
 
 ## Scripts
 

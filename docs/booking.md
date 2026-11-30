@@ -13,17 +13,19 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `POST /cancel/{session_id}` | member | drops a booking (its gym training with it: `docs/gym-training.md`, rule 3) |
 | `GET /admin`, `POST /admin/templates`, `GET /admin/templates/{id}`, `POST …/edit`, `…/delete`, `…/toggle`, `POST /admin/oneoff` | staff | "Termini": the weekly timetable as an editable grid, one-off termini |
 | `GET /admin/session/{id}`, `POST …/cancel` | staff | a termin's roster; cancelling a termin |
-| `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/ponisti`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, the last one undone, a plan removed |
+| `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan removed |
 | `GET /moja-clanarina` (`GET /cjenik` redirects to it, query and `#plan-<key>` kept) | member; staff see it to edit its texts | a member's plans, the plans to add, his "Računi" |
 | `POST /placanje/{plan}`, `…/promjena`, `POST /placanje/portal`, `POST /stripe/webhook` | member; Stripe | card subscriptions (dormant: no keys) |
 | `GET /korisnici`, `POST /korisnici/{user_id}/trainer` | owner | every account; granting and taking the trainer role |
-| `GET /statistika` | owner | uplate per plan, month and method, from the ledger |
+| `GET /statistika` | owner | uplate per plan and month, from the ledger |
 
 ## One booking mechanism
 
 - `TrainingSession.capacity = 8` is a group class, `capacity = 1` an individual termin:
   one table, one `book()`. Every session carries a `kind`, one of `SESSION_KINDS`
-  (grupni, individualni, poluindividualni, rehabilitacija).
+  (grupni, individualni, poluindividualni, rehabilitacija, reformer). **The kind, not the
+  title, decides** which plan books a termin and who sees it. Termini of one hour stand
+  in `SESSION_KINDS`' order everywhere (`db._kind_order`).
 - **Concrete sessions come from `SessionTemplate` rows by lazy materialization**: viewing
   a week upserts that week's sessions (`db.materialize_week`, `ON CONFLICT DO NOTHING` on
   `uq_session_template_start`), only inside the booking window. No cron, safe under
@@ -77,6 +79,10 @@ they came to be is in `roadmap/STATUS.md` and git.
 
 ## `/raspored`
 
+- **A member sees the termini of his running gym plans alone**, and any he holds already
+  (so he can always drop it). With no gym plan running he sees all of them, none to book
+  (the owner's choice, 30.11.2026). The list hides, it never admits: `book()` asks for the
+  plan. Staff see everything in both views; staff acting as a member see his.
 - **A member**: the week with "Moje rezervacije"; "Tvoj sljedeći termin" under the week's
   head (the soonest booking, its ✕, and "Upiši trening →" while its gym training is
   open). With no running plan that books termini, one line under the termini: "Nemaš
@@ -88,19 +94,24 @@ they came to be is in `roadmap/STATUS.md` and git.
   sideways swipe moves a day; each termin is one 56 px row whose title is clamped to one
   line; a row with an action opens the bottom sheet `#sheet` ("Rezerviraj", with the
   weekly-repeat checkbox on templated slots, or "Otkaži rezervaciju"). Without JS the
-  phone keeps the agenda of cards. A month overview (`?view=month&month=YYYY-MM`, a
-  "Tjedan | Mjesec" switch, hidden from 861 px): the paid period tinted
-  (`db.covered_days`), his bookings dotted, a tap opens that day's week.
+  phone keeps the agenda of cards.
+- **A phone's head**: the title with two icons at its right end (the week, the month; no
+  words, their names are aria-labels), then, under a member's next-termin card and right
+  above the days, the interval centred between its two arrows ("30.11. – 6.12.2026.").
+  The desktop keeps its range and its three buttons, and no icons. **The month**
+  (`?view=month&month=YYYY-MM`, for staff too): the same line over the grid, a tap on a
+  day opens its week on that day. A member's has his paid period tinted
+  (`db.covered_days`) and his bookings dotted; staff's is the days alone.
 - **A staff account follows its view** (`docs/staff.md`): in the admin view the week with
   its rosters (each termin leads to `/admin/session/<id>`); in the member view the
   member's calendar with nothing to book and "Admin račun ne rezervira termine.". In both:
-  every week, no window, no gate, no month view, no series.
+  every termin, every week, no window, no gate, no series.
 - `?week=` outside 2020–2100, or garbage, is today's week.
 - Every text is a slot (`raspored.*`); a sentence around a value stays code.
 
 ## Memberships
 
-- Six `PLAN_TYPES`: the four `SESSION_KINDS`, `online`, `prehrana`. `book()` refuses
+- Seven `PLAN_TYPES`: the five `SESSION_KINDS`, `online`, `prehrana`. `book()` refuses
   unless the member has a running plan of the termin's kind.
 - **`Membership` holds only the current cycle**: `paid_on`, `next_payment`, and
   `dospijece` = `next_payment` + `GRACE_DAYS` (7). The plan admits booking until
@@ -119,6 +130,8 @@ they came to be is in `roadmap/STATUS.md` and git.
   live bookings of that kind plus the trainings staff made the member outside a termin
   against that plan (`GymTraining.plan`, by `held_on`). Cycles are anchored on
   `next_payment` (`Membership.cycle_bounds`), so an early renewal never mixes two months.
+  How many a cycle allows is `Membership.quota_on(day)`, never `sessions_per_cycle`
+  itself: an extended cycle may hold more (below).
 - **Online is tiered**, QMove START / PRO / ELITE (`models.ONLINE_TIERS`,
   `Membership.tier`, NULL for every other plan). A tier's name is its landing card's title
   slot (`copy.online_tier_names`). Each uplata restates the tier; none named keeps the
@@ -129,12 +142,16 @@ they came to be is in `roadmap/STATUS.md` and git.
 
 ## The ledger and an uplata
 
-- Every uplata appends a row to `payments` (user, plan, method `gotovina` / `kartica` /
-  `stripe`, date, amount when known). Memberships answer "who is active", the ledger "how
-  much traffic". A row is never deleted or rewritten; a mistaken one is marked void.
+- Every uplata appends a row to `payments` (user, plan, method, date, amount when known).
+  Memberships answer "who is active", the ledger "how much traffic". A row is never
+  deleted or rewritten; a mistaken one is marked void.
+- **No page names gotovina or kartica** (the owner, 30.11.2026, "for now": only staff
+  activate a plan, on `/clanarine`), and none asks or says how an uplata was paid: staff's
+  are stored as `dvorana`, older rows keep theirs. The card payments' own texts
+  (`copy.CARD_TEXTS`) print, and `/tekstovi` lists them, only with Stripe's keys.
 - **`db.record_payment`** starts the plan or extends it by a month (`next_cycle`), under
   the member's row (FOR NO KEY UPDATE, `_member_locked`), then the membership's; so two
-  first uplate of a plan at once take turns. A manual uplata (gotovina, kartica) also
+  first uplate of a plan at once take turns. A manual uplata (any but Stripe's) also
   stores `before`, the membership as it was just before (JSON on the payment row). A
   Stripe invoice id already in the ledger is a redelivered webhook: nothing changes.
 - **"Poništi zadnju uplatu"** (staff only; `db.void_last_payment`): the newest payment of
@@ -145,11 +162,35 @@ they came to be is in `roadmap/STATUS.md` and git.
   `/statistika`. The form posts the payment's id, so two requests at once, or a page
   drawn before a newer uplata, undo one uplata and the right one. An uplata recorded
   before 29.11.2026 has no `before` and cannot be undone.
+- **"Produlji"** (staff only, any plan, any time, 1 to 180 days;
+  `db.extend_membership`): for extraordinary circumstances. The next payment moves on by
+  the days typed, and everything read from it with it: dospijeće, what he may book, the
+  grace week, the reminder, his status. **The trainings stay the ones he paid for**: the
+  cycle that holds today (in the grace week and after it the last paid one) keeps its
+  start and its paket and ends that much later, so what is used stays used. Nothing is
+  scaled. Staff may add trainings on purpose ("Dodatni treninzi", 0 to 16, a plan with a
+  paket only), for that cycle alone. A month paid ahead moves on whole by the same days.
+  A second extension of the same cycle adds to the first; an uplata keeps it, one that
+  starts afresh drops it. No booking moves, no uplata is written.
+- **How an extension is stored**: `Membership.extended` (`{"marks", "days", "extra"}`)
+  keeps the moved cycle boundaries, because an extended cycle is longer than a month and a
+  month counted back from its end would drop its first days' trainings out of the count.
+  Never compute a cycle but by `cycle_bounds`. Each extension also has its own row in
+  `plan_extensions` (who, when, how much, `before`), never deleted.
+- **One undo a plan, of its newest change** (`db.undoable`): "Poništi zadnju uplatu" or
+  "Poništi produljenje" (`db.void_last_extension`), so the changes come off in the order
+  they went on. While an extension stands on an uplata, that uplata is refused with "…
+  prvo poništi produljenje" (its `before` is from before the extension). The order of the
+  two is `PlanExtension.payment_id`, the plan's newest live uplata when it was extended
+  (`db._extension_on_top`). Both take the member's row, then the membership's.
 - **`/clanarine`**: a card per member in the alphabet's order (his name in his status's
   colour), a search over them (kept after a write), and per plan: its dates, what an
   uplata recorded now buys ("Uplata produljuje do 1.6. (vrijedi do 8.6.)"), "Evidentiraj
-  uplatu" (asks first, naming the member, the plan and the dates), "Poništi zadnju
-  uplatu" where there is one, "Ukloni" (deletes the membership; the ledger keeps its
+  uplatu" (asks first, naming the member, the plan and the dates), "Produlji" (one dialog
+  for every plan, `#extDlg`, which says where the dates land as the days are typed and is
+  the question itself; its pill is shown by the script), "Produljeno za 10 dana i 2
+  treninga" while that cycle is his, the undo of the newest change where there is one,
+  "Ukloni" (deletes the membership; the ledger keeps its
   rows), and in amber the termini trained on trust (`db.trust_counts`, one statement for
   the page). Where the card is narrower than the table needs (a container query: under
   about a 745 px window) a plan is a stacked block; nothing scrolls sideways. A styled
@@ -157,8 +198,9 @@ they came to be is in `roadmap/STATUS.md` and git.
   form's `sessions` and `tier` selects show only for their plan. The page reads the same
   number of statements for 5 members as for 500.
 - **`/moja-clanarina`** (members only): "Tvoji planovi", a card per plan held (a chip that
-  says its state: aktivna / dospijeva za N dana / istekla / otkazana, its facts, its
-  door into the app, a card subscriber's portal); "Dodaj plan" in two groups, each with
+  says its state: aktivna / dospijeva za N dana / istekla / otkazana, its facts with
+  "Produljeno za" while an extended cycle is his, its door into the app, a card
+  subscriber's portal); "Dodaj plan" in two groups, each with
   its own Mjesečno / Godišnje switch (Online treninzi opens on Godišnje, Treninzi u
   dvorani on Mjesečno); "Računi", the ledger newest first. Prices and texts:
   `docs/copy.md`.
@@ -199,7 +241,8 @@ needs a booking inside the cutoff makes the booking row directly.
 ## Data and code
 
 `models.py`: `SessionTemplate`, `TrainingSession`, `Booking`, `Membership` (`is_active`,
-`is_due`, `dospijece`, `cycle_bounds`), `Payment`, `ReminderLog`; `PLAN_TYPES`,
+`is_due`, `dospijece`, `cycle_bounds`, `extension`, `extended_on`, `quota_on`,
+`last_paid_day`), `Payment`, `PlanExtension`, `ReminderLog`; `PLAN_TYPES`,
 `SESSION_KINDS`, `PLAN_LABELS`, `ONLINE_TIERS`, `PAYMENT_METHODS`, `member_status`.
 `db.py`: the sections "timetable", "booking", "weekly series", "memberships". `app.py`:
 "calendar", "trainer admin", "članarine", "korisnici". Templates: `calendar.html`,

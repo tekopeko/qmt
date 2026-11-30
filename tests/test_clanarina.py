@@ -15,7 +15,9 @@ Since 29.11.2026 /clanarine's own rules are here too (the end of the
 file): "Poništi zadnju uplatu" (the ledger's void uplata, Payment.before),
 the confirm before an uplata is recorded, the reads that stay the same for
 5 members as for 50, the search, and the page in a browser on a phone and
-a desktop."""
+a desktop. Since 30.11.2026 "Produlji" too (a plan extended by some days,
+PlanExtension), its undo in one order with the uplata's, and that day's
+migration (c4e8b1d7a290)."""
 
 from __future__ import annotations
 
@@ -41,7 +43,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect as sa_inspect, select, text as sa_text
 
 from qmt import auth, config, copy, db
-from qmt.models import PLAN_TYPES, Base, Booking, Membership, Payment, User, add_month, sub_month
+from qmt.models import (PLAN_TYPES, Base, Booking, Membership, Payment, PlanExtension, SessionTemplate, SiteCopy,
+                        TrainingSession, User, add_month, sub_month)
 from qmt.web.app import app
 
 
@@ -170,9 +173,9 @@ def test_cash_member_sees_a_card_per_plan_the_plans_to_add_and_the_ledger():
         x = m[key]
         assert f"Uplaćeno {x.paid_on:{D}}" in c and f"Sljedeća uplata {x.next_payment:{D}}" in c
         assert f"Vrijedi do {x.dospijece:{D}}" in c
-        # cash: where and by when to pay, in one sentence
+        # where and by when to pay, in one sentence (how, nowhere: 30.11.2026)
         assert (f"Članarina vrijedi do {x.dospijece:{D}} Sljedeću uplatu obavi do "
-                f"{x.next_payment:{D}} — u dvorani, gotovinom ili karticom.") in c
+                f"{x.next_payment:{D}} — u dvorani.") in c
         assert "/placanje" not in card(page, key)                      # Stripe is off: no card actions
     grupni = text(card(page, "grupni"))
     assert "Cijena 60–80 € / paket" in grupni                         # the shop's reference price
@@ -181,23 +184,24 @@ def test_cash_member_sees_a_card_per_plan_the_plans_to_add_and_the_ledger():
     assert 'href="/treninzi"><span><span class="t">Otvori online treninge</span> →</span></a>' in card(page, "online")
     assert "Iskorišteno" not in text(card(page, "individualni"))      # unlimited: no usage line
 
-    # Dodaj plan: exactly the three he does not hold, with their texts; he
+    # Dodaj plan: exactly the four he does not hold, with their texts; he
     # holds online, so no QMove tier and no online group at all (21.10.2026)
     add = section(page, "mcAdd")
     assert re.findall(r'<div class="card plan[^"]*" id="plan-(\w+)"', add) == \
-        ["poluindividualni", "rehabilitacija", "prehrana"]
+        ["poluindividualni", "rehabilitacija", "reformer", "prehrana"]
     assert 'id="mcOnline"' not in add and add.count('class="period"') == 1
-    for key in ("poluindividualni", "rehabilitacija", "prehrana"):
+    for key in ("poluindividualni", "rehabilitacija", "reformer", "prehrana"):
         assert copy.SLOTS[f"cjenik.{key}.text"].default in add
-    assert add.count("Za upis se javi treneru u dvorani.") == 3        # in each card's text; cash only: no button
+    assert add.count("Za upis se javi treneru u dvorani.") == 4        # in each card's text; no card payments: no button
     assert "Pretplati se karticom" not in page and "Najpopularnije</span>" not in add   # grupni is his
 
-    # Računi: every uplata, newest first, with plan and method
+    # Računi: every uplata, newest first, its date and its plan, never how it was paid (30.11.2026)
     bills = section(page, "mcBills")
     rows = [text(r) for r in re.findall(r"<tr>(.*?)</tr>", bills, re.S)][1:]   # [0] is the header
     assert len(rows) == 4
-    assert rows[-1] == "3.8.2026. Grupni trening Kartica"
-    assert all(r.startswith(f"{config.today():{D}}") and r.endswith("Gotovina") for r in rows[:3])
+    assert rows[-1] == "3.8.2026. Grupni trening"
+    assert sorted(rows[:3]) == sorted(f"{config.today():{D}} {name}" for name in
+                                      ("Grupni trening", "Individualni trening", "Online trening"))
     assert "Iznos" not in bills                                       # no amounts recorded: no column
     assert "Stripe portalu" not in page
 
@@ -242,8 +246,8 @@ def test_member_without_a_plan_sees_why_every_plan_and_an_empty_ledger():
     assert 'aria-labelledby="mcPlans"' not in page                     # no "Tvoji planovi"
     none = text(_until_next(page, _tag_start(page, 'class="card mc-none"'), 'class="mc-sec"'))
     assert "Nemaš aktivnu članarinu — bez nje rezervacija nije moguća." in none
-    assert "Za upis se javi treneru u dvorani — plaćanje gotovinom ili karticom." in none
-    add = section(page, "mcAdd")                                      # every plan: the three tiers, then the gym's five
+    assert none.endswith("Za upis se javi treneru u dvorani.")
+    add = section(page, "mcAdd")                                      # every plan: the three tiers, then the gym's six
     assert re.findall(r'<div class="card plan[^"]*" id="plan-([\w-]+)"', add) == \
         ["online", "online-pro", "online-elite", *(p for p in PLAN_TYPES if p != "online")]
     assert '<span class="featured-tag"><span class="t">Najpopularnije</span></span>' in card(page, "grupni")
@@ -615,7 +619,7 @@ def test_dodaj_plan_is_two_groups_each_with_its_own_switch():
     page = client_for("ivan@test.local").get("/moja-clanarina").text   # online held: no tier, no group
     add = section(page, "mcAdd")
     assert 'id="mcOnline"' not in add and "QMove" not in add and add.count('class="period"') == 1
-    assert list(cards_in(group(page, "mcGym"))) == ["poluindividualni", "rehabilitacija", "prehrana"]
+    assert list(cards_in(group(page, "mcGym"))) == ["poluindividualni", "rehabilitacija", "reformer", "prehrana"]
     page = client_for("sara@test.local").get("/moja-clanarina").text   # nothing held: every card
     assert list(cards_in(group(page, "mcOnline"))) == ["online", "online-pro", "online-elite"]
     assert list(cards_in(group(page, "mcGym"))) == [p for p in PLAN_TYPES if p != "online"]
@@ -628,18 +632,19 @@ def test_a_plan_card_is_its_name_its_prices_and_one_text():
     tests/test_payments.py). The text is a slot, cjenik.<plan>.text
     (cjenik.online.<tier>.text for a tier), whose default is what the card
     said in its pieces until 21.10.2026, a line each: for grupni its lead,
-    its note, "Za upis…" and the card line. An edit shows, line breaks and
-    all; emptied it stays empty, and a member gets no paragraph for it, the
-    editor an empty box; Zadano brings the four lines back. The pieces left
+    its note and "Za upis…" (and the card line, which named gotovina, until
+    30.11.2026). An edit shows, line breaks and all; emptied it stays
+    empty, and a member gets no paragraph for it, the editor an empty box;
+    Zadano brings the three lines back. The pieces left
     the registry, and POST /copy/{key} knows them no more."""
     make_user("trener@test.local", is_trainer=True)
     make_user("sara@test.local")
     gone = [*(f"cjenik.{p}" for p in PLAN_TYPES), "cjenik.note", "clanarina.card_hint",
             *(f"price.{p}.note" for p in PLAN_TYPES)]
     assert not set(gone) & set(copy.SLOTS)
-    end = "Za upis se javi treneru u dvorani.\nMjesečno, otkazivo bilo kad. Ili gotovinom u dvorani."
-    four = "Satni termini u malim grupama do 8 polaznika — rezerviraš u rasporedu.\n8, 12 ili 16 treninga\n" + end
-    assert copy.SLOTS["cjenik.grupni.text"] == copy.Slot(four, copy.CAP, "Članarina: tekst plana · grupni")
+    end = "Za upis se javi treneru u dvorani."          # (the card line under it until 30.11.2026)
+    three = "Satni termini u malim grupama do 8 polaznika — rezerviraš u rasporedu.\n8, 12 ili 16 treninga\n" + end
+    assert copy.SLOTS["cjenik.grupni.text"] == copy.Slot(three, copy.CAP, "Članarina: tekst plana · grupni")
     assert copy.SLOTS["cjenik.individualni.text"].default == "Rad 1:1 s trenerom, termini po dogovoru.\n" + end
     for n, tier in enumerate(("start", "pro", "elite"), start=1):   # each tier starts with the online plan's lines
         assert copy.SLOTS[f"cjenik.online.{tier}.text"] == copy.Slot(
@@ -654,7 +659,7 @@ def test_a_plan_card_is_its_name_its_prices_and_one_text():
 
     sara = client_for("sara@test.local")
     g = grupni(sara)
-    assert f'<p class="plan-desc"><span class="t">{four}</span></p>' in g
+    assert f'<p class="plan-desc"><span class="t">{three}</span></p>' in g
     at = [g.index(mark) for mark in ('<h4 class="plan-h">', 'data-period="month"', 'data-period="year"', 'class="plan-desc"')]
     assert at == sorted(at) and g.count("plan-desc") == 1 and "price-hint" not in g   # one text, no note
     r = t.post("/copy/cjenik.grupni.text", data={"text": "Male grupe.\n\nJavi se treneru."})
@@ -666,7 +671,7 @@ def test_a_plan_card_is_its_name_its_prices_and_one_text():
     assert ('<p class="plan-desc"><span class="ed t" data-copy="cjenik.grupni.text" data-max="2000" '
             'data-label="Članarina: tekst plana · grupni"></span></p>') in grupni(t)
     r = t.post("/copy/cjenik.grupni.text", data={"text": "x", "reset": "1"})
-    assert r.json() == {"ok": True, "text": four, "default": True} and db.copy_texts() == {}
+    assert r.json() == {"ok": True, "text": three, "default": True} and db.copy_texts() == {}
 
 
 def test_no_price_carries_a_note_and_prehranas_hint_keeps_the_two_amounts():
@@ -1005,10 +1010,11 @@ def test_the_undo_migration_adds_its_three_columns_and_takes_them_away():
 
 def test_a_manual_uplata_keeps_the_plan_as_it_was_before_it():
     """record_payment writes Payment.before for an uplata staff record by
-    hand (gotovina, kartica): {"existed": false} for a plan the member did
-    not hold, else the membership the moment before it (its two dates, its
-    paket, its tier, its two Stripe fields), what an undo puts back. A
-    Stripe invoice writes none. Payment.prior reads it, its dates as dates."""
+    hand ("dvorana" since 30.11.2026; a kartica of before it too):
+    {"existed": false} for a plan the member did not hold, else the
+    membership the moment before it (its two dates, its paket, its tier,
+    its two Stripe fields, its extension), what an undo puts back. A Stripe
+    invoice writes none. Payment.prior reads it, its dates as dates."""
     uid = make_user("ivan@test.local")
     db.record_payment(uid, "grupni", sessions_per_cycle=8)
     paid, nxt, *_ = state(uid, "grupni")
@@ -1017,11 +1023,11 @@ def test_a_manual_uplata_keeps_the_plan_as_it_was_before_it():
     db.record_payment(uid, "online", tier="elite")
     db.record_payment(uid, "grupni", "stripe", stripe_invoice_id="in_1", stripe_subscription_id="sub_1")
     rows = ledger(uid)
-    assert [r.method for r in rows] == ["gotovina", "kartica", "gotovina", "gotovina", "stripe"]
+    assert [r.method for r in rows] == ["dvorana", "kartica", "dvorana", "dvorana", "stripe"]
     assert json.loads(rows[0].before) == {"existed": False} == rows[0].prior
     assert json.loads(rows[1].before) == {"existed": True, "paid_on": paid.isoformat(), "next_payment": nxt.isoformat(),
                                           "sessions_per_cycle": 8, "tier": None, "stripe_subscription_id": None,
-                                          "cancel_at_period_end": False}
+                                          "cancel_at_period_end": False, "extended": None}
     assert (rows[1].prior["paid_on"], rows[1].prior["next_payment"]) == (paid, nxt)
     assert rows[2].prior == {"existed": False} and rows[3].prior["tier"] == "pro"
     assert rows[4].before is None and rows[4].prior is None                 # a Stripe invoice: none
@@ -1049,11 +1055,11 @@ def test_an_undone_uplata_puts_the_plan_back_and_counts_nowhere():
     p, kept = db.void_last_payment(uid, "grupni", coach)
     assert state(uid, "grupni") == was and (kept.next_payment, kept.sessions_per_cycle) == (due, 8)
     assert (p.method, p.voided_by) == ("kartica", coach) and p.voided_at is not None
-    assert [(r.method, r.voided_at is not None) for r in ledger(uid)] == [("gotovina", False), ("kartica", True)]
+    assert [(r.method, r.voided_at is not None) for r in ledger(uid)] == [("dvorana", False), ("kartica", True)]
     assert db.user_booking_ids(uid, [sid]) == {sid}                          # the booking stays
-    assert [r.method for r in db.payments_for(uid)] == ["gotovina"]          # his Računi
+    assert [r.method for r in db.payments_for(uid)] == ["dvorana"]           # his Računi
     stats = db.payment_stats()
-    assert (stats["plan_totals"], stats["method_totals"]) == ({"grupni": 1}, {"gotovina": 1})
+    assert stats["plan_totals"] == {"grupni": 1} and "method_totals" not in stats
     assert stats["months"][0]["per_plan"] == {"grupni": 1}
     db.record_payment(uid, "online", tier="pro")
     db.record_payment(uid, "online", tier="elite")
@@ -1214,7 +1220,9 @@ def forms_of(card: str) -> list[dict]:
     the values of its hidden inputs."""
     out = []
     for attrs, body in re.findall(r"<form([^>]*)>(.*?)</form>", card, re.S):
-        found = {k: unescape(v) for k, v in re.findall(r'([\w-]+)="([^"]*)"', attrs)}
+        found = {"action": ""} | {k: unescape(v) for k, v in re.findall(r'([\w-]+)="([^"]*)"', attrs)}
+        if found.get("method") != "post" or not found["action"]:        # a dialog's ✕, "Produlji"'s (its script's)
+            continue
         found["hidden"] = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', body))
         found["buttons"] = [unescape(b) for b in re.findall(r"<button[^>]*>([^<]*)</button>", body)]
         out.append(found)
@@ -1549,7 +1557,10 @@ def test_clanarine_on_a_phone_and_on_a_desktop(server):
                 check(row["display"] == "flex" and abs(row["nameTop"] - row["stateTop"]) <= 4, f"{where} {f}: name and status {row}")
                 check(row["dateTop"] > row["nameTop"] and row["goTop"] >= row["selBottom"], f"{where} {f}: the order {row}")
                 check(row["goWidth"] == row["formWidth"], f"{where} {f}: Evidentiraj uplatu {row['goWidth']} of {row['formWidth']}px")
-                check(row["quiet"][0] == row["quiet"][1] and row["below"], f"{where} {f}: Poništi beside Ukloni {row}")
+                # "Produlji" (30.11.2026) and the undo share the first quiet
+                # line; "Ukloni" is beside them where the three fit (390px)
+                check((w < 390 or row["quiet"][0] == row["quiet"][1]) and row["below"],
+                      f"{where} {f}: the quiet actions {row}")
                 check(row["dates"][0].startswith("Zadnja uplata ") and row["dates"][1].startswith("Sljedeća ")
                       and row["dates"][2].startswith("Dospijeće "), f"{where} {f}: the captions {row['dates']}")
             trust = pg.locator(f"tr:has({grupni}) .trust").inner_text()
@@ -1594,7 +1605,6 @@ def test_clanarine_on_a_phone_and_on_a_desktop(server):
                                     ".map(td => td.textContent.trim())", online)
         was = dates()
         pg.locator(f"{online} select[name=tier]").select_option("elite")
-        pg.locator(f"{online} select[name=method]").select_option("kartica")
         pg.locator(f"{online} button[type=submit]").tap()
         # the dialog's words as written (its title prints in capitals: PT Sans)
         asked = tuple(pg.locator(s).text_content() for s in ("#confirmTitle", "#confirmText", "#confirmGo"))
@@ -1609,7 +1619,7 @@ def test_clanarine_on_a_phone_and_on_a_desktop(server):
         moved = dates()
         newest = ledger(long)[-1]
         check(flash.startswith("Online trening (QMove ELITE): uplata evidentirana — ") and moved != was
-              and (newest.method, db.online_tier(long)) == ("kartica", "elite"), f"recorded: {flash!r} {moved} {newest.method}")
+              and (newest.method, db.online_tier(long)) == ("dvorana", "elite"), f"recorded: {flash!r} {moved} {newest.method}")
         pg.locator(f'tr:has({online}) form[action$="/ponisti"] button').tap()
         asked = tuple(pg.locator(s).text_content() for s in ("#confirmTitle", "#confirmText", "#confirmGo"))
         check(asked == ("Poništiti uplatu?", f"Online trening za Aleksandra Magdalena Vukovićević Horvatović — uplata od "
@@ -1663,3 +1673,627 @@ def test_a_write_comes_back_with_the_search_it_was_sent_from_and_the_cards_are_i
     for headers in ({"referer": "http://testserver/kao?q=%C4%8Dedo"}, {}):
         r = t.post(f"/clanarine/{cedo}/uplata", data={"plan": "grupni"}, headers=headers, follow_redirects=False)
         assert unquote(r.headers["location"]).startswith("/clanarine?ok=Grupni trening: uplata evidentirana — "), headers
+
+
+# ---------- "Produlji": a plan extended by some days (30.11.2026) ----------
+#
+# The owner: "Amir and admins should be able to extend the training plan of
+# any user at any given time for a certain amount of days. This means the
+# 'datum dospijeca' and everything else just translates. This will be used
+# in cases of extraordinardy circumstances. I dont know how we will adjust
+# the number of remaining training slots in that case, maybe scale it
+# depending on the extension time?" Not scaled, his choice: the trainings
+# paid for stay, with that much longer for them, and staff may add some.
+
+def trained(uid: int, *days: date, kind: str = "grupni") -> None:
+    """A booked termin of `kind` on each of the days, whatever the clock says."""
+    with db.session_scope() as s:
+        for d in days:
+            sess = TrainingSession(title="Trening", kind=kind, capacity=8,
+                                   starts_at=datetime(d.year, d.month, d.day, 18, tzinfo=config.TZ))
+            s.add(sess); s.flush()
+            s.add(Booking(user_id=uid, session_id=sess.id))
+
+
+def plan_of(uid: int, plan: str = "grupni") -> Membership:
+    return {m.plan: m for m in db.memberships_for(uid)}[plan]
+
+
+def extensions(uid: int) -> list[PlanExtension]:
+    """Every extension of a member, the oldest first, the void ones too."""
+    with db.session_scope() as s:
+        return list(s.scalars(select(PlanExtension).where(PlanExtension.user_id == uid).order_by(PlanExtension.id)))
+
+
+def at_day(monkeypatch, day: date) -> None:
+    monkeypatch.setattr(config, "today", lambda: day)
+
+
+def test_an_extension_moves_the_dates_and_keeps_the_trainings_paid_for(monkeypatch):
+    """The owner's own case: 8 trainings paid for 1.12.-1.1., two used, 10
+    days added on 10.12.: the next payment 11.1., dospijeće 18.1., the cycle
+    1.12.-11.1. with its start where it was, so what he used stays used (a
+    month counted back from 11.1. would drop the first days' trainings and
+    give them to him again): 2 of 8, six left until 11.1. The month before
+    it and the months after it are months, the tint covers it whole, and no
+    uplata is written. An extension keeps who made it, and of what."""
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid = make_user("ivan@test.local", plans=("grupni",))
+    set_membership(uid, "grupni", paid_on=date(2026, 12, 1), next_payment=date(2027, 1, 1), sessions_per_cycle=8)
+    trained(uid, date(2026, 11, 28), date(2026, 12, 2), date(2026, 12, 9))       # the first in the month before
+    at_day(monkeypatch, date(2026, 12, 10))
+    assert (db.cycle_usage(uid, "grupni")["used"], db.cycle_usage(uid, "grupni")["quota"]) == (2, 8)
+
+    m = db.extend_membership(uid, "grupni", 10, by=coach)
+    assert (m.paid_on, m.next_payment, m.dospijece) == (date(2026, 12, 1), date(2027, 1, 11), date(2027, 1, 18))
+    for on in (date(2026, 12, 1), date(2026, 12, 31), date(2027, 1, 1), date(2027, 1, 10)):
+        assert m.cycle_bounds(on) == (date(2026, 12, 1), date(2027, 1, 11)) and m.quota_on(on) == 8, on
+    assert m.cycle_bounds(date(2026, 11, 30)) == (date(2026, 11, 1), date(2026, 12, 1))
+    assert m.cycle_bounds(date(2026, 10, 15)) == (date(2026, 10, 1), date(2026, 11, 1))
+    assert m.cycle_bounds(date(2027, 1, 11)) == (date(2027, 1, 11), date(2027, 2, 11))
+    assert m.cycle_bounds(date(2027, 3, 1)) == (date(2027, 2, 11), date(2027, 3, 11))
+    assert db.cycle_usage(uid, "grupni") == {"used": 2, "quota": 8, "start": date(2026, 12, 1), "end": date(2027, 1, 11)}
+    covered = db.covered_days(uid, date(2026, 11, 1), date(2027, 2, 28))
+    assert (min(covered), max(covered), len(covered)) == (date(2026, 12, 1), date(2027, 1, 18), 49)
+    assert db.next_cycle(m, config.today()) == (date(2027, 2, 11), date(2027, 2, 18))      # what an uplata buys now
+    assert len(ledger(uid)) == 1 and len(db.payments_for(uid)) == 1
+    (ext,) = extensions(uid)
+    assert (ext.plan, ext.days, ext.extra_sessions, ext.created_by, ext.payment_id) == ("grupni", 10, 0, coach, ledger(uid)[0].id)
+    assert ext.prior_next_payment == date(2027, 1, 1) and json.loads(ext.before)["extended"] is None
+    assert (ext.voided_at, ext.voided_by) == (None, None) and ext.created_at is not None
+
+    # the grace week and the status follow the new dates
+    for day, status in ((date(2027, 1, 10), "active"), (date(2027, 1, 11), "grace"), (date(2027, 1, 18), "grace"),
+                        (date(2027, 1, 19), "lapsed")):
+        assert db.member_statuses([uid], day) == {uid: status}, day
+    at_day(monkeypatch, date(2027, 1, 14))                                  # past the old dospijeće, his cycle still that one's
+    assert db.active_plan_kinds(uid) == {"grupni"}
+    assert min(db.covered_days(uid, date(2026, 11, 1), date(2027, 2, 28))) == date(2026, 12, 1)
+
+
+def test_trainings_staff_add_count_in_the_extended_cycle_alone(monkeypatch):
+    """`extra` adds trainings to the one cycle an extension lengthens (8 and
+    2: 10), never to the one before it or the next, nor to a plan without a
+    paket. Every reader of the paket takes the sum: the count, the booking's
+    refusal (which names it), a training staff add outside a termin."""
+    uid = make_user("ivan@test.local", plans=("grupni", "individualni"))
+    today = config.today()
+    due = today + timedelta(days=12)
+    set_membership(uid, "grupni", next_payment=due, sessions_per_cycle=2)
+    start = sub_month(due)
+    trained(uid, today - timedelta(days=1), today - timedelta(days=2))
+    sids = [db.add_oneoff_session("Trening", datetime.now(config.TZ) + timedelta(days=k), 60, 8, None) for k in (1, 2, 3)]
+    with pytest.raises(db.BookingError, match="Iskoristio/la si svih 2 treninga"):
+        db.book(uid, sids[0])
+    m = db.extend_membership(uid, "grupni", 10, 2)
+    assert m.sessions_per_cycle == 2 and (m.quota_on(start), m.quota_on(today), m.quota_on(due + timedelta(days=9))) == (4, 4, 4)
+    assert m.quota_on(start - timedelta(days=1)) == 2 == m.quota_on(due + timedelta(days=10))
+    assert db.cycle_usage(uid, "grupni") == {"used": 2, "quota": 4, "start": start, "end": due + timedelta(days=10)}
+    db.book(uid, sids[0])
+    db.add_gym_outside(uid, today, plan="grupni")                           # the fourth, staff's
+    with pytest.raises(db.BookingError, match="Iskoristio/la si svih 4 treninga"):
+        db.book(uid, sids[1])
+    with pytest.raises(db.BookingError):
+        db.add_gym_outside(uid, today, plan="grupni")
+    assert db.cycle_usage(uid, "grupni")["used"] == 4
+    m = db.extend_membership(uid, "individualni", 5, 3)                     # no paket: no trainings to add
+    assert m.quota_on(today) is None and m.extended_on(today)[1:] == (5, 0) and extensions(uid)[-1].extra_sessions == 0
+
+
+def test_an_extended_plan_books_up_to_its_new_dospijece():
+    """A termin after the old dospijeće is refused, after the extension it
+    is booked, and one past the new one is refused still."""
+    uid = make_user("ivan@test.local", plans=("grupni",))
+    today = config.today()
+    set_membership(uid, "grupni", next_payment=today - timedelta(days=5))   # dospijeće in two days
+    near, far = (db.add_oneoff_session("Trening", datetime.now(config.TZ) + timedelta(days=k), 60, 8, None) for k in (4, 7))
+    last = db.booking_window(today)[1]
+    for sid in (near, far):
+        with pytest.raises(db.BookingError, match="Članarina vrijedi do"):
+            db.book(uid, sid)
+    m = db.extend_membership(uid, "grupni", 3)
+    assert m.dospijece == today + timedelta(days=5) <= last
+    db.book(uid, near)
+    with pytest.raises(db.BookingError, match="Članarina vrijedi do"):
+        db.book(uid, far)
+    assert db.user_booking_ids(uid, [near, far]) == {near}
+
+
+def test_extensions_add_up_and_a_month_paid_ahead_moves_whole(monkeypatch):
+    """A second extension of the same cycle adds its days and its trainings
+    to the first's; one of the next cycle is that cycle's own. A member who
+    paid ahead: the cycle that holds today is the longer one, the month
+    after it moves on by the same days (20 typed are 20, whatever the
+    months' lengths: 15.1. and 15.2. become 4.2. and 7.3.), each with its
+    own paket. An uplata after an extension buys the month from the new due
+    date and leaves the longer cycle as it is."""
+    uid = make_user("ivan@test.local", plans=("grupni",))
+    set_membership(uid, "grupni", paid_on=date(2026, 12, 15), next_payment=date(2027, 1, 15), sessions_per_cycle=8)
+    trained(uid, date(2026, 12, 16), date(2027, 1, 10))
+    at_day(monkeypatch, date(2027, 1, 12))
+    db.record_payment(uid, "grupni", sessions_per_cycle=8)                  # paid ahead: 15.2.
+    m = db.extend_membership(uid, "grupni", 20, 1)
+    assert m.next_payment == date(2027, 3, 7)                               # 15.2. + 20 days, not a month from 4.2.
+    assert m.cycle_bounds(date(2027, 1, 12)) == (date(2026, 12, 15), date(2027, 2, 4))
+    assert m.cycle_bounds(date(2027, 2, 4)) == (date(2027, 2, 4), date(2027, 3, 7))
+    assert m.cycle_bounds(date(2027, 3, 7)) == (date(2027, 3, 7), date(2027, 4, 7))
+    assert [m.quota_on(d) for d in (date(2026, 12, 14), date(2027, 2, 3), date(2027, 2, 4), date(2027, 3, 8))] == [8, 9, 8, 8]
+    assert db.cycle_usage(uid, "grupni") == {"used": 2, "quota": 9, "start": date(2026, 12, 15), "end": date(2027, 2, 4)}
+
+    at_day(monkeypatch, date(2027, 2, 1))                                   # the same cycle again
+    m = db.extend_membership(uid, "grupni", 3, 2)
+    assert m.next_payment == date(2027, 3, 10) and m.extended_on(date(2027, 2, 1))[1:] == (23, 3)
+    assert m.cycle_bounds(date(2027, 2, 6)) == (date(2026, 12, 15), date(2027, 2, 7)) and m.quota_on(date(2027, 2, 6)) == 11
+    db.record_payment(uid, "grupni", sessions_per_cycle=12)                 # an uplata: the month from the new due date
+    m = plan_of(uid)
+    assert m.next_payment == date(2027, 4, 10) and m.cycle_bounds(date(2027, 3, 10)) == (date(2027, 3, 10), date(2027, 4, 10))
+    assert m.cycle_bounds(date(2027, 2, 1)) == (date(2026, 12, 15), date(2027, 2, 7)) and m.quota_on(date(2027, 2, 1)) == 15
+
+    at_day(monkeypatch, date(2027, 2, 20))                                  # the next cycle, extended in its turn
+    m = db.extend_membership(uid, "grupni", 4)
+    assert m.next_payment == date(2027, 4, 14) and m.extended_on(date(2027, 2, 20))[1:] == (4, 0)
+    assert m.cycle_bounds(date(2027, 2, 20)) == (date(2027, 2, 7), date(2027, 3, 14))
+    assert m.cycle_bounds(date(2027, 3, 14)) == (date(2027, 3, 14), date(2027, 4, 14))
+
+
+@pytest.mark.parametrize("late, runs", [(3, True), (10, True), (40, False)])
+def test_a_plan_due_or_lapsed_is_extended_from_its_own_dates(monkeypatch, late, runs):
+    """"At any given time": in the grace week (3 days past the due date), a
+    lapsed plan (10: 15 days bring it back) and one lapsed long ago (40:
+    they do not reach today, the dates move all the same). The cycle
+    extended is the last one paid, so its trainings are still its. An
+    uplata after a whole month unpaid starts afresh and drops the
+    extension: its boundaries are not the plan's any more."""
+    uid = make_user("ivan@test.local", plans=("grupni",))
+    today, due = date(2027, 3, 20), date(2027, 3, 20) - timedelta(days=late)
+    set_membership(uid, "grupni", next_payment=due, sessions_per_cycle=8)
+    trained(uid, sub_month(due), due - timedelta(days=1))
+    at_day(monkeypatch, today)
+    m = db.extend_membership(uid, "grupni", 15, 1)
+    assert m.next_payment == due + timedelta(days=15) and (db.active_plan_kinds(uid) == {"grupni"}) == runs
+    inside = m.last_paid_day(today)
+    assert m.cycle_bounds(inside) == (sub_month(due), due + timedelta(days=15)) and m.extended_on(inside)[1:] == (15, 1)
+    assert db.cycle_usage(uid, "grupni", inside)["used"] == 2
+    at_day(monkeypatch, add_month(m.next_payment))                          # a whole month unpaid
+    m = db.record_payment(uid, "grupni", sessions_per_cycle=8)
+    assert (m.extended, m.next_payment) == (None, add_month(config.today()))
+    assert m.quota_on(config.today()) == 8 and m.extended_on(inside) is None
+
+
+def test_an_extension_out_of_range_or_of_no_plan_changes_nothing():
+    """1 to 180 days, 0 to 16 trainings, of a plan he holds; else the
+    sentence, and neither the membership nor a row of the record changes.
+    What a membership's `extended` cannot be read from is no extension."""
+    uid = make_user("ivan@test.local", plans=("grupni",))
+    set_membership(uid, "grupni", sessions_per_cycle=8)
+    was = (state(uid, "grupni"), plan_of(uid).extended)
+    for days, extra in ((0, 0), (-1, 0), (db.EXTEND_MAX_DAYS + 1, 0), (5, -1), (5, db.EXTEND_MAX_EXTRA + 1)):
+        with pytest.raises(db.BookingError, match="^Upiši od 1 do 180 dana i od 0 do 16 dodatnih treninga.$"):
+            db.extend_membership(uid, "grupni", days, extra)
+    with pytest.raises(db.BookingError, match="^Član više nema ovu članarinu.$"):
+        db.extend_membership(uid, "online", 5)
+    assert (state(uid, "grupni"), plan_of(uid).extended) == was and extensions(uid) == []
+    for junk in ("", "x", "[]", "{}", '{"marks": [], "days": 1, "extra": 0}', '{"marks": ["2026-01-01"], "days": 1, "extra": 0}',
+                 '{"marks": ["2026-02-01", "2026-01-01"], "days": 1, "extra": 0}', '{"marks": ["x", "y"], "days": 1, "extra": 0}'):
+        m = Membership(next_payment=date(2027, 1, 1), sessions_per_cycle=8, extended=junk)
+        assert m.extension is None and m.cycle_bounds(date(2026, 12, 5)) == (date(2026, 12, 1), date(2027, 1, 1)), junk
+
+
+def test_the_undos_come_off_in_the_order_the_changes_went_on():
+    """One undo a plan, of its newest change (db.undoable), an uplata or an
+    extension: an extension undone puts back the dates, the cycles and the
+    trainings of before it; while it stands the uplata under it is refused
+    (its `before` is from before the extension, which would be lost); once
+    an uplata is recorded on top the extension is refused, until that
+    uplata is undone, which brings the extended plan back as it was. A
+    row that is not the newest, a plan removed, a plan never extended:
+    refused, nothing changed. Bookings stay."""
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni", sessions_per_cycle=8)
+    due = plan_of(uid).next_payment
+
+    def now() -> tuple:
+        m = plan_of(uid)
+        return m.next_payment, m.sessions_per_cycle, m.extension
+
+    paid = now()
+    db.extend_membership(uid, "grupni", 10, 2, by=coach)
+    first = now()
+    db.extend_membership(uid, "grupni", 5, by=coach)
+    second = now()
+    assert paid == (due, 8, None) and first[2][1:] == (10, 2) and second[2][1:] == (15, 2)
+    assert second[0] == due + timedelta(days=15)
+    one, two = extensions(uid)
+    key = (uid, "grupni")
+    assert db.undoable([uid])[key].id == two.id and isinstance(db.undoable([uid])[key], PlanExtension)
+    assert db.voidable_payments([uid]) == {}                                # the uplata is under them
+    with pytest.raises(db.BookingError, match="prvo poništi produljenje"):
+        db.void_last_payment(uid, "grupni", coach, payment_id=ledger(uid)[0].id)
+    with pytest.raises(db.BookingError, match="^Nema produljenja koje se može poništiti.$"):
+        db.void_last_extension(uid, "grupni", coach, extension_id=one.id)   # not the newest
+    assert now() == second
+
+    db.record_payment(uid, "grupni", sessions_per_cycle=12)                 # a renewal on top
+    top = now()
+    assert top[0] == add_month(second[0]) and top[2] == second[2]
+    assert isinstance(db.undoable([uid])[key], Payment) and db.voidable_payments([uid])[key].id == ledger(uid)[-1].id
+    with pytest.raises(db.BookingError, match="^Nema produljenja koje se može poništiti.$"):
+        db.void_last_extension(uid, "grupni", coach, extension_id=two.id)
+    assert now() == top
+    db.void_last_payment(uid, "grupni", coach)
+    assert now() == second                                                  # extended as it was, its trainings too
+
+    sid = db.add_oneoff_session("Trening", datetime.now(config.TZ) + timedelta(days=1), 60, 8, None)
+    db.book(uid, sid)
+    ext, m = db.void_last_extension(uid, "grupni", coach, extension_id=two.id)
+    assert now() == first and (ext.id, ext.voided_by, m.next_payment) == (two.id, coach, first[0]) and ext.voided_at
+    ext, _ = db.void_last_extension(uid, "grupni", coach)
+    assert now() == paid and ext.id == one.id and db.user_booking_ids(uid, [sid]) == {sid}
+    with pytest.raises(db.BookingError):
+        db.void_last_extension(uid, "grupni", coach)
+    assert db.voidable_payments([uid])[key].id == ledger(uid)[0].id         # the uplata is the newest again
+
+    db.extend_membership(uid, "grupni", 4)
+    assert db.remove_membership(uid, "grupni")                              # "Ukloni": nothing to undo
+    for undo in (db.void_last_extension, db.void_last_payment):
+        with pytest.raises(db.BookingError):
+            undo(uid, "grupni", coach)
+    db.record_payment(uid, "grupni")                                        # held again: its uplata is the newest
+    assert isinstance(db.undoable([uid])[key], Payment)
+    with pytest.raises(db.BookingError):
+        db.void_last_extension(uid, "grupni", coach)
+    assert now()[2] is None and [bool(e.voided_at) for e in extensions(uid)] == [True, True, False]
+
+
+def test_an_uplata_from_before_the_extensions_is_undone_as_before():
+    """A `before` written until 30.11.2026 names no `extended`: undone, the
+    plan goes back to its dates with none."""
+    uid = make_user("ivan@test.local", plans=("grupni",))
+    first = state(uid, "grupni")
+    db.record_payment(uid, "grupni")
+    with db.session_scope() as s:
+        p = s.get(Payment, ledger(uid)[-1].id)
+        p.before = json.dumps({k: v for k, v in json.loads(p.before).items() if k != "extended"})
+    db.void_last_payment(uid, "grupni", None)
+    assert state(uid, "grupni") == first and plan_of(uid).extended is None
+
+
+def test_extensions_and_uplate_at_once_take_turns():
+    """Under the member's row, as the uplate: two extensions at once both
+    count (7 and 5: 12 days, two rows); one and an uplata end in one order
+    or the other, both kept; two undo requests at once, each naming the
+    extension its page showed, undo one."""
+    coach = make_user("trener@test.local", is_trainer=True)
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni", sessions_per_cycle=8)
+    due = plan_of(uid).next_payment
+    out = at_once(uid, lambda: db.extend_membership(uid, "grupni", 7), lambda: db.extend_membership(uid, "grupni", 5, 1))
+    assert not [r for r in out if isinstance(r, Exception)], out
+    m = plan_of(uid)
+    assert m.next_payment == due + timedelta(days=12) and m.extension[1:] == (12, 1) and len(extensions(uid)) == 2
+
+    newest = extensions(uid)[-1].id
+    out = at_once(uid, lambda: db.void_last_extension(uid, "grupni", coach, extension_id=newest),
+                  lambda: db.void_last_extension(uid, "grupni", coach, extension_id=newest))
+    refused = [r for r in out if isinstance(r, Exception)]
+    assert len(refused) == 1 and str(refused[0]) == db.NO_EXTENSION_UNDO, out
+    assert [bool(e.voided_at) for e in extensions(uid)] == [False, True]
+    due = plan_of(uid).next_payment
+    out = at_once(uid, lambda: db.extend_membership(uid, "grupni", 3), lambda: db.record_payment(uid, "grupni"))
+    assert not [r for r in out if isinstance(r, Exception)], out
+    assert plan_of(uid).next_payment in (add_month(due + timedelta(days=3)), add_month(due) + timedelta(days=3))
+    ext, p = extensions(uid)[-1], ledger(uid)[-1]
+    assert (ext.payment_id == p.id) == (type(db.undoable([uid])[(uid, "grupni")]) is PlanExtension)
+
+
+def test_the_page_extends_a_plan_says_so_and_undoes_it():
+    """/clanarine: every plan's "Produlji", a pill that opens the page's one
+    dialog (shown by its script alone), with what the dialog needs: its
+    plan and whose, its next payment, whether it has a paket. POST
+    …/produlji extends it and says by how much and until when, the search
+    kept; the plan's row then says "Produljeno za …" and offers "Poništi
+    produljenje" in the uplata's undo's place, asking what it undoes and
+    what comes back. The member's card says it too, and its count. Refused:
+    the sentence, nothing changed. A member 403, an unknown plan 400."""
+    make_user("trener@test.local", is_trainer=True)
+    ivan = make_user("ivan@test.local")
+    db.record_payment(ivan, "grupni", sessions_per_cycle=8)
+    db.record_payment(ivan, "online", tier="pro")
+    today, due = config.today(), plan_of(ivan).next_payment
+    t, member = client_for("trener@test.local"), client_for("ivan@test.local")
+
+    def pills() -> list[dict]:
+        html = member_card(t.get("/clanarine").text, "ivan@test.local")
+        return [{k: unescape(v) for k, v in re.findall(r'([\w-]+)="([^"]*)"', tag)}
+                for tag in re.findall(r"<button[^>]*data-extend[^>]*>", html)]
+
+    page = t.get("/clanarine").text
+    assert page.count('<dialog id="extDlg"') == 1 and all("data-extend hidden" in tag for tag in
+                                                          re.findall(r"<button[^>]*data-extend[^>]*>", page))
+    assert [(b["data-action"], b["data-plan"], b["data-label"], b["data-who"], b["data-next"], b["data-paket"], b["aria-label"])
+            for b in pills()] == [
+        (f"/clanarine/{ivan}/produlji", "grupni", "Grupni trening", "ivan Test", due.isoformat(), "1",
+         "Produlji: Grupni trening, ivan Test"),
+        (f"/clanarine/{ivan}/produlji", "online", "Online trening", "ivan Test", plan_of(ivan, "online").next_payment.isoformat(),
+         "0", "Produlji: Online trening, ivan Test")]
+    assert "Produljeno za" not in member_card(page, "ivan@test.local")
+    assert "Produljeno za" not in text(member.get("/moja-clanarina").text)
+
+    def extend(client=t, **data):
+        return client.post(f"/clanarine/{ivan}/produlji", data=data, follow_redirects=False,
+                           headers={"referer": "http://testserver/clanarine?q=ivan"})
+
+    new = due + timedelta(days=10)
+    r = extend(plan="grupni", days="10", extra="2")
+    assert r.status_code == 303 and unquote(r.headers["location"]) == (
+        f"/clanarine?q=ivan&ok=Grupni trening: produljeno za 10 dana i 2 treninga — sljedeća uplata {new:{D}} "
+        f"(vrijedi do {new + timedelta(days=7):{D}})")
+    assert (plan_of(ivan).next_payment, pills()[0]["data-next"]) == (new, new.isoformat())
+    r = extend(plan="online", days="1", extra="5")                          # no paket: its days alone
+    assert "Online trening: produljeno za 1 dan — sljedeća uplata " in unquote(r.headers["location"])
+    html = member_card(t.get("/clanarine").text, "ivan@test.local")
+    assert re.findall(r'<div class="hint next-cycle">(Produljeno[^<]+)</div>', html) == \
+        ["Produljeno za 10 dana i 2 treninga", "Produljeno za 1 dan"]
+    undo = [f for f in forms_of(html) if "ponisti" in f["action"]]
+    ids = {e.plan: str(e.id) for e in extensions(ivan)}
+    assert [(f["action"], f["hidden"], f["buttons"]) for f in undo] == [
+        (f"/clanarine/{ivan}/ponisti-produljenje", {"plan": plan, "extension": ids[plan]}, ["Poništi produljenje"])
+        for plan in ("grupni", "online")]
+    assert (undo[0]["data-confirm-title"], undo[0]["data-confirm"], undo[0]["data-confirm-cta"]) == (
+        "Poništiti produljenje?", f"Grupni trening za ivan Test — produljenje za 10 dana i 2 treninga, upisano {today:{D}} "
+        f"Članarina se vraća na: sljedeća uplata {due:{D}}, vrijedi do {due + timedelta(days=7):{D}}", "Poništi produljenje")
+    mine = member.get("/moja-clanarina").text
+    grupni, online = text(card(mine, "grupni")), text(card(mine, "online"))
+    assert f"Sljedeća uplata {new:{D}}" in grupni and f"Vrijedi do {new + timedelta(days=7):{D}}" in grupni
+    assert "Produljeno za 10 dana i 2 treninga" in grupni and "Iskorišteno 0 od 10 u ovom ciklusu" in grupni
+    assert "Paket 8 treninga mjesečno" in grupni and "Produljeno za 1 dan" in online
+
+    was = (state(ivan, "grupni"), plan_of(ivan).extended)
+    for data in ({"days": ""}, {"days": "0"}, {"days": "181"}, {"days": "-3"}, {"days": "1.5"}, {"days": "²"},
+                 {"days": "99999999"}, {"days": "5", "extra": "17"}, {"days": "5", "extra": "x"}):
+        r = extend(plan="grupni", **data)
+        assert unquote(r.headers["location"]) == \
+            "/clanarine?q=ivan&error=Upiši od 1 do 180 dana i od 0 do 16 dodatnih treninga.", data
+    assert "error=Član više nema ovu članarinu." in unquote(extend(plan="prehrana", days="5").headers["location"])
+    assert extend(plan="bogus", days="5").status_code == 400 == extend(t, plan="x", days="5").status_code
+    assert extend(member, plan="grupni", days="5").status_code == 403
+    r = member.post(f"/clanarine/{ivan}/ponisti-produljenje", data={"plan": "grupni"}, follow_redirects=False)
+    assert r.status_code == 403 and (state(ivan, "grupni"), plan_of(ivan).extended) == was
+
+    r = t.post(f"/clanarine/{ivan}/ponisti", data={"plan": "grupni", "payment": str(ledger(ivan)[0].id)}, follow_redirects=False)
+    assert unquote(r.headers["location"]) == "/clanarine?error=Nakon te uplate članarina je produljena — prvo poništi produljenje."
+    r = t.post(f"/clanarine/{ivan}/ponisti-produljenje", data=undo[0]["hidden"], follow_redirects=False)
+    assert unquote(r.headers["location"]) == (
+        f"/clanarine?ok=Grupni trening: produljenje za 10 dana i 2 treninga je poništeno — sljedeća uplata {due:{D}} "
+        f"(vrijedi do {due + timedelta(days=7):{D}})")
+    r = t.post(f"/clanarine/{ivan}/ponisti-produljenje", data=undo[0]["hidden"], follow_redirects=False)
+    assert unquote(r.headers["location"]) == "/clanarine?error=Nema produljenja koje se može poništiti."
+    assert t.post(f"/clanarine/{ivan}/ponisti-produljenje", data={"plan": "bogus"}, follow_redirects=False).status_code == 400
+    html = member_card(t.get("/clanarine").text, "ivan@test.local")
+    assert [f["buttons"] for f in forms_of(html) if "ponisti" in f["action"]] == [["Poništi zadnju uplatu"], ["Poništi produljenje"]]
+    grupni = text(card(member.get("/moja-clanarina").text, "grupni"))
+    assert "Produljeno" not in grupni and "Iskorišteno 0 od 8 u ovom ciklusu" in grupni
+
+
+def test_no_page_names_gotovina_or_kartica_while_card_payments_are_off():
+    """"There shouldnt be for now any mention of 'gotovina' or 'kartica',
+    especially for users with the gym programme. Only Amir activates their
+    subscritpion in the app on the trenutne članarine tab." What a member,
+    a guest and staff read of the plans and the uplate, in every state of a
+    plan (running, due, lapsed, none; one that still carries a Stripe
+    subscription from a test, which renews nothing while Stripe is off),
+    names neither, however the uplate in the ledger were recorded, nor
+    does a text of the registry outside the card payments' own."""
+    make_user("trener@test.local", is_trainer=True)
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local", plans=("grupni", "individualni"))
+    make_user("sara@test.local")
+    for method in ("gotovina", "kartica", "dvorana"):
+        db.record_payment(ivan, "grupni", method)
+    db.record_payment(ivan, "online", "stripe", stripe_invoice_id="in_1", stripe_subscription_id="sub_1")
+    today = config.today()
+    set_membership(ana, "grupni", next_payment=today - timedelta(days=2))
+    set_membership(ana, "individualni", next_payment=today - timedelta(days=60))
+    words = re.compile(r"gotovin|karticom|na karticu|\bkartica\b", re.I)
+
+    def said(page: str) -> str:
+        body = re.sub(r"(?s)<!--.*?-->|<style.*?</style>|<script.*?</script>", " ", page)
+        return unescape(re.sub(r"<[^>]+>", " ", body))
+
+    for email, paths in (("ivan@test.local", ("/moja-clanarina", "/raspored", "/treninzi")),
+                         ("ana@test.local", ("/moja-clanarina", "/raspored", "/treninzi")),
+                         ("sara@test.local", ("/moja-clanarina", "/raspored", "/treninzi")),
+                         ("trener@test.local", ("/clanarine", "/statistika", "/moja-clanarina", "/tekstovi", "/korisnici"))):
+        c = client_for(email)
+        for path in paths:
+            page = c.get(path).text
+            found = words.findall(said(page))
+            if path == "/tekstovi":                                         # a slot's label: a tab ("kartica u prozoru")
+                found = [w for w in found if w != "kartica"]
+            assert not found, (email, path, found)
+            assert 'name="method"' not in page, (email, path)
+    g = text(card(client_for("ivan@test.local").get("/moja-clanarina").text, "online"))
+    assert "Pretplata" not in g and "Članarina vrijedi do" in g             # a plan as any other
+    assert not [k for k, s in copy.SLOTS.items() if isinstance(s, copy.Slot) and k not in copy.CARD_TEXTS
+                and words.search(s.default)]
+
+
+# ---------- the day's migration ----------
+
+def test_the_migration_gives_the_reformer_its_termini_and_adds_the_extensions():
+    """c4e8b1d7a290, run on qmt_test as production was before it: the weekly
+    slots and the termini the trainer had entered as REFORMER, whatever type
+    each was given (individualni, two of them grupni), are reformer's, their
+    titles his; the "Individualni trening" for one saved as grupni is
+    individualni, its slot and its termini ahead that nobody booked (a past
+    one and a booked one keep their type), a group class is left alone.
+    memberships.extended, plan_extensions and the uplata's default as the
+    models have them; every row's method as it was recorded. The one edited
+    text that names a way of paying goes, and with another edit it stays;
+    "Spol"'s line goes. Downgrade takes all of it back but what was not
+    kept, and a second upgrade runs."""
+    from alembic.autogenerate import compare_metadata
+
+    mig = _migration("c4e8b1d7a290_reformer_extensions.py")
+    assert (mig.revision, mig.down_revision) == ("c4e8b1d7a290", "7f2c9e4b1a63")
+    ivan = make_user("ivan@test.local")
+    db.record_payment(ivan, "grupni", "gotovina"); db.record_payment(ivan, "grupni", "kartica")
+    soon, past = datetime.now(config.TZ) + timedelta(days=2), datetime.now(config.TZ) - timedelta(days=5)
+    slots = {name: db.add_template(title, 0, 420, 60, places, None, kind=kind) for name, title, places, kind in (
+        ("ref_a", "REFORMER", 1, "individualni"), ("ref_b", "Reformer 1:1", 1, "grupni"), ("group", "Grupni trening", 8, "grupni"),
+        ("wrong", "Individualni trening", 1, "grupni"), ("right", "Individualni trening", 1, "individualni"))}
+    termini = {name: db.add_oneoff_session(title, at, 60, places, None, kind=kind) for name, title, at, places, kind in (
+        ("ref_a", "REFORMER", soon, 1, "individualni"), ("ref_b", "REFORMER", past, 1, "grupni"),
+        ("group", "Grupni trening", soon, 8, "grupni"), ("wrong", "Individualni trening", soon, 1, "grupni"),
+        ("gone", "Individualni trening", past, 1, "grupni"), ("taken", "Individualni trening", soon, 1, "grupni"))}
+    with db.session_scope() as s:
+        s.add(Booking(user_id=ivan, session_id=termini["taken"]))
+    db.set_copy("clanarina.none.text", "Za upis se javi treneru u dvorani — plaćanje na račun ili karticom.", None)
+    db.set_copy("clanarina.status.where", "— na recepciji.", None)
+    with db.engine.begin() as conn:                                          # the tables as before the revision
+        conn.execute(sa_text("INSERT INTO site_copy (key, text) VALUES ('profil.form.sex_hint', '')"))
+        conn.execute(sa_text("DROP TABLE plan_extensions"))
+        conn.execute(sa_text("ALTER TABLE memberships DROP COLUMN extended"))
+        conn.execute(sa_text("ALTER TABLE payments ALTER COLUMN method SET DEFAULT 'gotovina'"))
+        conn.execute(sa_text("ALTER TABLE gym_trainings DROP CONSTRAINT ck_gym_trainings_plan"))
+        conn.execute(sa_text("ALTER TABLE gym_trainings ADD CONSTRAINT ck_gym_trainings_plan CHECK (plan IN "
+                             "('grupni', 'individualni', 'poluindividualni', 'rehabilitacija'))"))
+
+    def kinds() -> tuple[dict, dict]:
+        with db.session_scope() as s:
+            return ({n: s.get(SessionTemplate, i).kind for n, i in slots.items()},
+                    {n: s.get(TrainingSession, i).kind for n, i in termini.items()})
+
+    def method_default() -> str:
+        return next(c["default"] for c in sa_inspect(db.engine).get_columns("payments") if c["name"] == "method")
+
+    _run(mig.upgrade)
+    with db.engine.connect() as conn:
+        diffs = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    assert [d for d in diffs if re.search("plan_extensions|extended|ck_gym_trainings_plan", repr(d))] == []
+    assert kinds() == ({"ref_a": "reformer", "ref_b": "reformer", "group": "grupni", "wrong": "individualni", "right": "individualni"},
+                       {"ref_a": "reformer", "ref_b": "reformer", "group": "grupni", "wrong": "individualni",
+                        "gone": "grupni", "taken": "grupni"})
+    with db.session_scope() as s:
+        assert s.get(SessionTemplate, slots["ref_b"]).title == "Reformer 1:1"
+    assert [p.method for p in ledger(ivan)] == ["gotovina", "kartica"] and "dvorana" in method_default()
+    assert db.copy_texts() == {"clanarina.status.where": "— na recepciji."}
+    assert plan_of(ivan).extended is None and extensions(ivan) == []
+    made = db.add_gym_outside(ivan, config.today(), plan=None)
+    with db.engine.begin() as conn:                                          # the CHECK admits the new type
+        conn.execute(sa_text("UPDATE gym_trainings SET plan = 'reformer' WHERE id = :i"), {"i": made})
+    db.record_payment(ivan, "reformer"); db.record_payment(ivan, "individualni")
+    db.extend_membership(ivan, "grupni", 5)
+
+    _run(mig.downgrade)
+    assert not sa_inspect(db.engine).has_table("plan_extensions")
+    assert "extended" not in {c["name"] for c in sa_inspect(db.engine).get_columns("memberships")}
+    assert "reformer" not in {*kinds()[0].values(), *kinds()[1].values()} and kinds()[0]["ref_a"] == "individualni"
+    with db.engine.connect() as conn:
+        assert conn.execute(sa_text("SELECT plan FROM memberships ORDER BY plan")).scalars().all() == ["grupni", "individualni"]
+        assert conn.execute(sa_text("SELECT plan, method FROM payments ORDER BY id")).all() == [
+            ("grupni", "gotovina"), ("grupni", "kartica"), ("individualni", "gotovina"), ("individualni", "gotovina")]
+        assert conn.execute(sa_text("SELECT plan FROM gym_trainings")).scalars().all() == ["individualni"]
+    assert "gotovina" in method_default()
+    _run(mig.upgrade)
+    assert sa_inspect(db.engine).has_table("plan_extensions") and kinds()[0]["ref_a"] == "reformer"
+
+
+def test_produlji_in_a_browser(server):
+    """"Produlji" on a phone (390, 360px, touch) and a desktop (1280px), in
+    both themes: the pill opens the dialog for its own plan, with 7 days and
+    no training added, its line saying where the dates land; a plan without
+    a paket has no field for trainings. As they are typed the line follows
+    (a month's end crossed, the trainings said), and a number out of range
+    changes nothing and is not sent. "Odustani", Escape and the backdrop
+    close it with nothing sent. Sent, the plan moves by the days typed and
+    the page says so; its undo asks and puts it back. On a phone every
+    target is 32px at least, the fields 44px everywhere; nothing is past
+    the dialog or the page."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+
+    make_user("trener@test.local", is_trainer=True)
+    ivan = make_user("ivan@test.local")
+    db.update_profile(ivan, "Aleksandra Magdalena", "Vukovićević Horvatović", date(1990, 1, 1), "")
+    db.record_payment(ivan, "grupni", sessions_per_cycle=8)
+    db.record_payment(ivan, "poluindividualni")
+    problems, errors = [], []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    SEEN = r"""() => { const d = document.getElementById('extDlg'), r = d.getBoundingClientRect();
+      const shown = e => e.getBoundingClientRect().height > 0;
+      const els = [...d.querySelectorAll('button, input:not([type=hidden])')].filter(shown);
+      return {open: d.open, what: extWhat.textContent, who: extWho.textContent, days: extDays.value, extra: extExtra.value,
+        more: shown(extMore), says: extSays.textContent, plan: extPlan.value,
+        small: els.filter(e => { const b = e.getBoundingClientRect(), least = e.tagName === 'INPUT' ? 44 : innerWidth < 600 ? 32 : 24;
+                                 return b.height < least || b.width < least; })
+                  .map(e => e.outerHTML.slice(0, 90)),
+        out: [...d.querySelectorAll('*')].filter(e => shown(e) && (e.getBoundingClientRect().right > r.right + 1
+                  || e.getBoundingClientRect().left < r.left - 1)).map(e => e.outerHTML.slice(0, 90)),
+        fits: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth}; }"""
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for w, theme in ((390, "dark"), (360, "light"), (1280, "dark")):
+            where, phone = f"[{w}px {theme}]", w < 600
+            due = plan_of(ivan).next_payment
+            ctx = browser.new_context(viewport={"width": w, "height": 740}, has_touch=phone, is_mobile=phone)
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e, where=where: errors.append(f"{where}: {e}"))
+            sent = []
+            pg.on("request", lambda r: sent.append(r.url) if r.method == "POST" and "/produlji" in r.url else None)
+            pg.goto(server + "/login")
+            pg.evaluate("t => localStorage.setItem('qmt-theme', t)", theme)
+            pg.fill("main input[name=email]", "trener@test.local"); pg.fill("main input[name=password]", "lozinka123")
+            pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
+            pg.goto(server + "/clanarine"); pg.wait_for_load_state("networkidle"); pg.evaluate("document.fonts.ready")
+            pill = lambda plan: pg.locator(f'button[data-extend][data-plan="{plan}"]')
+            press = lambda loc: loc.tap() if phone else loc.click()
+
+            press(pill("poluindividualni"))
+            seen = pg.evaluate(SEEN)
+            semi = plan_of(ivan, "poluindividualni").next_payment + timedelta(days=7)
+            check(seen["open"] and seen["what"] == "Poluindividualni trening" and not seen["more"] and seen["days"] == "7"
+                  and seen["says"] == f"Sljedeća uplata {semi:{D}}, vrijedi do {semi + timedelta(days=7):{D}}",
+                  f"{where} a plan without a paket: {seen}")
+            check(seen["fits"] and not seen["small"] and not seen["out"] and not seen["overflow"], f"{where} the dialog: {seen}")
+            press(pg.locator("[data-ext-close]"))
+            check(not pg.evaluate(SEEN)["open"], f"{where} Odustani")
+            press(pill("grupni"))
+            seen = pg.evaluate(SEEN)
+            check(seen["open"] and (seen["what"], seen["plan"], seen["more"], seen["days"], seen["extra"]) ==
+                  ("Grupni trening", "grupni", True, "7", "0") and seen["who"] == "Aleksandra Magdalena Vukovićević Horvatović"
+                  and seen["says"].endswith(" Preostali treninzi ostaju isti."), f"{where} grupni: {seen}")
+            check(seen["fits"] and not seen["small"] and not seen["out"] and not seen["overflow"], f"{where} grupni's dialog: {seen}")
+            pg.keyboard.press("Escape")
+            check(not pg.evaluate(SEEN)["open"], f"{where} Escape")
+            press(pill("grupni"))
+            new = due + timedelta(days=45)                                  # over a month's end
+            pg.fill("#extDays", "45"); pg.fill("#extExtra", "1")
+            line = f"Sljedeća uplata {new:{D}}, vrijedi do {new + timedelta(days=7):{D}} Uz preostale još 1 trening."
+            check(pg.evaluate(SEEN)["says"] == line, f"{where} the line: {pg.evaluate(SEEN)['says']!r}, not {line!r}")
+            pg.fill("#extDays", "500")                                      # out of range: the line stays, nothing is sent
+            press(pg.locator("#extForm [type=submit]"))
+            check(pg.evaluate(SEEN)["says"] == line and pg.evaluate(SEEN)["open"] and not sent, f"{where} 500 days: {sent}")
+            pg.fill("#extDays", "45"); pg.fill("#extExtra", "2")
+            with pg.expect_navigation():
+                press(pg.locator("#extForm [type=submit]"))
+            pg.wait_for_load_state("networkidle")
+            flash = pg.locator(".alert.ok").inner_text()
+            check(flash.startswith(f"Grupni trening: produljeno za 45 dana i 2 treninga — sljedeća uplata {new:{D}}")
+                  and plan_of(ivan).next_payment == new and len(sent) == 1, f"{where} sent: {flash!r} {plan_of(ivan).next_payment}")
+            check("Produljeno za 45 dana i 2 treninga" in pg.locator(".cl-card").first.inner_text(), f"{where} the row's line")
+            press(pg.locator('form[action$="/ponisti-produljenje"] button'))
+            with pg.expect_navigation():
+                press(pg.locator("#confirmGo"))
+            pg.wait_for_load_state("networkidle")
+            check(plan_of(ivan).next_payment == due and plan_of(ivan).extended is None, f"{where} undone: {plan_of(ivan).next_payment}")
+            ctx.close()
+        browser.close()
+    print("\n".join(problems + errors))
+    assert not problems and not errors, f"{len(problems + errors)} problems, listed above"

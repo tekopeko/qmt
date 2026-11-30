@@ -254,9 +254,6 @@ FORMS = (
     # the gym training's template chooser (27.11.2026, the dvoranski treninzi's build 1)
     ("gym.chooser.own", "ili složi sam/a:", "ili složi sama:", "ili složi sam:"),
     ("profil.welcome", None, "Dobrodošla! Dopuni osnovne podatke", "Dobrodošao! Dopuni osnovne podatke"),
-    ("profil.form.sex_hint", "Da ti se aplikacija obraća u pravom rodu: „bio” ili „bila”, ne „bio/la”.",
-     "Da ti se aplikacija obraća u pravom rodu: „bio” ili „bila”, ne „bio/la”.",
-     "Da ti se aplikacija obraća u pravom rodu: „bio” ili „bila”, ne „bio/la”."),
     ("profil.account.since", "Registriran/a od", "Registrirana od", "Registriran od"),
     ("app.confirm.title", "Jesi li siguran/na?", "Jesi li sigurna?", "Jesi li siguran?"),
     ("q5.text", "Koliko redovito si trenirao/la u zadnjih 6 mjeseci (2x tjedno ili više)?",
@@ -445,32 +442,30 @@ def field(page: str) -> str:
     return page.split('<div class="field"><label for="p-sex">', 1)[1].split("</div>", 1)[0]
 
 
-def test_the_profile_has_spol_after_the_birth_date_its_three_slots_and_tekstovi():
+def test_the_profile_has_spol_after_the_birth_date_its_two_slots_and_tekstovi():
     """/profil's "Spol": after "Datum rođenja", before the phone, a native
     select named sex, the none option first ("Ne želim navesti") and then
     models.SEXES in their order (Žensko, Muško), the stored one selected;
-    its label "Spol (neobavezno)" and its hint under it (described by it).
-    The three are slots: the label and the none option required (a
-    control's words), the hint optional (emptied, no element and no
-    aria-describedby for a reader); /tekstovi lists them under Profil. No
-    other page asks for it: no reminder, nothing at sign-up."""
+    its label "Spol (neobavezno)" and nothing under it, for the editor
+    neither (30.11.2026, the owner: "lets remove the text box below the
+    'Spol' in the profile page"; a hint, a slot of its own, until then).
+    The two are slots, required (a control's words); /tekstovi lists them
+    under Profil. No other page asks for it: no reminder, nothing at
+    sign-up."""
     ivan = make_user("ivan@test.local")
     page = client_for("ivan@test.local").get("/profil").text
     assert page.index('for="p-born"') < page.index('for="p-sex"') < page.index('for="p-phone"')
     f = field(page)
     assert f.startswith('<span class="t">Spol (neobavezno)</span></label>')
-    assert '<select id="p-sex" name="sex" aria-describedby="p-sex-hint">' in f
+    assert '<select id="p-sex" name="sex">' in f and f.rstrip().endswith("</select>")
     assert re.findall(r'<option value="([^"]*)"( selected)?>([^<]*)</option>', f) == [
         ("", "", "Ne želim navesti"), ("f", "", "Žensko"), ("m", "", "Muško")]
-    assert ('<p class="hint p-sex-hint" id="p-sex-hint"><span class="t">Da ti se aplikacija obraća u pravom rodu: '
-            '„bio” ili „bila”, ne „bio/la”.</span></p>') in f
     set_sex(ivan, "m")
     f = field(client_for("ivan@test.local").get("/profil").text)
     assert '<option value="m" selected>Muško</option>' in f and '<option value="f">Žensko</option>' in f
-    slots = {k: copy.SLOTS[k] for k in ("profil.form.sex", "profil.form.sex_none", "profil.form.sex_hint")}
-    assert [(s.default, s.required) for s in slots.values()] == [
-        ("Spol (neobavezno)", True), ("Ne želim navesti", True),
-        ("Da ti se aplikacija obraća u pravom rodu: „bio” ili „bila”, ne „bio/la”.", False)]
+    slots = {k: copy.SLOTS[k] for k in ("profil.form.sex", "profil.form.sex_none")}
+    assert [(s.default, s.required) for s in slots.values()] == [("Spol (neobavezno)", True), ("Ne želim navesti", True)]
+    assert "profil.form.sex_hint" not in copy.SLOTS
     profil = next(areas for page_, *_, areas in copy.TEXT_PAGES if page_ == "Profil")
     assert all(k in profil[0][1] for k in slots)
     trener = make_user("trener@test.local", is_trainer=True)
@@ -478,11 +473,10 @@ def test_the_profile_has_spol_after_the_birth_date_its_three_slots_and_tekstovi(
     tekstovi = t.get("/tekstovi").text
     assert all(f'data-copy="{k}"' in tekstovi for k in slots)
     db.set_copy("profil.form.sex_none", "Radije ne bih", trener)
-    db.set_copy("profil.form.sex_hint", "", trener)
     f = field(client_for("ivan@test.local").get("/profil").text)
-    assert '<option value="">Radije ne bih</option>' in f and "p-sex-hint" not in f
-    assert 'aria-describedby' not in f
-    assert '<select id="p-sex" name="sex" aria-describedby="p-sex-hint">' in field(t.get("/profil").text)   # his box
+    assert '<option value="">Radije ne bih</option>' in f
+    edited = field(t.get("/profil").text)                                # the editor's: the label's box alone
+    assert edited.count("data-copy=") == 1 and edited.rstrip().endswith("</select>")
     for path in ("/", "/raspored", "/karton", "/moja-clanarina"):
         assert 'name="sex"' not in client_for("ivan@test.local").get(path).text, path
     signup = TestClient(app).get("/signup").text

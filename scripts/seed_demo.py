@@ -52,8 +52,11 @@ CLIENTS = [
 # he can edit everything in /admin now).
 GROUP_DAYS = [0, 2, 3, 4]                     # pon, sri, čet, pet
 GROUP_HOURS = ["07:00", "16:00", "17:00", "18:00", "19:00"]
+# REFORMER 1:1 beside every group (30.11.2026, as the trainer entered it):
+# two termini at one hour, of two plans.
 TIMETABLE = (
     [("Grupni trening", d, h, 60, 8, None, "grupni") for d in GROUP_DAYS for h in GROUP_HOURS]
+    + [("REFORMER", d, h, 60, 1, None, "reformer") for d in GROUP_DAYS for h in GROUP_HOURS]
     + [("Individualni trening", d, "20:00", 60, 1, None, "individualni") for d in range(5)]
 )
 
@@ -62,12 +65,15 @@ PLANS = {
     "ivan@qmt.local": ("grupni", "individualni", "online"),
     "ana@qmt.local": ("grupni",),
     "marko@qmt.local": ("grupni",),
-    "petra@qmt.local": ("grupni", "individualni"),
+    "petra@qmt.local": ("grupni", "individualni", "reformer"),
     "luka@qmt.local": ("grupni",),
 }
 # ivan's online plan is QMove PRO, the featured middle card: the landing
 # shows a member one owned tier of the three
 ONLINE_TIER = {"ivan@qmt.local": "pro"}
+# ivan's grupni is a paket of 12 a month (30.11.2026), extended by the trainer
+# with two trainings added: his cards count it, the rest are without a paket
+PAKET = {"ivan@qmt.local": 12}
 # The four statuses of a member, one colour each (28.11.2026, the status
 # colours), on the demo's lists: days since the due date of every plan of his.
 # Luka's payment is due since two days (his grace week: amber), Marko's plan
@@ -169,9 +175,16 @@ def main() -> None:
     for email, plans in PLANS.items():
         u = db.get_user_by_email(email)
         for plan in plans:
-            db.record_payment(u.id, plan, tier=ONLINE_TIER.get(email) if plan == "online" else None)
+            db.record_payment(u.id, plan, tier=ONLINE_TIER.get(email) if plan == "online" else None,
+                              sessions_per_cycle=PAKET.get(email) if plan == "grupni" else None)
             n += 1
     print(f"  {n} članarina (sara@qmt.local namjerno bez — demo blokade)")
+
+    # one plan extended by the trainer (30.11.2026, "Produlji"): his card on
+    # /moja-clanarina and /clanarine say so, for the audit to measure
+    db.extend_membership(db.get_user_by_email("ivan@qmt.local").id, "grupni", 10, 2,
+                         by=db.get_user_by_email(TRAINER[0]).id)
+    print("  Ivanov grupni (12 treninga) produljen za 10 dana i 2 treninga")
 
     from datetime import timedelta
     from qmt.models import sub_month
@@ -201,10 +214,12 @@ def fill_bookings() -> None:
     db.materialize_week(monday)
     with db.session_scope() as s:
         clients = list(s.scalars(select(User).where(~User.is_trainer).order_by(User.id)))
-        sessions = list(s.scalars(
+        upcoming = list(s.scalars(
             select(TrainingSession)
             .where(TrainingSession.starts_at > db.datetime.now(db.config.TZ))
             .order_by(TrainingSession.starts_at)))
+    # the spread is the groups' and the individual termini's; one reformer is Petra's
+    sessions = [x for x in upcoming if x.kind != "reformer"]
     # how many of the 6 clients take each of the next sessions
     spread = [6, 3, 5, 1, 8, 2, 4, 0, 3, 1, 2, 5]
     booked = 0
@@ -219,6 +234,14 @@ def fill_bookings() -> None:
                 booked += 1
             except db.BookingError:
                 pass
+    petra = db.get_user_by_email("petra@qmt.local").id
+    for sess in [x for x in upcoming if x.kind == "reformer"]:
+        try:
+            db.book(petra, sess.id)
+            booked += 1
+            break
+        except db.BookingError:                      # closed (empty, 4 h or less to go): the next one
+            pass
     print(f"  {booked} rezervacija")
 
 
@@ -435,19 +458,27 @@ def seed_announcements() -> None:
 
 
 def seed_gym_cards() -> None:
-    """The landing's two gym cards (copy.GYM_CARD_EXAMPLES: Dvorana and
-    Individualno, with the plans they stand for), in place of whatever cards
-    there were: a dev RESET, as the rest."""
+    """The landing's gym cards: copy.GYM_CARD_EXAMPLES (Dvorana and
+    Individualno, with the plans they stand for) and, since 30.11.2026, two
+    of his own text alone, as the trainer's are in production: four cards,
+    two rows of two. In place of whatever cards there were: a dev RESET, as
+    the rest."""
     from sqlalchemy import delete
 
-    from qmt.copy import GYM_CARD_EXAMPLES
+    from qmt.copy import GYM_CARD_BLANK, GYM_CARD_EXAMPLES
     from qmt.models import GymCard
 
+    own = ({**GYM_CARD_BLANK, "title": "Rehabilitacija", "lead": "Povratak nakon ozljede",
+            "points": ("Javi nam se s povjerenjem", "Rad 1:1, stručno vođen"), "price": "od 30 €",
+            "unit": "/ tretman", "base_price": "od 30 €", "plans": ""},
+           {**GYM_CARD_BLANK, "title": "Reformer", "lead": "Trening po tvojoj mjeri",
+            "points": ("Trening 1:1", "Potpuna posvećenost tebi i tvom cilju"), "price": "od 40 €",
+            "unit": "/ trening", "base_price": "od 40 €", "plans": ""})
     with db.session_scope() as s:
         s.execute(delete(GymCard))
-    for example in GYM_CARD_EXAMPLES:
-        db.add_gym_card(None, example)
-    print(f"  {len(GYM_CARD_EXAMPLES)} kartice (Dvorana, Individualno)")
+    for card in (*GYM_CARD_EXAMPLES, *own):
+        db.add_gym_card(None, card)
+    print(f"  {len(GYM_CARD_EXAMPLES) + len(own)} kartice (Dvorana, Individualno, Rehabilitacija, Reformer)")
 
 
 def seed_upitnik() -> None:

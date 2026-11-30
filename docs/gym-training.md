@@ -8,7 +8,7 @@ passes (`docs/online.md`). Code comments cite the rules below by number: keep th
 
 | Route | Who | What |
 |---|---|---|
-| `GET /dvoranski` | a member with a running gym plan; staff (their own); staff acting as a member | the tab: the open trainings, "Trening izvan termina" |
+| `GET /dvoranski` | a member with a running gym plan; staff (their own); staff acting as a member | the tab: the open trainings, "Trening" (one outside a termin) |
 | `POST /dvoranski/trening` | as above | makes a training outside a termin |
 | `GET /dvoranski/termin/{session_id}` | the termin's member (or staff acting as him) | makes that termin's training the first time (rule 2) and leads to its page |
 | `GET /dvoranski/trening/{id}` | its member | the training's page |
@@ -125,7 +125,8 @@ Its title (while staff act as the member, "Dvoranski treninzi — Ivan Horvat"),
   članarinu: Grupni trening."; and, for staff acting as him alone, every later booked
   termin however far ahead (`db.gym_later_termini`), each with when it opens for him and
   "Pripremi trening". None: his next termin and when its training opens.
-- **"Trening izvan termina"**: Datum and "Dodaj trening". For staff acting as the member
+- **"Trening"**, the form for one outside a termin (called just that everywhere a person
+  reads it, since 30.11.2026): Datum and "Dodaj trening". For staff acting as the member
   also Vrijeme (neobavezno) and Članarina (rule 15).
 - At the foot "Svi tvoji treninzi su u kartonu →".
 

@@ -142,9 +142,8 @@
   /* Računi: the ledger. The .mtable idiom (the calendar's old "Moja
      članarina" table, 5.10.2026): tighter gutters and a smaller face below
      420px; the wrapper scrolls only as a last resort, so a long plan name
-     never widens the page. Date, plan and amount fit a 360px phone only
-     with the method under the plan (four columns were 350px for 297), so
-     it is a muted second line at every width. */
+     never widens the page. How an uplata was paid, a muted line under its
+     plan until 30.11.2026, is said nowhere. */
   .mc-portal { margin-bottom: 12px; }
   .ledger { max-width: 640px; padding: 4px 16px; }
   .mtable-wrap { overflow-x: auto; }
@@ -157,7 +156,6 @@
   .mtable tbody tr:last-child { border-bottom: none; }
   .mtable .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mtable .r { text-align: right; }
-  .mtable .way { display: block; color: var(--muted); font-size: .8rem; }
   .mtable th:nth-child(2) { width: 100%; }      /* the plan takes the slack; date and amount hug */
   @media (max-width: 420px) {
     .mtable { font-size: .84rem; }
@@ -210,6 +208,8 @@
         {# the online plan's tier by its name: its QMove card's title on the
            landing, the same slot, so an edit here renames the card there #}
         {% if p.tier_key %}<div><dt>{{ c.t("clanarina.fact.paket") }}</dt><dd>{{ c.t(ONLINE_TIER_SLOTS[p.tier_key] ~ ".title") }}</dd></div>{% endif %}
+        {# staff's "Produlji", while the cycle it lengthened is his (30.11.2026) #}
+        {% if p.extended %}<div><dt>{{ c.t("clanarina.fact.extended") }}</dt><dd>{{ p.extended }}</dd></div>{% endif %}
         {% if p.usage %}<div><dt>{{ c.t("clanarina.fact.used") }}</dt><dd>{{ p.usage.used }} od {{ p.usage.quota }} u ovom ciklusu</dd></div>{% endif %}
       </dl>
       {# the state in one plain sentence; a date ends in its own full stop.
@@ -224,8 +224,8 @@
         {%- endif -%}
       </p>
       {# only what this member can do: the door the plan opens while it runs;
-         a card subscriber's portal and tier switch; a cash member's way onto
-         the card while Stripe is configured. Nothing more without Stripe:
+         a card subscriber's portal and tier switch; any other member's way
+         onto the card while Stripe is configured. Nothing more without Stripe:
          the sentence above says where to pay. #}
       {% set foot %}
         {% if p.active and p.key in plan_links %}
@@ -258,7 +258,7 @@
           {% endif %}
         {% elif p.key in sellable %}
           {% if p.active %}
-          {# paid in cash so far — a subscription can take over from the due date #}
+          {# no subscription so far — one can take over from the due date #}
           <form method="post" action="/placanje/{{ p.key }}" class="switch">
             {{ c.opt("clanarina.to_card.hint", "div", ' class="hint"') }}
             {% if pr and pr.tiers %}{% include "_tiers.html" %}{% endif %}
@@ -411,7 +411,7 @@
     {% for r in ledger %}
       <tr>
         <td class="num">{{ r.paid_on.strftime("%-d.%-m.%Y.") }}</td>
-        <td>{{ r.label }}<span class="way">{{ r.method }}</span></td>
+        <td>{{ r.label }}</td>
         {% if show_amounts %}<td class="num r">{% if r.amount is not none %}{{ "%.2f"|format(r.amount)|replace(".", ",") }} €{% else %}—{% endif %}</td>{% endif %}
       </tr>
     {% endfor %}

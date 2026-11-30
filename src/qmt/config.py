@@ -170,7 +170,7 @@ STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "").strip()
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "").strip()
 STRIPE_PRICES = {
     plan: os.environ.get(f"STRIPE_PRICE_{plan.upper()}", "").strip()
-    for plan in ("individualni", "poluindividualni", "rehabilitacija", "online", "prehrana")
+    for plan in ("individualni", "poluindividualni", "rehabilitacija", "reformer", "online", "prehrana")
 }
 # Grupni is sold in tiers — the shop's 8 / 12 / 16 treninga a month — so it
 # carries one Price per tier (STRIPE_PRICE_GRUPNI_8 / _12 / _16) instead.

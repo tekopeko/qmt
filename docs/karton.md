@@ -121,8 +121,8 @@ announcement photos are the exception: `/slika/{name}`, `docs/copy.md`).
 ## `/profil`
 
 Ime, Prezime (120 characters each), Datum rođenja (1900 to today), **Spol
-(neobavezno)** ("Ne želim navesti", Žensko, Muško: `users.sex`, read by the app's grammar
-alone, `docs/copy.md`), Mobitel (40 characters; the phone reminder's link focuses it:
+(neobavezno)** ("Ne želim navesti", Žensko, Muško, no line under it: `users.sex`, read by
+the app's grammar alone, `docs/copy.md`), Mobitel (40 characters; the phone reminder's link focuses it:
 `#p-phone`). Under it the Račun card (the email, "Registriran/a od …") and a member's
 link to `/moja-clanarina`. The email and the password are not changed here (a password:
 "forgot password"). The height is the karton's.

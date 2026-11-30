@@ -11,6 +11,7 @@ import re
 import threading
 from datetime import date, datetime, timedelta
 from html import unescape
+from urllib.parse import unquote
 
 os.environ["DATABASE_URL"] = "postgresql+psycopg:///qmt_test"
 os.environ["ALLOWED_EMAILS"] = "ivan@test.local,ana@test.local,treći@test.local"
@@ -20,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from qmt import auth, config, copy, db
-from qmt.models import Base, Booking, SessionTemplate, TrainingSession, User
+from qmt.models import SESSION_KINDS, Base, Booking, SessionTemplate, TrainingSession, User
 from qmt.web.app import app
 
 
@@ -925,8 +926,9 @@ def test_staffs_raspored_is_the_rosters_week_or_the_members_calendar_by_the_view
     nothing to tap (no data-state, no chevron), no Rezerviraj (no card's
     form, no sheet), no roster's link, and one muted line of staff's own in
     the booking gate's place, "Admin račun ne rezervira termine." (no
-    link); still no "Tjedan | Mjesec" and no series' offer: staff book
-    nothing, and walk every week in both views (no window). The trainer
+    link); no series' offer: staff book nothing, and walk every week in
+    both views (no window), and since 30.11.2026 the months too (the
+    switch; the test below). The trainer
     and the owner alike. A member's calendar beside them is his: his
     Rezerviraj, his sheet, no such line."""
     make_user("trener@test.local", is_trainer=True, plans=())           # the owner, a trainer too
@@ -943,7 +945,7 @@ def test_staffs_raspored_is_the_rosters_week_or_the_members_calendar_by_the_view
         page = t.get(week).text
         assert f'<form method="get" action="/admin/session/{sid}">' in page and f'href="/admin/session/{sid}"' in page
         assert f'action="/book/{sid}"' not in page and 'data-state=' not in page and 'id="sheet"' not in page
-        assert 'class="hint gate-line"' not in page and 'class="view-switch"' not in page, email
+        assert 'class="hint gate-line"' not in page, email
         t.post("/pogled", data={"view": "member"})
         page = t.get(week).text
         assert f'/admin/session/{sid}' not in page and 'id="clanoviBtn"' not in page, email
@@ -955,7 +957,7 @@ def test_staffs_raspored_is_the_rosters_week_or_the_members_calendar_by_the_view
         row = page[page.rfind('<div class="sess-row', 0, i):page.index("</div>", i)]
         assert row.startswith('<div class="sess-row">') and '<b class="ok">1</b>/8' in row and "chev" not in row, email
         assert page.count('class="hint gate-line"') == 1 and '<p class="hint gate-line">Admin račun ne rezervira termine.</p>' in page
-        assert '<a class="btn btn-sm" href="/moja-clanarina">' not in page and '<div class="view-switch"' not in page, email
+        assert '<a class="btn btn-sm" href="/moja-clanarina">' not in page, email
         assert '<form class="series-offer"' not in page, email
         assert "Termini se objavljuju" not in t.get(far).text, email      # every week, in this view too
         t.post("/pogled", data={"view": "admin"})
@@ -1322,9 +1324,9 @@ def test_payment_ledger_accumulates_and_stats():
     ivan = make_user("ivan@test.local", plans=())
     ct = client_for("trener@test.local")
 
-    ct.post(f"/clanarine/{ivan}/uplata", data={"plan": "grupni", "method": "kartica"},
+    ct.post(f"/clanarine/{ivan}/uplata", data={"plan": "grupni", "method": "kartica"},   # a page from before 30.11.2026
             follow_redirects=False)
-    ct.post(f"/clanarine/{ivan}/uplata", data={"plan": "grupni"},   # renewal, cash
+    ct.post(f"/clanarine/{ivan}/uplata", data={"plan": "grupni"},   # a renewal
             follow_redirects=False)
 
     from qmt.models import Membership, Payment
@@ -1334,29 +1336,28 @@ def test_payment_ledger_accumulates_and_stats():
                                   .order_by(Payment.id)))
         memberships = list(s.scalars(select(Membership).where(Membership.user_id == ivan)))
     # ledger accumulates; membership stays a single current-cycle row
-    assert [(p.plan, p.method) for p in payments] == [("grupni", "kartica"),
-                                                      ("grupni", "gotovina")]
+    # (how it was paid is neither asked nor read since 30.11.2026)
+    assert [(p.plan, p.method) for p in payments] == [("grupni", "dvorana")] * 2
     assert len(memberships) == 1
 
     stats = db.payment_stats()
     assert stats["months"][0]["per_plan"]["grupni"] == 2   # current month, newest first
-    assert stats["method_totals"] == {"kartica": 1, "gotovina": 1}
 
-    # bogus method refused, nothing written
-    r = ct.post(f"/clanarine/{ivan}/uplata", data={"plan": "grupni", "method": "bitcoin"},
-                follow_redirects=False)
+    # a bogus plan refused, nothing written
+    r = ct.post(f"/clanarine/{ivan}/uplata", data={"plan": "bitcoin"}, follow_redirects=False)
     assert r.status_code == 400
 
     # statistika is OWNER-only: trainer-owner passes, a client does not
-    assert ct.get("/statistika").status_code == 200
+    r = ct.get("/statistika")
+    assert r.status_code == 200 and "Način plaćanja" not in r.text and "gotovin" not in r.text.lower()
     assert client_for("ivan@test.local").get("/statistika").status_code == 403
 
 
 def test_moja_clanarina_shows_membership_overview_and_billing_history():
     """The overview and the history moved from /profil to /moja-clanarina
     (18.10.2026); the profile keeps a way there."""
-    uid = make_user("ivan@test.local", plans=("grupni",))   # 1st uplata: gotovina
-    db.record_payment(uid, "grupni", "kartica")             # renewal
+    uid = make_user("ivan@test.local", plans=("grupni",))   # 1st uplata
+    db.record_payment(uid, "grupni", "kartica")             # a renewal recorded before 30.11.2026
     from qmt.models import Membership
     with db.session_scope() as s:
         from sqlalchemy import select
@@ -1369,9 +1370,10 @@ def test_moja_clanarina_shows_membership_overview_and_billing_history():
     assert '<span class="chip ok"><span class="t">aktivna</span></span>' in page
     assert due.strftime("%-d.%-m.%Y.") in page              # sljedeća uplata
     assert expiry.strftime("%-d.%-m.%Y.") in page           # dospijeće
-    # the ledger lists BOTH uplate with their methods
-    assert "Računi" in page
-    assert "Gotovina" in page and "Kartica" in page
+    # the ledger lists BOTH uplate, and how neither was paid
+    assert "Računi" in page and page.count(f'<td class="num">{db.config.today():%-d.%-m.%Y.}</td>') == 2
+    said = re.sub(r"<[^>]+>", " ", page[page.index("<main"):page.index("</main>")]).lower()
+    assert "gotovin" not in said and "kartic" not in said
     # an active plan is a door to what it unlocks
     assert 'href="/raspored"><span><span class="t">Rezerviraj termin' in page
 
@@ -1911,10 +1913,14 @@ def test_phone_rows_open_the_sheet_for_clients_and_link_the_trainer_to_the_roste
     row = _row(page, one_off)
     assert row.startswith('<button type="button" class="sess-row mine"')
     assert 'data-state="mine"' in row and 'data-weekly="0"' in row
-    # no plan for a 1:1: a plain row that says so, nothing to tap
-    i = page.index('<span class="rn">Individualni trening</span>')
-    assert page.rfind('<div class="sess-row">', 0, i) > page.rfind("<button", 0, i)
-    assert '<span class="need"><span class="t">potrebna članarina</span></span>' in page[i:i + 300]
+    # no plan for a 1:1: not on his calendar (30.11.2026); with no gym plan
+    # at all every termin is, a plain row that says so, nothing to tap
+    assert "Individualni trening" not in page
+    make_user("sara@test.local", plans=())
+    none = client_for("sara@test.local").get(f"/raspored?week={monday}").text
+    i = none.index('<span class="rn">Individualni trening</span>')
+    assert none.rfind('<div class="sess-row">', 0, i) > none.rfind("<button", 0, i)
+    assert '<span class="need"><span class="t">potrebna članarina</span></span>' in none[i:i + 300]
 
     page = client_for("trener@test.local").get(f"/raspored?week={monday}").text
     for sid in (weekly, one_off, solo):
@@ -2185,8 +2191,24 @@ def _month_cells(page: str) -> list[dict]:
     return cells
 
 
+def _span(page: str, what: str) -> tuple:
+    """An interval between its two arrows (a phone's "Tjedan", the
+    "Mjesec"): (the left one's address, its name, the interval, the right
+    one's address, its name), None twice for an arrow with nowhere to go."""
+    nav = page[page.index(f'aria-label="{what}">'):]
+    nav = nav[:nav.index("</nav>")]
+    said = re.search(r'<span class="span">([^<]+)</span>', nav)
+    ends = []
+    for part in (nav[:said.start()], nav[said.end():]):
+        a = re.search(r'<a class="go" href="([^"]+)" aria-label="([^"]+)" title="([^"]+)"><svg', part)
+        assert a or '<span class="go"></span>' in part, part
+        assert not a or a[2] == a[3], part
+        ends.append((unescape(a[1]), a[2]) if a else (None, None))
+    return *ends[0], said[1], *ends[1]
+
+
 def _switch(page: str) -> dict:
-    """Tjedan | Mjesec: {"week" | "month": (href, "true" when it is the current page)}."""
+    """The two views' icons: {"week" | "month": (href, "true" when it is the current page)}."""
     i = page.index(SWITCH)
     links = [_attrs(t) for t in re.findall(r"<a [^>]*>", page[i:page.index("</div>", i)])]
     return {a["data-view"]: (a["href"], "true" if a.get("aria-current") == "page" else "false") for a in links}
@@ -2254,10 +2276,11 @@ def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_t
                                        + (", danas" if d == today else "")
                                        + (", članarina aktivna" if "covered" in cls else "")
                                        + (", rezervacija" if "mine" in cls else "")), x
-        assert f'<span class="range">{MONTHS_HR[first.month - 1]} {first.year}.</span>' in page
-        assert f'<a class="btn btn-ghost btn-sm" href="/raspored?view=month&month={sub_month(first):%Y-%m}"><span class="t">‹ prošli mjesec</span></a>' in page
-        assert f'<a class="btn btn-ghost btn-sm" href="/raspored?view=month&month={add_month(first):%Y-%m}"><span class="t">idući mjesec ›</span></a>' in page
-        assert ('href="/raspored?view=month"><span class="t">danas</span></a>' in page) == (first != today.replace(day=1))
+        # the month between its two arrows, no words (30.11.2026)
+        assert _span(page, "Mjesec") == (f"/raspored?view=month&month={sub_month(first):%Y-%m}", "Prošli mjesec",
+                                         f"{MONTHS_HR[first.month - 1].capitalize()} {first.year}.",
+                                         f"/raspored?view=month&month={add_month(first):%Y-%m}", "Idući mjesec")
+        assert 'href="/raspored?view=month"' not in page and 'class="week-nav"' not in page
         return cells
 
     first = today.replace(day=1)
@@ -2268,30 +2291,31 @@ def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_t
     legend = page[page.index('<div class="month-legend'):]
     legend = legend[:legend.index("</div>")]
     assert all(t in legend for t in ("članarina aktivna", "tvoja rezervacija", "danas"))
-    # the page is the month: no week buttons, grid, strip or sheet; the next
-    # termin above the switch, "Moje rezervacije" below (and no "Moja
-    # članarina" block between any more: /moja-clanarina holds the plans)
+    # the page is the month: no week buttons, grid, strip or sheet; the
+    # switch in the head, the next termin under it, the month, "Moje
+    # rezervacije" below (and no "Moja članarina" block between any more:
+    # /moja-clanarina holds the plans)
     for gone in ("← prošli tjedan</span></a>", 'data-selected="', 'class="day-strip"', 'id="sheet"',
                  "<h2>Moja članarina", 'class="hint gate-line"'):
         assert gone not in page, gone
-    assert page.index(NEXT) < page.index(SWITCH) < page.index(MONTH) < page.index('<h2><span class="t">Moje rezervacije</span></h2>')
+    assert page.index(SWITCH) < page.index(NEXT) < page.index(MONTH) < page.index('<h2><span class="t">Moje rezervacije</span></h2>')
     monday = today - timedelta(days=today.weekday())
     assert _switch(page) == {"week": (f"/raspored?week={monday}&day={today}", "false"),
                              "month": (f"/raspored?view=month&month={today:%Y-%m}", "true")}
 
-    later = add_month(first)                                     # next month: "danas" leads back, "Tjedan" to its 1st
+    later = add_month(first)                                     # next month: the week's icon leads to its 1st
     page = c.get(f"/raspored?view=month&month={later:%Y-%m}").text
     dots = [x["day"] for x in cells + check(page, later) if "mine" in x["classes"]]
     assert dots and set(dots) <= set(booked)                     # each booking shows in its own month
     assert _switch(page)["week"] == (f"/raspored?week={later - timedelta(days=later.weekday())}&day={later}", "false")
 
     page = c.get("/raspored?view=month&month=2027-01").text      # over the year's edge
-    assert '<span class="range">siječanj 2027.</span>' in page
+    assert _span(page, "Mjesec")[2] == "Siječanj 2027."
     assert "month=2026-12" in page and "month=2027-02" in page
-    this = f'<span class="range">{MONTHS_HR[today.month - 1]} {today.year}.</span>'
+    this = f"{MONTHS_HR[today.month - 1].capitalize()} {today.year}."
     for junk in ("", "nije-mjesec", "2026-13", "2026-1", "2026-10-05", "0001-01", "9999-12"):   # today's month
         page = c.get(f"/raspored?view=month&month={junk}").text
-        assert this in page and 'href="/raspored?view=month"><span class="t">danas</span></a>' not in page, junk
+        assert _span(page, "Mjesec")[2] == this, junk
 
 
 def test_month_view_without_a_plan_tints_nothing_and_points_to_the_cjenik():
@@ -2304,8 +2328,17 @@ def test_month_view_without_a_plan_tints_nothing_and_points_to_the_cjenik():
     assert "Članarina vrijedi do" not in page
 
 
-def test_the_switch_is_for_clients_and_the_trainer_keeps_the_week():
-    make_user("trener@test.local", is_trainer=True)
+def test_the_two_views_are_icons_for_clients_and_staff_alike():
+    """The week and the month, two icons with no word of their own
+    (30.11.2026, the owner: "the [Mjesec] and [Tjedan] text should be
+    removed with an appropriate button layout"; their names are aria-labels)
+    in the head beside the title, for a member and, since that day, for
+    staff in both their views: their month is the days alone, today's
+    ringed, each opening its week; no tint, no dot, no note of a membership,
+    whatever rows the account holds. The week's interval stands between its
+    two arrows, above the days (the desktop's three buttons stay in the
+    head); a member's last week has no arrow on."""
+    tr_id = make_user("trener@test.local", is_trainer=True)              # a grupni of its own: it means nothing
     uid = make_user("ivan@test.local")
     today = config.today()
     monday = today - timedelta(days=today.weekday())
@@ -2316,15 +2349,177 @@ def test_the_switch_is_for_clients_and_the_trainer_keeps_the_week():
     page = client_for("ivan@test.local").get(f"/raspored?week={monday}&day={other}").text
     assert _switch(page) == {"week": (f"/raspored?week={monday}&day={other}", "true"),
                              "month": (f"/raspored?view=month&month={other:%Y-%m}", "false")}
-    # under the week buttons, above the next-termin card (in the week's head)
-    assert page.index("idući tjedan →") < page.index(SWITCH) < page.index(NEXT) < page.index('data-selected="')
+    # in the head with the desktop's buttons, the next-termin card under
+    # it, then the interval, the days and the week
+    assert page.index("idući tjedan →") < page.index(SWITCH) < page.index(NEXT) \
+        < page.index('<nav class="span-nav week-span"') < page.index('<nav class="day-strip"') < page.index('data-selected="')
     assert MONTH not in page
+    head = page[page.index(SWITCH):]
+    head = head[:head.index("</div>")]
+    assert re.sub(r"<[^>]+>", "", head).strip() == "" and head.count("<svg") == 2       # no word in them
+    assert re.findall(r'aria-label="([^"]+)" title="([^"]+)"', head) == [("Tjedni prikaz",) * 2, ("Mjesečni prikaz",) * 2]
+    sunday = monday + timedelta(days=6)
+    assert _span(page, "Tjedan") == (f"/raspored?week={monday - timedelta(days=7)}", "Prošli tjedan",
+                                     f"{monday:%-d.%-m.} – {sunday:%-d.%-m.%Y.}",
+                                     f"/raspored?week={monday + timedelta(days=7)}", "Idući tjedan")
+    last_monday = db.booking_window(today)[1] - timedelta(days=6)
+    assert _span(client_for("ivan@test.local").get(f"/raspored?week={last_monday}").text, "Tjedan")[3:] == (None, None)
 
+    db.book(tr_id, future_session(hours_from_now=30))                    # its own booking draws no dot
     tr = client_for("trener@test.local")
-    for path in ("/raspored", "/raspored?view=month", f"/raspored?view=month&month={today:%Y-%m}"):
-        page = tr.get(path).text
-        assert SWITCH not in page and MONTH not in page, path
-        assert 'data-selected="' in page and "← prošli tjedan</span></a>" in page, path   # the week page (his: the editor's span)
+    for view in ("admin", "member"):
+        tr.post("/pogled", data={"view": view})
+        page = tr.get("/raspored").text
+        assert _switch(page)["week"][1] == "true" and MONTH not in page and 'data-selected="' in page, view
+        assert _span(page, "Tjedan")[3] == f"/raspored?week={monday + timedelta(days=7)}", view
+        assert _span(tr.get(f"/raspored?week={last_monday}").text, "Tjedan")[3] == \
+            f"/raspored?week={last_monday + timedelta(days=7)}", view        # staff walk on
+        page = tr.get(f"/raspored?view=month&month={today:%Y-%m}").text
+        assert _switch(page) == {"week": (f"/raspored?week={monday}&day={today}", "false"),
+                                 "month": (f"/raspored?view=month&month={today:%Y-%m}", "true")}, view
+        cells = _month_cells(page)
+        assert len(cells) % 7 == 0 and len(cells) >= 28 and 'data-selected="' not in page, view
+        assert not [x for x in cells if {"covered", "mine"} & set(x["classes"])], view
+        assert [x["day"] for x in cells if "today" in x["classes"]] == [today], view
+        assert all(x["href"] == f"/raspored?week={x['day'] - timedelta(days=x['day'].weekday())}&day={x['day']}" for x in cells)
+        legend = page[page.index('<div class="month-legend'):]
+        legend = legend[:legend.index("</div>")]
+        assert "sw-today" in legend and "sw-mine" not in legend and "sw-covered" not in legend, view
+        assert "month-note" not in page[page.index("<main"):] and 'class="hint gate-line"' not in page, view
+
+
+# ---------- a member's own plans alone; the reformer (30.11.2026) ----------
+
+def test_a_member_sees_the_termini_of_his_own_gym_plans_alone():
+    """The owner: "Users should be shown time slots in the schedule only of
+    gym programmes they have a subscription to, not every type of training
+    in the gym. Admin view sees everrything obviously." A member sees the
+    termini of every gym plan of his that runs (the grace week too), and any
+    he holds already, whatever its plan; with no gym plan running (none, a
+    lapsed one, online and prehrana alone) all of them, none to book (the
+    owner's choice of that day). Staff see all in both their views, and as
+    the member what the member sees. The list hides, it never admits: book()
+    asks for the plan itself, so a hidden termin's id posted by hand is
+    refused as before."""
+    make_user("trener@test.local", is_trainer=True, plans=())
+    day = config.today() + timedelta(days=2)
+    week = f"/raspored?week={day - timedelta(days=day.weekday())}&day={day}"
+    kinds = {"grupni": "Grupa", "individualni": "Jedan na jedan", "poluindividualni": "U paru",
+             "rehabilitacija": "Oporavak", "reformer": "REFORMER"}
+    assert tuple(kinds) == SESSION_KINDS
+    ids = {k: db.add_oneoff_session(name, _at(day, 9), 60, 8, None, kind=k) for k, name in kinds.items()}
+
+    def seen(client) -> list[str]:
+        """The plans whose termin the page draws, card and phone row alike."""
+        page = client.get(week).text
+        cards = [k for k, name in kinds.items() if f'<div class="name">{name}<' in page]
+        rows = [k for k, name in kinds.items() if f'<span class="rn">{name}</span>' in page]
+        assert cards == rows
+        return cards
+
+    make_user("ivan@test.local", plans=("grupni",))
+    make_user("ana@test.local", plans=("reformer", "individualni", "online"))
+    ivan, ana = client_for("ivan@test.local"), client_for("ana@test.local")
+    assert seen(ivan) == ["grupni"] and seen(ana) == ["individualni", "reformer"]
+    uid = db.get_user_by_email("ivan@test.local").id
+    _due(uid, config.today() - timedelta(days=3))                # his grace week: still his
+    assert seen(ivan) == ["grupni"]
+    r = ivan.post(f"/book/{ids['reformer']}", data={"week": ""}, follow_redirects=False)
+    assert "Za termin \"Reformer\" treba ti aktivna članarina." in unquote(r.headers["location"])
+    assert "cta=reformer" in r.headers["location"] and db.user_booking_ids(uid, list(ids.values())) == set()
+
+    with db.session_scope() as s:                                 # one he holds of a plan that is not his any more
+        s.add(Booking(user_id=uid, session_id=ids["rehabilitacija"]))
+    assert seen(ivan) == ["grupni", "rehabilitacija"]
+    page = ivan.get(week).text
+    assert f'action="/cancel/{ids["rehabilitacija"]}"' in page and f'action="/book/{ids["rehabilitacija"]}"' not in page
+
+    _due(uid, config.today() - timedelta(days=30))               # lapsed: all of them, none to book
+    assert seen(ivan) == list(kinds)
+    page = ivan.get(week).text
+    assert 'action="/book/' not in page and "Nemaš aktivnu članarinu — bez nje rezervacija nije moguća." in page
+    make_user("sara@test.local", plans=())
+    make_user("luka@test.local", plans=("online", "prehrana"))
+    for email in ("sara@test.local", "luka@test.local"):
+        c = client_for(email)
+        assert seen(c) == list(kinds) and 'action="/book/' not in c.get(week).text, email
+
+    t = client_for("trener@test.local")
+    for view in ("admin", "member"):
+        t.post("/pogled", data={"view": view})
+        assert seen(t) == list(kinds), view
+    ana_id = db.get_user_by_email("ana@test.local").id
+    t.post(f"/kao/{ana_id}", follow_redirects=False)              # as the member: the member's
+    assert seen(t) == ["individualni", "reformer"]
+
+
+def test_a_member_of_a_plan_with_no_termin_that_week_is_told_so():
+    """The week's empty line and no strip when none of its termini is his:
+    its own arrows lead on."""
+    make_user("ana@test.local", plans=("rehabilitacija",))
+    day = config.today() + timedelta(days=2)
+    monday = day - timedelta(days=day.weekday())
+    db.add_oneoff_session("Grupni trening", _at(day), 60, 8, None)
+    page = client_for("ana@test.local").get(f"/raspored?week={monday}").text
+    assert "Grupni trening" not in page and "Ovaj tjedan nema termina." in page and 'class="day-strip"' not in page
+    assert _span(page, "Tjedan")[2] == f"{monday:%-d.%-m.} – {monday + timedelta(days=6):%-d.%-m.%Y.}"
+
+
+def test_termini_of_one_hour_stand_in_one_order():
+    """A group and a reformer run side by side all day (the owner's
+    screenshot: the reformer first at 8, the group first at 9): at one hour
+    they stand in SESSION_KINDS' order, whichever was made first, in the
+    week (a member of both, staff) and in the admin's timetable."""
+    make_user("trener@test.local", is_trainer=True, plans=())
+    make_user("ana@test.local", plans=("grupni", "reformer"))
+    day = config.today() + timedelta(days=2)
+    monday = day - timedelta(days=day.weekday())
+    for hour, order in ((8, ("reformer", "grupni")), (9, ("grupni", "reformer"))):
+        for kind in order:
+            db.add_oneoff_session(f"{kind} u {hour}", _at(day, hour), 60, 8, None, kind=kind)
+            db.add_template(f"tjedni {kind} u {hour}", 6, hour * 60, 60, 8, None, kind=kind)
+    want = ["grupni u 8", "reformer u 8", "grupni u 9", "reformer u 9"]
+    for email in ("ana@test.local", "trener@test.local"):
+        page = client_for(email).get(f"/raspored?week={monday}").text
+        assert [n for n in re.findall(r'<span class="rn">([^<]+)</span>', page) if n in want] == want, email
+    page = client_for("trener@test.local").get("/admin").text
+    assert re.findall(r'<div class="name">tjedni ([^<]+)<', page) == want
+
+
+def test_the_reformer_is_a_type_of_its_own():
+    """"We need a new training type alongside group, individual etc called
+    reformer": one of the plans that book termini, so staff make a termin of
+    it (the weekly timetable, a one-off one) and record its plan; its member
+    books its termini and no one else does; it is in the admin's lists by
+    its name and its two letters, on /moja-clanarina with its price (the
+    gym owner's, "od 40" until he retypes it, and its bazna cijena) and its
+    text, and, held, a door to the raspored."""
+    make_user("trener@test.local", is_trainer=True, plans=())
+    ana = make_user("ana@test.local", plans=())
+    t = client_for("trener@test.local")
+    assert t.get("/admin").text.count('<option value="reformer"') == 2
+    day = config.today() + timedelta(days=2)
+    t.post("/admin/templates", data={"title": "REFORMER", "weekday": day.weekday(), "time": "18:00", "capacity": 1,
+                                     "kind": "reformer"})
+    template = [x for x in db.list_templates() if x.kind == "reformer"][0]
+    sid = _occurrence(template.id, day)
+    t.post("/admin/oneoff", data={"title": "REFORMER", "day": day.isoformat(), "time": "11:00", "kind": "reformer"})
+    with pytest.raises(db.MembershipRequired):
+        db.book(ana, sid)
+    page = client_for("ana@test.local").get("/moja-clanarina").text
+    card = page[page.index('id="plan-reformer"'):].split('<div class="card plan', 1)[0]
+    assert ">od 40</span> €" in card and "Bazna cijena na 10.9.2026." in card
+    assert "Trening na reformeru 1:1 s trenerom, po tvojoj mjeri." in card and "Reformer</span></h4>" in card
+    r = t.post(f"/clanarine/{ana}/uplata", data={"plan": "reformer"}, follow_redirects=False)
+    assert unquote(r.headers["location"]).startswith("/clanarine?ok=Reformer: uplata evidentirana — ")
+    db.book(ana, sid)
+    assert db.user_booking_ids(ana, [sid]) == {sid}
+    page = client_for("ana@test.local").get("/moja-clanarina").text
+    held = page[page.index('<section class="card plan-card is-active" id="plan-reformer"'):]
+    assert '<a class="btn btn-sm" href="/raspored">' in held[:held.index("</section>")]
+    assert "<strong" in t.get("/statistika").text and "RF</strong> = Reformer" in t.get("/statistika").text
+    made = db.add_gym_outside(ana, day, plan="reformer")                  # a training counted against it (the CHECK)
+    assert db.gym_training(made, ana).plan == "reformer"
 
 
 # ---------- the error pages (29.11.2026) ----------

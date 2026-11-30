@@ -140,8 +140,8 @@ Rules that came from real mistakes, keep them:
 ## States must be said, not implied
 
 A card or row always states which situation the user is in before offering an
-action: *"✓ Tvoja pretplata — obnavlja se 4.10."*, *"Aktivna članarina
-(gotovina)"*, *"Nemaš ovu članarinu"*, *"Nisam bio/la"*. Colour reinforces the
+action: *"✓ Tvoja pretplata — obnavlja se 4.10."*, *"Članarina vrijedi
+do 8.1."*, *"Nemaš ovu članarinu"*, *"Nisam bio/la"*. Colour reinforces the
 statement (green = have, grey = open, amber = absence, red = act) but never
 carries it alone — a razina badge says "Razina 2 od 3" under its colour ramp.
 The one exception is the owner's (28.11.2026): a member's status on his name

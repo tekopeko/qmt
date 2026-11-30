@@ -101,8 +101,8 @@ def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, 
         <p>Tvoja članarina <strong>{plan_label}</strong> vrijedi do
         <strong>{when}</strong>{stops}.</p>
         <p>{_button(config.PUBLIC_BASE_URL + "/cjenik", "Pogledaj cjenik")}</p>
-        <p style="color:#777;font-size:13px">Uplata gotovinom ili karticom u
-        dvorani produžuje članarinu za mjesec dana od datuma sljedeće uplate
+        <p style="color:#777;font-size:13px">Uplata u dvorani produžuje
+        članarinu za mjesec dana od datuma sljedeće uplate
         ({next_payment.strftime("%-d.%-m.%Y.")}).</p>
       </div>""")
 
