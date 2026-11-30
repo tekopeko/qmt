@@ -1548,13 +1548,13 @@ def _slots_view(m, today: date) -> dict:
     """A plan held by termini as its pages show it: "left" of "of" (those of
     the uplate that still have some; with none, of the newest uplata),
     "dates" as "2 do 5.12.2026., 8 do 28.12.2026." (one date alone:
-    "28.12.2026."), and "ended", the day unused ones ended when none is
-    left."""
-    open_, unused = m.open_packs(today), m.unused_packs(today)
+    "28.12.2026."), and "ended", the day the newest ones ended unused
+    (Membership.ended_unused)."""
+    open_ = m.open_packs(today)
     dates = db.slots_by_date(m, today)
     said = [f"{until:%-d.%-m.%Y.}" if len(dates) == 1 else f"{n} do {until:%-d.%-m.%Y.}" for until, n in dates]
     return {"left": sum(n for _, n in dates), "of": sum(p.n for p, _ in open_) or (m.bought[-1].n if m.bought else 0),
-            "dates": ", ".join(said), "ended": unused[0][0].until if unused and not open_ else None}
+            "dates": ", ".join(said), "ended": m.ended_unused(today)}
 
 
 @app.get("/moja-clanarina", response_class=HTMLResponse)
@@ -1601,7 +1601,9 @@ def moja_clanarina(request: Request):
         # member's status asks too (amber): until then `dospijeće − today ≤ 7`
         # here, the same days (dospijeće is next_payment + GRACE_DAYS)
         slots = _slots_view(m, today) if m.per_slot else None
-        if slots and not slots["left"] and not slots["ended"]:
+        if slots and slots["ended"]:
+            chip = ("lapsed", "lapsed", "")      # at once, though the plan runs the day after his last training
+        elif slots and not slots["left"]:
             chip = ("spent", "off" if active else "lapsed", "")      # "off": the last one is still ahead
         elif not active:
             chip = ("lapsed", "lapsed", "")

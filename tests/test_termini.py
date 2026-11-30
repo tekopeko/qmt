@@ -312,6 +312,47 @@ def test_a_termin_after_their_last_day_is_not_booked():
     assert str(e.value) == f"Tvoji termini za „Reformer” istekli su {gone:%-d.%-m.} — dokupi nove ili se javi treneru."
 
 
+def test_termini_that_ended_long_ago_are_not_why_there_is_none_now():
+    """Two ended unused, then one bought and used: he has used them up, on
+    his card, on staff's and in the refusal, not "istekli su …"."""
+    uid, today = make_user("ivan@test.local"), config.today()
+    make_user("trener@test.local", is_trainer=True)
+    db.record_payment(uid, "reformer", slots=2)
+    db.record_payment(uid, "reformer", slots=1)
+    set_packs(uid, (2, -60, -30), (1, -5, 25))
+    db.book(uid, termin(2))
+    assert held(uid).ended_unused(today) is None and left(uid) == 0
+    with pytest.raises(db.MembershipRequired, match="^Nemaš više termina za „Reformer” — dokupi ih.$"):
+        db.book(uid, termin(3))
+    page = said(client_for("ivan@test.local").get("/moja-clanarina").text)
+    assert "Nemaš više termina za rezervaciju." in page and "istekli su" not in page and "iskorišteno" in page
+    card = said(member_card(client_for("trener@test.local").get("/clanarine").text, "ivan@test.local"))
+    assert "Preostalo 0 od 1 termina" in card and "iskorišteno" in card and "istekli" not in card
+
+
+def test_the_day_after_they_end_unused_his_card_says_so(monkeypatch):
+    """One of two used on their last day, the other ended: the plan still
+    runs the next day (that training is his to write), but his card is
+    not green with nothing left."""
+    uid, today = make_user("ivan@test.local"), config.today()
+    db.record_payment(uid, "reformer", slots=2)
+    set_packs(uid, (2, -25, 1))
+    sid = termin(1)
+    with db.session_scope() as s:
+        x = s.get(TrainingSession, sid)
+        x.starts_at = datetime.combine(today + timedelta(days=1), datetime.max.time(), tzinfo=config.TZ).replace(microsecond=0)
+    db.book(uid, sid)
+    end = today + timedelta(days=1)
+    monkeypatch.setattr(config, "today", lambda: end + timedelta(days=1))
+    m = held(uid)
+    assert m.is_active(config.today()) and m.ended_unused(config.today()) == end and m.ended_unused(end) is None
+    page = client_for("ivan@test.local").get("/moja-clanarina").text
+    start = page.rindex("<section", 0, page.index('id="plan-reformer"'))
+    card = page[start:page.index("</section>", start)]
+    assert f"Neiskorišteni termini istekli su {end:{D}}" in said(card)
+    assert 'class="chip ok"' not in card and '<span class="chip lapsed"><span class="t">istekla</span></span>' in card
+
+
 def test_a_booked_termin_stays_when_the_unused_ones_end():
     """Nothing is taken back: a booking made in time keeps its termin."""
     uid = make_user("ivan@test.local")

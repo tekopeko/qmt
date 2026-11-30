@@ -1082,12 +1082,10 @@ SLOTS_ENDED = "Tvoji termini za „{}” istekli su {} — dokupi nove ili se ja
 def _no_slot(m: Membership) -> MembershipRequired:
     """Why there is no termin of `m` for the day asked for."""
     today, label = config.today(), PLAN_LABELS.get(m.plan, m.plan)
-    unused = m.unused_packs(today)
-    if not unused:
-        return MembershipRequired(SLOTS_SPENT.format(label), m.plan)
-    open_ = m.open_packs(today)
-    until = max(p.until for p, _ in open_) if open_ else unused[0][0].until
-    return MembershipRequired((SLOTS_AFTER if open_ else SLOTS_ENDED).format(label, f"{until:%-d.%-m.}"), m.plan)
+    text, until = SLOTS_AFTER, max((p.until for p, _ in m.open_packs(today)), default=None)
+    if until is None:
+        text, until = SLOTS_ENDED, m.ended_unused(today)
+    return MembershipRequired(text.format(label, f"{until:%-d.%-m.}") if until else SLOTS_SPENT.format(label), m.plan)
 
 
 def slot_use(at: datetime, training: int | None = None) -> SlotUse:

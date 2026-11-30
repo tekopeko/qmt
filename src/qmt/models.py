@@ -421,6 +421,16 @@ class Membership(Base):
         """unused_packs' running ones: what can still be booked, and until when."""
         return [x for x in self.unused_packs(today) if today <= x[0].until]
 
+    def ended_unused(self, today: SADate) -> SADate | None:
+        """The day his newest termini ended with some unused, when none is
+        left to book; None otherwise (older ones that ended are not why
+        there is none, once later ones were bought and used)."""
+        unused = self.unused_packs(today)
+        if not unused or today <= unused[0][0].until:
+            return None
+        day = unused[0][0].until
+        return day if day == max(p.until for p in self.bought) else None
+
     def slots_left(self, today: SADate) -> int:
         """The termini left to book."""
         return sum(left for _, left in self.open_packs(today))

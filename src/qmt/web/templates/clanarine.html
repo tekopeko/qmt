@@ -190,7 +190,7 @@
         <td class="cl-d"><span class="cl-cap">Zadnja uplata </span>{{ m.paid_on.strftime("%-d.%-m.%Y.") }}<span class="cl-sep" aria-hidden="true"> ·</span></td>
         {% if m.per_slot %}
         {% set sl = row["slots"][m.plan] %}
-        <td class="cl-d" colspan="2">Preostalo <strong>{{ sl.left }}</strong> od {{ sl.of }} {{ termin_word(sl.of) }}{% if sl.dates %}<span class="cl-until">vrijede do: {{ sl.dates }}</span>{% elif sl.ended %}<span class="cl-until">neiskorišteni istekli {{ sl.ended.strftime("%-d.%-m.%Y.") }}</span>{% endif %}</td>
+        <td class="cl-d" colspan="2">Preostalo <strong>{{ sl.left }}</strong> od {{ sl.of }} termina{% if sl.dates %}<span class="cl-until">vrijede do: {{ sl.dates }}</span>{% elif sl.ended %}<span class="cl-until">neiskorišteni istekli {{ sl.ended.strftime("%-d.%-m.%Y.") }}</span>{% endif %}</td>
         <td class="cl-state">{% if sl.left %}<span class="cl-on">aktivna</span>{% elif sl.ended %}<span class="cl-off">istekla</span>{% else %}<span class="cl-off">iskorišteno</span>{% endif %}</td>
         {% else %}
         <td class="cl-d"><span class="cl-cap">Sljedeća </span>{{ m.next_payment.strftime("%-d.%-m.%Y.") }}<span class="cl-sep" aria-hidden="true"> ·</span></td>
