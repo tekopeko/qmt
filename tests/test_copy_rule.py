@@ -377,8 +377,9 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     and a plan's "Produljeno za" came (clanarina.fact.extended); 271 the
     same evening, the month's legend for the grace week; then 279, the
     plans held by termini; then 282, the login window's line, what it goes
-    on to and whom to ask (auth.modal.*)."""
-    assert len(BUILD) == 282
+    on to and whom to ask (auth.modal.*); then 294, the profile's
+    "Obavijesti" (profil.push.*)."""
+    assert len(BUILD) == 294
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

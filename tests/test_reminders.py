@@ -138,7 +138,7 @@ def test_failed_send_is_retried(outbox):
     ivan = make_user("ivan@test.local")
     expiring_membership(ivan)
     outbox["fail"] = True
-    assert reminders.run_once(evening()) == {"clanarina": 0, "termin": 0, "failed": 1}
+    assert reminders.run_once(evening()) == {"clanarina": 0, "termin": 0, "push": 0, "failed": 1}
     outbox["fail"] = False
     assert reminders.run_once(evening())["clanarina"] == 1          # claim was released
 
@@ -147,7 +147,7 @@ def test_disabled_mailer_claims_nothing(outbox, monkeypatch):
     monkeypatch.setattr(config, "email_enabled", lambda: False)
     ivan = make_user("ivan@test.local")
     expiring_membership(ivan)
-    assert reminders.run_once(evening()) == {"clanarina": 0, "termin": 0, "failed": 0}
+    assert reminders.run_once(evening()) == {"clanarina": 0, "termin": 0, "push": 0, "failed": 0}
     # nothing was claimed, so enabling email later still sends
     monkeypatch.setattr(config, "email_enabled", lambda: True)
     assert reminders.run_once(evening())["clanarina"] == 1
@@ -179,10 +179,10 @@ def test_a_send_the_network_fails_is_a_failed_send_and_the_pass_goes_on(monkeypa
     ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
     expiring_membership(ivan)
     expiring_membership(ana)
-    assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 0, "failed": 1}
+    assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 0, "push": 0, "failed": 1}
     assert sent == ["ana@test.local"]
     down.clear()                                           # the network back: his claim was released
-    assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 0, "failed": 0}
+    assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 0, "push": 0, "failed": 0}
     assert sent == ["ana@test.local", "ivan@test.local"]
 
 
@@ -259,9 +259,9 @@ def test_nothing_goes_from_nine_in_the_evening_to_eight_in_the_morning(outbox):
     _both_due()
     assert (reminders.QUIET_FROM, reminders.QUIET_UNTIL) == (21, 8)
     for when in (at(21), at(2), at(7, 59), at(23, 59), at(0)):
-        assert reminders.run_once(when) == {"clanarina": 0, "termin": 0, "failed": 0}, when
+        assert reminders.run_once(when) == {"clanarina": 0, "termin": 0, "push": 0, "failed": 0}, when
     assert outbox["clanarina"] == outbox["termin"] == []
-    assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 1, "failed": 0}
+    assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 1, "push": 0, "failed": 0}
 
 
 def test_the_membership_mails_go_from_nine(outbox):
@@ -270,9 +270,9 @@ def test_the_membership_mails_go_from_nine(outbox):
     sends no "tomorrow" for the day after)."""
     _both_due()
     assert reminders.MEMBERSHIP_FROM == 9
-    assert reminders.run_once(at(8, 30)) == {"clanarina": 0, "termin": 0, "failed": 0}
-    assert reminders.run_once(at(9)) == {"clanarina": 1, "termin": 0, "failed": 0}
-    assert reminders.run_once(at(12)) == {"clanarina": 0, "termin": 0, "failed": 0}       # once, as ever
+    assert reminders.run_once(at(8, 30)) == {"clanarina": 0, "termin": 0, "push": 0, "failed": 0}
+    assert reminders.run_once(at(9)) == {"clanarina": 1, "termin": 0, "push": 0, "failed": 0}
+    assert reminders.run_once(at(12)) == {"clanarina": 0, "termin": 0, "push": 0, "failed": 0}       # once, as ever
 
 
 def test_tomorrows_termini_go_from_five_and_a_late_evening_booking_is_reminded(outbox):
@@ -303,8 +303,8 @@ def test_a_forced_pass_sends_whatever_the_hour_and_the_loop_ticks_hourly(outbox)
     go. The app's loop runs a pass every hour (reminders.TICK_SECONDS),
     the script a forced one."""
     _both_due()
-    assert reminders.run_once(at(3)) == {"clanarina": 0, "termin": 0, "failed": 0}
-    assert reminders.run_once(at(3), force=True) == {"clanarina": 1, "termin": 1, "failed": 0}
+    assert reminders.run_once(at(3)) == {"clanarina": 0, "termin": 0, "push": 0, "failed": 0}
+    assert reminders.run_once(at(3), force=True) == {"clanarina": 1, "termin": 1, "push": 0, "failed": 0}
     assert reminders.TICK_SECONDS == 3600
     from pathlib import Path
 

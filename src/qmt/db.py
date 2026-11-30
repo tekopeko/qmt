@@ -26,14 +26,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, joinedload, load_only, selectinload, sessionmaker
 
-from . import config, copy, upitnik
+from . import config, copy, push, upitnik
 from .models import (FEELING_LABELS, ONLINE_TIERS, PAY_PLANS, PLAN_LABELS, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS, SLOTS_MAX,
                      ActingLog, Announcement,
                      Base, Booking,
                      Exercise, GYM_BLOCK_KINDS, GymCard, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
                      GymTrainingItem, LimitationFile, Membership,
                      OnboardingResponse,
-                     Payment, PaymentDetails, PlanExtension, Program, ProgramDay, PRICE_KEYS,
+                     Payment, PaymentDetails, PlanExtension, Program, ProgramDay, PRICE_KEYS, PushDevice, PushKeys,
                      ProgramDayCircuit, ProgramDayItem, ProgramDayPart, ProgressPhoto, ReminderLog, SessionTemplate,
                      SiteCopy, SlotUse,
                      TrainingLog, TrainingSession,
@@ -123,6 +123,10 @@ def reset_password(email: str, password_hash: str, expected_marker: str) -> bool
             return False
         u.password_hash = password_hash
         u.email_verified = True
+        # every session of the account ends with its old password, and so
+        # does every device's notifications (30.11.2026): whoever was in
+        # could have switched them on for himself
+        s.execute(sa_delete(PushDevice).where(PushDevice.user_id == u.id))
         return True
 
 
@@ -1487,6 +1491,83 @@ def release_reminder(user_id: int, kind: str, ref: str) -> None:
         s.execute(sa_delete(ReminderLog).where(
             ReminderLog.user_id == user_id, ReminderLog.kind == kind,
             ReminderLog.ref == ref))
+
+
+# ---------- push notifications (30.11.2026; qmt/push.py sends them) ----------
+
+PUSH_DEVICES_MAX = 10        # a member's devices: a new one past it takes the oldest's place
+PUSH_TEST_SECONDS = 10       # between two test notifications to one device
+
+
+def push_keys() -> push.Keys:
+    """The app's key pair, made the first time it is asked for. Two first
+    askers at once each make one and one is stored: both read that one."""
+    with session_scope() as s:
+        row = s.get(PushKeys, 1)
+        if row is None:
+            new = push.new_keys()
+            s.execute(pg_insert(PushKeys).values(id=1, private=new.private, public=new.public).on_conflict_do_nothing())
+            row = s.scalar(select(PushKeys).where(PushKeys.id == 1))
+        return push.Keys(row.private, row.public)
+
+
+def add_push_device(user_id: int, endpoint: str, p256dh: str, secret: str) -> None:
+    """Switch notifications on for `user_id` in the browser behind
+    `endpoint` (its values already read: push.read_device). An address that
+    is there, his or another's, becomes his with the new keys. The member's
+    row is locked first (his devices are counted under it), then the
+    devices'."""
+    with session_scope() as s:
+        s.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+        values = {"user_id": user_id, "p256dh": p256dh, "secret": secret, "created_at": func.clock_timestamp(),
+                  "tested_at": None}
+        s.execute(pg_insert(PushDevice).values(endpoint=endpoint, **values)
+                  .on_conflict_do_update(constraint="uq_push_device", set_=values))
+        kept = (select(PushDevice.id).where(PushDevice.user_id == user_id)
+                .order_by(PushDevice.created_at.desc(), PushDevice.id.desc()).limit(PUSH_DEVICES_MAX))
+        s.execute(sa_delete(PushDevice).where(PushDevice.user_id == user_id, PushDevice.id.not_in(kept)))
+
+
+def has_push_device(user_id: int, endpoint: str) -> bool:
+    """Whether the browser behind `endpoint` gets this member's notifications."""
+    with session_scope() as s:
+        return s.scalar(select(PushDevice.id).where(PushDevice.user_id == user_id,
+                                                    PushDevice.endpoint == endpoint)) is not None
+
+
+def drop_push_device(user_id: int, endpoint: str) -> None:
+    """Switch them off there, if it is this member's."""
+    with session_scope() as s:
+        s.execute(sa_delete(PushDevice).where(PushDevice.user_id == user_id, PushDevice.endpoint == endpoint))
+
+
+def forget_push_devices(devices: list[PushDevice]) -> None:
+    """Forget devices their push service no longer knows; one switched on
+    anew since it was read (new keys) stays."""
+    with session_scope() as s:
+        for d in devices:
+            s.execute(sa_delete(PushDevice).where(PushDevice.id == d.id, PushDevice.secret == d.secret))
+
+
+def push_devices() -> dict[int, list[PushDevice]]:
+    """Every member's devices, by his id."""
+    with session_scope() as s:
+        found: dict[int, list[PushDevice]] = {}
+        for d in s.scalars(select(PushDevice).order_by(PushDevice.id)):
+            found.setdefault(d.user_id, []).append(d)
+        return found
+
+
+def claim_push_test(user_id: int, endpoint: str) -> PushDevice | None:
+    """His device for a test notification, None when it is not his or had
+    one less than PUSH_TEST_SECONDS ago: asked and stamped in one
+    statement, so presses at once send one."""
+    with session_scope() as s:
+        return s.scalar(sa_update(PushDevice).where(
+            PushDevice.user_id == user_id, PushDevice.endpoint == endpoint,
+            or_(PushDevice.tested_at.is_(None),
+                PushDevice.tested_at < func.now() - timedelta(seconds=PUSH_TEST_SECONDS)))
+            .values(tested_at=func.now()).returning(PushDevice))
 
 
 def next_cycle(m: Membership | None, today: date) -> tuple[date, date]:

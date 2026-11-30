@@ -38,6 +38,19 @@ def _cheap_password_hashes():
 
 
 @pytest.fixture(autouse=True)
+def _no_notification_leaves_the_suite(monkeypatch):
+    """No test posts to a push service (30.11.2026): the one request
+    push.py makes fails here unless a test puts its own in place."""
+    from qmt import push
+
+    def refused(url, body, headers):
+        raise AssertionError("the suite sends no notification")
+
+    monkeypatch.setattr(push, "_post", refused)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _no_login_throttle_between_tests():
     """The login's throttle (auth.THROTTLE, 29.11.2026) counts in this
     process's memory, the browser tests' server threads' too, and the suite

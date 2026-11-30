@@ -7,8 +7,12 @@
  *   - cache only immutable static assets so the installed app has its icon,
  *   - show a small offline notice when navigation fails entirely.
  * Installability + graceful offline message; not offline functionality.
+ *
+ * Since 30.11.2026 also the members' notifications (qmt/push.py sends them):
+ * each message shows one (a browser takes the permission away from an app
+ * that gets one and shows nothing), and a tap opens the page it is about.
  */
-const VERSION = "qmt-v3";   // v3 (29.11.2026): only a good answer is cached (an error page was kept for good), and the manifest's second shortcut is Dvoranski treninzi; v2: the icons changed (18.10.2026, white ground, the mark inside the safe zone); ?v=2 on their URLs steps past Cloudflare's 4 h cache of the old files
+const VERSION = "qmt-v4";   // v4 (30.11.2026): notifications (push, notificationclick); v3 (29.11.2026): only a good answer is cached (an error page was kept for good), and the manifest's second shortcut is Dvoranski treninzi; v2: the icons changed (18.10.2026, white ground, the mark inside the safe zone); ?v=2 on their URLs steps past Cloudflare's 4 h cache of the old files
 const STATIC = `${VERSION}-static`;
 const STATIC_ASSETS = [
   "/static/icons/icon-192.png?v=2",
@@ -61,4 +65,30 @@ self.addEventListener("fetch", (e) => {
       return resp;
     })));
   }
+});
+
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = (e.data && e.data.json()) || {}; } catch (err) { /* not ours: the app's name alone */ }
+  e.waitUntil(self.registration.showNotification(d.title || "QMT", {
+    body: d.body || "",
+    icon: "/static/icons/icon-192.png?v=2",
+    tag: d.tag || "qmt",                   // a newer one about the same thing takes its place
+    lang: "hr",
+    data: { url: d.url || "/" },
+  }));
+});
+
+// a tap: a window already on that page comes forward, else a new one opens;
+// never one that is in the middle of something led away (a training being
+// written), and never an address of another site
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  let to = new URL("/", location.origin);
+  try { to = new URL((e.notification.data && e.notification.data.url) || "/", location.origin); } catch (err) { /* the front page */ }
+  if (to.origin !== location.origin) to = new URL("/", location.origin);
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+    const there = windows.find((w) => { const u = new URL(w.url); return u.origin === to.origin && u.pathname === to.pathname; });
+    return there ? there.focus() : self.clients.openWindow(to.href);
+  }));
 });

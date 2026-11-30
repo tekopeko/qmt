@@ -27,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import auth, config, copy, db, grammar, mailer, payments, reminders, storage, upitnik, uplatnica
+from .. import auth, config, copy, db, grammar, mailer, payments, push, reminders, storage, upitnik, uplatnica
 from ..models import (FEELING_LABELS, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_ABBR,
                       PAKETI, PAY_PLANS, PLAN_LABELS, PLAN_TYPES, PRICE_KEYS, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS,
                       SLOTS_MAX, price_key,
@@ -756,7 +756,15 @@ def _send_verification(request: Request, email: str):
 
 
 @app.post("/logout")
-def logout(request: Request):
+def logout(request: Request, uredaj: str = Form("")):
+    """The way out. `uredaj` (30.11.2026, base.html's script): this
+    browser's address for notifications, where they are switched on: whoever
+    logs out gets none here any more (a shared phone), those of his other
+    devices stay. Its own account's alone, the session's, never the
+    member's while staff act as him."""
+    uid = request.session.get("user_id")
+    if uredaj and isinstance(uid, int):
+        db.drop_push_device(uid, uredaj[:push.ENDPOINT_MAX + 1])
     request.session.clear()
     # the shop window, not the door back in — logging out is not a prelude to
     # logging in again
@@ -3090,9 +3098,81 @@ def profil_page(request: Request):
     # (tz: the Račun card's registration date, in the studio's time zone;
     # sexes: "Spol"'s options after its none, 27.11.2026; the fields'
     # maxlength the columns', 29.11.2026)
+    # notifications (30.11.2026): a member's own, so none for staff (they get
+    # no reminders) nor while they act as him: the key his browser subscribes
+    # with, None for no card
+    key = db.push_keys().public if not _is_staff(user) and not _actor(request) else None
     return templates.TemplateResponse(request, "profil.html", _ctx(
         request, user, first_login="dopuni" in request.query_params, tz=config.TZ, sexes=SEXES,
-        name_max=PROFILE_NAME_MAX, phone_max=PROFILE_PHONE_MAX))
+        name_max=PROFILE_NAME_MAX, phone_max=PROFILE_PHONE_MAX, push_key=key))
+
+
+# ---------- push notifications (30.11.2026) ----------
+#
+# The card "Obavijesti" on /profil: each browser is switched on and off by
+# itself. Every answer is JSON for its script; `endpoint` is the browser's
+# address at its maker's push service (push.py says which are taken), always
+# matched to the member logged in.
+
+def _push_member(request: Request):
+    """(the member, None), or (None, the refusal): nobody logged in, a staff
+    account, or staff acting as a member, whose own phone would then get
+    the member's notifications."""
+    user = current_user(request)
+    if user is None:
+        return None, _private(JSONResponse({"ok": False}, status_code=401))
+    if _actor(request) or _is_staff(user):
+        return None, _private(JSONResponse({"ok": False}, status_code=403))
+    return user, None
+
+
+@app.post("/profil/obavijesti")
+def push_on(request: Request, endpoint: str = Form(...), p256dh: str = Form(...), auth_key: str = Form(...)):
+    """Switch notifications on in this browser. 400: an address that is no
+    known push service's, or keys that are none (push.read_device)."""
+    user, refusal = _push_member(request)
+    if refusal:
+        return refusal
+    if not push.read_device(endpoint, p256dh, auth_key):
+        return _private(JSONResponse({"ok": False}, status_code=400))
+    db.add_push_device(user.id, endpoint, p256dh, auth_key)
+    return _private(JSONResponse({"ok": True, "on": True}))
+
+
+@app.post("/profil/obavijesti/stanje")
+def push_state(request: Request, endpoint: str = Form("")):
+    """Whether this browser's notifications are this member's: one that
+    logged out, or whose browser another member switched them on in since,
+    has none, whatever the browser itself still holds."""
+    user, refusal = _push_member(request)
+    return refusal or _private(JSONResponse({"ok": True, "on": db.has_push_device(user.id, endpoint)}))
+
+
+@app.post("/profil/obavijesti/iskljuci")
+def push_off(request: Request, endpoint: str = Form("")):
+    """Switch them off in this browser."""
+    user, refusal = _push_member(request)
+    if refusal:
+        return refusal
+    db.drop_push_device(user.id, endpoint)
+    return _private(JSONResponse({"ok": True, "on": False}))
+
+
+@app.post("/profil/obavijesti/proba")
+def push_trial(request: Request, endpoint: str = Form("")):
+    """"Pošalji probnu", to this browser alone, at most one in
+    db.PUSH_TEST_SECONDS (429). "on" False: its push service no longer knows
+    it, so it was forgotten and can be switched on anew."""
+    user, refusal = _push_member(request)
+    if refusal:
+        return refusal
+    if not db.has_push_device(user.id, endpoint):
+        return _private(JSONResponse({"ok": False, "on": False}))
+    device = db.claim_push_test(user.id, endpoint)
+    if device is None:
+        return _private(JSONResponse({"ok": False, "on": True}, status_code=429))
+    sent = reminders.notify([device], reminders.trial(), reminders.TTL_TEST)
+    return _private(JSONResponse({"ok": sent, "on": db.has_push_device(user.id, endpoint)}))
 
 
 @app.post("/profil")

@@ -1448,6 +1448,27 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "profil.form.save": Slot("Spremi podatke", CAP, "Profil: gumb Spremi podatke", required=True),
     "profil.account.title": Slot("Račun", CAP, "Profil · račun: naslov", required=True),
     "profil.account.since": Slot("Registriran/a od", CAP, "Profil · račun: Registriran/a od, prije datuma"),
+    # notifications (30.11.2026): the card, one of its states at a time
+    "profil.push.title": Slot("Obavijesti", CAP, "Profil · obavijesti: naslov", required=True),
+    "profil.push.lead": Slot("Podsjetnik na ovaj uređaj dan prije treninga i kad članarina uskoro ističe. "
+                             "Email i dalje stiže.", CAP, "Profil · obavijesti: objašnjenje"),
+    "profil.push.on": Slot("Uključi obavijesti", CAP, "Profil · obavijesti: gumb Uključi", required=True),
+    "profil.push.is_on": Slot("✓ Uključene na ovom uređaju", CAP, "Profil · obavijesti: uključene", required=True),
+    "profil.push.test": Slot("Pošalji probnu", CAP, "Profil · obavijesti: gumb Pošalji probnu", required=True),
+    "profil.push.off": Slot("Isključi", CAP, "Profil · obavijesti: gumb Isključi", required=True),
+    "profil.push.sent": Slot("Probna obavijest je poslana.", CAP, "Profil · obavijesti: probna poslana", required=True),
+    "profil.push.wait": Slot("Pričekaj nekoliko sekundi pa pokušaj ponovno.", CAP,
+                             "Profil · obavijesti: probna prečesto", required=True),
+    "profil.push.failed": Slot("Nije uspjelo. Provjeri vezu i pokušaj ponovno.", CAP,
+                               "Profil · obavijesti: nije uspjelo", required=True),
+    "profil.push.blocked": Slot("Obavijesti su za ovu aplikaciju blokirane. Dopusti ih u postavkama uređaja ili "
+                                "preglednika pa se vrati ovamo.", CAP, "Profil · obavijesti: blokirane", required=True),
+    "profil.push.ios": Slot("Na iPhoneu i iPadu obavijesti rade samo u aplikaciji na početnom zaslonu. U Safariju "
+                            "odaberi Podijeli, zatim „Dodaj na početni zaslon”, otvori QMT odande i vrati se na "
+                            "profil. Treba ti iOS 16.4 ili noviji.", CAP, "Profil · obavijesti: iPhone izvan aplikacije",
+                            required=True),
+    "profil.push.none": Slot("Ovaj preglednik ne podržava obavijesti. Podsjetnici ti stižu emailom.", CAP,
+                             "Profil · obavijesti: preglednik bez podrške", required=True),
     "profil.link": Slot("Moja članarina — planovi, uplate i računi →", CAP, "Profil: poveznica na Moja članarina",
                         required=True),
     # ---- logging in and signing up: the pages (login.html, signup.html,

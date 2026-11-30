@@ -1543,9 +1543,14 @@ def test_a_tabs_view_keeps_the_idle_limit_and_izadji_returns_to_its_tab(monkeypa
 def as_member_reads(page: str) -> str:
     """A page less what only staff acting as the member are shown or not
     shown around it: everything between <body and the top bar (the strip,
-    its script, the page's marker) and the install banner (never while
-    acting)."""
+    its script, the page's marker), the install banner (never while
+    acting) and, since 30.11.2026, the profile's "Obavijesti" with its
+    script: the browser is the staff member's, and switched on there it
+    would bring the member's reminders to the staff member's phone
+    (tests/test_push.py: the card is not drawn and its routes refuse)."""
     page = page.split("<body", 1)[0] + page.split('<header class="topbar', 1)[1]
+    page = re.sub(r'\n\n<section class="card push" .*?</section>\n', "", page, flags=re.S)
+    page = re.sub(r'\n<script>\n  // The card "Obavijesti":.*?</script>\n', "", page, flags=re.S)
     return re.sub(r'<div id="a2hs" .*?(?=<dialog id="confirmDlg")', "", page, flags=re.S)
 
 
@@ -1554,8 +1559,8 @@ def test_the_whole_apps_way_in_is_as_before_but_for_the_two_titles():
     karton's "Otvori kao član") is untouched by the tab's view: no as_scope,
     the member's own bar, and a page of it is, byte for byte, the page the
     member himself reads but for what was always the view's (the strip, its
-    script, the page's marker, the install banner); past the two areas the
-    view goes on. The two titles name him while staff act as him, either way
+    script, the page's marker, the install banner, the profile's
+    "Obavijesti"); past the two areas the view goes on. The two titles name him while staff act as him, either way
     in ("Karton — Ivan Horvat", "Dvoranski treninzi — Ivan Horvat"); the
     member himself reads "Moj karton" and "Dvoranski treninzi" exactly as
     before, his name in no title of his. A whole app entered after a tab's

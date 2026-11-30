@@ -18,6 +18,15 @@
              color: var(--muted); margin-bottom: 5px; }
   .acct .mail { font-weight: 600; overflow-wrap: anywhere; }
   .acct .hint { font-size: .86rem; margin-top: 2px; }
+  /* Obavijesti (30.11.2026): the card's caption as Račun's */
+  .push { max-width: 560px; padding: 16px 20px; margin-bottom: 26px; }
+  .push h2 { font: 600 .76rem var(--font-body); text-transform: uppercase; letter-spacing: .06em;
+             color: var(--muted); margin-bottom: 5px; }
+  .push [data-state="off"] { margin-top: 12px; }
+  .push-on { margin-top: 10px; font-weight: 600; color: var(--good); }
+  .push-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .push-say { margin-top: 10px; font-size: .9rem; overflow-wrap: anywhere; }
+  .push button[disabled] { opacity: .5; cursor: default; }
   /* the phone reminder's "Upiši broj" lands at #p-phone (26.11.2026): the
      field clear of the floating pill */
   #p-phone { scroll-margin-top: 96px; }
@@ -72,6 +81,31 @@
   <p class="hint">{{ c.t("profil.account.since") }} {{ user.created_at.astimezone(tz).strftime("%-d.%-m.%Y.") }}</p>
 </div>
 
+{% if push_key %}
+{# notifications in this browser (30.11.2026): drawn hidden, the script shows
+   the card and the one state it is in (without it there is no push at all) #}
+<section class="card push" id="push" aria-labelledby="pushTitle" data-key="{{ push_key }}" hidden>
+  <h2 id="pushTitle">{{ c.t("profil.push.title") }}</h2>
+  {{ c.opt("profil.push.lead", "p", ' class="hint"') }}
+  <div data-state="off" hidden><button type="button" class="btn btn-sm" data-do="on">{{ c.t("profil.push.on") }}</button></div>
+  <div data-state="on" hidden>
+    <p class="push-on">{{ c.t("profil.push.is_on") }}</p>
+    <div class="push-do">
+      <button type="button" class="act" data-do="test">{{ c.t("profil.push.test") }}</button>
+      <button type="button" class="act act-quiet" data-do="off">{{ c.t("profil.push.off") }}</button>
+    </div>
+  </div>
+  <p class="push-say" data-state="blocked" hidden>{{ c.t("profil.push.blocked") }}</p>
+  <p class="push-say" data-state="ios" hidden>{{ c.t("profil.push.ios") }}</p>
+  <p class="push-say" data-state="none" hidden>{{ c.t("profil.push.none") }}</p>
+  <div role="status">
+    <p class="push-say" data-say="sent" hidden>{{ c.t("profil.push.sent") }}</p>
+    <p class="push-say" data-say="wait" hidden>{{ c.t("profil.push.wait") }}</p>
+    <p class="push-say" data-say="failed" hidden>{{ c.t("profil.push.failed") }}</p>
+  </div>
+</section>
+{% endif %}
+
 {% if not can_edit_copy %}
 <div class="card mc-link">
   <a class="act" href="/moja-clanarina">{{ c.t("profil.link") }}</a>
@@ -87,4 +121,124 @@
     if (field) field.focus();
   })();
 </script>
+{% if push_key %}
+<script>
+  // The card "Obavijesti": the state it shows is this browser's, asked of the
+  // browser (may it, is it subscribed, with this app's key) and of the server
+  // (are they this member's), never remembered. The permission is asked for
+  // in the press itself: an iPhone allows it only there.
+  (function () {
+    var card = document.getElementById("push"), key = card.dataset.key, busy = false;
+    function show(state, say) {
+      [].forEach.call(card.querySelectorAll("[data-state]"), function (x) { x.hidden = x.dataset.state !== state; });
+      [].forEach.call(card.querySelectorAll("[data-say]"), function (x) { x.hidden = x.dataset.say !== say; });
+      card.hidden = false;
+    }
+    function bytes(text) {
+      var raw = atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4));
+      return Uint8Array.from(raw, function (ch) { return ch.charCodeAt(0); });
+    }
+    function text(buffer) {
+      return btoa(String.fromCharCode.apply(null, new Uint8Array(buffer)))
+        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+    function post(path, fields) {
+      return fetch("/profil/obavijesti" + path, {method: "POST", credentials: "same-origin",
+                                                 body: new URLSearchParams(fields)});
+    }
+    function answer(r) { return r.ok ? r.json() : Promise.reject(r.status); }
+
+    // an iPhone's browser (its app on the home screen has PushManager), an iPad's too
+    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent)
+      || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    var standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window) || !window.fetch) {
+      show(ios && !standalone ? "ios" : "none");
+      return;
+    }
+
+    // the service worker (base.html registers it once the page has loaded);
+    // one that never comes must not leave a button hanging
+    function worker() {
+      return Promise.race([navigator.serviceWorker.ready, new Promise(function (_, no) {
+        setTimeout(function () { no("no service worker"); }, 10000);
+      })]);
+    }
+    // this browser's subscription with the app's key of today, else null
+    function current() {
+      return worker().then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+        var had = sub && sub.options && sub.options.applicationServerKey;
+        return sub && (!had || text(had) === key) ? sub : null;
+      });
+    }
+    function state(say) {
+      if (Notification.permission === "denied") { show("blocked"); return Promise.resolve(); }
+      return current().then(function (sub) {
+        if (!sub || Notification.permission !== "granted") { show("off", say); return; }
+        return post("/stanje", {endpoint: sub.endpoint}).then(answer).then(function (d) { show(d.on ? "on" : "off", say); });
+      });
+    }
+    function subscribe() {
+      return worker().then(function (reg) {
+        return reg.pushManager.getSubscription().then(function (old) {
+          var had = old && old.options && old.options.applicationServerKey;
+          if (old && (!had || text(had) === key)) return old;
+          return (old ? old.unsubscribe() : Promise.resolve()).then(function () {
+            return reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: bytes(key)});
+          });
+        });
+      });
+    }
+    var doing = {
+      on: function () {
+        var asked = Notification.requestPermission();
+        return asked.then(function (p) {
+          if (p === "denied") { show("blocked"); return; }
+          if (p !== "granted") { show("off"); return; }           // closed without an answer
+          return subscribe().then(function (sub) {
+            return post("", {endpoint: sub.endpoint, p256dh: text(sub.getKey("p256dh")), auth_key: text(sub.getKey("auth"))})
+              .then(answer).then(function () { qmtPushMark(sub.endpoint); show("on"); })
+              // the server has not got it: nothing would ever come, so the browser's goes too
+              .catch(function (e) { return sub.unsubscribe().then(function () { throw e; }); });
+          });
+        });
+      },
+      off: function () {
+        return current().then(function (sub) {
+          if (!sub) { show("off"); return; }
+          return post("/iskljuci", {endpoint: sub.endpoint}).then(answer).then(function () {
+            qmtPushMark("");
+            show("off");
+            return sub.unsubscribe();
+          });
+        });
+      },
+      test: function () {
+        return current().then(function (sub) {
+          if (!sub) { show("off"); return; }
+          return post("/proba", {endpoint: sub.endpoint}).then(function (r) {
+            if (r.status === 429) { show("on", "wait"); return; }
+            return answer(r).then(function (d) { show(d.on ? "on" : "off", d.ok ? "sent" : "failed"); });
+          });
+        });
+      }
+    };
+    card.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-do]");
+      if (!b || busy) return;
+      busy = true;
+      var all = card.querySelectorAll("[data-do]");
+      [].forEach.call(all, function (x) { x.disabled = true; });
+      [].forEach.call(card.querySelectorAll("[data-say]"), function (x) { x.hidden = true; });
+      function done() { busy = false; [].forEach.call(all, function (x) { x.disabled = false; }); }
+      doing[b.dataset.do]().then(done, function () {
+        done();
+        // what is true now, and that it failed
+        state("failed").catch(function () { show(b.dataset.do === "on" ? "off" : "on", "failed"); });
+      });
+    });
+    state().catch(function () { show("off"); });
+  })();
+</script>
+{% endif %}
 {% endblock %}

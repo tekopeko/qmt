@@ -2473,7 +2473,7 @@ PAY_OPTIONAL = {"uplata.kicker", "uplata.code.text", "uplata.code.phone", "uplat
 # the ones that are no control's words (a lead, a hint, a kicker, a chip, a
 # state's word, an empty line, a placeholder): emptied, they stay empty
 NEW_OPTIONAL = {
-    "clanarina.chip.spent", "raspored.termin.spent", "auth.modal.lead",
+    "clanarina.chip.spent", "raspored.termin.spent", "auth.modal.lead", "profil.push.lead",
     "landing.offer.featured", "landing.gallery.kicker",
     "clanarina.plan.kicker", "clanarina.chip.active", "clanarina.chip.due", "clanarina.chip.lapsed",
     "clanarina.chip.cancelling", *(k for k in copy.SLOTS if k.startswith("clanarina.status.")),
@@ -2573,15 +2573,16 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     optional, .fact.slots, raspored.slots.left / .more and
     raspored.report.spent required; raspored.termin.spent optional); 282
     with the login window's line (auth.modal.lead, optional), what it goes
-    on to and whom to ask (.for and .ask, required)."""
-    assert len(NEW) == 282
+    on to and whom to ask (.for and .ask, required); 294 with the
+    profile's "Obavijesti" (profil.push.*, its lead optional)."""
+    assert len(NEW) == 294
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 126
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 127
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),

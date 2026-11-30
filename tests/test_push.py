@@ -1,0 +1,745 @@
+"""Push notifications (30.11.2026): the owner's "app push notifications".
+
+A member switches them on in his profile, in each browser by itself; they
+come at the emails' hours and beside the emails. What can go wrong quietly is
+asked here: the encryption against RFC 8291's own worked example (a phone
+drops a message it cannot read, with no error anyone sees), the addresses the
+server may post to, whose phone gets whose reminders, and each reminder once.
+No request leaves the suite (conftest; `service` below stands in for the push
+services).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import subprocess
+import threading
+import time
+from datetime import date, datetime, timedelta
+from urllib.parse import unquote
+
+os.environ["DATABASE_URL"] = "postgresql+psycopg:///qmt_test"
+os.environ["ALLOWED_EMAILS"] = "ivan@test.local,ana@test.local"
+os.environ["OWNER_EMAIL"] = "trener@test.local"
+
+import httpx
+import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from fastapi.testclient import TestClient
+from sqlalchemy import select, text as sa_text
+
+from qmt import auth, config, db, mailer, push, reminders
+from qmt.models import Base, PushDevice, PushKeys, ReminderLog, User
+from qmt.web.app import app
+
+# RFC 8291, section 5 and appendix A
+UA_PUBLIC = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+UA_PRIVATE = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"
+SECRET = "BTBZMqHH6r4Tts7J_aSIgg"
+AS_PRIVATE = "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"
+AS_PUBLIC = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
+SALT, CEK, NONCE = "DGv6ra1nlYgDCS1FRnbzlw", "oIhVW04MRdy2XN9CiKLxTg", "4h_95klXJ5E_qnoN"
+PLAIN = b"When I grow up, I want to be a watermelon"
+BODY = ("DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK"
+        "6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN")
+
+
+@pytest.fixture(autouse=True)
+def clean_db():
+    Base.metadata.drop_all(db.engine)
+    Base.metadata.create_all(db.engine)
+    yield
+
+
+def make_user(email: str, is_trainer: bool = False, plans: tuple[str, ...] = ()) -> int:
+    u = db.create_user(email, email.split("@")[0], auth.hash_password("lozinka123"))
+    db.mark_email_verified(email)
+    db.update_profile(u.id, email.split("@")[0], "Test", date(1990, 1, 1), "")
+    if is_trainer:
+        with db.session_scope() as s:
+            s.get(User, u.id).is_trainer = True
+    for plan in plans:
+        db.record_payment(u.id, plan)
+    return u.id
+
+
+def client_for(email: str) -> TestClient:
+    c = TestClient(app)
+    r = c.post("/login", data={"email": email, "password": "lozinka123"}, follow_redirects=False)
+    assert r.status_code == 303, "login failed"
+    return c
+
+
+def address(n: int = 1) -> str:
+    return f"https://fcm.googleapis.com/fcm/send/device-{n}"
+
+
+def browser(n: int = 1) -> dict[str, str]:
+    """What the browser of device `n` sends (the RFC example's keys)."""
+    return {"endpoint": address(n), "p256dh": UA_PUBLIC, "auth_key": SECRET}
+
+
+def opened(body: bytes) -> bytes:
+    """A message as the browser reads it, with its own private key: RFC
+    8291's receiving side, written here from the RFC and not from push.py."""
+    salt, size, their = body[:16], int.from_bytes(body[16:20], "big"), body[21:21 + body[20]]
+    assert size == 4096 and len(their) == 65
+
+    def derive(salt_: bytes, key: bytes, info: bytes, n: int) -> bytes:
+        return HKDF(algorithm=hashes.SHA256(), length=n, salt=salt_, info=info).derive(key)
+
+    mine = ec.derive_private_key(int.from_bytes(push.unb64(UA_PRIVATE), "big"), ec.SECP256R1())
+    shared = mine.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), their))
+    key = derive(push.unb64(SECRET), shared, b"WebPush: info\0" + push.unb64(UA_PUBLIC) + their, 32)
+    cek, nonce = (derive(salt, key, b"Content-Encoding: " + what, n) for what, n in ((b"aes128gcm\0", 16), (b"nonce\0", 12)))
+    if salt == push.unb64(SALT):
+        assert (cek, nonce) == (push.unb64(CEK), push.unb64(NONCE))     # the RFC's own intermediate values
+    text = AESGCM(cek).decrypt(nonce, body[86:], None)
+    assert text[-1:] == b"\x02"                                         # the last record
+    return text[:-1]
+
+
+@pytest.fixture
+def service(monkeypatch):
+    """The push services: what was posted, and how each address answers."""
+    got = {"posts": [], "answers": {}}
+
+    def post(url, body, headers):
+        got["posts"].append((url, json.loads(opened(body)), headers))
+        answer = got["answers"].get(url, 201)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(push, "_post", post)
+    return got
+
+
+@pytest.fixture
+def mails(monkeypatch):
+    sent: list[tuple] = []
+    monkeypatch.setattr(config, "email_enabled", lambda: True)
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, html: sent.append((to, subject)) or True)
+    return sent
+
+
+# ---------- the encryption and the signature ----------
+
+def test_a_message_is_encrypted_as_rfc_8291_s_example():
+    body = push.encrypt(PLAIN, UA_PUBLIC, SECRET, salt=push.unb64(SALT), own=AS_PRIVATE)
+    assert push.b64(body) == BODY and body[21:86] == push.unb64(AS_PUBLIC)
+    assert opened(body) == PLAIN
+    # every message its own salt and key pair, and each opens
+    a, b = (push.encrypt("Sutra imaš trening č".encode(), UA_PUBLIC, SECRET) for _ in range(2))
+    assert a[:16] != b[:16] and a[21:86] != b[21:86] and opened(a) == opened(b) == "Sutra imaš trening č".encode()
+    assert len(push.encrypt(b"x" * push.PAYLOAD_MAX, UA_PUBLIC, SECRET)) <= 4096
+    with pytest.raises(ValueError):
+        push.encrypt(b"x" * (push.PAYLOAD_MAX + 1), UA_PUBLIC, SECRET)
+
+
+def test_a_request_is_signed_for_its_push_service_alone():
+    keys = push.new_keys()
+    assert len(push.unb64(keys.private)) == 32 and len(push.unb64(keys.public)) == 65 and keys != push.new_keys()
+    header = push.signature("https://web.push.apple.com/abc?x=1", keys, "https://qmt.example", now=1_800_000_000)
+    token, key = re.fullmatch(r"vapid t=([^,]+), k=(\S+)", header).groups()
+    head, claims, signed = token.split(".")
+    assert key == keys.public and json.loads(push.unb64(head)) == {"typ": "JWT", "alg": "ES256"}
+    assert json.loads(push.unb64(claims)) == {
+        "aud": "https://web.push.apple.com", "exp": 1_800_000_000 + 12 * 3600, "sub": "https://qmt.example"}
+    raw = push.unb64(signed)
+    assert len(raw) == 64                                               # r and s, not DER
+    public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), push.unb64(keys.public))
+    public.verify(encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")),
+                  f"{head}.{claims}".encode(), ec.ECDSA(hashes.SHA256()))
+
+
+# ---------- where the server may post ----------
+
+def test_only_the_browser_makers_addresses_are_taken():
+    """The address comes from the browser of anyone logged in, and the
+    server posts to it: nothing but a known push service, ever."""
+    for good in ("https://fcm.googleapis.com/fcm/send/a:b-c_d", "https://fcm.googleapis.com/wp/abc",
+                 "https://updates.push.services.mozilla.com/wpush/v2/gAAA", "https://web.push.apple.com/QAbc",
+                 "https://db5p.notify.windows.com/w/?token=BQY%3d"):
+        assert push.allowed(good), good
+    for bad in ("", "http://fcm.googleapis.com/x", "https://example.com/x", "https://localhost/x", "https://127.0.0.1/x",
+                "https://169.254.169.254/latest/meta-data", "https://[::1]/x", "https://db/x", "ftp://fcm.googleapis.com/x",
+                "https://fcm.googleapis.com.evil.com/x", "https://evilfcm.googleapis.com/x", "https://xpush.apple.com/x",
+                "https://push.apple.com/x", "https://.push.apple.com/x", "https://evil.com/.push.apple.com",
+                "https://evil.com#.push.apple.com", "https://evil.com?.push.apple.com",
+                "https://user@fcm.googleapis.com/x", "https://fcm.googleapis.com@evil.com/x",
+                "https://fcm.googleapis.com:8080/x", "https://fcm.googleapis.com:443/x", "https://fcm.googleapis.com:x/y",
+                "https://evil.com\\@fcm.googleapis.com/x", "https://fcm.googleapis.com\\.evil.com/x",
+                "https://fcm.googleapis.com/x y", "https://fcm.googleapis.com/x\n", "https://fcm.googleapis.com/č",
+                " https://fcm.googleapis.com/x", "//fcm.googleapis.com/x",
+                "https://fcm.googleapis.com/" + "a" * push.ENDPOINT_MAX):
+        assert not push.allowed(bad), bad
+
+
+def test_a_stored_address_is_checked_again_and_a_redirect_is_not_followed(monkeypatch):
+    """Whatever got into the table, the server posts nowhere else."""
+    posted = []
+    monkeypatch.setattr(push, "_post", lambda *a: posted.append(a) or 201)
+    keys = push.new_keys()
+    device = PushDevice(endpoint="https://127.0.0.1/x", p256dh=UA_PUBLIC, secret=SECRET)
+    assert push.send(device, {"title": "x"}, 60, keys, "https://qmt.example") == "failed" and posted == []
+    monkeypatch.undo()
+    made = {}
+
+    class Client:
+        def __init__(self, **kw): made.update(kw)
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def post(self, url, **kw): return httpx.Response(307, headers={"location": "https://127.0.0.1/"})
+
+    monkeypatch.setattr(httpx, "Client", Client)
+    device.endpoint = address()
+    assert push.send(device, {"title": "x"}, 60, keys, "https://qmt.example") == "failed"
+    assert made["follow_redirects"] is False and made["timeout"] == push.TIMEOUT
+
+
+def test_a_log_line_never_names_a_device_s_address(monkeypatch, capsys):
+    keys = push.new_keys()
+    device = PushDevice(endpoint=address(77), p256dh=UA_PUBLIC, secret=SECRET)
+    for answer in (500, 403, RuntimeError(address(77))):
+        def post(*_, answer=answer):
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        monkeypatch.setattr(push, "_post", post)
+        assert push.send(device, {"title": "x"}, 60, keys, "https://qmt.example") == "failed"
+    out = capsys.readouterr().out
+    assert out.count("[push] fcm.googleapis.com: ") == 3 and "device-77" not in out
+
+
+# ---------- switching them on and off ----------
+
+def test_a_member_switches_them_on_tries_them_and_switches_them_off(service):
+    uid = make_user("ivan@test.local")
+    c = client_for("ivan@test.local")
+    page = c.get("/profil").text
+    key = re.search(r'id="push"[^>]*data-key="([^"]+)"', page).group(1)
+    assert key == db.push_keys().public == re.search(r'data-key="([^"]+)"', c.get("/profil").text).group(1)   # kept
+    r = c.post("/profil/obavijesti/stanje", data={"endpoint": address()})
+    assert r.json() == {"ok": True, "on": False} and r.headers["cache-control"] == "private, no-store"
+    assert c.post("/profil/obavijesti", data=browser()).json() == {"ok": True, "on": True}
+    assert c.post("/profil/obavijesti/stanje", data={"endpoint": address()}).json()["on"] is True
+    assert c.post("/profil/obavijesti", data=browser()).status_code == 200          # again: still one
+    assert [d.endpoint for d in db.push_devices()[uid]] == [address()]
+
+    assert c.post("/profil/obavijesti/proba", data={"endpoint": address()}).json() == {"ok": True, "on": True}
+    (url, message, headers), = service["posts"]
+    assert url == address() and message["title"] == "Obavijesti su uključene" and message["url"] == "/profil"
+    assert headers["Content-Encoding"] == "aes128gcm" and headers["TTL"] == str(reminders.TTL_TEST)
+    assert headers["Authorization"].endswith(f", k={key}")
+    # at most one in ten seconds
+    assert c.post("/profil/obavijesti/proba", data={"endpoint": address()}).status_code == 429
+    assert len(service["posts"]) == 1
+
+    assert c.post("/profil/obavijesti/iskljuci", data={"endpoint": address()}).json() == {"ok": True, "on": False}
+    assert db.push_devices() == {}
+    assert c.post("/profil/obavijesti/proba", data={"endpoint": address()}).json() == {"ok": False, "on": False}
+
+
+def test_a_trial_to_a_device_its_service_no_longer_knows_switches_it_off(service):
+    uid = make_user("ivan@test.local")
+    c = client_for("ivan@test.local")
+    c.post("/profil/obavijesti", data=browser())
+    service["answers"][address()] = 500
+    assert c.post("/profil/obavijesti/proba", data={"endpoint": address()}).json() == {"ok": False, "on": True}
+    with db.session_scope() as s:
+        s.scalar(select(PushDevice)).tested_at = datetime.now(config.TZ) - timedelta(minutes=1)
+    service["answers"][address()] = 410
+    assert c.post("/profil/obavijesti/proba", data={"endpoint": address()}).json() == {"ok": False, "on": False}
+    assert uid not in db.push_devices()
+
+
+def test_what_is_no_browser_s_subscription_is_refused():
+    make_user("ivan@test.local")
+    c = client_for("ivan@test.local")
+    off_curve = push.b64(b"\x04" + b"\x01" * 64)
+    for bad in ({"endpoint": "https://example.com/x"}, {"endpoint": "http://127.0.0.1:8100/admin"}, {"p256dh": "x"},
+                {"p256dh": off_curve}, {"p256dh": UA_PUBLIC[:-4]}, {"p256dh": "BC/+="}, {"auth_key": "AAAA"},
+                {"auth_key": UA_PUBLIC}, {"auth_key": "č"}):
+        assert c.post("/profil/obavijesti", data={**browser(), **bad}).status_code == 400, bad
+    assert db.push_devices() == {}
+
+
+def test_one_member_never_touches_another_s_device_and_a_browser_is_one_member_s(service):
+    """A shared phone: whoever switches them on there last has it, and
+    nobody switches off, tries or asks about another's."""
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    i, a = client_for("ivan@test.local"), client_for("ana@test.local")
+    i.post("/profil/obavijesti", data=browser())
+    assert a.post("/profil/obavijesti/stanje", data={"endpoint": address()}).json()["on"] is False
+    assert a.post("/profil/obavijesti/proba", data={"endpoint": address()}).json() == {"ok": False, "on": False}
+    a.post("/profil/obavijesti/iskljuci", data={"endpoint": address()})
+    a.post("/logout", data={"uredaj": address()})
+    assert list(db.push_devices()) == [ivan] and service["posts"] == []
+    a = client_for("ana@test.local")
+    assert a.post("/profil/obavijesti", data=browser()).json()["on"] is True
+    assert list(db.push_devices()) == [ana]
+    assert i.post("/profil/obavijesti/stanje", data={"endpoint": address()}).json()["on"] is False
+
+
+def test_staff_have_none_and_cannot_switch_a_member_s_on_for_themselves():
+    """While staff act as a member, the browser is theirs: his reminders
+    would come to their phone."""
+    make_user("trener@test.local", is_trainer=True)
+    uid = make_user("ivan@test.local")
+    c = client_for("trener@test.local")
+    assert 'id="push"' not in c.get("/profil").text
+    paths = ("", "/stanje", "/iskljuci", "/proba")
+    for path in paths:
+        assert TestClient(app).post(f"/profil/obavijesti{path}", data=browser()).status_code == 401
+        assert c.post(f"/profil/obavijesti{path}", data=browser()).status_code == 403
+    assert c.post(f"/kao/{uid}", follow_redirects=False).status_code == 303
+    page = c.get("/profil")
+    assert page.status_code == 200 and 'id="push"' not in page.text
+    for path in paths:
+        r = c.post(f"/profil/obavijesti{path}?kao={uid}", data={**browser(), "kao": str(uid)},
+                   headers={"X-QMT-Kao": str(uid)}, follow_redirects=False)
+        assert r.status_code in (303, 403, 409), path
+    assert db.push_devices() == {}
+
+
+def test_logging_out_and_a_new_password_switch_them_off():
+    ivan = make_user("ivan@test.local")
+    c, other = client_for("ivan@test.local"), client_for("ivan@test.local")
+    c.post("/profil/obavijesti", data=browser(1)); other.post("/profil/obavijesti", data=browser(2))
+    assert 'name="uredaj" value=""' in c.get("/profil").text             # the script fills it in
+    c.post("/logout", data={"uredaj": address(1)})
+    assert [d.endpoint for d in db.push_devices()[ivan]] == [address(2)]    # his other phone keeps its
+    other.post("/logout")                                                # a browser without any
+    assert len(db.push_devices()[ivan]) == 1
+    token = auth.make_reset_token("ivan@test.local", db.get_user(ivan).password_hash)
+    r = TestClient(app).post("/reset", data={"token": token, "password": "nova-lozinka-9"}, follow_redirects=False)
+    assert "/login" in r.headers["location"] and db.push_devices() == {}
+
+
+def test_a_member_has_ten_devices_the_newest_and_they_go_with_his_account():
+    ivan = make_user("ivan@test.local")
+    ana = make_user("ana@test.local")
+    db.add_push_device(ana, address(100), UA_PUBLIC, SECRET)
+    for n in range(db.PUSH_DEVICES_MAX + 2):
+        db.add_push_device(ivan, address(n), UA_PUBLIC, SECRET)
+    have = {d.endpoint for d in db.push_devices()[ivan]}
+    assert have == {address(n) for n in range(2, db.PUSH_DEVICES_MAX + 2)} and len(db.push_devices()[ana]) == 1
+    with db.session_scope() as s:
+        s.delete(s.get(User, ivan))
+    assert list(db.push_devices()) == [ana]
+
+
+def test_first_askers_at_once_get_one_key_pair_and_devices_at_once_stay_ten():
+    ivan = make_user("ivan@test.local")
+    gate, keys, failed = threading.Barrier(6), [], []
+
+    def ask(n: int) -> None:
+        try:
+            gate.wait()
+            keys.append(db.push_keys())
+            for k in range(3):
+                db.add_push_device(ivan, address(n * 3 + k), UA_PUBLIC, SECRET)
+        except Exception as e:                           # noqa: BLE001
+            failed.append(e)
+
+    threads = [threading.Thread(target=ask, args=(n,)) for n in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert failed == [] and len(set(keys)) == 1 and len(keys) == 6
+    with db.session_scope() as s:
+        assert len(s.scalars(select(PushKeys)).all()) == 1
+    assert len(db.push_devices()[ivan]) == db.PUSH_DEVICES_MAX
+
+
+def test_a_device_switched_on_anew_is_not_forgotten_for_its_old_self():
+    """Its push service answered "gone" for what was read before."""
+    ivan = make_user("ivan@test.local")
+    db.add_push_device(ivan, address(), UA_PUBLIC, SECRET)
+    old = db.push_devices()[ivan]
+    db.add_push_device(ivan, address(), UA_PUBLIC, push.b64(b"n" * 16))
+    db.forget_push_devices(old)
+    assert db.push_devices()[ivan][0].secret == push.b64(b"n" * 16)
+    db.forget_push_devices(db.push_devices()[ivan])
+    assert db.push_devices() == {}
+
+
+# ---------- the reminders ----------
+
+def at(hour: int) -> datetime:
+    return datetime.now(config.TZ).replace(hour=hour, minute=5, second=0, microsecond=0)
+
+
+def booked_tomorrow(uid: int, hour: int, title: str = "Grupni trening") -> int:
+    day = config.today() + timedelta(days=1)
+    sid = db.add_oneoff_session(title, datetime(day.year, day.month, day.day, hour, tzinfo=config.TZ), 60, 8, None)
+    db.book(uid, sid)
+    return sid
+
+
+def due_soon(uid: int, plan: str) -> None:
+    from qmt.models import Membership
+    with db.session_scope() as s:
+        m = s.scalar(select(Membership).where(Membership.user_id == uid, Membership.plan == plan))
+        m.next_payment = config.today() - timedelta(days=Membership.GRACE_DAYS - 2)
+
+
+def test_the_two_reminders_come_at_the_emails_hours_once_and_beside_the_emails(service, mails):
+    ivan, ana = make_user("ivan@test.local", plans=("grupni",)), make_user("ana@test.local", plans=("grupni",))
+    for n in (1, 2):
+        db.add_push_device(ivan, address(n), UA_PUBLIC, SECRET)          # two devices; ana has none
+    booked_tomorrow(ivan, 9); booked_tomorrow(ivan, 18, "Trening <b>&"); booked_tomorrow(ana, 9)
+    due_soon(ivan, "grupni")
+    for hour in (3, 7, 21, 23):
+        assert not any(reminders.run_once(at(hour)).values())            # nothing at night
+    assert reminders.run_once(at(10)) == {"clanarina": 1, "termin": 0, "push": 1, "failed": 0}
+    due = {m.plan: m for m in db.memberships_for(ivan)}["grupni"].dospijece
+    assert [url for url, *_ in service["posts"]] == [address(1), address(2)]
+    for _, message, headers in service["posts"]:
+        assert message == {"title": "Članarina uskoro ističe", "body": f"Grupni trening: vrijedi do {due:%-d.%-m.%Y.}",
+                           "url": "/uplata/grupni", "tag": "clanarina-grupni"}
+        assert headers["TTL"] == str(reminders.TTL_MEMBERSHIP)
+    service["posts"].clear()
+    assert reminders.run_once(at(17)) == {"clanarina": 0, "termin": 2, "push": 1, "failed": 0}
+    day = config.today() + timedelta(days=1)
+    from qmt.models import WEEKDAYS_SHORT
+    when = f"{WEEKDAYS_SHORT[day.weekday()]} {day:%-d.%-m.}"
+    message = service["posts"][0][1]
+    assert message == {"title": "Sutra imaš trening", "url": "/raspored", "tag": "termin",
+                       "body": f"Grupni trening, {when} 09:00\nTrening <b>&, {when} 18:00"}     # plain text: no HTML
+    assert len(service["posts"]) == 2 and len(mails) == 3
+    service["posts"].clear()
+    for hour in (17, 18, 20):
+        assert not any(reminders.run_once(at(hour)).values())
+    assert service["posts"] == [] and len(mails) == 3
+
+
+def test_notifications_go_without_email_and_emails_without_notifications(service, monkeypatch, mails):
+    """Each way claims its own: one's failure, or coming later, changes
+    nothing about the other."""
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    booked_tomorrow(ivan, 9)
+    assert reminders.run_once(at(17)) == {"clanarina": 0, "termin": 1, "push": 0, "failed": 0}
+    db.add_push_device(ivan, address(), UA_PUBLIC, SECRET)               # switched on after the email
+    service["answers"][address()] = 503
+    assert reminders.run_once(at(18)) == {"clanarina": 0, "termin": 0, "push": 0, "failed": 1}
+    service["answers"][address()] = RuntimeError("no network")
+    assert reminders.run_once(at(18))["failed"] == 1
+    monkeypatch.setattr(config, "email_enabled", lambda: False)
+    service["answers"].clear()                                           # back: tried again
+    assert reminders.run_once(at(19)) == {"clanarina": 0, "termin": 0, "push": 1, "failed": 0}
+    assert not any(reminders.run_once(at(20)).values()) and len(mails) == 1
+    with db.session_scope() as s:
+        assert sorted(s.scalars(select(ReminderLog.kind))) == ["p:termin", "termin"]
+    booked_tomorrow(ivan, 11)                                            # a later booking: its own reminder
+    assert reminders.run_once(at(20))["push"] == 1
+    assert service["posts"][-1][1]["body"].count("\n") == 0 and "11:00" in service["posts"][-1][1]["body"]
+
+
+def test_a_device_that_is_gone_is_forgotten_and_the_rest_still_get_it(service, mails):
+    ivan, ana = make_user("ivan@test.local", plans=("grupni",)), make_user("ana@test.local", plans=("grupni",))
+    for uid, n in ((ivan, 1), (ivan, 2), (ana, 3)):
+        db.add_push_device(uid, address(n), UA_PUBLIC, SECRET)
+    for uid in (ivan, ana):
+        booked_tomorrow(uid, 9)
+    service["answers"] = {address(1): 410, address(3): 404}
+    assert reminders.run_once(at(17)) == {"clanarina": 0, "termin": 2, "push": 1, "failed": 1}
+    assert {u: [d.endpoint for d in ds] for u, ds in db.push_devices().items()} == {ivan: [address(2)]}
+    db.add_push_device(ana, address(4), UA_PUBLIC, SECRET)               # on anew that evening: still reminded
+    assert reminders.run_once(at(18))["push"] == 1 and service["posts"][-1][0] == address(4)
+
+
+def test_two_passes_at_once_notify_once(service, mails):
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    db.add_push_device(ivan, address(), UA_PUBLIC, SECRET)
+    booked_tomorrow(ivan, 9); due_soon(ivan, "grupni")
+    gate = threading.Barrier(4)
+
+    def run() -> None:
+        gate.wait()
+        reminders.run_once(at(17))
+
+    threads = [threading.Thread(target=run) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert sorted(m["tag"] for _, m, _ in service["posts"]) == ["clanarina-grupni", "termin"]
+
+
+def test_a_very_long_day_still_fits_one_message(service, mails):
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    with db.session_scope() as s:
+        from qmt.models import Membership
+        s.scalar(select(Membership)).sessions_per_cycle = 16
+    db.add_push_device(ivan, address(), UA_PUBLIC, SECRET)
+    for hour in range(7, 19):
+        booked_tomorrow(ivan, hour, "Č" * 80)
+    assert reminders.run_once(at(17))["push"] == 1
+    assert service["posts"][0][1]["body"].count("\n") == 7               # eight lines
+    for plan in ("p:clanarina", "p:termin"):
+        assert len(plan) <= ReminderLog.__table__.c.kind.type.length
+
+
+def test_who_sends_is_an_https_address_or_the_studio_s_email(monkeypatch):
+    monkeypatch.setattr(config, "PUBLIC_BASE_URL", "https://qmt.example")
+    assert reminders._subject() == "https://qmt.example"
+    monkeypatch.setattr(config, "PUBLIC_BASE_URL", "http://localhost:8100")
+    assert reminders._subject() == f"mailto:{config.STUDIO_EMAIL}"
+
+
+# ---------- the service worker, the migration ----------
+
+SW = pathlib.Path(__file__).resolve().parent.parent / "src" / "qmt" / "web" / "static" / "sw.js"
+
+
+def test_the_service_worker_shows_every_message_and_opens_only_its_own_pages():
+    """sw.js run in node with a browser's few objects: a message, one that
+    is none of ours, a tap to a page, to one already open, and to another
+    site."""
+    if subprocess.run(["which", "node"], capture_output=True).returncode:
+        pytest.skip("no node")
+    script = """
+const on = {}, shown = [], opened = [], focused = [];
+let windows = [];
+const self = { addEventListener: (k, f) => on[k] = f, skipWaiting() {}, registration: {
+    showNotification: (t, o) => { shown.push([t, o]); return Promise.resolve(); } },
+  clients: { claim() {}, matchAll: () => Promise.resolve(windows), openWindow: u => { opened.push(u); return Promise.resolve(); } } };
+const location = { origin: "https://qmt.example" }, caches = {};
+""" + SW.read_text() + """
+const waits = [];
+const push = data => on.push({ data, waitUntil: p => waits.push(p) });
+push({ json: () => ({ title: "Sutra imaš trening", body: "a", url: "/raspored", tag: "termin" }) });
+push({ json: () => { throw new Error("no JSON"); } });
+push(null);
+const tap = url => on.notificationclick({ notification: { close() {}, data: url === undefined ? null : { url } },
+                                          waitUntil: p => waits.push(p) });
+(async () => {
+  for (const u of ["/uplata/grupni", "https://evil.example/x", "//evil.example/x", "javascript:alert(1)", undefined, "http://["]) {
+    tap(u); await Promise.all(waits);
+  }
+  windows = [{ url: "https://qmt.example/dvoranski/trening/7", focus: () => focused.push("training") },
+             { url: "https://qmt.example/raspored?week=2026-11-30", focus: () => focused.push("raspored") }];
+  tap("/raspored"); tap("/uplata/grupni"); await Promise.all(waits);
+  await new Promise(r => setTimeout(r, 20));
+  console.log(JSON.stringify({ shown, opened, focused }));
+})();
+"""
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    assert [t for t, _ in got["shown"]] == ["Sutra imaš trening", "QMT", "QMT"]       # each message shows one
+    assert got["shown"][0][1]["data"] == {"url": "/raspored"} and got["shown"][0][1]["tag"] == "termin"
+    home = "https://qmt.example/"
+    assert got["opened"] == [home + "uplata/grupni", home, home, home, home, home, home + "uplata/grupni"]
+    assert got["focused"] == ["raspored"]                                             # a training is never led away
+    assert 'const VERSION = "qmt-v4"' in SW.read_text()
+
+
+def test_the_migration_makes_two_empty_tables_and_back():
+    path = pathlib.Path(__file__).resolve().parent.parent / "alembic" / "versions" / "a9d4e1c7b356_push.py"
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    uid = make_user("ivan@test.local")
+    with db.engine.connect() as conn:
+        with conn.begin() as tx:
+            with Operations.context(MigrationContext.configure(conn)):
+                migration.downgrade()
+                assert conn.execute(sa_text("SELECT to_regclass('push_devices'), to_regclass('push_keys')")).one() == (None, None)
+                migration.upgrade()
+            assert conn.execute(sa_text("SELECT count(*) FROM push_keys")).scalar() == 0
+            add = sa_text("INSERT INTO push_devices (user_id, endpoint, p256dh, secret) VALUES (:u, 'e', 'p', 's')")
+            conn.execute(add, {"u": uid})
+            with pytest.raises(Exception, match="uq_push_device"), conn.begin_nested():
+                conn.execute(add, {"u": uid})
+            conn.execute(sa_text("DELETE FROM users WHERE id = :u"), {"u": uid})
+            assert conn.execute(sa_text("SELECT count(*) FROM push_devices")).scalar() == 0
+            with pytest.raises(Exception, match="ck_push_keys_one"), conn.begin_nested():
+                conn.execute(sa_text("INSERT INTO push_keys (id, private, public) VALUES (2, 'a', 'b')"))
+            tx.rollback()
+
+
+# ---------- the profile's card, in the browser ----------
+
+PORT = 8118
+
+
+@pytest.fixture(scope="module")
+def server():
+    import uvicorn
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
+    th = threading.Thread(target=srv.run, daemon=True); th.start()
+    for _ in range(100):
+        try:
+            if httpx.get(f"http://127.0.0.1:{PORT}/healthz", timeout=1).status_code == 200:
+                break
+        except Exception:
+            time.sleep(0.1)
+    yield f"http://127.0.0.1:{PORT}"
+    srv.should_exit = True; th.join(timeout=5)
+
+
+# A browser's own push, which no headless browser has: the permission, the
+# subscription (kept over a reload), and what was asked of them.
+FAKE = """
+(() => {
+  const F = window.F = Object.assign({ perm: "default", next: "granted", sub: null, log: [] },
+                                     JSON.parse(sessionStorage.getItem("F") || "{}"));
+  const keep = () => sessionStorage.setItem("F", JSON.stringify({ perm: F.perm, sub: F.sub }));
+  const raw = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((t.length + 3) % 4)), c => c.charCodeAt(0)).buffer;
+  const made = s => s && { endpoint: s.endpoint, options: { applicationServerKey: raw(s.key) },
+    getKey: k => raw(k === "auth" ? "SECRET" : "UA_PUBLIC"),
+    unsubscribe: () => { F.log.push("unsubscribe"); F.sub = null; keep(); return Promise.resolve(true); } };
+  const b64 = a => btoa(String.fromCharCode.apply(null, a)).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+  const set = (o, k, v) => Object.defineProperty(o, k, { configurable: true, value: v });
+  set(window, "Notification", { get permission() { return F.perm; },
+    requestPermission: () => { F.log.push("asked"); F.perm = F.next; keep(); return Promise.resolve(F.perm); } });
+  set(window, "PushManager", function () {});
+  set(navigator, "serviceWorker", { register: () => Promise.resolve(), ready: Promise.resolve({ pushManager: {
+    getSubscription: () => Promise.resolve(made(F.sub)),
+    subscribe: o => { F.log.push("subscribe:" + o.userVisibleOnly);
+      F.sub = { endpoint: "ADDRESS", key: b64(o.applicationServerKey) }; keep(); return Promise.resolve(made(F.sub)); } } }) });
+})();
+""".replace("SECRET", SECRET).replace("UA_PUBLIC", UA_PUBLIC).replace("ADDRESS", address(5))
+
+CARD = """() => ({
+  shown: !document.getElementById("push").hidden,
+  state: [...document.querySelectorAll("#push [data-state]:not([hidden])")].map(x => x.dataset.state).join(),
+  say: [...document.querySelectorAll("#push [data-say]:not([hidden])")].map(x => x.dataset.say).join(),
+  off: [...document.querySelectorAll("#push [data-do]")].some(b => b.disabled),
+  log: window.F ? window.F.log.join() : "",
+  out: document.querySelector('form[action="/logout"] [name="uredaj"]').value,
+  wide: document.documentElement.scrollWidth - innerWidth })"""
+
+
+def card_page(p, server: str, width: int = 390, fake: str = FAKE, **kw):
+    browser_ = p.chromium.launch()
+    ctx = browser_.new_context(viewport={"width": width, "height": 800}, has_touch=True, is_mobile=True,
+                               service_workers="block", **kw)
+    ctx.add_cookies([{"name": "session", "value": client_for("ivan@test.local").cookies.get("session"), "url": server}])
+    page = ctx.new_page()
+    page.add_init_script(fake)
+    page.on("pageerror", lambda e: pytest.fail(str(e)))
+    page.goto(server + "/profil", wait_until="load")
+    return browser_, page
+
+
+def until(page, state: str, say: str = "") -> dict:
+    page.wait_for_function("([s, y]) => { const c = (%s)(); return c.shown && c.state === s && c.say === y && !c.off; }"
+                           % CARD, arg=[state, say], timeout=8000)
+    return page.evaluate(CARD)
+
+
+@pytest.mark.parametrize("width", [390, 360])
+def test_phone_the_card_switches_them_on_tries_them_and_off(server, service, width):
+    pw = pytest.importorskip("playwright.sync_api")
+    ivan = make_user("ivan@test.local")
+    with pw.sync_playwright() as p:
+        browser_, page = card_page(p, server, width)
+        seen = until(page, "off")
+        assert seen["log"] == "" and seen["wide"] <= 0                    # nothing asked before a press
+        page.locator('#push [data-do="on"]').tap()
+        seen = until(page, "on")
+        assert seen["log"] == "asked,subscribe:true" and seen["wide"] <= 0
+        (device,) = db.push_devices()[ivan]
+        assert (device.endpoint, device.p256dh, device.secret) == (address(5), UA_PUBLIC, SECRET)
+        assert seen["out"] == address(5)                                  # "Odjava" takes it along at once
+        assert page.evaluate("F.sub.key") == db.push_keys().public
+        page.locator('#push [data-do="test"]').tap()
+        until(page, "on", "sent")
+        assert [m["tag"] for _, m, _ in service["posts"]] == ["proba"]
+        page.locator('#push [data-do="test"]').tap()
+        until(page, "on", "wait")
+        for b in page.locator("#push button:visible").all():
+            assert b.bounding_box()["height"] >= 32
+        page.reload(wait_until="load")                                    # it is what the browser and the server say
+        seen = until(page, "on")
+        assert seen["log"] == ""
+        page.wait_for_function("a => (%s)().out === a" % CARD, arg=address(5))
+        page.locator('#push [data-do="off"]').tap()
+        seen = until(page, "off")
+        assert db.push_devices() == {} and seen["out"] == ""
+        page.wait_for_function("F.sub === null")
+        browser_.close()
+
+
+def test_phone_a_press_the_server_refuses_leaves_nothing_behind(server):
+    """Else the browser would say it is on and nothing would ever come."""
+    pw = pytest.importorskip("playwright.sync_api")
+    make_user("ivan@test.local")
+    with pw.sync_playwright() as p:
+        browser_, page = card_page(p, server)
+        until(page, "off")
+        page.route("**/profil/obavijesti", lambda route: route.fulfill(status=500, body=""))
+        page.locator('#push [data-do="on"]').tap()
+        seen = until(page, "off", "failed")
+        assert seen["log"] == "asked,subscribe:true,unsubscribe" and db.push_devices() == {}
+        page.unroute("**/profil/obavijesti")
+        page.locator('#push [data-do="on"]').tap()
+        until(page, "on")
+        page.route("**/profil/obavijesti/iskljuci", lambda route: route.abort())
+        page.locator('#push [data-do="off"]').tap()
+        until(page, "on", "failed")                                       # still on, and it says so
+        assert len(db.push_devices()) == 1
+        browser_.close()
+
+
+def test_phone_blocked_closed_and_another_key_or_member(server):
+    """The permission refused or closed unanswered; a subscription made
+    with another key (this app's was made anew) is replaced; one the
+    server gave to someone else is off here."""
+    pw = pytest.importorskip("playwright.sync_api")
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    with pw.sync_playwright() as p:
+        browser_, page = card_page(p, server)
+        until(page, "off")
+        page.evaluate("F.next = 'default'")
+        page.locator('#push [data-do="on"]').tap()
+        assert until(page, "off")["log"] == "asked" and db.push_devices() == {}
+        page.evaluate("F.next = 'denied'")
+        page.locator('#push [data-do="on"]').tap()
+        assert until(page, "blocked")["log"] == "asked,asked"
+        page.reload(wait_until="load")
+        until(page, "blocked")
+        page.evaluate("k => sessionStorage.setItem('F', JSON.stringify({perm: 'granted', sub: {endpoint: 'https://fcm.googleapis.com/old', key: k}}))",
+                      push.new_keys().public)
+        page.reload(wait_until="load")
+        until(page, "off")                                                # subscribed, but not with this key
+        page.locator('#push [data-do="on"]').tap()
+        assert until(page, "on")["log"] == "asked,unsubscribe,subscribe:true"
+        assert [d.endpoint for d in db.push_devices()[ivan]] == [address(5)]
+        db.add_push_device(ana, address(5), UA_PUBLIC, SECRET)
+        page.reload(wait_until="load")
+        until(page, "off")
+        # "Odjava" names this browser (ana's now, so she keeps it)
+        page.wait_for_function("a => (%s)().out === a" % CARD, arg=address(5))
+        browser_.close()
+
+
+def test_phone_an_iphone_outside_the_home_screen_app_is_told_how(server):
+    pw = pytest.importorskip("playwright.sync_api")
+    make_user("ivan@test.local")
+    none = "delete window.PushManager; delete Window.prototype.PushManager; try { Object.defineProperty(window, 'PushManager', {configurable: true, value: 1}); delete window.PushManager; } catch (e) {}"
+    iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+    android = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+    with pw.sync_playwright() as p:
+        for agent, state, words in ((iphone, "ios", "Dodaj na početni zaslon"), (android, "none", "ne podržava")):
+            browser_, page = card_page(p, server, fake=none, user_agent=agent)
+            assert page.evaluate("'PushManager' in window") is False
+            assert until(page, state)["wide"] <= 0
+            assert words in page.locator(f'#push [data-state="{state}"]').inner_text()
+            browser_.close()

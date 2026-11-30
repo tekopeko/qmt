@@ -782,11 +782,49 @@ class ReminderLog(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(12))          # 'clanarina' | 'termin'
+    # 'clanarina' | 'termin', the emails; 'p:clanarina' | 'p:termin', the same
+    # reminders as push notifications (30.11.2026): each way claims its own
+    kind: Mapped[str] = mapped_column(String(12))
     ref: Mapped[str] = mapped_column(String(60))
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (UniqueConstraint("user_id", "kind", "ref", name="uq_reminder_once"),)
+
+
+class PushKeys(Base):
+    """The app's own key pair for push notifications (30.11.2026; one row,
+    id 1), base64url: qmt/push.py signs with the private one, the browser
+    subscribes with the public one. Made once and kept (db.push_keys): a
+    device subscribed with another pair gets nothing."""
+
+    __tablename__ = "push_keys"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_push_keys_one"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    private: Mapped[str] = mapped_column(String(64))
+    public: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PushDevice(Base):
+    """A browser a member switched notifications on in (30.11.2026): the
+    address its maker's push service gave it (push.allowed), its public key
+    and its secret. One row an address: whoever switches them on in that
+    browser last has it. It goes when he switches them off or logs out
+    there, when his password is reset (with every session), when the push
+    service no longer knows it, and with his account. `tested_at`: the last
+    test notification, at most one in db.PUSH_TEST_SECONDS."""
+
+    __tablename__ = "push_devices"
+    __table_args__ = (UniqueConstraint("endpoint", name="uq_push_device"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(Text)
+    p256dh: Mapped[str] = mapped_column(String(128))
+    secret: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Payment(Base):

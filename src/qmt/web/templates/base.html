@@ -1558,6 +1558,8 @@
       </button>
       <div class="sep" role="separator"></div>
       <form method="post" action="/logout">
+        {# this browser's notifications go with whoever logs out (30.11.2026; the script fills it in where they are on) #}
+        <input type="hidden" name="uredaj" value="">
         <button type="submit" role="menuitem">
           <svg class="mi" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M9.5 20.5H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2h3.5"/>
@@ -2989,6 +2991,16 @@
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("/sw.js").catch(function () {});
     });
+  }
+  // notifications are on in this browser (30.11.2026): "Odjava" takes its
+  // address along (POST /logout's uredaj), so whoever logs out of a shared
+  // phone gets none there. The profile's card marks it anew at each switch.
+  function qmtPushMark(endpoint) {
+    [].forEach.call(document.querySelectorAll('form[action="/logout"] input[name="uredaj"]'), function (x) { x.value = endpoint || ""; });
+  }
+  if ("serviceWorker" in navigator && "PushManager" in window && "Notification" in window && Notification.permission === "granted") {
+    navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
+      .then(function (sub) { if (sub) qmtPushMark(sub.endpoint); }).catch(function () {});
   }
 </script>
 {% block scripts %}{% endblock %}
