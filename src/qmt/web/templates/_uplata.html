@@ -64,7 +64,8 @@
   </dl>
 
   <section class="pay-code" aria-label="{{ copy_text('uplata.code.title', copy_texts) }}">
-    <h3>{{ c.t("uplata.code.title") }}</h3>
+    {# under the window's h2, or its own page's h1 #}
+    {% if framed %}<h3>{{ c.t("uplata.code.title") }}</h3>{% else %}<h2>{{ c.t("uplata.code.title") }}</h2>{% endif %}
     {{ c.opt("uplata.code.text", "p", ' class="hint pay-scan"') }}
     {{ c.opt("uplata.code.phone", "p", ' class="hint pay-phone"') }}
     <img src="/uplata/{{ pay.plan }}/kod.png?n={{ pay.n }}" data-src="/uplata/{{ pay.plan }}/kod.png?n=" alt="2D kod za plaćanje s podacima iznad" width="968" height="332">

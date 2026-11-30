@@ -837,7 +837,7 @@ def test_moja_clanarina_shows_the_termini_and_until_when():
     db.record_payment(uid, "reformer", slots=8)
     set_packs(uid, (3, -20, 9), (8, 0, 30))
     a, b = today + timedelta(days=9), today + timedelta(days=30)
-    assert f"Preostalo termina 10 od 11 Vrijede do 2 do {a:{D}}, 8 do {b:{D}}" in said(card())
+    assert f"Preostalo termina 10 od 11 Vrijede do {a:{D}} (2 termina), {b:{D}} (8 termina)" in said(card())
     set_packs(uid, (3, -60, -12), (8, -32, -2))
     seen = said(card())
     gone = today - timedelta(days=2)
@@ -882,7 +882,7 @@ def test_staff_record_prolong_and_undo_termini():
     a, b = (f"{today + timedelta(days=n):{D}}" for n in (10, 30))
     card = member_card(t.get("/clanarine").text, "ivan@test.local")
     seen = said(card)
-    assert f"Preostalo 5 od 6 termina vrijede do: 4 do {a}, 1 do {b}" in seen
+    assert f"Preostalo 5 od 6 termina vrijede do {a} (4 termina), {b} (1 termin)" in seen
     assert f"Uplata dodaje upisani broj termina; vrijede do {end}" in seen and "Dospijeće " not in card
     assert f'data-confirm="Reformer za ivan Test — dodaje upisani broj termina, koji vrijede do {end}"' in card
     offered = json.loads(unescape(re.search(r'data-plan="reformer"[^>]*data-packs="([^"]*)"', card).group(1)))
