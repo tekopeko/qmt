@@ -37,7 +37,7 @@ its page and his diary say when; it counts against a gym plan of his
 the paket (db._cycle_used), refused after dospijeće and in a full cycle, a
 booking and an add never both taking its last place. And on a phone, at
 390px with touch: the tab's page, a training made outside a termin from it,
-back to it, and at 1280px the bar with seven tabs; a training planned ahead
+back to it, and at 1280px the bar with eight tabs; a training planned ahead
 as staff in the member's tab, a station written with "Spremi", and the
 member's card of it and the station ready to tick. The
 nav's half (the tab's place, .on, the drawer, the bar of eight measured) is
@@ -1337,7 +1337,7 @@ def test_the_tab_on_a_phone(server):
     the new training's page (its template chooser, the tab lit), "← Natrag"
     → the tab again, where the training is among the open ones (no osvrt,
     today: since the evening of 27.11.2026). At 1280px the bar holds the
-    seven tabs on one row inside the pill, the tab lit. No page errors."""
+    eight tabs (Cjenik since the night of 30.11.2026) on one row inside the pill, the tab lit. No page errors."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     ivan = make_user("ivan@test.local", plans=("grupni", "online"))
@@ -1412,7 +1412,7 @@ def test_the_tab_on_a_phone(server):
         pg.wait_for_load_state("networkidle")
         pg.evaluate("document.fonts.ready")
         bar = pg.evaluate(PILL)
-        check(not bar["problems"] and not bar["drawer"] and len(bar["labels"]) == 7
+        check(not bar["problems"] and not bar["drawer"] and len(bar["labels"]) == 8
               and "Dvoranski treninzi" in bar["labels"], f"at 1280px the bar: {bar}")
         check(pg.evaluate(OVERFLOW) == 0, "at 1280px the page overflows")
         browser.close()
