@@ -29,7 +29,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .. import auth, config, copy, db, grammar, mailer, payments, reminders, storage, upitnik
 from ..models import (FEELING_LABELS, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_ABBR,
                       PLAN_LABELS, PLAN_TYPES, SECTIONS, SESSION_KINDS, SEXES, WEEKDAYS as DAY_WEEKDAYS, WEEKDAYS_SHORT,
-                      add_month, alpha_key, duration_text, effort_of, fold, matches, member_status, plural, sub_month)
+                      add_month, alpha_key, covered_days, duration_text, effort_of, fold, matches, member_status, plural, sub_month)
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
@@ -1742,22 +1742,23 @@ def _month_start(value: str | None, today: date) -> date:
     return first.replace(day=1)
 
 
-def _month_overview(user_id: int | None, first: date, today: date, booked: set[date]) -> dict:
+def _month_overview(plans, first: date, today: date, booked: set[date]) -> dict:
     """The month view (phones): Monday-first weeks of seven days, from the
     Monday on or before the 1st to the Sunday on or after the last day. Each
-    day carries what its cell says (a member's paid period's tint from
-    db.covered_days and the dot of a booking of his, today's ring) and the
-    week a tap on it opens. Staff (30.11.2026, `user_id` None) hold no plan
-    and book nothing: their month is the days alone, today's ringed."""
+    day carries what its cell says (a member's tint from `plans`, his
+    membership rows: models.covered_days, green for paid, amber for the
+    grace week; the dot of a booking of his; today's ring) and the week a
+    tap on it opens. Staff (30.11.2026, no rows) hold no plan and book
+    nothing: their month is the days alone, today's ringed."""
     nxt = add_month(first)
     start, stop = _monday_of(first), nxt - timedelta(days=1)
     stop += timedelta(days=6 - stop.weekday())                  # that week's Sunday
-    covered = db.covered_days(user_id, start, stop) if user_id is not None else set()
+    covered = covered_days(plans, start, stop, today)
     weeks = []
     for w in range((stop - start).days // 7 + 1):
         monday = start + timedelta(days=7 * w)
         weeks.append([{"date": d, "in_month": d.month == first.month, "is_today": d == today,
-                       "past": d < today, "covered": d in covered, "has_mine": d in booked,
+                       "covered": covered.get(d, ""), "has_mine": d in booked,
                        "week": monday.isoformat()}
                       for d in (monday + timedelta(days=i) for i in range(7))])
     return {"month": first, "month_label": f"{MONTHS[first.month - 1].capitalize()} {first.year}.",
@@ -1867,6 +1868,10 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         # (db._series_dates). Never the trainer's: he does not book.
         paid_until = {} if staff else {m.plan: m.dospijece for m in plans if m.is_active(today)}
 
+        # the strip's tint, the month's (30.11.2026): paid days green, the
+        # grace week's amber; staff hold no plan
+        covered = {} if staff else covered_days(plans, monday, monday + timedelta(days=6), today)
+
         # Group into 7 day columns; precompute everything the template needs so it
         # stays logic-free.
         days = []
@@ -1910,7 +1915,7 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
             # key is "sessions", NOT "items" — Jinja resolves dict.items to the builtin method
             days.append({"date": d, "name": WEEKDAYS[i], "is_today": d == today, "sessions": sessions,
                          # the day strip's dot: a booking of the client's own that day
-                         "has_mine": any(s["mine"] for s in sessions)})
+                         "has_mine": any(s["mine"] for s in sessions), "covered": covered.get(d, "")})
 
         # The day a phone shows (one day at a time, chosen on the day strip):
         # ?day= when it falls in this week, else today when the week holds it,
@@ -1974,7 +1979,7 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
 
     overview = {}
     if month_view:
-        overview = _month_overview(None if staff else user.id, shown_month, today,
+        overview = _month_overview([] if staff else plans, shown_month, today,
                                    set() if staff else {d["date"] for d in mine_days})
         # "Članarina vrijedi do …": the furthest dospijeće of an active plan that books termini
         overview["valid_until"] = max((m.dospijece for m in plans

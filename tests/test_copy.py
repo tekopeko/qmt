@@ -2462,7 +2462,7 @@ NEW_OPTIONAL = {
     "prehrana.kicker", "prehrana.text_a", "prehrana.text_app", "prehrana.text_b", "prehrana.hint_a",
     "prehrana.hint_bold", "prehrana.hint_b",
     "raspored.series.booked", "raspored.report.nothing", "raspored.next.kicker", "raspored.next.canceled",
-    "raspored.next.cutoff", "raspored.month.legend_covered", "raspored.month.legend_mine",
+    "raspored.next.cutoff", "raspored.month.legend_covered", "raspored.month.legend_grace", "raspored.month.legend_mine",
     "raspored.month.legend_today", "raspored.plan.until", "raspored.month.none", "raspored.week.beyond",
     "raspored.week.empty", *(k for k in copy.SLOTS if k.startswith("raspored.state.")), "raspored.termin.need",
     "raspored.day.none", "raspored.gate.none", "raspored.gate.renew", "raspored.sheet.late", "raspored.sheet.booked",
@@ -2547,15 +2547,16 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     arrows since: raspored.view.*, raspored.month.prev / .next), and
     "Produljeno za" came (clanarina.fact.extended, required). Three of
     their defaults changed that day, when how an uplata is paid left every
-    text."""
-    assert len(NEW) == 270
+    text. 271 the same evening: the month's legend for the grace week
+    (raspored.month.legend_grace, optional)."""
+    assert len(NEW) == 271
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 120
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 121
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),

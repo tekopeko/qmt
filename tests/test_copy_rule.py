@@ -363,8 +363,9 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     profile's "Spol": its label, its none option and its hint
     (profil.form.sex*); 270 since 30.11.2026: that hint left, and the
     raspored's two views' words and its month's two arrows' (icons since),
-    and a plan's "Produljeno za" came (clanarina.fact.extended)."""
-    assert len(BUILD) == 270
+    and a plan's "Produljeno za" came (clanarina.fact.extended); 271 the
+    same evening, the month's legend for the grace week."""
+    assert len(BUILD) == 271
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

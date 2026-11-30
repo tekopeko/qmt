@@ -100,8 +100,10 @@ they came to be is in `roadmap/STATUS.md` and git.
   above the days, the interval centred between its two arrows ("30.11. – 6.12.2026.").
   The desktop keeps its range and its three buttons, and no icons. **The month**
   (`?view=month&month=YYYY-MM`, for staff too): the same line over the grid, a tap on a
-  day opens its week on that day. A member's has his paid period tinted
-  (`db.covered_days`) and his bookings dotted; staff's is the days alone.
+  day opens its week on that day; its own days are in full ink, other months' muted. A
+  member's days, in the month and on the week's strip, are tinted by his gym plans
+  (`models.covered_days`): green while any has paid for the day, amber where only a grace
+  week covers it; his bookings are dotted. Staff's are the days alone.
 - **A staff account follows its view** (`docs/staff.md`): in the admin view the week with
   its rosters (each termin leads to `/admin/session/<id>`); in the member view the
   member's calendar with nothing to book and "Admin račun ne rezervira termine.". In both:

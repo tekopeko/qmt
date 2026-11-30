@@ -2214,29 +2214,45 @@ def _switch(page: str) -> dict:
     return {a["data-view"]: (a["href"], "true" if a.get("aria-current") == "page" else "false") for a in links}
 
 
-def test_covered_days_are_the_paid_periods_of_the_plans_that_book_termini(monkeypatch):
+def _covered(paid: tuple[date, date], grace: tuple[date, date]) -> dict[date, str]:
+    """covered_days' answer for one plan: its paid days and its grace week."""
+    return {**dict.fromkeys(_days(*paid), "active"), **dict.fromkeys(_days(*grace), "grace")}
+
+
+def test_covered_days_are_the_paid_periods_and_the_grace_weeks_of_the_plans_that_book_termini(monkeypatch):
+    """Paid days "active" (green), next_payment through dospijeće "grace"
+    (amber, 30.11.2026); a day one plan pays for and another owes is
+    "active": amber only where no plan has paid."""
     monkeypatch.setattr(config, "today", lambda: date(2026, 10, 18))
     autumn = (date(2026, 8, 1), date(2026, 12, 31))
     uid = make_user("ivan@test.local")                           # grupni
     _due(uid, date(2026, 10, 25))                                # cycle 25.9.–24.10., dospijeće 1.11.
-    assert db.covered_days(uid, *autumn) == _days(date(2026, 9, 25), date(2026, 11, 1))
-    assert db.covered_days(uid, date(2026, 10, 1), date(2026, 10, 31)) == \
-        _days(date(2026, 10, 1), date(2026, 10, 31))             # only the days asked for
+    assert db.covered_days(uid, *autumn) == _covered((date(2026, 9, 25), date(2026, 10, 24)),
+                                                     (date(2026, 10, 25), date(2026, 11, 1)))
+    assert db.covered_days(uid, date(2026, 10, 20), date(2026, 10, 26)) == _covered(
+        (date(2026, 10, 20), date(2026, 10, 24)), (date(2026, 10, 25), date(2026, 10, 26)))   # only the days asked for
     _due(uid, date(2026, 10, 15))                                # the grace week: the paid month stays in
-    assert db.covered_days(uid, *autumn) == _days(date(2026, 9, 15), date(2026, 10, 22))
+    assert db.covered_days(uid, *autumn) == _covered((date(2026, 9, 15), date(2026, 10, 14)),
+                                                     (date(2026, 10, 15), date(2026, 10, 22)))
     _due(uid, date(2026, 10, 1))                                 # lapsed on 8.10.: its last period, nothing after
-    assert db.covered_days(uid, *autumn) == _days(date(2026, 9, 1), date(2026, 10, 8))
+    assert db.covered_days(uid, *autumn) == _covered((date(2026, 9, 1), date(2026, 9, 30)),
+                                                     (date(2026, 10, 1), date(2026, 10, 8)))
     _due(uid, date(2026, 12, 20))                                # paid a month ahead: from the cycle today is in
-    assert db.covered_days(uid, *autumn) == _days(date(2026, 9, 20), date(2026, 12, 27))
+    assert db.covered_days(uid, *autumn) == _covered((date(2026, 9, 20), date(2026, 12, 19)),
+                                                     (date(2026, 12, 20), date(2026, 12, 27)))
 
     ana = make_user("ana@test.local", plans=("online", "prehrana"))   # no termin to hold a day
-    assert db.covered_days(ana, *autumn) == set()
+    assert db.covered_days(ana, *autumn) == {}
 
     both = make_user("petra@test.local", plans=("grupni", "individualni"))
     _due(both, date(2026, 9, 1))                                 # grupni: 1.8.–8.9., lapsed
     _due(both, date(2026, 11, 5), plan="individualni")           # individualni: 5.10.–12.11.
-    assert db.covered_days(both, *autumn) == (_days(date(2026, 8, 1), date(2026, 9, 8))
-                                              | _days(date(2026, 10, 5), date(2026, 11, 12)))
+    assert db.covered_days(both, *autumn) == {
+        **_covered((date(2026, 8, 1), date(2026, 8, 31)), (date(2026, 9, 1), date(2026, 9, 8))),
+        **_covered((date(2026, 10, 5), date(2026, 11, 4)), (date(2026, 11, 5), date(2026, 11, 12)))}
+    _due(both, date(2026, 11, 1))                                # grupni due inside individualni's paid days, until 5.11.
+    assert db.covered_days(both, *autumn) == _covered((date(2026, 10, 1), date(2026, 11, 4)),
+                                                      (date(2026, 11, 5), date(2026, 11, 12)))
 
 
 def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_to_its_week():
@@ -2246,7 +2262,7 @@ def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_t
     today = config.today()
     due = today + timedelta(days=10)
     _due(uid, due)                                               # grupni: sub_month(due) … due + 7 (dospijeće)
-    paid = _days(sub_month(due), due + timedelta(days=7))
+    paid, grace = _days(sub_month(due), due - timedelta(days=1)), _days(due, due + timedelta(days=7))
     booked = (today + timedelta(days=2), today + timedelta(days=9))
     for d in booked:
         db.book(uid, db.add_oneoff_session("Grupni trening", _at(d), 60, 8, None))
@@ -2268,13 +2284,15 @@ def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_t
             d, cls = x["day"], x["classes"]
             inside = d.month == first.month
             assert x["href"] == f"/raspored?week={d - timedelta(days=d.weekday())}&day={d}", x
-            assert ("other" in cls) != inside and ("past" in cls) == (d < today), x
+            assert ("other" in cls) != inside and "past" not in cls, x   # a past day reads as any of its month
             assert ("today" in cls) == (d == today) == (x.get("aria-current") == "date"), x
             assert ("covered" in cls) == (inside and d in paid), x       # other months' days: context only
+            assert ("grace" in cls) == (inside and d in grace), x
             assert ("mine" in cls) == (inside and d in booked), x
             assert x["aria-label"] == (f"{WEEKDAYS_SHORT[d.weekday()]} {d:%-d.%-m.}"
                                        + (", danas" if d == today else "")
                                        + (", članarina aktivna" if "covered" in cls else "")
+                                       + (", uplata dospijeva" if "grace" in cls else "")
                                        + (", rezervacija" if "mine" in cls else "")), x
         # the month between its two arrows, no words (30.11.2026)
         assert _span(page, "Mjesec") == (f"/raspored?view=month&month={sub_month(first):%Y-%m}", "Prošli mjesec",
@@ -2290,7 +2308,16 @@ def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_t
     assert '<span class="t">Članarina vrijedi do</span> ' + f"{due + timedelta(days=7):%-d.%-m.%Y.}" in page   # grupni's; online books nothing
     legend = page[page.index('<div class="month-legend'):]
     legend = legend[:legend.index("</div>")]
-    assert all(t in legend for t in ("članarina aktivna", "tvoja rezervacija", "danas"))
+    assert all(t in legend for t in ("članarina aktivna", "uplata dospijeva", "tvoja rezervacija", "danas"))
+    assert legend.index("sw-covered") < legend.index("sw-grace") < legend.index("sw-mine")
+    # the week's days carry the same colours (30.11.2026), and say so
+    for day, cls, words in ((due - timedelta(days=1), "covered", ", članarina aktivna"), (due, "grace", ", uplata dospijeva"),
+                            (due + timedelta(days=7), "grace", ", uplata dospijeva"), (due + timedelta(days=8), "", "")):
+        db.add_oneoff_session("Grupni trening", _at(day, 7), 60, 8, None)       # a week with a termin has its strip
+        week = c.get(f"/raspored?week={day}").text
+        tag = _tag(week, f'<button type="button" data-day="{day}"')
+        assert {"covered", "grace"} & set(_attrs(tag)["class"].split()) == ({cls} if cls else set()), (day, tag)
+        assert _attrs(tag)["aria-label"] == f"{WEEKDAYS_SHORT[day.weekday()]} {day:%-d.%-m.}{words}", tag
     # the page is the month: no week buttons, grid, strip or sheet; the
     # switch in the head, the next termin under it, the month, "Moje
     # rezervacije" below (and no "Moja članarina" block between any more:
@@ -2379,7 +2406,10 @@ def test_the_two_views_are_icons_for_clients_and_staff_alike():
                                  "month": (f"/raspored?view=month&month={today:%Y-%m}", "true")}, view
         cells = _month_cells(page)
         assert len(cells) % 7 == 0 and len(cells) >= 28 and 'data-selected="' not in page, view
-        assert not [x for x in cells if {"covered", "mine"} & set(x["classes"])], view
+        assert not [x for x in cells if {"covered", "grace", "mine"} & set(x["classes"])], view
+        strip = [set(_attrs(tag)["class"].split()) for tag in re.findall(r'<button type="button" data-day="[^>]*>',
+                                                                        tr.get("/raspored").text)]
+        assert strip and not [s for s in strip if s & {"covered", "grace"}], view
         assert [x["day"] for x in cells if "today" in x["classes"]] == [today], view
         assert all(x["href"] == f"/raspored?week={x['day'] - timedelta(days=x['day'].weekday())}&day={x['day']}" for x in cells)
         legend = page[page.index('<div class="month-legend'):]

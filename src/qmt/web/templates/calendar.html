@@ -191,6 +191,16 @@
     /* no termini: muted, still a day to pick. The fade is on the label, not
        the button, so today's ring keeps its full strength */
     .day-strip .is-empty .dn { color: var(--muted); }
+    /* the member's plan on that day (30.11.2026, models.covered_days; the
+       month's tints): paid green, the grace week amber, with an edge of the
+       same colour, the weekday in --text (muted is under AA on the tint).
+       The chosen day keeps its red. */
+    .day-strip .covered { --tint: var(--good); }
+    .day-strip .grace { --tint: var(--warn); }
+    .day-strip :is(.covered, .grace) { background: color-mix(in srgb, var(--tint) 16%, var(--surface));
+                                       border-color: color-mix(in srgb, var(--tint) 38%, var(--line)); }
+    .day-strip :is(.covered, .grace) .wd { color: var(--text); }
+    .day-strip :is(.covered, .grace):hover { background: color-mix(in srgb, var(--tint) 24%, var(--surface)); }
     .day-strip .is-empty:not([aria-pressed="true"]) > span { opacity: .6; }
     .day-strip .today:not([aria-pressed="true"]) {                     /* today: a 2px accent ring */
       border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -309,11 +319,15 @@
 
   /* ===== the month view (?view=month; 18.10.2026): Shape's "Moj napredak"
      month grid, the page's own (no week grid, strip or sheet). Every day is
-     a link to its week on that day (?week=&day=). The days of the paid
-     period (db.covered_days) carry a light green tint, the --good family's
-     "you have this", light as the owner asked; my bookings the strip's dot,
-     today the strip's ring. Other months' days are context only: muted,
-     never tinted or dotted. ===== */
+     a link to its week on that day (?week=&day=). Since 30.11.2026 (the
+     owner: "highlight the dates of the selected month and grey out the
+     dates of the preceding and upcoming month") every day of the month
+     reads in --text 700, a past one too, and another month's in muted 400,
+     never tinted or dotted. The days the member's plans cover
+     (models.covered_days) carry a light tint: green (--good, "you have
+     this") while paid, amber (--warn, a payment is due) in the grace week,
+     as his status's colours; my bookings the strip's dot, today the
+     strip's ring. ===== */
   /* as wide as its arrows' line above it, centred with it on a tablet */
   .month { max-width: 480px; margin-inline: auto; padding: 10px 8px 12px; }
   .mhead, .mweek { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
@@ -325,12 +339,11 @@
           gap: 2px; border-radius: var(--r-md); color: var(--text); text-decoration: none;
           font: 700 .95rem var(--font-body); line-height: 1.1; font-variant-numeric: tabular-nums; }
   .mday .dot { width: 6px; height: 6px; border-radius: 50%; }
-  .mday.past, .mday.other { color: var(--muted); }
-  .mday.other { font-weight: 400; }
-  /* 12% in both themes, not the 16 / 14 first planned: on those the past
-     days' muted numbers fell under AA (4.42:1 dark, 4.38:1 light); at 12%
-     they hold 4.87 / 4.51 and --text 12.4 / 14.5 */
-  .mday.covered, .month-legend .sw-covered { background: color-mix(in srgb, var(--good) 12%, transparent); }
+  .mday.other { color: var(--muted); font-weight: 400; }
+  /* the numbers on a tint are --text: 18% reads as a colour and they stay
+     far over AA (12% until 30.11.2026, for past days' muted numbers) */
+  .mday.covered, .month-legend .sw-covered { background: color-mix(in srgb, var(--good) 18%, transparent); }
+  .mday.grace, .month-legend .sw-grace { background: color-mix(in srgb, var(--warn) 18%, transparent); }
   .mday.mine .dot, .month-legend .sw-mine { background: var(--accent); }
   /* a mouse's hover rings the cell: a deeper tint would take the muted
      numbers under AA */
@@ -398,6 +411,8 @@
 {%- if href %}<a class="go" href="{{ href }}" aria-label="{{ label }}" title="{{ label }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ points }}"/></svg></a>
 {%- else %}<span class="go"></span>{% endif %}
 {% endmacro %}
+{# a day's plan as its class and its words (a screen reader's: code) #}
+{% set tints = {"active": ("covered", "članarina aktivna"), "grace": ("grace", "uplata dospijeva")} %}
 {% set ARROW_LEFT, ARROW_RIGHT = "M14.5 5.5 8 12l6.5 6.5", "M9.5 5.5 16 12l-6.5 6.5" %}
 
 {% if series_report %}
@@ -475,18 +490,18 @@
   {% for wk in month_weeks %}
   <div class="mweek">
     {% for d in wk %}
-    {%- set tint = d.in_month and d.covered %}{% set dot = d.in_month and d.has_mine %}
-    <a class="mday{% if not d.in_month %} other{% endif %}{% if d.past %} past{% endif %}{% if d.is_today %} today{% endif %}{% if tint %} covered{% endif %}{% if dot %} mine{% endif %}"
+    {%- set tint = d.covered if d.in_month else "" %}{% set dot = d.in_month and d.has_mine %}
+    <a class="mday{% if not d.in_month %} other{% endif %}{% if d.is_today %} today{% endif %}{% if tint %} {{ tints[tint][0] }}{% endif %}{% if dot %} mine{% endif %}"
        href="/raspored?week={{ d.week }}&day={{ d.date.isoformat() }}"{% if d.is_today %} aria-current="date"{% endif %}
-       aria-label="{{ weekdays_short[d.date.weekday()] }} {{ d.date.strftime('%-d.%-m.') }}{% if d.is_today %}, danas{% endif %}{% if tint %}, članarina aktivna{% endif %}{% if dot %}, rezervacija{% endif %}">{{ d.date.day }}<span class="dot"></span></a>
+       aria-label="{{ weekdays_short[d.date.weekday()] }} {{ d.date.strftime('%-d.%-m.') }}{% if d.is_today %}, danas{% endif %}{% if tint %}, {{ tints[tint][1] }}{% endif %}{% if dot %}, rezervacija{% endif %}">{{ d.date.day }}<span class="dot"></span></a>
     {%- endfor %}
   </div>
   {% endfor %}
   {# a legend's word emptied: its swatch goes with it (none left, no
      legend); staff's month has no tint and no dot, so today's alone #}
   {% set legend = (("raspored.month.legend_today", "sw-today"),) if can_edit_copy else
-                  (("raspored.month.legend_covered", "sw-covered"), ("raspored.month.legend_mine", "sw-mine"),
-                   ("raspored.month.legend_today", "sw-today")) %}
+                  (("raspored.month.legend_covered", "sw-covered"), ("raspored.month.legend_grace", "sw-grace"),
+                   ("raspored.month.legend_mine", "sw-mine"), ("raspored.month.legend_today", "sw-today")) %}
   {% set said = namespace(any=false) %}{% for key, _ in legend %}{% if copy_on(key) %}{% set said.any = true %}{% endif %}{% endfor %}
   {% if said.any %}
   <div class="month-legend hint">
@@ -517,9 +532,9 @@
 <nav class="day-strip" aria-label="Dani u tjednu" hidden>
   {% for day in days %}
   <button type="button" data-day="{{ day.date.isoformat() }}"
-          class="{% if day.is_today %}today{% endif %}{% if not day.sessions %} is-empty{% endif %}{% if day.has_mine %} has-mine{% endif %}"
+          class="{% if day.is_today %}today{% endif %}{% if not day.sessions %} is-empty{% endif %}{% if day.has_mine %} has-mine{% endif %}{% if day.covered %} {{ tints[day.covered][0] }}{% endif %}"
           aria-pressed="{{ 'true' if day.date == selected_day else 'false' }}"{% if day.is_today %} aria-current="date"{% endif %}
-          aria-label="{{ weekdays_short[day.date.weekday()] }} {{ day.date.strftime('%-d.%-m.') }}"><span class="wd">{{ weekdays_short[day.date.weekday()] }}</span><span class="dn">{{ day.date.day }}</span><span class="dot"></span></button>
+          aria-label="{{ weekdays_short[day.date.weekday()] }} {{ day.date.strftime('%-d.%-m.') }}{% if day.covered %}, {{ tints[day.covered][1] }}{% endif %}"><span class="wd">{{ weekdays_short[day.date.weekday()] }}</span><span class="dn">{{ day.date.day }}</span><span class="dot"></span></button>
   {% endfor %}
 </nav>
 {% endif %}

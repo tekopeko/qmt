@@ -38,6 +38,7 @@ from .models import (FEELING_LABELS, ONLINE_TIERS, PLAN_LABELS, SECTIONS, SESSIO
                      TrainingLog, TrainingSession,
                      UpitnikQuestion, User, Weight, WorkoutLog, alpha_key, effort_of, exercise_alternatives, fold,
                      kg_text, matches, member_status, plural, set_text)
+from .models import covered_days as _covered_days
 
 # READ COMMITTED is pinned, not assumed: book()'s lock-then-recount is only
 # correct if the recount sees rows committed while we waited on the lock. Under
@@ -1344,32 +1345,13 @@ def users_by_id(user_ids) -> dict[int, User]:
         return {u.id: u for u in s.scalars(select(User).where(User.id.in_(ids)))}
 
 
-def covered_days(user_id: int, first: date, last: date) -> set[date]:
-    """The days in [first, last] that the client's paid period covers: the
-    days /raspored's month view tints ("članarina aktivna").
-
-    Only the plans that book termini count (SESSION_KINDS); online and
-    prehrana hold no termin, so they cover no day. Each such plan covers its
-    paid period: from the start of its cycle (Membership.cycle_bounds,
-    anchored on next_payment, an extended cycle whole) through its
-    dospijeće, inclusive, because the plan admits booking until dospijeće
-    passes (Membership.is_active): the grace week counts. The cycle is the one today falls in, cycle_usage's "ovaj ciklus",
-    so a client who paid a month ahead is covered from the cycle they are in
-    now, not only the month just paid; once next_payment has passed (the
-    grace week, a lapsed plan) it is the last paid cycle. Days of the period
-    already behind count too: the overview shows the paid period as a whole.
-    A lapsed plan keeps its last period and covers nothing after dospijeće."""
-    today = config.today()
-    days: set[date] = set()
+def covered_days(user_id: int, first: date, last: date) -> dict[date, str]:
+    """models.covered_days of a member's own rows: each day his gym plans
+    cover, "active" or "grace"."""
     with session_scope() as s:
-        for m in s.scalars(select(Membership).where(Membership.user_id == user_id,
-                                                    Membership.plan.in_(SESSION_KINDS))):
-            start = m.cycle_bounds(m.last_paid_day(today))[0]
-            day, stop = max(start, first), min(m.dospijece, last)
-            while day <= stop:
-                days.add(day)
-                day += timedelta(days=1)
-    return days
+        rows = list(s.scalars(select(Membership).where(Membership.user_id == user_id,
+                                                       Membership.plan.in_(SESSION_KINDS))))
+    return _covered_days(rows, first, last, config.today())
 
 
 def memberships_expiring(within_days: int) -> list[tuple[User, Membership]]:

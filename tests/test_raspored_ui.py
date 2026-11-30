@@ -367,17 +367,19 @@ TINT = r"""() => {
     return acc; };
   const ratio = el => { const a = lum(parse(getComputedStyle(el).color)), b = lum(ground(el));
     return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
-  const days = [...document.querySelectorAll('.month .mday:not(.other)')];
-  return days.map(c => ({n: c.firstChild.textContent, covered: c.classList.contains('covered'),
-                         past: c.classList.contains('past'), ratio: +ratio(c).toFixed(2),
-                         bg: getComputedStyle(c).backgroundColor}));
+  const kind = c => ['covered', 'grace'].find(k => c.classList.contains(k)) || (c.classList.contains('other') ? 'other' : '');
+  // a month's cells; or a week's chips, the chosen one (red) aside, the weekday's and the number's ratio
+  return [...document.querySelectorAll('.month .mday, .day-strip button[aria-pressed="false"]')].map(c => {
+    const words = c.matches('.mday') ? [c] : [...c.querySelectorAll('.wd, .dn')].filter(() => !c.classList.contains('is-empty'));
+    return {n: c.textContent.trim(), kind: kind(c), ratio: Math.min(99, ...words.map(w => +ratio(w).toFixed(2))),
+            color: getComputedStyle(c).color, weight: getComputedStyle(c).fontWeight, bg: getComputedStyle(c).backgroundColor}; });
 }"""
 
 
 def test_phone_switches_to_the_month_and_back(server):
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
-    from qmt.models import Membership, sub_month
+    from qmt.models import Membership, add_month, sub_month
 
     uid = make_user("ivan@test.local", plans=("grupni",))
     today = config.today()
@@ -437,7 +439,7 @@ def test_phone_switches_to_the_month_and_back(server):
                 or st["grid"] or st["pressed"] != ["Mjesečni prikaz"] or not st["fit"] or st["cells"] != 7 * st["rows"] \
                 or st["overflow"]:
             problems.append(f"{where} Mjesec did not open the month page: {st}")
-        target = pg.evaluate("""() => { const c = [...document.querySelectorAll('.month .mday.covered:not(.past)')];
+        target = pg.evaluate("""() => { const c = [...document.querySelectorAll('.month .mday:is(.covered, .grace)')];
                                         return c.length ? c[c.length - 1].getAttribute('href') : null; }""")
         day = date.fromisoformat(target.rsplit("day=", 1)[1]) if target else None
         if day is None or not today <= day <= today + timedelta(days=10):
@@ -456,21 +458,32 @@ def test_phone_switches_to_the_month_and_back(server):
         problems += [f"{where} js: {e}" for e in errs]
         ctx.close()
 
-        # both themes: every number on the tint is AA, and the tint is a colour of its own
+        # both themes, the month and the week: paid days and the grace week
+        # each a colour of its own (30.11.2026), every word on them AA; the
+        # month's own days in one ink at 700, another month's in a fainter
+        # one at 400, untinted and AA too
         for theme in ("dark", "light"):
             ctx, pg, errs = phone(390, theme)
-            days = []
-            for m in (this_month, last_month):                              # past paid days are in one of them
+            days, chips = [], []
+            for m in (last_month, this_month, f"{add_month(first):%Y-%m}"):   # the grace week may be the next month's
                 go(pg, f"/raspored?view=month&month={m}")
                 days += pg.evaluate(TINT)
-            tinted = [d for d in days if d["covered"]]
-            low = [d for d in tinted if d["ratio"] < 4.5]
-            if low or not any(d["past"] for d in tinted) or all(d["past"] for d in tinted):
-                problems.append(f"[390px {theme}] numbers on the tint under AA, or a state missing: {low or tinted}")
-            plain = {d["bg"] for d in days if not d["covered"]}
-            if not plain or plain & {d["bg"] for d in tinted}:
-                problems.append(f"[390px {theme}] the tint is not a colour of its own: {plain}")
-            print(f"[390px {theme}] lowest number on the tint: {min(d['ratio'] for d in tinted) if tinted else None}")
+            for day in (today, today + timedelta(days=3), today + timedelta(days=10)):   # paid, due, dospijeće
+                go(pg, f"/raspored?week={day}&day={day - timedelta(days=day.weekday()) if day.weekday() else day + timedelta(days=6)}")
+                chips += pg.evaluate(TINT)
+            for what, seen in (("month", days), ("week", chips)):
+                by = {k: {d["bg"] for d in seen if d["kind"] == k} for k in ("covered", "grace", "")}
+                if not all(len(v) == 1 for v in by.values()) or len(set().union(*by.values())) != 3:
+                    problems.append(f"[390px {theme} {what}] paid, due and plain days are not three colours: {by}")
+                low = [d for d in seen if d["ratio"] < 4.5]
+                if low:
+                    problems.append(f"[390px {theme} {what}] under AA: {low}")
+                print(f"[390px {theme} {what}] lowest on a tint: {min(d['ratio'] for d in seen if d['kind'] in ('covered', 'grace'))}")
+            own = {(d["color"], d["weight"]) for d in days if d["kind"] != "other"}
+            other = {(d["color"], d["weight"]) for d in days if d["kind"] == "other"}
+            if len(own) != 1 or len(other) != 1 or own & other or {w for _, w in own} != {"700"} or {w for _, w in other} != {"400"}:
+                problems.append(f"[390px {theme}] the month's days {own}, another month's {other}")
+            problems += [f"[390px {theme}] js: {e}" for e in errs]
             ctx.close()
 
         # 360px: the grid fits the narrowest phone

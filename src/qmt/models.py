@@ -402,6 +402,43 @@ def member_status(memberships, today: SADate) -> str:
     return "lapsed" if plans else "none"
 
 
+def covered_days(memberships, first: SADate, last: SADate, today: SADate) -> dict[SADate, str]:
+    """The days in [first, last] that a member's gym plans cover, each
+    "active" (paid: green) or "grace" (the grace week, its payment due:
+    amber), pure: what /raspored's month and, since 30.11.2026, its week's
+    days are tinted by (the owner: "lightly color in some transperent green
+    color the dates for which the subscription plan is active and in amber
+    … for the grace period").
+
+    Only the plans that book termini count (SESSION_KINDS); online and
+    prehrana hold no termin, so they cover no day. Each such plan covers its
+    paid period, from the start of its cycle (Membership.cycle_bounds,
+    anchored on next_payment, an extended cycle whole) to next_payment, then
+    its grace week from next_payment through dospijeće (is_due's days),
+    inclusive: it books until dospijeće passes (is_active). The cycle is the
+    one today falls in, cycle_usage's "ovaj ciklus", so a member who paid a
+    month ahead is covered from the cycle he is in now; once next_payment
+    has passed (the grace week, a lapsed plan) it is the last paid cycle.
+    Days of the period already behind count too. A lapsed plan keeps its
+    last period and covers nothing after dospijeće. A day any plan has paid
+    for is "active", "grace" only where none has: with the due one first
+    (a status's order), two plans due a week apart read amber, green,
+    amber."""
+    days: dict[SADate, str] = {}
+    for m in memberships:
+        if m.plan not in SESSION_KINDS:
+            continue
+        start = m.cycle_bounds(m.last_paid_day(today))[0]
+        day, stop = max(start, first), min(m.dospijece, last)
+        while day <= stop:
+            if day < m.next_payment:
+                days[day] = "active"
+            else:
+                days.setdefault(day, "grace")
+            day += timedelta(days=1)
+    return days
+
+
 # How an uplata came, as the ledger keeps it. No page names it (30.11.2026,
 # the owner: "There shouldnt be for now any mention of 'gotovina' or
 # 'kartica' … Only Amir activates their subscritpion"): an uplata staff

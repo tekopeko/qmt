@@ -984,6 +984,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "raspored.next.cutoff": Slot("Otkazivanje do", CAP,
                                  "Raspored · sljedeći termin: Otkazivanje do, prije broja sati (i u Moje rezervacije)"),
     "raspored.month.legend_covered": Slot("članarina aktivna", CAP, "Raspored · mjesec: legenda, članarina aktivna"),
+    "raspored.month.legend_grace": Slot("uplata dospijeva", CAP, "Raspored · mjesec: legenda, uplata dospijeva"),
     "raspored.month.legend_mine": Slot("tvoja rezervacija", CAP, "Raspored · mjesec: legenda, tvoja rezervacija"),
     "raspored.month.legend_today": Slot("danas", CAP, "Raspored · mjesec: legenda, danas"),
     "raspored.plan.until": Slot("Članarina vrijedi do", CAP,
