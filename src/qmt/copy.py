@@ -248,9 +248,10 @@ import json
 import re
 from dataclasses import dataclass
 
-from .models import ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_LABELS
+from .models import ONLINE_TIER_SLOTS, ONLINE_TIERS, PAY_PLANS, PLAN_LABELS
 
 CAP = 2000       # characters per text or list item, counted after clean()
+CAP_LEGAL = 40_000   # the two legal texts (30.11.2026, pravno.*.text): pages long
 CAP_ITEMS = 12   # items per list
 
 
@@ -342,7 +343,7 @@ PLAN_TEXTS = {
     "grupni": ("Satni termini u malim grupama do 8 polaznika — rezerviraš u rasporedu.", "8, 12 ili 16 treninga"),
     "individualni": ("Rad 1:1 s trenerom, termini po dogovoru.",),
     "poluindividualni": ("Trening u dvoje ili troje — pola puta između grupe i 1:1.",),
-    "rehabilitacija": ("Programi povratka nakon ozljede, 1:1 stručno vođeni.", "paketi od 5 i 10 tretmana"),
+    "rehabilitacija": ("Programi povratka nakon ozljede, 1:1 stručno vođeni.",),
     "reformer": ("Trening na reformeru 1:1 s trenerom, po tvojoj mjeri.",),
     "online": ("Programi po tvojoj razini, s video uputama — gdje god jesi.",),
     "prehrana": ("Vođenje prehrane uz aplikaciju MojiMakrosi i zdrave recepte.",),
@@ -351,7 +352,11 @@ PLAN_TEXTS = {
 # owner's "There shouldnt be for now any mention of 'gotovina' or 'kartica'
 # … Only Amir activates their subscritpion"; the second, of the card
 # button, was "Mjesečno, otkazivo bilo kad. Ili gotovinom u dvorani.".)
+# The plans paid to the account (models.PAY_PLANS, the same evening) end with
+# how that goes instead, and the online tiers with nothing: their own button
+# opens the confirmation, which says how to pay.
 PLAN_TEXT_END = ("Za upis se javi treneru u dvorani.",)
+PLAN_TEXT_END_PAID = ("Plaća se na račun; trener ga aktivira kad uplata stigne.",)
 
 # MojiMakrosi (the prehrana app) as a monthly add-on, as the owner set it on
 # 5.10.2026: cheaper beside a plan in the dvorana, dearer for online-only
@@ -612,9 +617,10 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                         "mjesec dana nakon zadnje.", CAP, "Cjenik: uvodna rečenica"),
     # "Dodaj plan"'s cards, one text each (21.10.2026; PLAN_TEXTS above): a
     # gym plan's, and each QMove tier's, which start alike
-    **{f"cjenik.{plan}.text": Slot("\n".join(lines + PLAN_TEXT_END), CAP, f"Članarina: tekst plana · {plan}")
+    **{f"cjenik.{plan}.text": Slot("\n".join(lines + (PLAN_TEXT_END_PAID if plan in PAY_PLANS else PLAN_TEXT_END)), CAP,
+                                   f"Članarina: tekst plana · {plan}")
        for plan, lines in PLAN_TEXTS.items() if plan != "online"},
-    **{f"cjenik.online.{tier}.text": Slot("\n".join(PLAN_TEXTS["online"] + PLAN_TEXT_END), CAP,
+    **{f"cjenik.online.{tier}.text": Slot("\n".join(PLAN_TEXTS["online"]), CAP,
                                           f"Članarina: tekst plana · online {n}")
        for n, tier in enumerate(ONLINE_TIERS, start=1)},
     # ---- moja članarina (18.10.2026): the rest of the page's own words ----
@@ -633,7 +639,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # editor sees it too, under a caption, so its two sentences are in reach
     "clanarina.none.title": Slot("Nemaš aktivnu članarinu — bez nje rezervacija nije moguća.", CAP,
                                  "Članarina: bez plana, prva rečenica"),
-    "clanarina.none.text": Slot("Za upis se javi treneru u dvorani.", CAP,
+    "clanarina.none.text": Slot("Odaberi plan ispod: vidjet ćeš podatke za uplatu na račun.", CAP,
                                 "Članarina: bez plana, druga rečenica"),
     "clanarina.bills.empty": Slot("Još nema zabilježenih uplata.", CAP, "Članarina: nema uplata"),
     # what was still a literal on the page until 25.11.2026, in its order:
@@ -676,11 +682,11 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.status.by_card": Slot("karticom.", CAP, "Članarina · stanje: pretplata karticom, iza datuma"),
     "clanarina.status.overdue": Slot("Uplata je dospjela", CAP, "Članarina · stanje: dospjela uplata, prije datuma"),
     "clanarina.status.grace": Slot("— članarina vrijedi još do", CAP, "Članarina · stanje: dospjela uplata, vrijedi još do"),
-    "clanarina.status.pay_gym": Slot("Uplatu obavi u dvorani.", CAP,
+    "clanarina.status.pay_gym": Slot("Uplati na račun.", CAP,
                                      "Članarina · stanje: dospjela uplata, gdje se plaća"),
     "clanarina.status.valid": Slot("Članarina vrijedi do", CAP, "Članarina · stanje: aktivna, prije datuma"),
     "clanarina.status.next": Slot("Sljedeću uplatu obavi do", CAP, "Članarina · stanje: aktivna, sljedeća uplata do"),
-    "clanarina.status.where": Slot("— u dvorani.", CAP, "Članarina · stanje: aktivna, gdje se plaća"),
+    "clanarina.status.where": Slot("— na račun.", CAP, "Članarina · stanje: aktivna, gdje se plaća"),
     "clanarina.status.slots": Slot("Kupljeni termini ne istječu. Otkazan na vrijeme, termin ti se vraća.", CAP,
                                    "Članarina · stanje: ima kupljenih termina"),
     "clanarina.status.spent": Slot("Nemaš više termina za rezervaciju.", CAP,
@@ -702,6 +708,75 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.bills.col_date": Slot("Datum", CAP, "Članarina · računi: stupac Datum", required=True),
     "clanarina.bills.col_plan": Slot("Plan", CAP, "Članarina · računi: stupac Plan", required=True),
     "clanarina.bills.col_amount": Slot("Iznos", CAP, "Članarina · računi: stupac Iznos", required=True),
+    # a plan paid to the account (30.11.2026): its window's button, beside
+    # the plans held by termini or by the group's paket
+    "clanarina.pay.slots": Slot("Dokupi termine →", CAP, "Članarina · plan: gumb Dokupi termine", required=True),
+    "clanarina.pay.month": Slot("Podaci za uplatu →", CAP, "Članarina · plan: gumb Podaci za uplatu", required=True),
+    # ---- the payment window (_uplata.html, 30.11.2026): /uplata/<plan> and
+    # the dialog on the landing and /moja-clanarina. Not slots: a plan's
+    # name, the amounts and how they add up ("5 × 40 €"), the account's own
+    # words, a paket's number, an aria-label ----
+    "uplata.kicker": Slot("Uplata na račun", CAP, "Uplata: mala oznaka"),
+    "uplata.slots": Slot("Broj termina", CAP, "Uplata: polje Broj termina", required=True),
+    "uplata.paket": Slot("Treninga mjesečno", CAP, "Uplata: odabir paketa", required=True),
+    "uplata.recount": Slot("Izračunaj", CAP, "Uplata: gumb Izračunaj (bez JavaScripta)", required=True),
+    "uplata.total": Slot("Ukupno", CAP, "Uplata: Ukupno, uz iznos", required=True),
+    "uplata.per": Slot("/ termin", CAP, "Uplata: uz baznu cijenu jednog termina"),
+    "uplata.recipient": Slot("Primatelj", CAP, "Uplata: Primatelj", required=True),
+    "uplata.iban": Slot("IBAN", CAP, "Uplata: IBAN", required=True),
+    "uplata.amount": Slot("Iznos", CAP, "Uplata: Iznos", required=True),
+    "uplata.reference": Slot("Model i poziv na broj", CAP, "Uplata: Model i poziv na broj", required=True),
+    "uplata.description": Slot("Opis plaćanja", CAP, "Uplata: Opis plaćanja", required=True),
+    "uplata.copy": Slot("Kopiraj", CAP, "Uplata: gumb Kopiraj", required=True),
+    "uplata.copied": Slot("Kopirano", CAP, "Uplata: gumb Kopiraj nakon kopiranja", required=True),
+    "uplata.code.title": Slot("Skeniraj i plati", CAP, "Uplata · kod: naslov", required=True),
+    "uplata.code.text": Slot("Skeniraj kod u aplikaciji svoje banke (slikaj i plati).", CAP, "Uplata · kod: tekst"),
+    "uplata.code.phone": Slot("Na ovom mobitelu spremi sliku koda i otvori je u aplikaciji banke ako ona to može, "
+                              "ili kopiraj podatke.", CAP, "Uplata · kod: tekst na mobitelu"),
+    "uplata.code.save": Slot("Spremi sliku koda", CAP, "Uplata · kod: gumb Spremi sliku", required=True),
+    "uplata.after_slots": Slot("Kad uplata stigne, trener ti upiše termine i možeš rezervirati.", CAP,
+                               "Uplata: što slijedi, za termine"),
+    "uplata.after_month": Slot("Kad uplata stigne, trener ti aktivira članarinu.", CAP,
+                               "Uplata: što slijedi, za članarinu"),
+    "uplata.missing": Slot("Za uplatu se javi treneru.", CAP, "Uplata: dok podaci za uplatu nisu upisani",
+                           required=True),
+    "uplata.contact": Slot("Pitanja? Javi se treneru:", CAP, "Uplata: ispred kontakta", required=True),
+    # ---- an online tier's confirmation (_pretplata.html, 30.11.2026):
+    # /pretplata/<tier> and the window. The tier's name and price are the
+    # landing's slots; its dates are code. The second box's sentence is a
+    # neutral draft for a lawyer to check: what he agrees to is said by the
+    # two texts below, the owner's own ----
+    "pretplata.title": Slot("Potvrdi pretplatu", CAP, "Pretplata: naslov", required=True),
+    "pretplata.lead": Slot("Provjeri sve prije plaćanja.", CAP, "Pretplata: uvodna rečenica"),
+    "pretplata.now": Slot("Trenutno", CAP, "Pretplata: Trenutno", required=True),
+    "pretplata.none": Slot("Bez online plana", CAP, "Pretplata: kad nema online plana", required=True),
+    "pretplata.new": Slot("Novi plan", CAP, "Pretplata: Novi plan", required=True),
+    "pretplata.start": Slot("Početak", CAP, "Pretplata: Početak, uz datum", required=True),
+    "pretplata.end": Slot("Kraj razdoblja", CAP, "Pretplata: Kraj razdoblja, uz datum", required=True),
+    "pretplata.renews_month": Slot("Počinje kad plaćanje uspije i obnavlja se svaki mjesec dok je ne otkažeš.", CAP,
+                                   "Pretplata: obnavljanje, mjesečna"),
+    "pretplata.renews_year": Slot("Počinje kad plaćanje uspije i obnavlja se svake godine dok je ne otkažeš.", CAP,
+                                  "Pretplata: obnavljanje, godišnja"),
+    "pretplata.terms_a": Slot("Prihvaćam", CAP, "Pretplata: prva kvačica, početak", required=True),
+    "pretplata.terms_contract": Slot("ugovor o pretplati", CAP, "Pretplata: prva kvačica, poveznica na ugovor",
+                                     required=True),
+    "pretplata.terms_and": Slot("i", CAP, "Pretplata: prva kvačica, između poveznica", required=True),
+    "pretplata.terms_use": Slot("uvjete korištenja", CAP, "Pretplata: prva kvačica, poveznica na uvjete",
+                                required=True),
+    "pretplata.start_now": Slot("Želim da usluga počne odmah i znam kako to utječe na moje pravo na odustanak od "
+                                "ugovora.", CAP, "Pretplata: druga kvačica (provjeriti s pravnikom)", required=True),
+    "pretplata.cancel": Slot("Odustani", CAP, "Pretplata: gumb Odustani", required=True),
+    "pretplata.go": Slot("Nastavi na plaćanje", CAP, "Pretplata: gumb Nastavi na plaćanje", required=True),
+    "pretplata.soon": Slot("Online plaćanje stiže uskoro. Dotad se javi treneru.", CAP,
+                           "Pretplata: dok online plaćanje nije uključeno", required=True),
+    "pretplata.ask": Slot("Cijenu ovog plana dogovori s trenerom.", CAP, "Pretplata: plan bez cijene", required=True),
+    "pretplata.same": Slot("Ovo je već tvoj plan.", CAP, "Pretplata: plan koji član već ima", required=True),
+    # ---- the two legal texts (pravno.html, 30.11.2026), the owner's own:
+    # none is written until he writes it, each far longer than any other ----
+    "pravno.uvjeti.title": Slot("Uvjeti korištenja", CAP, "Uvjeti korištenja: naslov", required=True),
+    "pravno.uvjeti.text": Slot("Tekst je u pripremi.", CAP_LEGAL, "Uvjeti korištenja: tekst", required=True),
+    "pravno.ugovor.title": Slot("Ugovor o pretplati", CAP, "Ugovor o pretplati: naslov", required=True),
+    "pravno.ugovor.text": Slot("Tekst je u pripremi.", CAP_LEGAL, "Ugovor o pretplati: tekst", required=True),
     # The plans' names on /moja-clanarina and nowhere else: the headings of
     # its cards, a plan held and a plan to add. Their defaults are
     # PLAN_LABELS, which stay fixed everywhere else, this page's ledger
@@ -1419,6 +1494,13 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "auth.verify.reset_valid": Slot("Link vrijedi", CAP, "Provjeri email · nova lozinka: koliko vrijedi link"),
     "auth.verify.reset_hours": Slot("1 sat", CAP, "Provjeri email · nova lozinka: 1 sat (podebljano)"),
     "auth.modal.title": Slot("Dobrodošli natrag", CAP, "Prozor prijave: naslov", required=True),
+    # since 30.11.2026: a line under the title, what a plan's button goes on
+    # to ("Nastavljaš na: Reformer", the plan's name code), and, while
+    # registration is closed, whom to ask for an account (the studio's number)
+    "auth.modal.lead": Slot("Prijavi se za termine, članarinu i treninge.", CAP, "Prozor prijave: rečenica ispod naslova"),
+    "auth.modal.for": Slot("Nastavljaš na:", CAP, "Prozor prijave: prije naziva odabranog plana", required=True),
+    "auth.modal.ask": Slot("Nemaš račun? Javi nam se:", CAP, "Prijava: tko nema račun, prije telefona (prozor i stranica)",
+                           required=True),
     "auth.modal.title_signup": Slot("Otvori račun", CAP, "Prozor prijave: naslov na kartici Registracija", required=True),
     # ---- the app's own pieces: a plan's door (PLAN_LINKS' pages: the
     # button an owner of the plan gets on /moja-clanarina and on the
@@ -1550,13 +1632,17 @@ _TEXT_RULES = (
     ("Moja članarina", "/moja-clanarina", False, (
         ("Zaglavlje", ("clanarina.h.title", "cjenik.hint")),
         ("Tvoji planovi", ("clanarina.h.plans", "clanarina.plan.", "clanarina.chip.", "clanarina.fact.",
-                           "clanarina.status.", "clanarina.portal", "clanarina.switch.", "clanarina.to_card.",
+                           "clanarina.pay.", "clanarina.status.", "clanarina.portal", "clanarina.switch.", "clanarina.to_card.",
                            "clanarina.lapsed.", "clanarina.none.")),
         ("Dodaj plan", ("clanarina.h.add", "clanarina.h.online", "clanarina.h.gym", "clanarina.add.",
                         "clanarina.subscribe", "cjenik.")),
         ("Nazivi planova", ("plan.",)),
         ("Cijene", ("price.", "addon.", "clanarina.addon.")),
         ("Računi", ("clanarina.h.bills", "clanarina.bills.")))),
+    ("Uplata na račun", "/uplata/reformer", False, (("Uplata na račun", ("uplata.",)),)),
+    ("Pretplata (online)", "/pretplata/start", False, (("Pretplata", ("pretplata.",)),)),
+    ("Uvjeti i ugovor", "/uvjeti-koristenja", False, (("Uvjeti korištenja", ("pravno.uvjeti.",)),
+                                                      ("Ugovor o pretplati", ("pravno.ugovor.",)))),
     ("Prehrana", "/prehrana", False, (("Prehrana", ("prehrana.",)),)),
     ("Upitnik", "/upitnik", True, (("Upitnik", ("upitnik.",)),)),
     ("Vodič", "/vodic", True, (("Naslov i gumb", ("vodic.title", "vodic.cta")),

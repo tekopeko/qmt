@@ -27,13 +27,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, joinedload, load_only, selectinload, sessionmaker
 
 from . import config, copy, upitnik
-from .models import (FEELING_LABELS, ONLINE_TIERS, PLAN_LABELS, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS, SLOTS_MAX,
+from .models import (FEELING_LABELS, ONLINE_TIERS, PAY_PLANS, PLAN_LABELS, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS, SLOTS_MAX,
                      ActingLog, Announcement,
                      Base, Booking,
                      Exercise, GYM_BLOCK_KINDS, GymCard, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
                      GymTrainingItem, LimitationFile, Membership,
                      OnboardingResponse,
-                     Payment, PlanExtension, Program, ProgramDay,
+                     Payment, PaymentDetails, PlanExtension, Program, ProgramDay, PRICE_KEYS,
                      ProgramDayCircuit, ProgramDayItem, ProgramDayPart, ProgressPhoto, ReminderLog, SessionTemplate,
                      SiteCopy, SlotUse,
                      TrainingLog, TrainingSession,
@@ -497,6 +497,17 @@ def set_gym_card_list(card_id: int, column: str, items: list[str], user_id: int 
         setattr(g, column, copy.dump_items(kept))
         g.updated_by = user_id
     return kept
+
+
+def set_gym_card_buys(card_id: int, plan: str, user_id: int | None = None) -> None:
+    """The plan whose payment window the card's button opens (one of
+    PAY_PLANS), "" for the contact. LookupError: no such card; ValueError: a
+    plan with no window."""
+    if plan and plan not in PAY_PLANS:
+        raise ValueError(plan)
+    with session_scope() as s:
+        g = _gym_card_row(s, card_id)
+        g.buys, g.updated_by = plan, user_id
 
 
 def set_gym_card_shown(card_id: int, shown: bool, user_id: int | None = None) -> None:
@@ -1883,6 +1894,31 @@ def undoable(user_ids) -> dict[tuple[int, str], Payment | PlanExtension]:
 def voidable_payments(user_ids) -> dict[tuple[int, str], Payment]:
     """undoable's uplate alone: the ones "Poništi zadnju uplatu" would undo."""
     return {key: row for key, row in undoable(user_ids).items() if isinstance(row, Payment)}
+
+
+def payment_details() -> PaymentDetails | None:
+    """The account and the prices (models.PaymentDetails); None for none."""
+    with session_scope() as s:
+        return s.get(PaymentDetails, 1)
+
+
+def save_payment_details(user_id: int, *, recipient: str, street: str, place: str, iban: str, phone: str,
+                         prices: dict[str, tuple[Decimal, Decimal]]) -> str:
+    """Store the account and the prices as staff typed them (the form has
+    read each: an IBAN uplatnica.read_iban passed or "", prices by
+    PRICE_KEYS). Returns the IBAN it was before ("" for none), read under
+    the row's lock: two saves at once each learn the one they replaced, so
+    every change of the account is told to the owner."""
+    fields = {"recipient": recipient, "street": street, "place": place, "iban": iban, "phone": phone,
+              "prices": _json({k: [str(p), str(b)] for k, (p, b) in prices.items() if k in PRICE_KEYS}),
+              "updated_by": user_id}
+    with session_scope() as s:
+        s.execute(pg_insert(PaymentDetails).values(id=1).on_conflict_do_nothing())
+        row = s.scalar(select(PaymentDetails).where(PaymentDetails.id == 1).with_for_update())
+        before = row.iban
+        for name, value in fields.items():
+            setattr(row, name, value)
+        return before
 
 
 def set_stripe_customer(user_id: int, customer_id: str) -> None:

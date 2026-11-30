@@ -1,0 +1,83 @@
+{# The inside of a plan's payment window (30.11.2026): the owner's "popup
+   contact window which will disply Amir's contact number and the account
+   info with the IBAN etc …, a user can select a number of slots he wants to
+   book and the payement details will update for him". One partial, drawn on
+   its own page (uplata.html, /uplata/<plan>) and fetched into the dialog of
+   the landing and /moja-clanarina (?okvir=1, _pay_dialog.html). Its looks
+   are _pay_style.html, its behaviour _pay_script.html (qmtPay).
+
+   `pay` is app._pay_view. Every value the script may change carries data-f
+   (the key of /uplata/<plan>/podaci's answer); a value that is copied also
+   carries data-raw, what goes to the clipboard (an IBAN with no spaces, an
+   amount with no sign, a reference without its model: what a bank app's
+   fields take). Without the script the form sends ?n= and the page comes
+   back with the new amounts. #}
+{% import "_copy.html" as c with context %}
+{% set t = pay.transfer %}
+{% macro row(key, value, raw, f="") %}
+<div class="pay-row">
+  <dt>{{ c.t("uplata." ~ key) }}</dt>
+  <dd><span class="pay-v"{% if f %} data-f="{{ f }}"{% endif %} data-raw="{{ raw }}">{{ value }}</span>
+    <button type="button" class="act pay-copy" hidden aria-label="Kopiraj: {{ copy_text('uplata.' ~ key, copy_texts) }}"
+            data-done="{{ copy_text('uplata.copied', copy_texts) }}">{{ copy_text("uplata.copy", copy_texts) }}</button></dd>
+</div>
+{% endmacro %}
+<div class="pay" data-plan="{{ pay.plan }}" data-n="{{ pay.n }}">
+  {{ c.opt("uplata.kicker", "p", ' class="fb-kicker"') }}
+  {% if framed %}<h2 id="payTitle" tabindex="-1">{{ pay.label }}</h2>{% else %}<h1>{{ pay.label }}</h1>{% endif %}
+
+  {% if pay.ready %}
+  <form class="pay-n" method="get" action="/uplata/{{ pay.plan }}">
+    {% if pay.pakets %}
+    <fieldset class="pay-paket">
+      <legend>{{ c.t("uplata.paket") }}</legend>
+      <div class="pay-seg">
+        {% for k in pay.pakets %}
+        <label><input type="radio" name="n" value="{{ k }}"{% if k == pay.n %} checked{% endif %}><span>{{ k }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% else %}
+    <label for="payN{{ '' if framed else 'Page' }}">{{ c.t("uplata.slots") }}</label>
+    <div class="pay-step">
+      <button type="button" data-step="-1" aria-label="Jedan termin manje" hidden>−</button>
+      <input id="payN{{ '' if framed else 'Page' }}" type="number" name="n" value="{{ pay.n }}" min="1" max="{{ pay.slots_max }}" step="1" inputmode="numeric" required>
+      <button type="button" data-step="1" aria-label="Jedan termin više" hidden>+</button>
+      <span class="pay-quick" hidden>{% for k in (1, 5, 10) %}<button type="button" class="act" data-n="{{ k }}" aria-label="{{ k }} {{ 'termin' if k == 1 else 'termina' }}">{{ k }}</button>{% endfor %}</span>
+    </div>
+    {% endif %}
+    <button type="submit" class="act pay-recount">{{ c.t("uplata.recount") }}</button>
+  </form>
+
+  <div class="pay-total" aria-live="polite">
+    <span class="pay-cap">{{ c.t("uplata.total") }}</span>
+    <strong><span data-f="total">{{ pay.total }}</span> €</strong>
+    <span class="pay-how"><span data-f="sum">{{ pay.sum }}</span><small class="base"><span class="base-l">{{ c.t("price.base_label") }}:</span> <span data-f="base">{{ pay.base }}</span> €{% if not pay.pakets %} {{ c.t("uplata.per") }}{% endif %}</small></span>
+  </div>
+
+  <dl class="pay-rows">
+    {{ row("recipient", t.recipient ~ (", " ~ pay.address if pay.address else ""), t.recipient) }}
+    {{ row("iban", pay.iban, t.iban) }}
+    {{ row("amount", pay.amount ~ " €", pay.amount, "amount") }}
+    {{ row("reference", pay.reference, t.reference, "reference") }}
+    {{ row("description", t.description, t.description, "description") }}
+  </dl>
+
+  <section class="pay-code" aria-label="{{ copy_text('uplata.code.title', copy_texts) }}">
+    <h3>{{ c.t("uplata.code.title") }}</h3>
+    {{ c.opt("uplata.code.text", "p", ' class="hint pay-scan"') }}
+    {{ c.opt("uplata.code.phone", "p", ' class="hint pay-phone"') }}
+    <img src="/uplata/{{ pay.plan }}/kod.png?n={{ pay.n }}" data-src="/uplata/{{ pay.plan }}/kod.png?n=" alt="2D kod za plaćanje s podacima iznad" width="968" height="332">
+    <a class="act pay-save" href="/uplata/{{ pay.plan }}/kod.png?n={{ pay.n }}&spremi=1" data-href="/uplata/{{ pay.plan }}/kod.png?spremi=1&n=" download>{{ c.t("uplata.code.save") }}</a>
+  </section>
+  {{ c.opt("uplata.after_month" if pay.pakets else "uplata.after_slots", "p", ' class="pay-after"') }}
+  {% else %}
+  <p class="pay-after">{{ c.t("uplata.missing") }}</p>
+  {% endif %}
+
+  <div class="pay-contact">
+    <span class="hint">{{ c.t("uplata.contact") }}</span>
+    <a class="act" href="tel:{{ pay.phone | replace(' ', '') }}">{{ pay.phone }}</a>
+    <a class="act" href="mailto:{{ pay.email }}">{{ pay.email }}</a>
+  </div>
+</div>

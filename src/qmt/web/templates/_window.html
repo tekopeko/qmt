@@ -1,0 +1,65 @@
+{# One window for the pages that sell a plan (30.11.2026): the landing and
+   /moja-clanarina, for a member logged in. Any a[data-window] opens what its
+   address holds, in place: a plan's payment window (/uplata/<plan>,
+   _uplata.html) or an online tier's confirmation (/pretplata/<tier>,
+   _pretplata.html), fetched as its inside alone (?okvir=1). Each is a page
+   of its own too, so without the script, or when the inside cannot be
+   fetched, the link simply leads there. A tier's opens for the period its
+   cards show (the group's Mjesečno / Godišnje). A page opened with
+   ?plan=<plan> or ?plan=online-<tier> opens that window at once (a visitor
+   pressed the button and logged in), and the address loses it, so a reload
+   does not open it again. #}
+<dialog id="winDlg" class="fb-modal pay-dlg" aria-labelledby="payTitle">
+  <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
+  <div class="fb-box" id="winBody"></div>
+</dialog>
+{% include "_pay_script.html" %}
+<script>
+  (function () {
+    var dlg = document.getElementById("winDlg"), body = document.getElementById("winBody"), asked = 0;
+    if (!dlg || !dlg.showModal || !window.fetch) return;
+    function open(href) {
+      var mine = ++asked;
+      body.innerHTML = '<p class="pay-load" role="status">Učitavam…</p>';
+      if (!dlg.open) dlg.showModal();
+      fetch(href + (href.indexOf("?") < 0 ? "?" : "&") + "okvir=1", {credentials: "same-origin"})
+        .then(function (r) {
+          // logged out meanwhile: the answer is the login page, at its own address
+          return r.ok && !r.redirected ? r.text() : Promise.reject();
+        })
+        .then(function (html) {
+          if (mine !== asked || !dlg.open) return;
+          body.innerHTML = html;
+          body.scrollTop = 0;
+          window.qmtPay(body);
+          window.qmtSub(body);
+          var title = document.getElementById("payTitle");
+          if (title) title.focus();
+        })
+        .catch(function () { if (mine === asked && dlg.open) location.href = href; });
+    }
+    document.addEventListener("click", function (e) {
+      if (e.target.closest("#winDlg [data-close]")) { dlg.close(); return; }
+      var a = e.target.closest("a[data-window]");
+      // a click meant for a new tab, or the editor's on the button's words, is left alone
+      if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
+          || document.body.classList.contains("editing")) return;
+      e.preventDefault();
+      var href = a.getAttribute("href"), group = a.closest("[data-period-group]");
+      var period = group && group.querySelector('.period button[aria-selected="true"]');
+      if (a.dataset.window === "period" && period) href += "?razdoblje=" + period.dataset.period;
+      open(href);
+    });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener("close", function () { asked++; body.innerHTML = ""; });
+
+    var query = new URLSearchParams(location.search), plan = query.get("plan") || "";
+    var tier = /^online-([a-z]+)$/.exec(plan);
+    if (tier || {{ pay_plans | tojson }}.indexOf(plan) >= 0) {
+      query.delete("plan");
+      var rest = query.toString();
+      history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+      open(tier ? "/pretplata/" + tier[1] : "/uplata/" + plan);
+    }
+  })();
+</script>

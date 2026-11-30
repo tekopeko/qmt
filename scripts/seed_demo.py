@@ -200,6 +200,24 @@ def main() -> None:
     print(f"  {len(LATE)} namjerno nisu aktivne: luka dospijeva, marko istekla (boje statusa)")
 
 
+# The account the payment windows show (30.11.2026): the example IBAN of the
+# payment code's own specification (no one's account), the studio's address,
+# and the prices the owner gave.
+DEMO_IBAN = "HR1210010051863000160"
+DEMO_PRICES = {"grupni:8": 60, "grupni:12": 70, "grupni:16": 80, "individualni": 35, "rehabilitacija": 35,
+               "reformer": 40}
+
+
+def seed_payment_details() -> None:
+    from decimal import Decimal
+
+    prices = {k: (Decimal(v).quantize(Decimal("0.01")),) * 2 for k, v in DEMO_PRICES.items()}
+    db.save_payment_details(db.get_user_by_email(TRAINER[0]).id, recipient="Quality Movement Training DEMO",
+                            street="Virovska ulica 1", place="10040 Zagreb", iban=DEMO_IBAN,
+                            phone="+385 91 442 4418", prices=prices)
+    print("  primjer računa (IBAN iz specifikacije) i cijene")
+
+
 def fill_bookings() -> None:
     """Book a believable spread across this week.
 
@@ -473,10 +491,10 @@ def seed_gym_cards() -> None:
 
     own = ({**GYM_CARD_BLANK, "title": "Rehabilitacija", "lead": "Povratak nakon ozljede",
             "points": ("Javi nam se s povjerenjem", "Rad 1:1, stručno vođen"), "price": "od 30 €",
-            "unit": "/ tretman", "base_price": "od 30 €", "plans": ""},
+            "unit": "/ tretman", "base_price": "od 30 €", "plans": "", "buys": "rehabilitacija"},
            {**GYM_CARD_BLANK, "title": "Reformer", "lead": "Trening po tvojoj mjeri",
             "points": ("Trening 1:1", "Potpuna posvećenost tebi i tvom cilju"), "price": "od 40 €",
-            "unit": "/ trening", "base_price": "od 40 €", "plans": ""})
+            "unit": "/ trening", "base_price": "od 40 €", "plans": "", "buys": "reformer"})
     with db.session_scope() as s:
         s.execute(delete(GymCard))
     for card in (*GYM_CARD_EXAMPLES, *own):
@@ -723,3 +741,5 @@ if __name__ == "__main__":
     seed_announcements()
     print("dvorana:")
     seed_gym_cards()
+    print("podaci za uplatu:")
+    seed_payment_details()

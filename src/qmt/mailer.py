@@ -64,6 +64,24 @@ def send_new_user_notice(owner_email: str, new_email: str, full_name: str | None
       </div>""")
 
 
+def send_account_changed(owner_email: str, who: str, before: str, now: str) -> bool:
+    """Tell the owner the account members pay to was changed (30.11.2026):
+    whoever gets into a staff account could send their money to himself, and
+    nobody would see it on the page. Never the whole IBAN in an email: its
+    last four digits."""
+    import html as _html
+
+    last = lambda iban: f"…{iban[-4:]}" if iban else "nema"                # noqa: E731
+    return _send(owner_email, "Promijenjen je račun za uplate — QMT", f"""
+      <div style="font-family:sans-serif;max-width:480px">
+        <h2>Quality Movement Training</h2>
+        <p>Račun na koji članovi uplaćuju je promijenjen: <strong>{last(before)}</strong> → <strong>{last(now)}</strong>.</p>
+        <p>Promijenio/la: <strong>{_html.escape(who)}</strong></p>
+        <p style="color:#777;font-size:13px">Ako ovo nije dogovoreno, provjeri podatke za uplatu odmah
+        i promijeni lozinku tog računa.</p>
+      </div>""")
+
+
 def send_password_reset_email(to: str, link: str, sex: str | None = None) -> bool:
     """The reset link. Its "tražio/la" as the account's sex reads it (27.11.2026,
     grammar.gendered: User.sex, None for not said, the text as it was); the
@@ -86,8 +104,11 @@ def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, 
     by a month from the date of the next payment (`next_payment`, the rule
     db.next_cycle follows), said with its date, not "od dospijeća", which
     is a week after it."""
-    from .models import SESSION_KINDS
+    from .models import PAY_PLANS, SESSION_KINDS
 
+    # a plan paid to the account leads to its payment window (30.11.2026)
+    paid = plan in PAY_PLANS
+    where = f"/uplata/{plan}" if paid else "/moja-clanarina"
     when = dospijece.strftime("%-d.%-m.%Y.")
     if plan in SESSION_KINDS:
         stops = " — nakon toga rezervacije za taj tip termina više ne prolaze"
@@ -100,8 +121,8 @@ def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, 
         <h2>Quality Movement Training</h2>
         <p>Tvoja članarina <strong>{plan_label}</strong> vrijedi do
         <strong>{when}</strong>{stops}.</p>
-        <p>{_button(config.PUBLIC_BASE_URL + "/cjenik", "Pogledaj cjenik")}</p>
-        <p style="color:#777;font-size:13px">Uplata u dvorani produžuje
+        <p>{_button(config.PUBLIC_BASE_URL + where, "Podaci za uplatu" if paid else "Moja članarina")}</p>
+        <p style="color:#777;font-size:13px">Uplata {"na račun " if paid else ""}produžuje
         članarinu za mjesec dana od datuma sljedeće uplate
         ({next_payment.strftime("%-d.%-m.%Y.")}).</p>
       </div>""")

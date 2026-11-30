@@ -208,9 +208,14 @@ def test_the_membership_mail_says_what_stops_and_counts_from_the_next_payment(mo
     assert said.format("Online trening", " — nakon toga pristup online treninzima prestaje.") in online
     assert said.format("Prehrana", ".") in prehrana and "nakon toga" not in prehrana
     for body in (grupni, online, prehrana):
-        assert "Uplata u dvorani produžuje članarinu za mjesec dana od datuma sljedeće uplate (1.12.2026.)." in body
-        assert "gotovin" not in body and "kartic" not in body           # how it is paid, nowhere (30.11.2026)
-        assert "od dospijeća" not in body and "Pogledaj cjenik" in body and "/cjenik" in body
+        assert "gotovin" not in body and "kartic" not in body           # no cash, no card (30.11.2026)
+        assert "od dospijeća" not in body and "u dvorani" not in body and "/cjenik" not in body
+    # a plan paid to the account leads to its payment window (30.11.2026)
+    assert "Uplata na račun produžuje članarinu za mjesec dana od datuma sljedeće uplate (1.12.2026.)." in grupni
+    assert "/uplata/grupni" in grupni and "Podaci za uplatu" in grupni
+    for body in (online, prehrana):
+        assert "Uplata produžuje članarinu za mjesec dana od datuma sljedeće uplate (1.12.2026.)." in body
+        assert "/moja-clanarina" in body and "/uplata/" not in body
 
 
 def test_a_pass_hands_the_mail_its_plan_and_next_payment(outbox):

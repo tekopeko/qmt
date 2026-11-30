@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from decimal import Decimal
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -15,7 +16,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
-                               StreamingResponse)
+                               Response, StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from contextlib import asynccontextmanager
@@ -26,9 +27,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import auth, config, copy, db, grammar, mailer, payments, reminders, storage, upitnik
+from .. import auth, config, copy, db, grammar, mailer, payments, reminders, storage, upitnik, uplatnica
 from ..models import (FEELING_LABELS, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_ABBR,
-                      PLAN_LABELS, PLAN_TYPES, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS, SLOTS_MAX,
+                      PAKETI, PAY_PLANS, PLAN_LABELS, PLAN_TYPES, PRICE_KEYS, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS,
+                      SLOTS_MAX, price_key,
                       WEEKDAYS as DAY_WEEKDAYS, WEEKDAYS_SHORT,
                       add_month, alpha_key, covered_days, duration_text, effort_of, fold, matches, member_status, plural, sub_month)
 
@@ -151,6 +153,10 @@ templates.env.globals["ONLINE_TIER_SLOTS"] = ONLINE_TIER_SLOTS
 templates.env.globals["SECTIONS"] = SECTIONS
 templates.env.globals["WEEKDAYS"] = DAY_WEEKDAYS
 templates.env.globals["plural"] = plural
+# the plans with a payment window (30.11.2026), and their names for the editor's "Gumb otvara"
+templates.env.globals["pay_plans"] = PAY_PLANS
+templates.env.globals["pay_names"] = {p: PLAN_LABELS[p] for p in PAY_PLANS}
+templates.env.globals["studio_phone"] = config.STUDIO_PHONE
 # a programme as the library's pages name it, "Booty build (napredna razina)"
 # (vjezba.html: the programmes that hold an exercise)
 templates.env.filters["program_name"] = db.program_name
@@ -451,9 +457,11 @@ VIEWS = ("admin", "member")
 # no view); "member", a member's tabs (his Karton and its addresses, his
 # Dvoranski treninzi and a training's pages, the online list, a programme's,
 # a day's and the player's pages, Moja članarina); "shared", both views'
-# (the front page, Prehrana, the profile, the raspored, the login pages, and
-# what is no page at all: an image, a clip, the service worker, the
-# healthcheck). tests/test_nav.py holds every GET route to one of them.
+# (the front page, Prehrana, the profile, the raspored, the login pages,
+# since 30.11.2026 the payment windows and the confirmations, which the front
+# page opens, and the two legal texts; and what is no page at all: an image,
+# a clip, the service worker, the healthcheck). tests/test_nav.py holds
+# every GET route to one of them.
 _PAGE_KINDS = (
     ("admin", r"/(admin|clanarine|kao)(/.*)?"),
     ("admin", r"/(korisnici|statistika|tekstovi|kartoni|programi|upitnik|vodic)"),
@@ -465,6 +473,7 @@ _PAGE_KINDS = (
     ("member", r"/(moja-clanarina|cjenik)"),                       # /cjenik: its old address, a redirect
     ("shared", r"/|/raspored|/prehrana|/nutricionizam|/profil"),
     ("shared", r"/(login|signup|forgot|reset|auth/verify)"),
+    ("shared", r"/uplata/[^/]+(/podaci|/kod\.png)?|/pretplata/[^/]+|/uvjeti-koristenja|/ugovor-o-pretplati"),
     ("shared", r"/(slika|media)/[^/]+|/sw\.js|/healthz"),          # no page: the view stays
 )
 
@@ -1433,6 +1442,23 @@ def aktualno_obrisi(request: Request, ann_id: int):
     return RedirectResponse("/#aktualno", status_code=303)
 
 
+@app.post("/dvorana/{card_id}/gumb")
+def dvorana_gumb(request: Request, card_id: int, plan: str = Form("")):
+    """The editor's "Gumb otvara" on a gym card that stands for no plan (a
+    fetch, 30.11.2026): the plan whose payment window its button opens, ""
+    for the contact (db.set_gym_card_buys)."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return JSONResponse({"ok": False}, status_code=401)
+    try:
+        db.set_gym_card_buys(card_id, plan, user.id)
+    except LookupError:
+        return JSONResponse({"ok": False}, status_code=404)
+    except ValueError:
+        return JSONResponse({"ok": False}, status_code=400)
+    return JSONResponse({"ok": True})
+
+
 @app.post("/aktualno/{ann_id}/pomak")
 def aktualno_pomak(request: Request, ann_id: int, smjer: str = Form("")):
     """The editor's ↑ / ↓ (edit mode, a plain form, 29.10.2026): the card
@@ -1600,6 +1626,202 @@ def moja_clanarina(request: Request):
         # checkout that was abandoned) has nothing to show there
         has_portal=payments.enabled() and bool(user.stripe_customer_id)
                    and any(p["auto_renew"] or p["cancelling"] for p in plans)))
+
+
+# ---------- paying to the account (30.11.2026) ----------
+#
+# The owner: "a popup contact window which will disply Amir's contact number
+# and the account info with the IBAN etc … a user can select a number of slots
+# he wants to book and the payement details will update for him". Members
+# alone see the account (his answer): a visitor is sent to log in first. The
+# amounts are the server's: a page asks for them, never adds them up itself.
+
+def _pay_n(plan: str, value: str | None, user) -> int | None:
+    """How many the window is for: the group's paket, one of PAKETI, or the
+    number of termini, 1 to SLOTS_MAX. With none asked for, what it opens
+    with: the member's own paket (else the smallest), one termin. None for a
+    number it does not take."""
+    if value is None or value == "":
+        if plan != "grupni":
+            return 1
+        own = next((m.sessions_per_cycle for m in db.memberships_for(user.id) if m.plan == plan), None)
+        return own if own in PAKETI else PAKETI[0]
+    n = _whole(value)
+    return n if (n in PAKETI if plan == "grupni" else 1 <= n <= SLOTS_MAX) else None
+
+
+def _pay_view(user, plan: str, n: int) -> dict:
+    """The payment window of `n` of `plan` for `user`. "transfer" is None
+    without an account or without this price ("ready" False: the contact
+    alone); else it is what the window shows and its code carries
+    (uplatnica.Transfer), the rest its parts as text."""
+    d = db.payment_details()
+    price = d.price_table.get(price_key(plan, n)) if d is not None else None
+    view = {"plan": plan, "label": PLAN_LABELS[plan], "n": n, "pakets": PAKETI if plan == "grupni" else (),
+            "slots_max": SLOTS_MAX, "phone": (d.phone if d is not None else "") or config.STUDIO_PHONE,
+            "email": config.STUDIO_EMAIL, "ready": False, "transfer": None}
+    if price is None or not d.iban or not d.recipient:
+        return view
+    unit, base = price
+    what = f"{n} treninga" if plan == "grupni" else f"{n} {_termin(n)}"
+    t = uplatnica.Transfer(
+        payer=user.full_name or user.email, recipient=d.recipient, street=d.street, place=d.place, iban=d.iban,
+        amount=unit if plan == "grupni" else unit * n, reference=uplatnica.reference(user.id, plan, n),
+        description=uplatnica.clean(f"{PLAN_LABELS[plan]} {what}", uplatnica.DESCRIPTION_MAX))
+    return {**view, "ready": True, "transfer": t, "total": uplatnica.euros(t.amount),
+            "sum": "" if plan == "grupni" or n == 1 else f"{n} × {uplatnica.euros(unit)} €",
+            "base": uplatnica.euros(base), "iban": uplatnica.spaced(t.iban),
+            "amount": f"{t.amount:.2f}".replace(".", ","), "reference": f"{uplatnica.MODEL} {t.reference}",
+            "address": ", ".join(x for x in (t.street, t.place) if x)}
+
+
+def _private(response):
+    """An answer that names the member or the account: never stored."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.get("/uplata/{plan}", response_class=HTMLResponse)
+def uplata(request: Request, plan: str, n: str | None = None, okvir: str | None = None):
+    """A plan's payment window (PAY_PLANS), for a member logged in: a page of
+    its own, and with ?okvir=1 its inside alone, which the landing and
+    /moja-clanarina open in a dialog. `n` (a paket's trainings, or how many
+    termini; one it does not take is what it opens with) decides the total:
+    without the script the page's form sends it."""
+    if plan not in PAY_PLANS:
+        raise HTTPException(status_code=404)
+    user = current_user(request)
+    if user is None:
+        from urllib.parse import quote
+        return RedirectResponse(f"/login?next={quote(f'/uplata/{plan}')}", status_code=303)
+    how_many = _pay_n(plan, n, user) or _pay_n(plan, None, user)
+    return _private(templates.TemplateResponse(request, "uplata.html" if not okvir else "_uplata.html", _ctx(
+        request, user, pay=_pay_view(user, plan, how_many), framed=bool(okvir))))
+
+
+@app.get("/uplata/{plan}/podaci")
+def uplata_podaci(request: Request, plan: str, n: str = ""):
+    """The window's amounts for another `n`, as the script asks for them
+    (JSON: the texts as the page prints them)."""
+    user = current_user(request)
+    if user is None:
+        return _private(JSONResponse({"error": "Prijavi se ponovno."}, status_code=401))
+    how_many = _pay_n(plan, n or "0", user) if plan in PAY_PLANS else None
+    if how_many is None:
+        return _private(JSONResponse({"error": "Neispravan broj."}, status_code=400))
+    view = _pay_view(user, plan, how_many)
+    keys = ("total", "sum", "base", "amount", "reference")
+    return _private(JSONResponse({"ready": view["ready"], "n": how_many, **({k: view[k] for k in keys} if view["ready"] else {}),
+                                  **({"description": view["transfer"].description} if view["ready"] else {})}))
+
+
+@app.get("/uplata/{plan}/kod.png")
+def uplata_kod(request: Request, plan: str, n: str = "", spremi: str = ""):
+    """The scan-to-pay code of `n` of `plan` (uplatnica.code_png), for the
+    member logged in: his name and the reference that is his are in it.
+    With ?spremi=1 a file to save, for the bank apps that read a picture."""
+    user = current_user(request)
+    how_many = _pay_n(plan, n or "0", user) if user is not None and plan in PAY_PLANS else None
+    view = _pay_view(user, plan, how_many) if how_many is not None else None
+    if view is None or not view["ready"]:
+        raise HTTPException(status_code=404)
+    out = Response(uplatnica.code_png(view["transfer"].text()), media_type="image/png")
+    if spremi:
+        out.headers["Content-Disposition"] = f'attachment; filename="uplata-{plan}-{how_many}.png"'
+    return _private(out)
+
+
+def _sub_view(user, tier: str, period: str) -> dict:
+    """An online tier's confirmation (/pretplata/<tier>) for `user`: what he
+    holds now, the tier's price slots for the period (the landing's own:
+    START's monthly is the plan's, price.online.amount, " €" after a
+    number; every other price is typed whole), whether they hold a number
+    (without one there is nothing to pay: the contact), the period's two
+    days, and whether online payments are on."""
+    texts = db.copy_texts()
+    slot = ONLINE_TIER_SLOTS[tier]
+    if period == "year":
+        amount, unit, euro = f"{slot}.year_price", f"{slot}.year_unit", False
+    elif tier == ONLINE_TIERS[0]:
+        amount, unit, euro = "price.online.amount", "price.online.unit", True
+    else:
+        amount, unit, euro = f"{slot}.price", f"{slot}.unit", False
+    today = config.today()
+    # a year straight on, not twelve months one after another: each clamps
+    # to its month, so the 31st would end on the 28th
+    end = add_month(today)
+    if period == "year":
+        end = today.replace(year=today.year + 1, day=28 if (today.month, today.day) == (2, 29) else today.day)
+    held = next((m for m in db.memberships_for(user.id) if m.plan == "online" and m.is_active(today)), None)
+    mine = (held.tier if held.tier in ONLINE_TIERS else ONLINE_TIERS[0]) if held is not None else None
+    d = db.payment_details()
+    return {"tier": tier, "slot": slot, "period": period, "amount_key": amount, "unit_key": unit, "euro": euro,
+            "priced": _numeric(texts.get(amount, copy.SLOTS[amount].default)), "start": today, "end": end,
+            "held": copy.online_tier_names(texts)[mine] if mine else "", "until": held.dospijece if held is not None else None,
+            "same": mine == tier, "open": "online" in payments.sellable_plans(),
+            "phone": (d.phone if d is not None else "") or config.STUDIO_PHONE, "email": config.STUDIO_EMAIL}
+
+
+@app.get("/pretplata/{tier}", response_class=HTMLResponse)
+def pretplata(request: Request, tier: str, razdoblje: str = "", okvir: str | None = None):
+    """An online tier's confirmation before its payment (30.11.2026), for a
+    member logged in: a page of its own, and with ?okvir=1 its inside alone,
+    which the landing and /moja-clanarina open in a window. `razdoblje` is
+    "year" (the landing's online cards open on it) or "month"."""
+    if tier not in ONLINE_TIERS:
+        raise HTTPException(status_code=404)
+    user = current_user(request)
+    if user is None:
+        from urllib.parse import quote
+        return RedirectResponse(f"/login?next={quote(f'/pretplata/{tier}')}", status_code=303)
+    period = "month" if razdoblje == "month" else "year"
+    return _private(templates.TemplateResponse(request, "_pretplata.html" if okvir else "pretplata.html", _ctx(
+        request, user, sub=_sub_view(user, tier, period), framed=bool(okvir), said_soon=False)))
+
+
+@app.post("/pretplata/{tier}", response_class=HTMLResponse)
+def pretplata_go(request: Request, tier: str, razdoblje: str = Form(""), uvjeti: str = Form(""),
+                 odmah: str = Form("")):
+    """"Nastavi na plaćanje": both boxes ticked (asked here too: a page can
+    send anything), then Stripe's checkout once online payments are on.
+    Until then the page says they are coming, nothing is charged and nothing
+    is kept (docs/booking.md says what is owed first: the consent's record,
+    a Price per tier and period). The member's alone: closed while staff act
+    as him, as every card payment."""
+    if tier not in ONLINE_TIERS:
+        raise HTTPException(status_code=404)
+    user = current_user(request)
+    if user is None:
+        return RedirectResponse("/login", status_code=303)
+    if _actor(request):
+        return _card_by_member()
+    period = "month" if razdoblje == "month" else "year"
+    from urllib.parse import quote
+    if uvjeti != "1" or odmah != "1":
+        return RedirectResponse(f"/pretplata/{tier}?razdoblje={period}&error=" + quote("Za nastavak označi obje kvačice."),
+                                status_code=303)
+    view = _sub_view(user, tier, period)
+    if view["open"] and view["priced"] and not view["same"]:
+        return placanje(request, "online", sessions=None, tier=tier)
+    return _private(templates.TemplateResponse(request, "pretplata.html", _ctx(
+        request, user, sub=view, framed=False, said_soon=not view["open"])))
+
+
+def _legal(request: Request, doc: str):
+    return templates.TemplateResponse(request, "pravno.html", _ctx(request, current_user(request), doc=doc))
+
+
+@app.get("/uvjeti-koristenja", response_class=HTMLResponse)
+def uvjeti_koristenja(request: Request):
+    """"Uvjeti korištenja", for everyone: the owner's own text (30.11.2026,
+    pravno.uvjeti.*), "Tekst je u pripremi." until he writes it."""
+    return _legal(request, "pravno.uvjeti")
+
+
+@app.get("/ugovor-o-pretplati", response_class=HTMLResponse)
+def ugovor_o_pretplati(request: Request):
+    """"Ugovor o pretplati", as /uvjeti-koristenja (pravno.ugovor.*)."""
+    return _legal(request, "pravno.ugovor")
 
 
 def _card_by_member() -> RedirectResponse:
@@ -6866,6 +7088,7 @@ def clanarine_page(request: Request):
         q=q, found=sum(1 for row in rows if row["hit"]),
         # a plan not held starts from today (the add form's line)
         new_cycle=db.next_cycle(None, today),
+        # (each member's number, in his transfers' reference, is his id)
         # the plans sold by termini: a number in their forms, 1 to slots_max
         slot_plans=SLOT_PLANS, slots_max=SLOTS_MAX, termin_word=_termin,
         # "Produlji"'s dialog: the days it opens with, its fields' limits, the grace week
@@ -6948,6 +7171,99 @@ def clanarine_ponisti(request: Request, user_id: int, plan: str = Form(...), pay
            f"sljedeća uplata {m.next_payment.strftime('%-d.%-m.%Y.')} (vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})")
     msg = f"{PLAN_LABELS[plan]}: uplata od {p.paid_on.strftime('%-d.%-m.%Y.')} je poništena — {now}"
     return _clanarine_back(request, ok=msg)
+
+
+def _read_price(value: str) -> Decimal | None:
+    """An amount as staff type it ("35", "35,50", "35.50 €"): 0.01 to
+    9999.99; None for an empty field, a ValueError for anything else."""
+    value = value.replace("€", "").strip().replace(",", ".")
+    if not value:
+        return None
+    if not re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,2})?", value) or not Decimal(value):
+        raise ValueError(value)
+    return Decimal(value).quantize(Decimal("0.01"))
+
+
+# what each price of /clanarine/podaci is called, in PRICE_KEYS' order
+PRICE_LABELS = {**{f"grupni:{n}": f"Grupni trening — {n} treninga" for n in PAKETI},
+                **{plan: f"{PLAN_LABELS[plan]} — jedan termin" for plan in SLOT_PLANS}}
+DETAILS_FIELDS = {"recipient": 70, "street": 70, "place": 70, "phone": 40}      # the columns' lengths
+
+
+def _details_page(request: Request, user, typed: dict | None = None, error: str = "", status_code: int = 200):
+    """/clanarine/podaci as it is stored, or as it was just typed when that
+    was refused (nothing typed is lost)."""
+    d = db.payment_details()
+    stored = {name: getattr(d, name) if d is not None else "" for name in (*DETAILS_FIELDS, "iban")}
+    stored["iban"] = uplatnica.spaced(stored["iban"])
+    table = d.price_table if d is not None else {}
+    prices = {k: tuple(uplatnica.euros(x) for x in table[k]) if k in table else ("", "") for k in PRICE_KEYS}
+    if typed is not None:
+        stored, prices = {**stored, **typed["fields"]}, typed["prices"]
+    by = db.get_user(d.updated_by) if d is not None and d.updated_by else None
+    return templates.TemplateResponse(request, "uplata_podaci.html", _ctx(
+        request, user, values=stored, prices=prices, price_labels=PRICE_LABELS, lengths=DETAILS_FIELDS, problem=error,
+        updated=d.updated_at.astimezone(config.TZ) if by is not None else None,
+        updated_by=(by.full_name or by.email) if by is not None else ""), status_code=status_code)
+
+
+@app.get("/clanarine/podaci", response_class=HTMLResponse)
+def details_page(request: Request):
+    """"Podaci za uplatu" (30.11.2026), staff alone: the account members pay
+    to, the number they ask at, the exact prices and their bazna cijena
+    (models.PaymentDetails)."""
+    user, redirect = _require_trainer(request)
+    return redirect or _details_page(request, user)
+
+
+@app.post("/clanarine/podaci")
+async def details_save(request: Request):
+    """Its form. Refused whole, nothing saved, what was typed still there:
+    an IBAN whose control digits are wrong, a recipient without an IBAN or
+    the other way round, a price that is none. A price left empty has none
+    (its window shows the contact alone); an empty bazna cijena is the
+    price's own. Saved, the owner gets an email whenever the IBAN is not the
+    one it was (mailer.send_account_changed), whoever changed it."""
+    form = await request.form()
+    return await run_in_threadpool(_details_save, request, {k: str(v) for k, v in form.items()})
+
+
+def _details_save(request: Request, form: dict[str, str]):
+    """details_save after its form is read (the database and the email)."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    fields = {name: re.sub(r"\s+", " ", form.get(name, "")).strip()[:size] for name, size in DETAILS_FIELDS.items()}
+    typed = {"fields": {**fields, "iban": form.get("iban", "").strip()[:60]},
+             "prices": {k: (form.get(f"price_{k}", "").strip()[:20], form.get(f"base_{k}", "").strip()[:20])
+                        for k in PRICE_KEYS}}
+
+    def refuse(text: str):
+        return _details_page(request, user, typed, text, status_code=400)
+
+    iban = uplatnica.read_iban(typed["fields"]["iban"]) if typed["fields"]["iban"] else ""
+    if iban is None:
+        return refuse("IBAN nije ispravan: mora početi s HR, imati 21 znak i točan kontrolni broj. Provjeri ga.")
+    if bool(iban) != bool(fields["recipient"]):
+        return refuse("Upiši i primatelja i IBAN, ili ostavi oba prazna.")
+    prices = {}
+    for k in PRICE_KEYS:
+        try:
+            price, base = (_read_price(v) for v in typed["prices"][k])
+        except ValueError:
+            return refuse(f"{PRICE_LABELS[k]}: cijena mora biti broj, npr. 35 ili 35,50.")
+        if price is None and base is not None:
+            return refuse(f"{PRICE_LABELS[k]}: upiši i cijenu.")
+        if price is not None:
+            prices[k] = (price, base if base is not None else price)
+    before = db.save_payment_details(user.id, iban=iban, prices=prices, **fields)
+    if before != iban and config.OWNER_EMAIL:
+        try:
+            mailer.send_account_changed(config.OWNER_EMAIL, user.full_name or user.email, before, iban)
+        except Exception as e:                           # noqa: BLE001 — saved whatever becomes of the email
+            print(f"[mail] the account's change was not sent: {e}")
+    from urllib.parse import quote
+    return RedirectResponse("/clanarine/podaci?ok=" + quote("Podaci za uplatu su spremljeni."), status_code=303)
 
 
 def _whole(value: str) -> int:

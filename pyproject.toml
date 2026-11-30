@@ -18,6 +18,8 @@ dependencies = [
     "boto3>=1.34",           # R2 media storage (lazy import; unused without R2_* vars)
     "stripe>=12",            # card subscriptions (lazy import; unused without STRIPE_* vars)
     "Pillow>=10",            # the announcements' photos: turned upright, shrunk to a 1600px JPEG on upload
+    "pdf417gen>=0.8",        # the payment window's scan-to-pay code (uplatnica.py)
+    "cryptography>=44",      # push notifications: the keys and the encryption (push.py)
 ]
 
 [project.optional-dependencies]

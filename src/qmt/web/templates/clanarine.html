@@ -23,6 +23,10 @@
   .cl-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
   .cl-head > strong { min-width: 0; overflow-wrap: break-word; }
   .cl-head > .hint { min-width: 0; overflow-wrap: anywhere; }
+  /* the member's number in his transfers' reference (30.11.2026), and the
+     way to the account and its prices */
+  .cl-ref { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cl-details { margin: -4px 0 14px; }
   .cl-empty { margin-top: 8px; }
   /* A plan is a row of the table where the card is wide (Plan · Zadnja
      uplata · Sljedeća uplata · Dospijeće · Status · the actions, as before
@@ -147,6 +151,7 @@
   (bolest, put, zatvorena dvorana) pomiče oba datuma, a plaćeni treninzi ostaju isti. Zadnja
   uplata ili produljenje može se poništiti.
 </p>
+<p class="cl-details"><a class="act" href="/clanarine/podaci">Podaci za uplatu i cijene →</a></p>
 
 {% if rows %}
 <form class="cl-search" method="get" action="/clanarine" role="search">
@@ -161,7 +166,7 @@
 {% set who = row["who"] %}
 <div class="card cl-card" data-find="{{ who }} · {{ row.user.email }}"{% if not row["hit"] %} hidden{% endif %}>
   <div class="cl-head">
-    <strong>{{ st.name(row.user.full_name or "—", row.status) }}</strong><span class="hint">{{ row.user.email }}</span>
+    <strong>{{ st.name(row.user.full_name or "—", row.status) }}</strong><span class="hint">{{ row.user.email }}</span><span class="hint cl-ref" title="Prvi broj u pozivu na broj njegovih uplata">poziv na broj {{ row.user.id }}-…</span>
   </div>
 
   {% if row.plans %}

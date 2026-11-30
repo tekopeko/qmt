@@ -175,7 +175,7 @@ def test_cash_member_sees_a_card_per_plan_the_plans_to_add_and_the_ledger():
         assert f"Vrijedi do {x.dospijece:{D}}" in c
         # where and by when to pay, in one sentence (how, nowhere: 30.11.2026)
         assert (f"Članarina vrijedi do {x.dospijece:{D}} Sljedeću uplatu obavi do "
-                f"{x.next_payment:{D}} — u dvorani.") in c
+                f"{x.next_payment:{D}} — na račun.") in c
         assert "/placanje" not in card(page, key)                      # Stripe is off: no card actions
     grupni = text(card(page, "grupni"))
     assert "Cijena 60–80 € / paket" in grupni                         # the shop's reference price
@@ -192,7 +192,9 @@ def test_cash_member_sees_a_card_per_plan_the_plans_to_add_and_the_ledger():
     assert 'id="mcOnline"' not in add and add.count('class="period"') == 1
     for key in ("poluindividualni", "rehabilitacija", "reformer", "prehrana"):
         assert copy.SLOTS[f"cjenik.{key}.text"].default in add
-    assert add.count("Za upis se javi treneru u dvorani.") == 4        # in each card's text; no card payments: no button
+    # how each is paid, in its text: to the account since 30.11.2026, but these two
+    assert add.count("Za upis se javi treneru u dvorani.") == 2
+    assert add.count("Plaća se na račun; trener ga aktivira kad uplata stigne.") == 2
     assert "Pretplati se karticom" not in page and "Najpopularnije</span>" not in add   # grupni is his
 
     # Računi: every uplata, newest first, its date and its plan, never how it was paid (30.11.2026)
@@ -246,7 +248,7 @@ def test_member_without_a_plan_sees_why_every_plan_and_an_empty_ledger():
     assert 'aria-labelledby="mcPlans"' not in page                     # no "Tvoji planovi"
     none = text(_until_next(page, _tag_start(page, 'class="card mc-none"'), 'class="mc-sec"'))
     assert "Nemaš aktivnu članarinu — bez nje rezervacija nije moguća." in none
-    assert none.endswith("Za upis se javi treneru u dvorani.")
+    assert none.endswith("Odaberi plan ispod: vidjet ćeš podatke za uplatu na račun.")
     add = section(page, "mcAdd")                                      # every plan: the three tiers, then the gym's six
     assert re.findall(r'<div class="card plan[^"]*" id="plan-([\w-]+)"', add) == \
         ["online", "online-pro", "online-elite", *(p for p in PLAN_TYPES if p != "online")]
@@ -400,8 +402,11 @@ def test_every_way_to_plans_and_money_leads_to_the_new_page():
     for gone in ("Povijest plaćanja", "Dospijeće plaćanja", "/placanje/portal"):
         assert gone not in profil, gone
 
-    # the landing: a member's card for a plan he does not hold
-    assert 'href="/moja-clanarina#plan-online"><span class="t">Odaberi plan →</span></a>' in ivan.get("/").text
+    # the landing: a member's card for a plan he does not hold opens its
+    # confirmation in place (30.11.2026: no longer this page)
+    home = ivan.get("/").text
+    assert 'href="/pretplata/start" data-window="period"><span class="t">Odaberi plan →</span></a>' in home
+    assert "/moja-clanarina#plan-online" not in home
 
     # the trainer manages members elsewhere (the admin's Članovi → Trenutne
     # članarine): no membership links for him, but the member's row has the
@@ -642,13 +647,15 @@ def test_a_plan_card_is_its_name_its_prices_and_one_text():
     gone = [*(f"cjenik.{p}" for p in PLAN_TYPES), "cjenik.note", "clanarina.card_hint",
             *(f"price.{p}.note" for p in PLAN_TYPES)]
     assert not set(gone) & set(copy.SLOTS)
-    end = "Za upis se javi treneru u dvorani."          # (the card line under it until 30.11.2026)
+    # how it is paid: to the account, for the plans paid there (30.11.2026;
+    # "Za upis se javi treneru u dvorani." until then, as the others still)
+    end = "Plaća se na račun; trener ga aktivira kad uplata stigne."
     three = "Satni termini u malim grupama do 8 polaznika — rezerviraš u rasporedu.\n8, 12 ili 16 treninga\n" + end
     assert copy.SLOTS["cjenik.grupni.text"] == copy.Slot(three, copy.CAP, "Članarina: tekst plana · grupni")
     assert copy.SLOTS["cjenik.individualni.text"].default == "Rad 1:1 s trenerom, termini po dogovoru.\n" + end
     for n, tier in enumerate(("start", "pro", "elite"), start=1):   # each tier starts with the online plan's lines
         assert copy.SLOTS[f"cjenik.online.{tier}.text"] == copy.Slot(
-            "Programi po tvojoj razini, s video uputama — gdje god jesi.\n" + end, copy.CAP,
+            "Programi po tvojoj razini, s video uputama — gdje god jesi.", copy.CAP,
             f"Članarina: tekst plana · online {n}")
     t = client_for("trener@test.local")
     for key in gone:
@@ -688,7 +695,9 @@ def test_no_price_carries_a_note_and_prehranas_hint_keeps_the_two_amounts():
     for key in ("grupni", "rehabilitacija"):                       # his own cards: the price alone under Cijena
         cijena = card(ivan, key).split('<dt><span class="t">Cijena</span></dt>')[1].split("</dd>")[0]
         assert cijena.count('<div class="price">') == 1 and "price-hint" not in cijena, key
-    assert "8, 12 ili 16 treninga" not in card(ivan, "grupni") and "paketi od 5" not in card(ivan, "rehabilitacija")
+    assert "8, 12 ili 16 treninga" not in card(ivan, "grupni")
+    # (rehabilitacija's note, "paketi od 5 i 10 tretmana", went on 30.11.2026: any number of termini)
+    assert "paketi od" not in "".join(s.default for s in copy.SLOTS.values() if type(s) is copy.Slot)
     # each price over its bazna cijena, each add-on amount with its own in brackets (23.11.2026)
     assert ("Cijena od 3 € / mjesečno Bazna cijena na 10.9.2026. : od 3 € 3 € uz dvoranu ( Bazna cijena na 10.9.2026. : 3 &nbsp;€) , "
             "5 € uz online ( Bazna cijena na 10.9.2026. : 5 &nbsp;€) Uplaćeno") in text(card(ivan, "prehrana"))
@@ -837,7 +846,8 @@ def test_the_landing_owns_only_the_card_of_the_members_tier():
     make_user("trener@test.local", is_trainer=True)
     db.add_gym_card(None, copy.GYM_CARD_EXAMPLES[0])                    # Dvorana: his grupni's card
     c = client_for("ivan@test.local")
-    choose = 'href="/moja-clanarina#plan-online"><span class="t">Odaberi plan →</span></a>'
+    # (its confirmation, in place, since 30.11.2026; the tier's own)
+    choose = 'href="/pretplata/{}" data-window="period"><span class="t">Odaberi plan →</span></a>'
 
     page = c.get("/").text
     cards = tier_cards(page)
@@ -846,20 +856,22 @@ def test_the_landing_owns_only_the_card_of_the_members_tier():
     assert '<a class="btn btn-sm owned" href="/treninzi"' in cards["QMove PRO"]
     assert 'title="Aktivna članarina"><span>✓ <span class="t">Otvori online treninge</span> →</span></a>' in cards["QMove PRO"]
     assert page.count("Otvori online treninge") == 1
-    for name in ("QMove START", "QMove ELITE"):
-        assert f'<a class="btn btn-sm cta" {choose}' in cards[name] and "owned" not in cards[name], name
+    for name, tier in (("QMove START", "start"), ("QMove ELITE", "elite")):
+        assert f'<a class="btn btn-sm cta" {choose.format(tier)}' in cards[name] and "owned" not in cards[name], name
     gym = page.split('id="dvorana"')[1]                                 # the gym's cards: as before
     assert '<div class="card offer mine">' in gym and 'title="Aktivna članarina"><span>✓ <span class="t">Rezerviraj termin</span> →</span></a>' in gym
 
     client_for("trener@test.local").post(f"/clanarine/{ivan}/uplata", data={"plan": "online", "tier": "elite"})
     cards = tier_cards(c.get("/").text)                                 # moved to ELITE: the card moves
     assert owned(cards) == ["QMove ELITE"] and '✓ <span class="t">Otvori online treninge</span> →' in cards["QMove ELITE"]
-    assert f'<a class="btn btn-sm" {choose}' in cards["QMove PRO"]      # featured: the red button again
-    assert f'<a class="btn btn-sm cta" {choose}' in cards["QMove START"]
+    assert f'<a class="btn btn-sm" {choose.format("pro")}' in cards["QMove PRO"]   # featured: the red button again
+    assert f'<a class="btn btn-sm cta" {choose.format("start")}' in cards["QMove START"]
 
     assert owned(tier_cards(client_for("ana@test.local").get("/").text)) == ["QMove START"]
     cards = tier_cards(client_for("sara@test.local").get("/").text)    # no online plan: none
-    assert owned(cards) == [] and all(choose in markup for markup in cards.values())
+    assert owned(cards) == []
+    for tier, markup in zip(("start", "pro", "elite"), cards.values()):
+        assert choose.format(tier) in markup, tier
     set_membership(ivan, "online", next_payment=config.today() - timedelta(days=8))   # lapsed: none
     assert owned(tier_cards(c.get("/").text)) == []
     assert owned(tier_cards(client_for("trener@test.local").get("/").text)) == []   # no plans of his own

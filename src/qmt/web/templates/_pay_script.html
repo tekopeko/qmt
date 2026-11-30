@@ -1,0 +1,113 @@
+{# What the two windows do (30.11.2026): qmtPay(root) for a payment
+   (_uplata.html), qmtSub(root) for an online tier's confirmation
+   (_pretplata.html); each on its own page and, in the dialog
+   (_window.html), once its inside arrives. #}
+<script>
+  // qmtPay(root): the window's stepper, pakets and copy buttons, which the
+  // server draws hidden (without the script its form sends ?n= and the page
+  // comes back). A new number asks the server for its amounts
+  // (/uplata/<plan>/podaci: nothing is added up here), and only the newest
+  // answer counts. While one is on its way, or after it failed, the old
+  // amounts are dimmed and nothing can be copied: an amount that is not the
+  // chosen number's must never reach a bank. Copying falls back to a
+  // selection where there is no clipboard.
+  window.qmtPay = function (root) {
+    var pay = root.querySelector(".pay");
+    if (!pay) return;
+    var form = pay.querySelector(".pay-n"), plan = pay.dataset.plan, asked = 0, timer = null;
+
+    [].forEach.call(pay.querySelectorAll(".pay-copy"), function (b) {
+      var label = b.textContent, back = null;
+      b.hidden = false;
+      b.addEventListener("click", function () {
+        var v = b.parentNode.querySelector(".pay-v");
+        function done() {
+          b.textContent = b.dataset.done; b.classList.add("is-done");
+          clearTimeout(back);
+          back = setTimeout(function () { b.textContent = label; b.classList.remove("is-done"); }, 1800);
+        }
+        function select() {
+          var r = document.createRange(), s = window.getSelection();
+          r.selectNodeContents(v); s.removeAllRanges(); s.addRange(r);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(v.dataset.raw).then(done, select);
+        } else { select(); }
+      });
+    });
+    if (!form || !window.fetch) return;
+
+    var input = form.querySelector('input[type="number"]');
+    [].forEach.call(form.querySelectorAll("[data-step], .pay-quick"), function (x) { x.hidden = false; });
+    form.querySelector(".pay-recount").hidden = true;
+
+    function loading(on) {
+      pay.classList.toggle("is-loading", on);
+      [].forEach.call(pay.querySelectorAll(".pay-copy"), function (b) { b.disabled = on; });
+      var save = pay.querySelector(".pay-save");
+      if (save) { save.setAttribute("aria-disabled", on ? "true" : "false"); save.style.pointerEvents = on ? "none" : ""; }
+    }
+    function show(d) {
+      [].forEach.call(pay.querySelectorAll("[data-f]"), function (x) {
+        var key = x.dataset.f, text = d[key];
+        x.textContent = key === "amount" ? text + " €" : text;
+        if (x.hasAttribute("data-raw")) {
+          x.setAttribute("data-raw", key === "reference" ? text.replace(/^HR\d\d /, "") : text);
+        }
+      });
+      var img = pay.querySelector(".pay-code img"), save = pay.querySelector(".pay-save");
+      img.src = img.dataset.src + d.n;
+      save.href = save.dataset.href + d.n;
+      pay.dataset.n = d.n;
+      loading(false);
+    }
+    function ask(n) {
+      var mine = ++asked;
+      loading(true);
+      fetch("/uplata/" + plan + "/podaci?n=" + encodeURIComponent(n), {credentials: "same-origin"})
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+        .then(function (d) {
+          if (mine !== asked) return;
+          if (!d.ready) { location.href = "/uplata/" + plan; return; }   // the account or the price went meanwhile
+          show(d);
+        })
+        .catch(function () {});                                          // dimmed until the next number
+    }
+    function changed() {
+      clearTimeout(timer);
+      asked++;                                                           // an answer on its way is for another number
+      var n = input ? input.value : (form.querySelector('input[type="radio"]:checked') || {}).value;
+      if (input && (!input.value || !input.checkValidity())) { loading(true); return; }
+      loading(true);
+      timer = setTimeout(function () { ask(n); }, 180);
+    }
+    form.addEventListener("input", changed);
+    form.addEventListener("submit", function (e) { e.preventDefault(); changed(); });
+    form.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-step], [data-n]");
+      if (!b || !input) return;
+      var least = +input.min, most = +input.max;
+      var n = b.hasAttribute("data-step") ? (parseInt(input.value, 10) || 0) + +b.dataset.step : +b.dataset.n;
+      input.value = Math.min(most, Math.max(least, n));
+      changed();
+    });
+  };
+
+  // qmtSub(root): "Nastavi na plaćanje" waits for both boxes; until online
+  // payments are on (data-open) it says so under them and sends nothing.
+  window.qmtSub = function (root) {
+    var form = root.querySelector(".sub-form");
+    if (!form) return;
+    var go = form.querySelector("[type=submit]"), soon = form.querySelector(".sub-soon");
+    function fit() { go.disabled = form.querySelectorAll("input[type=checkbox]:not(:checked)").length > 0; }
+    form.addEventListener("change", fit);
+    form.addEventListener("submit", function (e) {
+      if (form.dataset.open === "1") return;
+      e.preventDefault();
+      e.stopPropagation();                 // before base.html's one-send script marks the form as sent
+      soon.hidden = false;
+      soon.scrollIntoView({block: "nearest"});
+    });
+    fit();
+  };
+</script>

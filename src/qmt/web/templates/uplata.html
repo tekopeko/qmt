@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Uplata — {{ pay.label }} — QMT{% endblock %}
+{% block head %}{% include "_pay_style.html" %}{% endblock %}
+{% block content %}
+{# a plan's payment window on a page of its own (30.11.2026): the way there
+   without the script, and from the membership's email #}
+<div class="card" style="max-width:520px; padding:20px 22px;">{% include "_uplata.html" %}</div>
+{% endblock %}
+{% block scripts %}{% include "_pay_script.html" %}
+<script>qmtPay(document.querySelector("main"));</script>{% endblock %}

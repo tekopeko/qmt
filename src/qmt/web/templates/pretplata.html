@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Pretplata — QMT{% endblock %}
+{% block head %}{% include "_pay_style.html" %}{% endblock %}
+{% block content %}
+{# an online tier's confirmation on a page of its own (30.11.2026): the way
+   there without the script #}
+<div class="card" style="max-width:520px; padding:20px 22px;">{% include "_pretplata.html" %}</div>
+{% endblock %}
+{% block scripts %}{% include "_pay_script.html" %}
+<script>qmtSub(document.querySelector("main"));</script>{% endblock %}

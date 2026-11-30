@@ -798,7 +798,37 @@
                      transition: background .15s, color .15s; }
     .period button:hover { transform: none; color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
     .period button[aria-selected="true"] { background: var(--accent-dim); color: var(--accent-tint-ink); }
-    .auth input { padding: 13px 14px; }              /* ~48px: on this form the fields ARE the content */
+    /* the window's head and /login's (30.11.2026): the logo, the title and a
+       line, centred, over a soft glow of the brand's red at the card's top;
+       .auth-for says what a plan's button goes on to. No `position` on the
+       card: on the dialog it would replace the modal's `fixed`, and the
+       window opens at the document's top, off a scrolled screen */
+    .auth-card { background:
+        radial-gradient(120% 70% at 50% 0, color-mix(in srgb, var(--accent) 13%, transparent), transparent 70%) var(--surface); }
+    .auth .fb-box, .auth-card .fb-box { padding: 28px 24px 24px; }
+    .auth-head { text-align: center; margin-bottom: 20px; }
+    .auth-logo { display: block; width: 60px; height: 60px; margin: 0 auto 12px; border-radius: 50%; background: #fff;
+                 box-shadow: 0 0 0 1px var(--line), var(--shadow); object-fit: contain; }
+    .auth .auth-head :is(h1, h2) { font-size: 1.45rem; padding: 0; }   /* over .fb-modal h2, which leaves room for the ✕ */
+    .auth-lead { text-wrap: balance; }
+    .auth-for { display: inline-block; max-width: 100%; margin-top: 12px; padding: 6px 14px; border-radius: 999px;
+                background: var(--accent-dim); color: var(--accent-tint-ink); font-size: .88rem; overflow-wrap: anywhere; }
+    /* ~52px: on this form the fields ARE the content; each with its icon */
+    .auth input { padding: 13px 14px; min-height: 52px; }
+    .in-ic { position: relative; }
+    .in-ic > svg { position: absolute; left: 15px; top: 50%; width: 20px; height: 20px; transform: translateY(-50%);
+                   pointer-events: none; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round;
+                   stroke-linejoin: round; transition: stroke .15s; }
+    .in-ic:focus-within > svg { stroke: var(--accent); }
+    .in-ic > input { padding-left: 46px; }
+    .auth-lab { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px;
+                margin-bottom: 5px; }
+    .auth-lab label { margin: 0; }
+    .auth-lab .tlink { padding: 6px 0; font-size: .85rem; }
+    .auth-go { min-height: 50px; margin-top: 6px; font-size: 1rem; }
+    .auth-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px;
+                 margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted);
+                 font-size: .9rem; text-align: center; }
     .pw { position: relative; }
     .pw input { padding-right: 46px; }
     .pw-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
@@ -806,7 +836,6 @@
     .pw-eye:hover { background: var(--surface-2); color: var(--text); transform: translateY(-50%); }
     .pw-eye svg { width: 18px; height: 18px; display: block; fill: none; stroke: currentColor;
                   stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .auth-row { display: flex; justify-content: flex-end; margin: -4px 0 14px; font-size: .85rem; }
     .auth-note { margin-bottom: 12px; font-size: .85rem; }
     .auth .btn { width: 100%; }
 
@@ -1573,10 +1602,16 @@
    is closed the modal is login only: no tabs, no signup pane. #}
 {% set _reg = signup_mode in ('invite', 'open') %}
 {% set _nxt = request.url.path if not request.url.path.startswith(("/login", "/signup", "/forgot", "/reset", "/auth")) else "/" %}
-<dialog id="authDlg" class="fb-modal auth" aria-labelledby="authTitle">
+<dialog id="authDlg" class="fb-modal auth auth-card" aria-labelledby="authTitle">
   <div class="fb-box">
     <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
-    <h2 id="authTitle">{{ c.t("auth.modal.title") }}</h2>
+    <div class="auth-head">
+      <img class="auth-logo" src="/static/logo.png" alt="" width="60" height="60">
+      <h2 id="authTitle">{{ c.t("auth.modal.title") }}</h2>
+      {{ c.opt("auth.modal.lead", "p", ' class="fb-lead auth-lead"') }}
+      {# a plan's button opened it: what he goes on to after it (data-for) #}
+      <p class="auth-for" hidden>{{ c.t("auth.modal.for") }} <strong></strong></p>
+    </div>
     {% if _reg %}
     <div class="auth-tabs" role="tablist" aria-label="Prijava ili registracija">
       <button type="button" role="tab" id="authTabLogin" aria-selected="true" aria-controls="authLogin" onclick="qmtAuthTab('login')">{{ c.t("auth.login.title") }}</button>
@@ -1585,15 +1620,11 @@
     {% endif %}
     <form id="authLogin" {% if _reg %}role="tabpanel" aria-labelledby="authTabLogin" {% endif %}method="post" action="/login">
       <input type="hidden" name="next" value="{{ _nxt }}">
-      <div class="field"><label for="al-email">{{ c.t("auth.email") }}</label>
-        <input id="al-email" type="email" name="email" autocomplete="email" required></div>
-      <div class="field"><label for="al-pass">{{ c.t("auth.password") }}</label>
-        <div class="pw"><input id="al-pass" type="password" name="password" autocomplete="current-password" required>
-          <button type="button" class="pw-eye" aria-label="Prikaži lozinku" onclick="qmtEye(this)">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button></div></div>
-      <div class="auth-row"><a class="tlink" href="/forgot">{{ c.t("auth.forgot_link") }}</a></div>
-      <button type="submit" class="btn">{{ c.t("auth.login.submit") }}</button>
+      {% with pre = "al", focus = false %}{% include "_login_fields.html" %}{% endwith %}
+      {% if not _reg %}
+      {# registration closed: who has no account is told whom to ask #}
+      <p class="auth-foot"><span>{{ c.t("auth.modal.ask") }}</span> <a class="act" href="tel:{{ studio_phone | replace(' ', '') }}">{{ studio_phone }}</a></p>
+      {% endif %}
     </form>
     {% if _reg %}
     <form id="authSignup" role="tabpanel" aria-labelledby="authTabSignup" method="post" action="/signup" hidden>
@@ -2463,15 +2494,23 @@
     var first = document.getElementById(login ? "al-email" : "as-name");
     if (first) first.focus();
   }
-  function qmtAuthOpen(which) {
+  // opened by a link: its data-next is where the login leads (a plan's
+  // button comes back to its window, ?plan=), its data-for what that is;
+  // a link without them, the page itself
+  function qmtAuthOpen(which, link) {
     var d = document.getElementById("authDlg");
     if (!d || !d.showModal) return false;      // no dialog support → the href takes over
+    var next = d.querySelector('input[name="next"]'), what = d.querySelector(".auth-for");
+    if (!next.dataset.page) next.dataset.page = next.value;
+    next.value = (link && link.dataset.next) || next.dataset.page;
+    what.querySelector("strong").textContent = (link && link.dataset.for) || "";
+    what.hidden = !what.querySelector("strong").textContent;
     d.showModal(); qmtAuthTab(which);
     return true;
   }
   document.addEventListener("click", function (e) {
     var a = e.target.closest("a[data-auth]");
-    if (a && qmtAuthOpen(a.dataset.auth)) e.preventDefault();
+    if (a && qmtAuthOpen(a.dataset.auth, a)) e.preventDefault();
   });
   (function () {
     var d = document.getElementById("authDlg");

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Podaci za uplatu — QMT{% endblock %}
+{% block head %}
+<style>
+  /* "Podaci za uplatu" (30.11.2026, staff's, from Trenutne članarine): the
+     account, the contact and the exact prices the payment window adds up.
+     One column on a phone; the prices a table of two number fields. */
+  .pd { max-width: 640px; }
+  .pd .card { padding: 18px 20px; margin-top: 16px; }
+  .pd h2 { font-size: 1.05rem; margin-bottom: 4px; }
+  .pd .card > .hint { margin-bottom: 14px; }
+  .pd .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+  @media (max-width: 520px) { .pd .two { grid-template-columns: minmax(0, 1fr); } }
+  .pd-iban { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+  .pd-prices { width: 100%; border-collapse: collapse; }
+  .pd-prices th { padding: 0 0 8px 10px; text-align: left; font: 700 .7rem var(--font-body); letter-spacing: .06em;
+                  text-transform: uppercase; color: var(--muted); }
+  .pd-prices th:first-child { padding-left: 0; font: 600 .9rem var(--font-body); letter-spacing: 0; text-transform: none;
+                              color: var(--text); overflow-wrap: anywhere; }
+  .pd-prices thead th { vertical-align: bottom; }
+  .pd-prices tbody th { padding-bottom: 0; }
+  .pd-prices td { width: 8.5rem; padding: 5px 0 5px 10px; }
+  .pd-prices input { min-height: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+  @media (max-width: 420px) { .pd-prices td { width: 5.6rem; padding-left: 6px; } .pd-prices input { padding: 8px 10px; } }
+  .pd-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px; }
+</style>
+{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Putanja"><a href="/clanarine">Trenutne članarine</a><span>›</span><strong>Podaci za uplatu</strong></nav>
+<div class="pd">
+  <h1>Podaci za uplatu</h1>
+  <p class="hint">Ovo prijavljeni članovi vide kad odaberu plan: kamo uplaćuju, koliko i s kojim pozivom na broj. Dok nema primatelja i IBAN-a, vide samo kontakt.</p>
+  {% if problem %}<div class="alert" role="alert"><span>{{ problem }}</span></div>{% endif %}
+  <form method="post" action="/clanarine/podaci">
+    <div class="card">
+      <h2>Račun</h2>
+      <p class="hint">Upiši točno kako piše u banci. Kod svake promjene IBAN-a vlasnik aplikacije dobije email.</p>
+      <div class="field"><label for="pd-recipient">Primatelj</label>
+        <input id="pd-recipient" type="text" name="recipient" value="{{ values.recipient }}" maxlength="{{ lengths.recipient }}" autocomplete="off"></div>
+      <div class="field"><label for="pd-iban">IBAN</label>
+        <input id="pd-iban" class="pd-iban" type="text" name="iban" value="{{ values.iban }}" maxlength="34" placeholder="HR.. .... .... .... .... ." autocomplete="off" spellcheck="false"></div>
+      <div class="two">
+        <div class="field"><label for="pd-street">Ulica i broj</label>
+          <input id="pd-street" type="text" name="street" value="{{ values.street }}" maxlength="{{ lengths.street }}" autocomplete="off"></div>
+        <div class="field"><label for="pd-place">Poštanski broj i mjesto</label>
+          <input id="pd-place" type="text" name="place" value="{{ values.place }}" maxlength="{{ lengths.place }}" autocomplete="off"></div>
+      </div>
+      <div class="field" style="margin-bottom:0"><label for="pd-phone">Telefon za pitanja</label>
+        <input id="pd-phone" type="tel" name="phone" value="{{ values.phone }}" maxlength="{{ lengths.phone }}" autocomplete="off"></div>
+    </div>
+
+    <div class="card">
+      <h2>Cijene za uplatu</h2>
+      <p class="hint">Točni iznosi u eurima. Prazna cijena: član za tu uslugu vidi samo kontakt. Cijene napisane na naslovnici i u Mojoj članarini („od 40 €”) mijenjaju se tamo.</p>
+      <table class="pd-prices">
+        <thead><tr><th scope="col">Usluga</th><th scope="col">Cijena (€)</th><th scope="col">Bazna cijena (€)</th></tr></thead>
+        <tbody>
+          {% for key, label in price_labels.items() %}
+          <tr><th scope="row">{{ label }}</th>
+            <td><input type="text" name="price_{{ key }}" value="{{ prices[key][0] }}" inputmode="decimal" maxlength="10" aria-label="{{ label }}: cijena u eurima"></td>
+            <td><input type="text" name="base_{{ key }}" value="{{ prices[key][1] }}" inputmode="decimal" maxlength="10" aria-label="{{ label }}: bazna cijena u eurima"></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="hint" style="margin:10px 0 0">Bazna cijena je ona na 10.9.2026. (za kasniju uslugu: prva cijena). Kad promijeniš cijenu, ona ostaje ista.</p>
+    </div>
+
+    <div class="card">
+      <h2>Poziv na broj</h2>
+      <p class="hint" style="margin:0">Na izvodu piše tko je platio i što: prvi broj je član (piše uz njega na Trenutnim članarinama), drugi usluga (1 grupni, 2 individualni, 4 rehabilitacija, 5 reformer), treći koliko. Na primjer, 28-5-10 znači: član 28, reformer, 10 termina.</p>
+    </div>
+
+    <div class="pd-save">
+      <button type="submit" class="btn">Spremi podatke</button>
+      {% if updated %}<span class="hint">Zadnja promjena: {{ updated.strftime("%-d.%-m.%Y. %H:%M") }}, {{ updated_by }}</span>{% endif %}
+    </div>
+  </form>
+</div>
+{% endblock %}

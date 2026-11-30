@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% import "_copy.html" as c with context %}
+{% block title %}{{ copy_text(doc ~ ".title", copy_texts) }} — QMT{% endblock %}
+{% block head %}<style>
+  /* a legal text (30.11.2026), the owner's own words: one long slot, its
+     line breaks kept, a reading column */
+  .legal { max-width: 720px; }
+  .legal .legal-text { margin-top: 16px; line-height: 1.65; overflow-wrap: anywhere; }
+</style>{% endblock %}
+{% block content %}
+{# /uvjeti-koristenja and /ugovor-o-pretplati, for everyone: the confirmation
+   of an online tier links to both. Edited in place, as every text #}
+<article class="legal">
+  <h1>{{ c.t(doc ~ ".title") }}</h1>
+  <div class="legal-text">{{ c.t(doc ~ ".text") }}</div>
+</article>
+{% endblock %}

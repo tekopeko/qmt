@@ -4,6 +4,7 @@
 {% import "_plan_price.html" as pp with context %}
 {% from "_period.html" import period_switch with context %}
 {% block head %}
+{% include "_pay_style.html" %}
 <style>
   /* ===== Moja članarina (18.10.2026): Shape Club's billing page in QMT's
      look. Phone first: each plan a card that says its state in words (the
@@ -238,6 +239,11 @@
         {# its words the plan's door's slot (app.door.*), one span with the → #}
         <a class="btn btn-sm" href="{{ plan_links[p.key][0] }}"><span>{{ c.t(plan_links[p.key][1]) }} →</span></a>
         {% endif %}
+        {# paid to the account (30.11.2026): its payment window, the group's on
+           the member's own paket #}
+        {% if p.key in pay_plans and not p.subscribed %}
+        <a class="act" href="/uplata/{{ p.key }}" data-window>{{ c.t("clanarina.pay.month" if p.key == "grupni" else "clanarina.pay.slots") }}</a>
+        {% endif %}
         {% if p.subscribed %}
           {% if has_portal %}
           <form method="post" action="/placanje/portal"><button type="submit" class="act">{{ c.t("clanarina.portal") }}</button></form>
@@ -326,11 +332,12 @@
    - ONE text, its slot cjenik.<plan>.text / cjenik.online.<tier>.text,
      the line breaks it was typed with shown (span.t); emptied, a visitor
      gets no paragraph for it, the editor its empty box;
-   - the button where the plan is sold by card (sellable: Stripe
-     configured), "Pretplati se karticom", and nothing otherwise: the text
-     says how to sign up. A tier's form names its tier (a hidden field)
-     for /placanje/online, which accepts and ignores it until Stripe has a
-     Price per tier (DEPLOY.md): a card subscription records START.
+   - the button (30.11.2026), "Odaberi plan →" (the landing's slot): a
+     tier's opens its confirmation (/pretplata/<tier>, for the period its
+     group shows), a plan paid to the account (PAY_PLANS) its payment
+     window (/uplata/<plan>), both in place (_window.html). Any other plan:
+     "Pretplati se karticom" where it is sold by card (sellable: Stripe
+     configured), nothing otherwise: the text says how to sign up.
    The cards carry id="plan-<key>" for the #plan-<key> links (the landing's
    "Odaberi plan →", the plan gate's alert); QMove START is the online
    plan's (#plan-online, where all three tiers' links lead), PRO and ELITE
@@ -355,14 +362,8 @@
         {{ pp.price(slot ~ ".year_price", slot ~ ".year_unit", "year", euro=false, base_key=BASE_OF[slot ~ ".year_price"]) }}
         {% set text = "cjenik.online." ~ tier ~ ".text" %}
         {% if can_edit_copy or copy_text(text, copy_texts) %}<p class="plan-desc">{{ c.t(text) }}</p>{% endif %}
-        {% if "online" in sellable %}
-        <div class="foot">
-          <form method="post" action="/placanje/online">
-            <input type="hidden" name="tier" value="{{ tier }}">
-            <button type="submit" class="btn btn-sm">{{ c.t("clanarina.subscribe") }}</button>
-          </form>
-        </div>
-        {% endif %}
+        {# its confirmation, for the period the cards show (30.11.2026) #}
+        <div class="foot"><a class="btn btn-sm" href="/pretplata/{{ tier }}" data-window="period">{{ c.t("landing.cta.choose") }}</a></div>
       </div>
     {% endfor %}
     </div>
@@ -386,7 +387,9 @@
         {{ pp.hint(key) }}
         {% set text = "cjenik." ~ key ~ ".text" %}
         {% if can_edit_copy or copy_text(text, copy_texts) %}<p class="plan-desc">{{ c.t(text) }}</p>{% endif %}
-        {% if key in sellable %}
+        {% if key in pay_plans %}
+        <div class="foot"><a class="btn btn-sm" href="/uplata/{{ key }}" data-window>{{ c.t("landing.cta.choose") }}</a></div>
+        {% elif key in sellable %}
         <div class="foot">
           <form method="post" action="/placanje/{{ key }}">
             {% if pr and pr.tiers %}{% include "_tiers.html" %}{% endif %}
@@ -428,3 +431,4 @@
   {% endif %}
 </section>
 {% endblock %}
+{% block scripts %}{% include "_window.html" %}{% endblock %}

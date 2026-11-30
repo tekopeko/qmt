@@ -88,15 +88,16 @@ from sqlalchemy import inspect as sa_inspect, text as sa_text
 from sqlalchemy.exc import IntegrityError
 
 from qmt import auth, config, copy, db, storage
-from qmt.models import PLAN_TYPES, Base, Booking, SiteCopy, TrainingLog, User
+from qmt.models import PAY_PLANS, PLAN_TYPES, Base, Booking, SiteCopy, TrainingLog, User
 from qmt.web.app import app
 
 # every page that has editable text and staff open (25.11.2026: the raspored, the
 # online list, the profile; /tekstovi lists every plain text; since 27.11.2026
-# the tab Dvoranski treninzi. The online pages that need a programme, the
+# the tab Dvoranski treninzi; since 30.11.2026 the payment window, an online
+# tier's confirmation, the two legal texts. The online pages that need a programme, the
 # player and the login pages are walked on their own)
 PAGES = ("/", "/moja-clanarina", "/prehrana", "/upitnik", "/vodic", "/karton", "/dvoranski", "/raspored", "/treninzi",
-         "/profil", "/tekstovi")
+         "/profil", "/tekstovi", "/uplata/reformer", "/pretplata/start", "/uvjeti-koristenja", "/ugovor-o-pretplati")
 
 
 @pytest.fixture(autouse=True)
@@ -1619,7 +1620,8 @@ def test_an_emptied_text_stays_empty_and_only_a_number_gets_its_default_back():
         *copy.BASE_OF.values(), "price.base_label",                             # the bazna cijena's (23.11.2026)
         *(k for k in copy.SLOTS if k.startswith("karton.") and k not in KARTON_OPTIONAL),   # the karton's (25.11.2026)
         *(k for k in NEW if k not in NEW_OPTIONAL),                                # every member page's (25.11.2026)
-        *(k for k in copy.SLOTS if k.startswith(GYM_PREFIXES) and k not in GYM_OPTIONAL)}   # the gym training's (26.11.2026)
+        *(k for k in copy.SLOTS if k.startswith(GYM_PREFIXES) and k not in GYM_OPTIONAL),   # the gym training's (26.11.2026)
+        *(k for k in copy.SLOTS if k.startswith(PAY_PREFIXES) and k not in PAY_OPTIONAL)}   # paying's (30.11.2026)
     assert copy.clean("") == "" and copy.clean(" \n\t \n ") == ""             # what an emptied text stores
 
     def line(page: str) -> str:                     # Individualno's line, its markup
@@ -1924,7 +1926,18 @@ def test_the_migration_makes_each_plan_card_one_text_and_carries_the_yearly_pric
             now = then.replace(" i cilju", "") if plan == "online" else then   # the type stopped gating)
             assert (now != then) == (plan == "online"), key
             last = "\nMjesečno, otkazivo bilo kad. Ili gotovinom u dvorani."   # every text's last line until 30.11.2026
-            assert now.endswith(last) and copy.SLOTS[key].default == now.removesuffix(last), key
+            assert now.endswith(last), key
+            now = now.removesuffix(last)
+            # and that evening the line before it: to the account for the plans
+            # paid there, nothing for the online tiers (their button opens the
+            # confirmation); rehabilitacija is bought by any number of termini
+            join = "\nZa upis se javi treneru u dvorani."
+            assert now.endswith(join), key
+            if plan in PAY_PLANS:
+                now = now.removesuffix(join) + "\nPlaća se na račun; trener ga aktivira kad uplata stigne."
+            elif plan == "online":
+                now = now.removesuffix(join)
+            assert copy.SLOTS[key].default == now.replace("\npaketi od 5 i 10 tretmana", ""), key
     for plan in mig.GYM_PLANS:
         assert (copy.SLOTS[f"price.{plan}.year_amount"].default, copy.SLOTS[f"price.{plan}.year_unit"].default) == mig.YEAR_DEFAULT
     assert (copy.GYM_CARD_BLANK["year_price"], copy.GYM_CARD_BLANK["year_unit"]) == mig.YEAR_DEFAULT
@@ -2451,9 +2464,16 @@ GYM_PREFIXES = ("gym.head.", "gym.state.", "gym.chooser.", "gym.add.", "gym.next
 GYM_OPTIONAL = {"gym.head.kicker", "gym.state.closed", "gym.state.staff", "gym.osvrt.kicker", "gym.chooser.own",
                 "gym.block.circuit", "gym.whatnext", "gym.overview.empty_station", "gym.overview.empty_circuit",
                 "gym.tab.lead", "gym.tab.no_plan", "gym.tab.next_opens", "gym.tab.next_hours", "gym.tab.none"}
+# paying (30.11.2026): the payment window, an online tier's confirmation,
+# the two legal texts, the held plans' buttons. Of them, the ones that are no
+# control's words (a kicker, a lead, a hint, what follows an uplata, a unit)
+PAY_PREFIXES = ("uplata.", "pretplata.", "pravno.", "clanarina.pay.")
+PAY_OPTIONAL = {"uplata.kicker", "uplata.code.text", "uplata.code.phone", "uplata.after_slots", "uplata.after_month",
+                "uplata.per", "pretplata.lead", "pretplata.renews_month", "pretplata.renews_year"}
 # the ones that are no control's words (a lead, a hint, a kicker, a chip, a
 # state's word, an empty line, a placeholder): emptied, they stay empty
 NEW_OPTIONAL = {
+    "clanarina.chip.spent", "raspored.termin.spent", "auth.modal.lead",
     "landing.offer.featured", "landing.gallery.kicker",
     "clanarina.plan.kicker", "clanarina.chip.active", "clanarina.chip.due", "clanarina.chip.lapsed",
     "clanarina.chip.cancelling", *(k for k in copy.SLOTS if k.startswith("clanarina.status.")),
@@ -2551,15 +2571,17 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     (raspored.month.legend_grace, optional); 278 with the plans held by
     termini (clanarina.chip.spent, .status.slots and .status.spent
     optional, .fact.slots, raspored.slots.left / .more and
-    raspored.report.spent required; raspored.termin.spent optional)."""
-    assert len(NEW) == 279
+    raspored.report.spent required; raspored.termin.spent optional); 282
+    with the login window's line (auth.modal.lead, optional), what it goes
+    on to and whom to ask (.for and .ask, required)."""
+    assert len(NEW) == 282
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 121
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 126
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),
@@ -2655,7 +2677,7 @@ def test_an_edited_member_text_shows_where_it_is_printed():
         assert t.post(f"/copy/{key}", data={"text": text}).json()["text"] == text, key
     guest, ci = TestClient(app), client_for("ivan@test.local")
     login, landing, signup = guest.get("/login").text, guest.get("/").text, guest.get("/signup").text
-    assert '<label for="email"><span class="t">E-pošta</span></label>' in login and "Uđi" in reader(login)
+    assert '<label for="page-email"><span class="t">E-pošta</span></label>' in login and "Uđi" in reader(login)
     window = landing.split('<dialog id="authDlg"', 1)[1].split("</dialog>", 1)[0]       # the window, the same slots
     assert '<label for="al-email"><span class="t">E-pošta</span></label>' in window and '<span class="t">Uđi</span>' in window
     assert window.count('placeholder="npr. Ana"') == 1                             # and the page's, beside its window's

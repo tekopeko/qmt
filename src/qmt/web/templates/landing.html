@@ -365,6 +365,11 @@
   /* the editor's pills on a gym card, its first line in edit mode: the
      switch and "Obriši karticu" side by side (base.html styles both) */
   .offer .ed-pills { display: none; }
+  /* what a card's button opens, in edit mode alone (30.11.2026) */
+  .ed-buys { display: none; }
+  body.editing .ed-buys { display: block; margin: 0; }
+  .ed-buys select { margin-top: 5px; height: 40px; padding-block: 0; text-transform: none; letter-spacing: 0; }
+  .ed-buys select.is-saved { border-color: var(--good); }
   body.editing .offer .ed-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
   body.editing .offer .ed-pills .ed-flag, body.editing .offer .ed-pills .ed-gym-x > button { margin: 0; }
   .offer h3 { font: 700 italic 1.5rem var(--font-display); text-transform: uppercase; letter-spacing: .01em; }
@@ -537,6 +542,7 @@
   .offer li, .offer .price, .offer .price-note, .event h2, .event .tag, .event .when, .event .text,
   .event .act, .info h3, .info td, ul.lines li, footer { overflow-wrap: anywhere; }
 </style>
+{% if user %}{% include "_pay_style.html" %}{% endif %}
 {% endblock %}
 {% block content %}
 
@@ -633,17 +639,30 @@
       <div class="sec-kicker">{{ c.t("offer.kicker") }}</div>
       <h2>{{ c.t("offer.h2") }}</h2>
     </div>
-    {# What a card's button does depends on who is looking: an owner of the plan
-       goes into the app, a member picks the plan on /moja-clanarina, a guest registers
+    {# What a card's button does depends on who is looking. An owner of the plan
+       goes into the app. Since 30.11.2026 a gym card opens its plan's payment
+       window (pay, GymCard.pay_plan) and a QMove card its confirmation (sub,
+       the tier, for the period its cards show), in place (_window.html:
+       data-window, "period" for the second), with no way
+       to /moja-clanarina between (the owner: "a popup window should appear
+       …, not the redirection to the 'moja članarina' tab"); a visitor logs
+       in first, in the login window, and comes back to the same one
+       (data-next, ?plan=). The words are the card's as they were: "Odaberi
+       plan →", on a card of the gym owner's own text "Javi nam se →". Any
+       other plan: a member picks it on /moja-clanarina, a guest registers
        when registration is open to anyone and otherwise gets the studio's
-       contact (closed, or invite-only: the trainer is who hands out invites).
-       owned: the card's plans the visitor holds, as offer() works them out
-       (a tier card's only when the tier is his). #}
-    {% macro offer_cta(keys, featured, owned) -%}
+       contact. owned: the card's plans the visitor holds, as offer() works
+       them out (a tier card's only when the tier is his). #}
+    {% macro window_link(key, where, data, featured, words, name="") -%}
+      <a class="btn btn-sm{{ '' if featured else ' cta' }}" {% if user %}href="{{ where }}" data-window="{{ data }}"{% else %}href="/login?next={{ ('/?plan=' ~ key) | urlencode }}" data-auth="login" data-next="/?plan={{ key }}" data-for="{{ name }}"{% endif %}>{{ c.t(words) }}</a>
+    {%- endmacro %}
+    {% macro offer_cta(keys, featured, owned, pay="", sub=none) -%}
       {# the owner's door: its words the plan's door's slot (app.door.*), in one
          span with the ✓ and the →, the button being a flex box #}
       {% if owned %}<a class="btn btn-sm owned" href="{{ plan_links[owned[0]][0] }}"
          title="Aktivna članarina"><span>✓ {{ c.t(plan_links[owned[0]][1]) }} →</span></a>
+      {%- elif sub %}{{ window_link("online-" ~ sub, "/pretplata/" ~ sub, "period", featured, "landing.cta.choose", copy_text(ONLINE_TIER_SLOTS[sub] ~ ".title", copy_texts)) }}
+      {%- elif pay %}{{ window_link(pay, "/uplata/" ~ pay, "", featured, "landing.cta.choose" if keys else "landing.cta.contact", pay_names[pay]) }}
       {%- elif user %}<a class="btn btn-sm{{ '' if featured else ' cta' }}" href="/moja-clanarina#plan-{{ keys[0] }}">{{ c.t("landing.cta.choose") }}</a>
       {%- elif signup_mode == 'open' %}<a class="btn btn-sm{{ '' if featured else ' cta' }}" href="/signup" data-auth="signup">{{ c.t("landing.cta.signup") }}</a>
       {%- else %}<a class="btn btn-sm{{ '' if featured else ' cta' }}" href="#kontakt">{{ c.t("landing.cta.contact") }}</a>{% endif %}
@@ -750,7 +769,16 @@
             {% if note is not none %}<p class="price-note">{{ note }}</p>
             {%- elif room is not none %}<p class="price-note room" aria-hidden="true">{{ room }}</p>{% endif %}
           {% endif %}
-          {% if keys %}{{ offer_cta(keys, featured, owned) }}{% else %}<a class="btn btn-sm cta" href="#kontakt">{{ c.t("landing.cta.contact") }}</a>{% endif %}
+          {% set pay = card.pay_plan if card is not none else "" %}
+          {% if keys or pay %}{{ offer_cta(keys, featured, owned, pay=pay, sub=tier_key) }}{% else %}<a class="btn btn-sm cta" href="#kontakt">{{ c.t("landing.cta.contact") }}</a>{% endif %}
+          {% if card is not none and can_edit_copy and not card.plan_keys %}
+          {# the editor's: what this card's button opens (POST /dvorana/<id>/gumb) #}
+          <label class="ed-buys">Gumb otvara
+            <select data-url="/dvorana/{{ card.id }}/gumb">
+              <option value="">Kontakt</option>
+              {% for key, name in pay_names.items() %}<option value="{{ key }}"{% if card.buys == key %} selected{% endif %}>Uplatu: {{ name }}</option>{% endfor %}
+            </select></label>
+          {% endif %}
         </div>
       </div>
     {%- endmacro %}
@@ -945,6 +973,24 @@
 
 {% endblock %}
 {% block scripts %}
+{% if user %}{% include "_window.html" %}{% endif %}
+{% if can_edit_copy %}
+<script>
+  // "Gumb otvara" (edit mode): saves at a change, its edge green once stored;
+  // the button's own address is the next load's
+  [].forEach.call(document.querySelectorAll(".ed-buys select"), function (sel) {
+    var was = sel.value;
+    sel.addEventListener("change", function () {
+      sel.classList.remove("is-saved");
+      fetch(sel.dataset.url, {method: "POST", credentials: "same-origin",
+                              headers: {"Content-Type": "application/x-www-form-urlencoded"},
+                              body: "plan=" + encodeURIComponent(sel.value)})
+        .then(function (r) { if (!r.ok) throw 0; was = sel.value; sel.classList.add("is-saved"); })
+        .catch(function () { sel.value = was; });
+    });
+  });
+</script>
+{% endif %}
 <script>
   // The rows of cards (.swipe-row: the announcements, the online tiers, the
   // gym). Each is a swipe row with a dot per card under it where it scrolls

@@ -1,0 +1,61 @@
+{# The inside of an online tier's confirmation (30.11.2026, the owner: "a
+   popup window should appear like the one shape club has … Then the next
+   button will forward to the stripe website which we will implement
+   later"): what the member has now and what he would have, its price and
+   bazna cijena, the period, what he agrees to, and the way on to the
+   payment. QMT's own words and look. One partial, on its own page
+   (pretplata.html, /pretplata/<tier>) and in the window (_window.html).
+   `sub` is app._sub_view. Its behaviour is qmtSub (_pay_script.html): the
+   button waits for both boxes; until online payments are on (sub.open) it
+   says they are coming and sends nothing (without the script the server
+   says so). A tier whose price is no number has no button: the contact. #}
+{% import "_copy.html" as c with context %}
+{% import "_plan_price.html" as pp with context %}
+<div class="pay sub">
+  {% if framed %}<h2 id="payTitle" tabindex="-1">{{ c.t("pretplata.title") }}</h2>{% else %}<h1>{{ c.t("pretplata.title") }}</h1>{% endif %}
+  {{ c.opt("pretplata.lead", "p", ' class="fb-lead"') }}
+  <div class="sub-change">
+    <div class="sub-side">
+      <span class="pay-cap">{{ c.t("pretplata.now") }}</span>
+      <strong>{% if sub.held %}{{ sub.held }}{% else %}{{ c.t("pretplata.none") }}{% endif %}</strong>
+      {% if sub.until %}<span class="hint">{{ c.t("clanarina.fact.until") }} {{ sub.until.strftime("%-d.%-m.%Y.") }}</span>{% endif %}
+    </div>
+    <span class="sub-to" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+    <div class="sub-side is-new">
+      <span class="pay-cap">{{ c.t("pretplata.new") }}</span>
+      <strong>{{ c.t(sub.slot ~ ".title") }}</strong>
+      {{ pp.price(sub.amount_key, sub.unit_key, "", euro=sub.euro, base_key=BASE_OF[sub.amount_key]) }}
+    </div>
+  </div>
+  {% if sub.same %}
+  <p class="pay-after">{{ c.t("pretplata.same") }}</p>
+  {% elif not sub.priced %}
+  <p class="pay-after">{{ c.t("pretplata.ask") }}</p>
+  {% else %}
+  <dl class="sub-period">
+    <div><dt>{{ c.t("pretplata.start") }}</dt><dd>{{ sub.start.strftime("%-d.%-m.%Y.") }}</dd></div>
+    <div><dt>{{ c.t("pretplata.end") }}</dt><dd>{{ sub.end.strftime("%-d.%-m.%Y.") }}</dd></div>
+  </dl>
+  {{ c.opt("pretplata.renews_year" if sub.period == "year" else "pretplata.renews_month", "p", ' class="hint sub-renews"') }}
+  <form class="sub-form" method="post" action="/pretplata/{{ sub.tier }}" data-open="{{ '1' if sub.open else '0' }}">
+    <input type="hidden" name="razdoblje" value="{{ sub.period }}">
+    <label class="sub-box"><input type="checkbox" name="uvjeti" value="1" required>
+      <span>{{ c.t("pretplata.terms_a") }} <a class="tlink" href="/ugovor-o-pretplati" target="_blank" rel="noopener">{{ c.t("pretplata.terms_contract") }}</a> {{ c.t("pretplata.terms_and") }} <a class="tlink" href="/uvjeti-koristenja" target="_blank" rel="noopener">{{ c.t("pretplata.terms_use") }}</a>.</span></label>
+    <label class="sub-box"><input type="checkbox" name="odmah" value="1" required>
+      <span>{{ c.t("pretplata.start_now") }}</span></label>
+    <p class="pay-after sub-soon" role="status"{% if not said_soon %} hidden{% endif %}>{{ c.t("pretplata.soon") }}</p>
+    <div class="fb-actions">
+      {% if framed %}<button type="button" class="btn-ghost btn-sm" data-close>{{ c.t("pretplata.cancel") }}</button>
+      {% else %}<a class="btn btn-ghost btn-sm" href="/#usluge">{{ c.t("pretplata.cancel") }}</a>{% endif %}
+      <button type="submit" class="btn btn-sm">{{ c.t("pretplata.go") }}</button>
+    </div>
+  </form>
+  {% endif %}
+  {% if sub.same or not sub.priced or not sub.open %}
+  <div class="pay-contact">
+    <span class="hint">{{ c.t("uplata.contact") }}</span>
+    <a class="act" href="tel:{{ sub.phone | replace(' ', '') }}">{{ sub.phone }}</a>
+    <a class="act" href="mailto:{{ sub.email }}">{{ sub.email }}</a>
+  </div>
+  {% endif %}
+</div>

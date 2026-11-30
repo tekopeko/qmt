@@ -35,6 +35,22 @@ PLAN_TYPES = SESSION_KINDS + ("online", "prehrana")
 # month from before keeps it so until his next uplata.
 SLOT_PLANS = ("individualni", "rehabilitacija", "reformer")
 SLOTS_MAX = 100                  # the most termini one uplata may buy
+# The plans paid to the studio's account (30.11.2026, the owner: "For now the
+# gym memberships and all services in that section will be paid via the
+# account"): each has a payment window (/uplata/<plan>), the group's by its
+# paket (PAKETI, the trainings a month), the others by the number of termini.
+# Poluindividualni has none until he has asked the gym owner about it.
+PAY_PLANS = ("grupni",) + SLOT_PLANS
+PAKETI = (8, 12, 16)
+# the prices that window needs, PaymentDetails.prices' keys: each paket's and
+# a termin's of each of the others
+PRICE_KEYS = tuple(f"grupni:{n}" for n in PAKETI) + SLOT_PLANS
+
+
+def price_key(plan: str, n: int) -> str:
+    """The key of the price that `n` of `plan` costs: its paket's, or one
+    termin's."""
+    return f"{plan}:{n}" if plan == "grupni" else plan
 PLAN_LABELS = {
     "grupni": "Grupni trening",
     "individualni": "Individualni trening",
@@ -619,6 +635,10 @@ class GymCard(Base):
     base_price: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
     base_year_price: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
     plans: Mapped[str] = mapped_column(String(80), server_default=text("''"), default="")
+    # the plan whose payment window the card's button opens (30.11.2026,
+    # pay_plan), one of PAY_PLANS, for a card that stands for no plan; ""
+    # for none: its button is the contact
+    buys: Mapped[str] = mapped_column(String(20), server_default=text("''"), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -630,6 +650,14 @@ class GymCard(Base):
         """The plans, in order: the first prices the card. [] for a card
         that stands for none; a key that is no plan is left out."""
         return [p for p in (k.strip() for k in (self.plans or "").split(",")) if p in PLAN_TYPES]
+
+    @property
+    def pay_plan(self) -> str:
+        """The plan whose payment window its button opens (one of
+        PAY_PLANS): the first of those it stands for that has one, else the
+        one set for it (`buys`); "" for neither."""
+        own = next((p for p in self.plan_keys if p in PAY_PLANS), "")
+        return own or (self.buys if self.buys in PAY_PLANS else "")
 
     @property
     def point_items(self) -> list[str]:
@@ -869,6 +897,43 @@ class PlanExtension(Base):
     def prior_next_payment(self) -> SADate:
         """The next payment the plan had before this extension."""
         return SADate.fromisoformat(json.loads(self.before)["next_payment"])
+
+
+class PaymentDetails(Base):
+    """The account the gym's services are paid to, and what they cost there
+    (30.11.2026; one row, id 1): the recipient and its address, the IBAN
+    (uplatnica.read_iban's, "" until staff enter it), the number members ask
+    at, and the exact prices the payment window adds up, with each one's
+    bazna cijena (`prices`, a JSON object by PRICE_KEYS: {"reformer":
+    ["40.00", "40.00"]}; a key missing has no price, and its window shows
+    the contact alone). Staff edit it on /clanarine/podaci (db.
+    save_payment_details). The prices members read elsewhere (the landing's
+    and /moja-clanarina's texts, "od 40 €") stay the owner's text slots:
+    text cannot be added up. `updated_by` the staff member."""
+
+    __tablename__ = "payment_details"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_payment_details_one"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    recipient: Mapped[str] = mapped_column(String(70), server_default=text("''"), default="")
+    street: Mapped[str] = mapped_column(String(70), server_default=text("''"), default="")
+    place: Mapped[str] = mapped_column(String(70), server_default=text("''"), default="")
+    iban: Mapped[str] = mapped_column(String(21), server_default=text("''"), default="")
+    phone: Mapped[str] = mapped_column(String(40), server_default=text("''"), default="")
+    prices: Mapped[str] = mapped_column(Text, server_default=text("'{}'"), default="{}")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    @property
+    def price_table(self) -> dict[str, tuple[Decimal, Decimal]]:
+        """`prices` read: each key's (price, bazna cijena). One that cannot
+        be read is none: no price, no window's total."""
+        try:
+            data = json.loads(self.prices or "{}")
+            return {k: (Decimal(v[0]), Decimal(v[1])) for k, v in data.items() if k in PRICE_KEYS}
+        except (ValueError, TypeError, IndexError, AttributeError, ArithmeticError):
+            return {}
 
 
 class ActingLog(Base):

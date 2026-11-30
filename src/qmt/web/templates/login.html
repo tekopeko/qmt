@@ -2,18 +2,24 @@
 {% import "_copy.html" as c with context %}
 {% block title %}Prijava — QMT{% endblock %}
 {% block content %}
-<div style="max-width:400px; margin: 8vh auto 0;">
-  <h1>{{ c.t("auth.login.title") }}</h1>
-  {{ c.opt("auth.login.lead", "p", ' class="hint" style="margin-bottom:22px;"') }}
-  <form method="post" action="/login">
-    <input type="hidden" name="next" value="{{ next or '/' }}">
-    <div class="field"><label for="email">{{ c.t("auth.email") }}</label><input id="email" type="email" name="email" autocomplete="email" required autofocus></div>
-    <div class="field"><label for="password">{{ c.t("auth.password") }}</label><input id="password" type="password" name="password" autocomplete="current-password" required></div>
-    <button type="submit" class="btn-signal" style="width:100%; padding:12px;">{{ c.t("auth.login.submit") }}</button>
-  </form>
-  <p class="hint" style="margin-top:16px;">
-    {% if signup_mode in ('invite', 'open') %}{{ c.t("auth.login.no_account") }} <a class="tlink" href="/signup">{{ c.t("auth.login.signup_link") }}</a>{% if not signup_open %} {{ c.t("auth.login.invite_only") }}{% endif %}.
-    {% else %}{{ c.t("auth.closed") }}{% endif %}
-    <br><a class="tlink" href="/forgot">{{ c.t("auth.forgot_link") }}</a></p>
+{# the login on a page: where a wrong password comes back to, and the way in
+   without the script; its look is the window's (base.html, .auth) #}
+<div class="card auth auth-card" style="max-width:440px; margin:5vh auto 0;">
+  <div class="fb-box">
+    <div class="auth-head">
+      <img class="auth-logo" src="/static/logo.png" alt="" width="60" height="60">
+      <h1>{{ c.t("auth.login.title") }}</h1>
+      {{ c.opt("auth.login.lead", "p", ' class="fb-lead auth-lead"') }}
+    </div>
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{ next or '/' }}">
+      {% with pre = "page", focus = true %}{% include "_login_fields.html" %}{% endwith %}
+    </form>
+    {% if signup_mode in ('invite', 'open') %}
+    <p class="auth-foot"><span>{{ c.t("auth.login.no_account") }} <a class="tlink" href="/signup">{{ c.t("auth.login.signup_link") }}</a>{% if not signup_open %} {{ c.t("auth.login.invite_only") }}{% endif %}.</span></p>
+    {% else %}
+    <p class="auth-foot"><span>{{ c.t("auth.modal.ask") }}</span> <a class="act" href="tel:{{ studio_phone | replace(' ', '') }}">{{ studio_phone }}</a></p>
+    {% endif %}
+  </div>
 </div>
 {% endblock %}

@@ -149,6 +149,11 @@ R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
 R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()
 R2_BUCKET = os.environ.get("R2_BUCKET", "").strip()
 
+# The studio's contact, as the landing prints it (a real fact, no setting); the
+# payment window's number is PaymentDetails.phone, this one until it is set.
+STUDIO_PHONE = "+385 91 442 4418"
+STUDIO_EMAIL = "qualitymovementtraining@gmail.com"
+
 # Email (Resend) — verification + password reset. Unset in dev: the links are
 # shown on-page instead of sent (never in prod — there they would be public).
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
