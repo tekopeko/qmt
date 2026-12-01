@@ -154,7 +154,7 @@
   dana kad je plaćeno. <strong>Dospijeće</strong> je tjedan nakon toga: do njega se trenira na
   povjerenje, a bez aktivne članarine nema rezervacija tog tipa. <strong>Produlji</strong>
   (bolest, put, zatvorena dvorana) pomiče oba datuma, a plaćeni treninzi ostaju isti.
-  <strong>Kupljeni termini</strong> (individualni, rehabilitacija, reformer) vrijede mjesec dana od
+  <strong>Kupljeni termini</strong> (individualni, kineziterapija, reformer) vrijede mjesec dana od
   svoje uplate i dulje samo ako ih produljiš. Zadnja uplata ili produljenje može se poništiti.
 </p>
 <p class="cl-details"><a class="act" href="/clanarine/podaci">Podaci za uplatu i cijene →</a></p>
@@ -284,7 +284,7 @@
     </select>
     <label class="cl-slots"><span>Termina</span>
       <input type="number" name="slots" min="1" max="{{ slots_max }}" step="1" inputmode="numeric"
-             aria-label="Broj termina (individualni, rehabilitacija i reformer): {{ who }}"></label>
+             aria-label="Broj termina (individualni, kineziterapija i reformer): {{ who }}"></label>
     <select name="sessions" aria-label="Treninga mjesečno (samo grupni)">
       <option value="">neograničeno</option>
       {% for n in (8, 12, 16) %}<option value="{{ n }}">{{ n }} treninga/mj</option>{% endfor %}

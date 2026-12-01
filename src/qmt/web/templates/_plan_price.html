@@ -4,18 +4,17 @@
    the card's Paket fact): since 18.10.2026 no Stripe Price prints instead
    (the owner's call: his friend's numbers are the truth). Two copy slots,
    printed with c.t() so the gym owner retypes them in place: an amount and
-   the unit beside it (21.10.2026: any two, /cjenik's cards print
-   the landing's own, so one number is one slot on both pages). " €" follows
+   the unit beside it (21.10.2026: any two, /cjenik prints the landing's
+   own amounts, so one number is one slot on both pages). " €" follows
    the amount when it holds a number and `euro` is on, as the landing prints
    that slot: a plan's amount (price.<plan>.amount / .year_amount, defaults
    REFERENCE_PRICES / YEARLY_PRICE) gets it, a QMove tier's typed price
    (offer.online*.price / .year_price) is printed as typed (euro=false).
-   `period` and `hidden`: a card of /cjenik's monthly and yearly lines,
-   .price[data-period="month"] / "year", the one its group does not open
-   on hidden until its switch is pressed (_period.html, base.html's script).
-   No note under a price since 21.10.2026: a card of /cjenik is one text
-   (cjenik.<plan>.text). Prehrana's hint is the MojiMakrosi add-on's two
-   amounts (hint below), the addon.* slots, which print nowhere else. The
+   `period` and `hidden`: a price in a group with a Mjesečno / Godišnje
+   switch, .price[data-period="month"] / "year", the one the group does not
+   open on hidden until its switch is pressed (_period.html, base.html's
+   script). Prehrana's hint is the MojiMakrosi add-on's two amounts (hint
+   below), the addon.* slots, which /cjenik prints as two lines. The
    only Stripe amounts on the page are inside the forms that charge them:
    the tier picker (_tiers.html) and a subscriber's tier switch.
    Under every price its bazna cijena since 23.11.2026 (base, below): each
@@ -39,12 +38,14 @@
    price holds a number (the Jinja test `numeric`) and, for a visitor, the
    base holds one too: never "Bazna cijena na 10.9.2026.:" with nothing after it, nor
    under "na upit"; the editor gets its box as soon as the price holds a
-   number. The words before it are the price.base_label slot, the colon
+   number. The words before it are the price.base_label slot, or for a
+   QMove price price.base_label_online (its programmes were first offered
+   on 1.12.2026: base_label, copy.py), the colon
    ours; " €" follows a base that is a number without a sign of its own
    (`priced`), as it follows a price. #}
 {% macro base(price_key, base_key) -%}
   {%- if copy_text(price_key, copy_texts) is numeric and (can_edit_copy or copy_text(base_key, copy_texts) is numeric) -%}
-    <small class="base"><span class="base-l">{{ c.t("price.base_label") }}:</span> {{ c.t(base_key) }}{% if copy_text(base_key, copy_texts) is priced %} €{% endif %}</small>
+    <small class="base"><span class="base-l">{{ c.t(base_label(price_key)) }}:</span> {{ c.t(base_key) }}{% if copy_text(base_key, copy_texts) is priced %} €{% endif %}</small>
   {%- endif -%}
 {%- endmacro %}
 
@@ -55,7 +56,7 @@
    when it prints. #}
 {% macro base_paren(price_key, base_key) -%}
   {%- if copy_text(price_key, copy_texts) is numeric and (can_edit_copy or copy_text(base_key, copy_texts) is numeric) -%}
-    {{ " " }}<span class="base-paren">({{ c.t("price.base_label") }}: {{ c.t(base_key) }}{% if copy_text(base_key, copy_texts) is priced %}&nbsp;€{% endif %})</span>
+    {{ " " }}<span class="base-paren">({{ c.t(base_label(price_key)) }}: {{ c.t(base_key) }}{% if copy_text(base_key, copy_texts) is priced %}&nbsp;€{% endif %})</span>
   {%- endif -%}
 {%- endmacro %}
 

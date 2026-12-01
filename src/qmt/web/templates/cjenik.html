@@ -2,163 +2,192 @@
 {% block title %}Cjenik — QMT{% endblock %}
 {% import "_copy.html" as c with context %}
 {% import "_plan_price.html" as pp with context %}
-{% from "_period.html" import period_switch with context %}
-{% from "_window_link.html" import window_link with context %}
 {% block head %}
-{% if user %}{% include "_pay_style.html" %}{% endif %}
 <style>
-  /* ===== Cjenik (the night of 30.11.2026; on /moja-clanarina until then):
-     every plan a small card, in two groups: the online plan's QMove tiers,
-     then the gym's plans. Each group's heading is a kicker with its own
-     Mjesečno / Godišnje switch under it (base.html's .period, left-aligned
-     here: on a phone the cards are a column, and a switch under them would
-     be a long scroll away). ===== */
-  .cj-group { margin-top: 26px; }
-  .cj-group + .cj-group { margin-top: 34px; }
-  .cj-head { display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
-             margin-bottom: 14px; max-width: 1000px; }
-  .cj-head h2 { max-width: 100%; overflow-wrap: anywhere; font: 700 .78rem var(--font-body);
-                letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
-  .plan-h { font: 700 italic 1.2rem var(--font-display); text-transform: uppercase;
-            letter-spacing: .01em; overflow-wrap: anywhere; text-wrap: balance; }
-  .price small { font: 600 .78rem var(--font-body); color: var(--muted); }
-  .price-hint { font-size: .78rem; overflow-wrap: anywhere; }
-  .plan-grid { display: grid; gap: 14px; max-width: 1000px; }
-  @media (min-width: 700px) { .plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (min-width: 1000px) { .plan-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  .plan { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
-          border-radius: var(--r-xl); position: relative; scroll-margin-top: 90px; }
-  /* the plan most people take, with a chip saying so (.featured-tag, base.html,
-     top-right). On a phone the name keeps clear of it beside it. Side by side
-     a card is too narrow for both on one line (the name wrapped at 1000px and
-     its price fell 25px below the row's), so there the card stands taller
-     than its row instead, the landing's move (taller, not shifted): the chip
-     sits in the extra room above the name, which keeps its full width, and
-     the grid makes room for it under its group's heading (38px: its margin
-     collapses with the heading's 14px, and the raised card keeps 12px).
-     Grupni comes first in its group, so the card is always in the first row. */
-  .plan.featured { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
-  .plan.featured .plan-h { padding-right: 128px; }
+  /* ===== Cjenik: the gym owner's price list (1.12.2026, his PDF): sections
+     of lines, each a service with its note at the left and its price with
+     its bazna cijena at the right. It sells nothing: no button. ===== */
+  .cj { max-width: 820px; }
+  .cj-how { margin-top: 8px; }
+  .cj-sec { margin-top: 28px; scroll-margin-top: 90px; }
+  /* every line of it deleted: the heading goes too, but for the editor in
+     edit mode, who can add one */
+  .cj-sec.is-empty { display: none; }
+  body.editing .cj-sec.is-empty { display: block; }
+  .cj-sec > h2 { font: 700 .78rem var(--font-body); letter-spacing: .14em; text-transform: uppercase;
+                 color: var(--muted); margin-bottom: 10px; overflow-wrap: anywhere; }
+  .cj-list { list-style: none; margin: 0; padding: 2px 18px; border-radius: var(--r-xl); }
+  /* a line: the name and its price on one baseline; under them the note
+     and, at the right, the bazna cijena. On a phone the bazna cijena takes
+     a row of its own under the note, or the two would squeeze each other */
+  .cj-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px;
+            align-items: baseline; padding: 14px 0; scroll-margin-top: 90px; }
+  .cj-row + .cj-row { border-top: 1px solid var(--line); }
+  .cj-row h3 { font: 700 1rem var(--font-body); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
+  .cj-price { font: 800 1.1rem var(--font-body); font-variant-numeric: tabular-nums; text-align: right;
+              overflow-wrap: anywhere; }
+  .cj-note { grid-column: 1 / -1; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+  .cj .base { font: 500 .8rem/1.3 var(--font-body); color: var(--muted); font-variant-numeric: tabular-nums;
+              overflow-wrap: anywhere; }
+  .cj-row > .base { grid-column: 1 / -1; justify-self: end; text-align: right; }
   @media (min-width: 700px) {
-    .plan-grid:has(> .featured) { margin-top: 38px; }
-    .plan.featured { margin-top: -26px; padding-top: 44px; }
-    .plan.featured .plan-h { padding-right: 0; }
+    .cj-note { grid-column: 1; }
+    .cj-row > .base { grid-column: 2; }
+    .cj-row:not(:has(> .cj-note)) > .base { grid-column: 1 / -1; }
   }
-  /* a card is its name, its price (a monthly and a yearly line, the
-     group's switch shows one), ONE text (the owner's, its line breaks
-     shown: span.t) and the button. The price comes right under the name,
-     not pinned: the prices of a row sit level while the names take the
-     same lines (tests/test_copy.py measures it with the names of one
-     length); the button is pinned to the bottom (.foot), level across a
-     row. */
-  .plan-desc { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
-  /* the amount and unit are the owner's text (the price slots): a long
-     word breaks rather than widen the card */
-  .plan .price { font: 800 1.25rem var(--font-body); overflow-wrap: anywhere; }
-  .plan .price-hint { margin-top: -4px; }
-  .plan .foot { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start;
-                gap: 8px; padding-top: 6px; }
-  .plan .foot form { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-  /* a plan he holds that runs: the card's green edge (/moja-clanarina's),
-     and the words for it above its button, at the card's foot, so the
-     prices of a row stay level */
-  .plan.mine { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
-  .plan-mine { font-weight: 700; font-size: .9rem; color: var(--good); overflow-wrap: anywhere; }
+  /* an amount an editor may type long (a price is a text) never pushes its
+     line wider than the page */
+  .cj-price, .cj-row > .base { max-width: 60vw; }
+  /* the group's pakets and QMove's programmes side by side, a column on a
+     phone: the price of each under its name */
+  .cj-tiles { display: grid; gap: 12px; }
+  @media (min-width: 700px) { .cj-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .cj-tile { padding: 16px 18px; border-radius: var(--r-xl); display: flex; flex-direction: column; gap: 4px;
+             min-width: 0; scroll-margin-top: 90px; }
+  .cj-tile h3 { font: 700 .95rem/1.35 var(--font-body); text-transform: none; letter-spacing: 0;
+                overflow-wrap: anywhere; }
+  .cj-tile .cj-price { font-size: 1.5rem; text-align: left; max-width: none; }
+  .cj-tile .cj-per { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+  @media (min-width: 700px) { .cj-pakets h3 { min-height: 2.7em; } }     /* a two-line name beside a one-line one: the prices level */
+  .cj-tile .price { font: 800 1.25rem var(--font-body); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .cj-tile .price small:not(.base) { font: 600 .78rem var(--font-body); color: var(--muted); }
+  .cj-cap { color: var(--muted); font-size: .82rem; margin-top: 8px; overflow-wrap: anywhere; }
+  /* a plan of his that runs: the words say it, the green goes with them.
+     Beside the name, so the prices of a row stay level, and under it only
+     where both do not fit; in a section's heading in its own letters */
+  .cj-mine { display: inline-block; margin-left: 10px; font: 700 .85rem var(--font-body); letter-spacing: 0;
+             text-transform: none; color: var(--good); overflow-wrap: anywhere; }
+  .cj-notes ul { margin: 0; padding-left: 1.1em; color: var(--muted); font-size: .9rem; }
+  .cj-notes li + li { margin-top: 4px; }
+  /* the editor's "+ Dodaj uslugu" and "Obriši uslugu": the landing's gym
+     cards' forms (.ed-add-gym, .ed-gym-x: base.html's script and looks) */
+  .ed-add-gym { display: none; }
+  body.editing .ed-add-gym { display: flex; margin-top: 12px; }
+  body.editing .ed-add-gym .act { min-height: 32px; }
+  body.editing .cj-row .ed-gym-x > button { grid-column: 1 / -1; justify-self: start; margin: 8px 0 0; }
 </style>
 {% endblock %}
 {% block content %}
-{# Every plan and its price, for everyone (the owner, the night of
-   30.11.2026: "lets create the cjenik tab"; asked, visitors too), the cards
-   /moja-clanarina had for the plans a member does not hold. Two groups,
-   each with its own switch: the online plan's three QMove tiers, opening on
-   Godišnje, as the landing's do, and the gym's plans and prehrana in
-   PLAN_TYPES order, opening on Mjesečno. Poluindividualni is here and never
-   on the front page (the owner). A card is, in order:
-   - its name: a tier's its landing card's title slot (<slot>.title,
-     ONLINE_TIER_SLOTS: a rename shows on both pages), a plan's the
-     plan.<plan>.name slot;
-   - its price, a monthly and a yearly line (pp.price; under each its
-     bazna cijena), the one its group does not open on hidden: the
-     landing's own slots, so one number is one slot on every page. A
-     tier's monthly is START's price.online.amount / .unit (" €" after a
-     number, the plan's amount) or PRO's and ELITE's <slot>.price / .unit,
-     its yearly <slot>.year_price / .year_unit (those three as typed); a
-     plan's price.<plan>.amount / .unit and .year_amount / .year_unit.
-     Prehrana's hint, the MojiMakrosi add-on's two amounts, under them
-     (pp.hint);
-   - ONE text, its slot cjenik.<plan>.text / cjenik.online.<tier>.text,
-     the line breaks it was typed with shown (span.t); emptied, a visitor
-     gets no paragraph for it, the editor its empty box;
-   - its button (actions): a plan of his that runs says so and leads on
-     (to more termini or its payment data, else into the app); another
-     opens its window, for a visitor after the login (_window_link.html); a
-     plan with no window is asked about ("Javi nam se →", the landing's
-     contact), or, once Stripe sells it, bought by card.
-   The cards carry id="plan-<key>" for the #plan-<key> links (the plan
-   gate's alert, the landing); QMove START is the online plan's
-   (#plan-online), PRO and ELITE plan-online-pro / plan-online-elite. #}
-{% macro door(key) %}<a class="btn btn-ghost btn-sm" href="{{ plan_links[key][0] }}"><span>{{ c.t(plan_links[key][1]) }} →</span></a>{% endmacro %}
-{% macro actions(key) %}
-<div class="foot">
-  {% if key in mine %}
-  <p class="plan-mine">{{ c.t("cjenik.mine") }}</p>
-  {% if key in pay_plans and key not in by_card %}<a class="btn btn-ghost btn-sm" href="/uplata/{{ key }}" data-window>{{ c.t("clanarina.pay.month" if key == "grupni" else "clanarina.pay.slots") }}</a>
-  {% else %}{{ door(key) }}{% endif %}
-  {% elif key in pay_plans %}{{ window_link("/cjenik", key, "/uplata/" ~ key, "", "btn btn-sm", "landing.cta.choose", pay_names[key]) }}
-  {% elif user and key in sellable %}
-  <form method="post" action="/placanje/{{ key }}"><button type="submit" class="btn btn-sm">{{ c.t("clanarina.subscribe") }}</button></form>
-  {% else %}<a class="btn btn-ghost btn-sm" href="/#kontakt">{{ c.t("landing.cta.contact") }}</a>{% endif %}
-</div>
+{# The gym owner's price list, for everyone (the night of 30.11.2026; since
+   1.12.2026 his PDF's sections and lines, in its order). A plan of the app
+   prints its own price slots, so one number is one slot on every page:
+   - the group's three pakets (cjenik.grupni<n>.*), each with what that is a
+     training, as he typed it;
+   - individualni, poluindividualni, the reformer and kineziterapija:
+     plan.<plan>.name, price.<plan>.amount and its base, cjenik.<plan>.note;
+   - QMove's three programmes: a tier's title and its monthly and yearly
+     prices, both shown (the landing's own slots; a switch would hide one).
+   The other services are rows (models.PriceItem, `lines` by section), which
+   staff add ("+ Dodaj uslugu"), retype and delete in edit mode, each with
+   the day its bazna cijena is of. Prehrana, the MojiMakrosi add-on, is the
+   app's, not a line of his list, and comes last before the notes.
+   No button pays, books or opens a window (his decision): the line under
+   the lead leads to the plans on the front page and to the contact, and a
+   member's running plan says "✓ Tvoj plan". The lines keep id="plan-<key>"
+   for the #plan-<key> links (the plan gate's alert). #}
+
+{# a plan of the member's that runs says so beside its name #}
+{% macro mine_chip(key) %}{% if key in mine %}<span class="cj-mine">{{ c.t("cjenik.mine") }}</span>{% endif %}{% endmacro %}
+
+{# one of the app's plans; a price prints as typed, " €" after a number with
+   no sign of its own #}
+{% macro plan_row(key) %}{% set amount = "price." ~ key ~ ".amount" %}{% set note = "cjenik." ~ key ~ ".note" %}
+<li class="cj-row" id="plan-{{ key }}">
+  <h3>{{ c.t("plan." ~ key ~ ".name") }}{{ mine_chip(key) }}</h3>
+  <span class="cj-price">{{ c.t(amount) }}{% if copy_text(amount, copy_texts) is priced %} €{% endif %}</span>
+  {{ c.opt(note, "p", ' class="cj-note"') }}
+  {{ pp.base(amount, BASE_OF[amount]) }}
+</li>
 {% endmacro %}
+
+{# a line of his own: its fields' virtual keys, cjenik.<id>.<field> #}
+{% macro line_row(line) %}
+{%- macro field(name) %}{{ c.field("cjenik." ~ line.id ~ "." ~ name, line | attr(name), "Cjenik · " ~ (line.name or "usluga") | truncate(40) ~ ": " ~ LINE[name].label) }}{% endmacro -%}
+<li class="cj-row">
+  <h3>{{ field("name") }}</h3>
+  <span class="cj-price">{{ field("price") }}{% if line.price is priced %} €{% endif %}</span>
+  {% if line.note or can_edit_copy %}<p class="cj-note"{% if can_edit_copy %} data-opt{% endif %}>{{ field("note") }}</p>{% endif %}
+  {% if line.price is numeric and (can_edit_copy or line.base_price is numeric) %}<small class="base"><span class="base-l">{{ field("base_label") }}:</span> {{ field("base_price") }}{% if line.base_price is priced %} €{% endif %}</small>{% endif %}
+  {% if can_edit_copy %}<form method="post" action="/cjenik/stavka/{{ line.id }}/obrisi" class="ed-gym-x"><button type="submit" aria-label="Obriši uslugu">Obriši uslugu</button></form>{% endif %}
+</li>
+{% endmacro %}
+
+{# a section: its plans, then his own lines #}
+{% macro section(key, plans=()) %}
+{% if plans or lines[key] or can_edit_copy %}
+<section class="cj-sec{% if not plans and not lines[key] %} is-empty{% endif %}" id="cj-{{ key }}" aria-labelledby="cjh-{{ key }}">
+  <h2 id="cjh-{{ key }}">{{ c.t("cjenik.h." ~ key) }}</h2>
+  {% if plans or lines[key] %}
+  <ul class="card cj-list">
+    {% for plan in plans %}{{ plan_row(plan) }}{% endfor %}
+    {% for line in lines[key] %}{{ line_row(line) }}{% endfor %}
+  </ul>
+  {% endif %}
+  {% if can_add_line %}<form method="post" action="/cjenik/stavka/nova" class="ed-add-gym"><input type="hidden" name="section" value="{{ key }}"><button type="submit" class="act">+ Dodaj uslugu</button></form>{% endif %}
+</section>
+{% endif %}
+{% endmacro %}
+
+<div class="cj">
 <h1>{{ c.t("cjenik.title") }}</h1>
 {{ c.opt("cjenik.lead", "p", ' class="hint"') }}
+<p class="cj-how">{{ c.t("cjenik.how") }} <a class="tlink" href="/#dvorana">{{ c.t("cjenik.how_plans") }}</a>. {{ c.t("cjenik.how_other") }} <a class="tlink" href="/#kontakt">{{ c.t("cjenik.how_contact") }}</a>.</p>
 
-<section class="cj-group" aria-labelledby="cjOnline" data-period-group>
-  <div class="cj-head">
-    <h2 id="cjOnline">{{ c.t("clanarina.h.online") }}</h2>
-    {{ period_switch("year") }}
-  </div>
-  <div class="plan-grid">
-  {% for tier in tiers %}{% set slot = ONLINE_TIER_SLOTS[tier] %}
-    <div class="card plan{% if tier == my_tier %} mine{% endif %}" id="plan-online{{ '' if tier == 'start' else '-' ~ tier }}">
-      <h3 class="plan-h">{{ c.t(slot ~ ".title") }}</h3>
-      {% if tier == "start" %}{{ pp.price("price.online.amount", "price.online.unit", "month", hidden=true,
-                                          base_key=BASE_OF["price.online.amount"]) }}
-      {% else %}{{ pp.price(slot ~ ".price", slot ~ ".unit", "month", hidden=true, euro=false,
-                            base_key=BASE_OF[slot ~ ".price"]) }}{% endif %}
-      {{ pp.price(slot ~ ".year_price", slot ~ ".year_unit", "year", euro=false, base_key=BASE_OF[slot ~ ".year_price"]) }}
-      {% set text = "cjenik.online." ~ tier ~ ".text" %}
-      {% if can_edit_copy or copy_text(text, copy_texts) %}<p class="plan-desc">{{ c.t(text) }}</p>{% endif %}
-      <div class="foot">
-      {# another tier's is his confirmation too: what he has → what he would have #}
-      {% if tier == my_tier %}<p class="plan-mine">{{ c.t("cjenik.mine") }}</p>{{ door("online") }}
-      {% else %}{{ window_link("/cjenik", "online-" ~ tier, "/pretplata/" ~ tier, "period", "btn btn-sm", "landing.cta.choose", copy_text(slot ~ ".title", copy_texts)) }}{% endif %}
-      </div>
+<section class="cj-sec" id="plan-grupni" aria-labelledby="cjh-grupni">
+  <h2 id="cjh-grupni">{{ c.t("cjenik.h.grupni") }}{{ mine_chip("grupni") }}</h2>
+  <div class="cj-tiles cj-pakets">
+    {% for n in pakets %}{% set slot = "cjenik.grupni" ~ n %}{% set amount = slot ~ ".price" %}
+    <div class="card cj-tile">
+      <h3>{{ c.t(slot ~ ".name") }}</h3>
+      <span class="cj-price">{{ c.t(amount) }}{% if copy_text(amount, copy_texts) is priced %} €{% endif %}</span>
+      {{ c.opt(slot ~ ".per", "span", ' class="cj-per"') }}
+      {{ pp.base(amount, BASE_OF[amount]) }}
     </div>
-  {% endfor %}
+    {% endfor %}
   </div>
 </section>
 
-<section class="cj-group" aria-labelledby="cjGym" data-period-group>
-  <div class="cj-head">
-    <h2 id="cjGym">{{ c.t("clanarina.h.gym") }}</h2>
-    {{ period_switch("month") }}
-  </div>
-  <div class="plan-grid">
-  {% for key in gym_plans %}
-    <div class="card plan{% if key == 'grupni' %} featured{% endif %}{% if key in mine %} mine{% endif %}" id="plan-{{ key }}">
-      {% if key == 'grupni' %}{{ c.opt("clanarina.add.featured", "span", ' class="featured-tag"') }}{% endif %}
-      <h3 class="plan-h">{{ c.t("plan." ~ key ~ ".name") }}</h3>
-      {{ pp.price("price." ~ key ~ ".amount", "price." ~ key ~ ".unit", "month", base_key=BASE_OF["price." ~ key ~ ".amount"]) }}
-      {{ pp.price("price." ~ key ~ ".year_amount", "price." ~ key ~ ".year_unit", "year", hidden=true,
-                  base_key=BASE_OF["price." ~ key ~ ".year_amount"]) }}
-      {{ pp.hint(key) }}
-      {% set text = "cjenik." ~ key ~ ".text" %}
-      {% if can_edit_copy or copy_text(text, copy_texts) %}<p class="plan-desc">{{ c.t(text) }}</p>{% endif %}
-      {{ actions(key) }}
+{{ section("individualni", ("individualni", "poluindividualni", "reformer")) }}
+{{ section("terapije", ("rehabilitacija",)) }}
+{{ section("procjena") }}
+{{ section("abc") }}
+{{ section("eknjige") }}
+
+<section class="cj-sec" aria-labelledby="cjh-online">
+  <h2 id="cjh-online">{{ c.t("cjenik.h.online") }}</h2>
+  <div class="cj-tiles">
+    {% for tier in tiers %}{% set slot = ONLINE_TIER_SLOTS[tier] %}
+    {% set month = "price.online.amount" if tier == "start" else slot ~ ".price" %}{% set year = slot ~ ".year_price" %}
+    <div class="card cj-tile" id="plan-online{{ '' if tier == 'start' else '-' ~ tier }}">
+      <h3>{{ c.t(slot ~ ".title") }}{% if tier == my_tier %}<span class="cj-mine">{{ c.t("cjenik.mine") }}</span>{% endif %}</h3>
+      <span class="cj-cap">{{ c.t("cjenik.online.month") }}</span>
+      {{ pp.price(month, "price.online.unit" if tier == "start" else slot ~ ".unit", euro=tier == "start", base_key=BASE_OF[month]) }}
+      <span class="cj-cap">{{ c.t("cjenik.online.year") }}</span>
+      {{ pp.price(year, slot ~ ".year_unit", euro=false, base_key=BASE_OF[year]) }}
     </div>
-  {% endfor %}
+    {% endfor %}
   </div>
 </section>
+
+<section class="cj-sec" id="plan-prehrana" aria-labelledby="cjh-prehrana">
+  <h2 id="cjh-prehrana">{{ c.t("cjenik.h.prehrana") }}{{ mine_chip("prehrana") }}</h2>
+  <ul class="card cj-list">
+    {% for where in ("dvorana", "online") %}{% set amount = "addon." ~ where %}
+    <li class="cj-row">
+      <h3>{{ c.t("cjenik.addon." ~ where) }}</h3>
+      <span class="cj-price">{{ c.t(amount) }}{% if copy_text(amount, copy_texts) is priced %} €{% endif %}</span>
+      {{ c.opt("cjenik.addon.note", "p", ' class="cj-note"') }}
+      {{ pp.base(amount, BASE_OF[amount]) }}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+{% if can_edit_copy or copy_items("cjenik.notes", copy_texts) %}
+<section class="cj-sec cj-notes" aria-labelledby="cjh-notes">
+  <h2 id="cjh-notes">{{ c.t("cjenik.h.notes") }}</h2>
+  {{ c.points("cjenik.notes") }}
+</section>
+{% endif %}
+</div>
 {% endblock %}
-{% block scripts %}{% if user %}{% include "_window.html" %}{% endif %}{% endblock %}

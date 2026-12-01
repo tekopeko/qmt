@@ -14,6 +14,7 @@ the trainer and the owner edit in place**, and a test fails for a literal that i
 | `POST /copy/{key}/slika` | staff | an announcement's photo |
 | `POST /aktualno/nova`, `/aktualno/{id}/obrisi`, `/aktualno/{id}/pomak` | staff | announcements: add, delete, move |
 | `POST /dvorana/nova`, `/dvorana/{id}/obrisi` | staff | the gym's cards: add, delete |
+| `POST /cjenik/stavka/nova`, `/cjenik/stavka/{id}/obrisi` | staff | the price list's own lines: add, delete |
 | `GET /tekstovi` | staff | every plain slot on one page |
 | `GET /slika/{name}` | public | an announcement's photo (only names an announcement holds; cached a year) |
 
@@ -58,6 +59,14 @@ Through **virtual keys** on the same route, each field edited as its slot type s
   none, its own price, and "Javi nam se" for a button, which opens the contact or, when
   staff pick a plan in edit mode ("Gumb otvara", `buys`, `POST /dvorana/{id}/gumb`), that
   plan's payment window (`docs/booking.md`).
+- **The price list's own lines** (`/cjenik`; `price_items`, `models.PriceItem`, up to 40):
+  `cjenik.<id>.<field>` (name, note, price, base_price, base_label), the services of the
+  gym owner's list that are no plan of the app, each in one of `PRICE_SECTIONS`. Added at
+  a section's end ("+ Dodaj uslugu"), deleted with two taps (the gym cards' forms, their
+  classes too). The first number typed into a price is its bazna cijena, and `base_label`
+  ("Bazna cijena na 1.12.2026.") names the day the line was added: for a service first
+  offered after 10.9.2026 the law's day is that one. A section with no line and no plan
+  shows to the editor alone, in edit mode.
 - **The questionnaire's questions** (`upitnik_questions`, up to 40):
   `upitnik.<id>.<field>` for the words; what a question is and does goes through
   `POST /upitnik/pitanje/{id}` (`docs/online.md`).
@@ -76,7 +85,7 @@ centred. Gallery,
 contact, the opening hours. A card's button follows the visitor: the plan's owner → into
 the app; a member → its window, in place: a QMove tier's confirmation, or the payment
 window of a plan paid to the account (`docs/booking.md`); a visitor → the login window,
-which leads back to it. Any other plan: a member → its card on `/cjenik`, a guest →
+which leads back to it. Any other plan: a member → "Javi nam se", a guest →
 "Registriraj se" when sign-up is open, else "Javi nam se".
 
 - `PUBLIC_PRICES=off` hides every price from guests. `SIGNUP_MODE` is `closed` (the
@@ -89,18 +98,25 @@ which leads back to it. Any other plan: a member → its card on `/cjenik`, a gu
 - **Every displayed price is the owner's text**, a slot, the only source of a price on
   the site: per plan `price.<plan>.amount` / `.unit` (and `.year_amount` / `.year_unit`);
   the tiers' `offer.online*.price` / `.unit` / `.year_price` / `.year_unit`; the
-  MojiMakrosi add-on's `addon.online` / `addon.dvorana`. The amount prints as typed, with
-  " €" after a bare number. The same slot prints on the landing, on `/cjenik` and on
-  `/moja-clanarina`.
+  MojiMakrosi add-on's `addon.online` / `addon.dvorana`; the group's pakets on `/cjenik`,
+  `cjenik.grupni8/12/16.*` (their name, price, base and "7,50 € po treningu", typed, never
+  worked out). The amount prints as typed, with " €" after a bare number. A plan's slot
+  prints on the landing, on `/cjenik` and on `/moja-clanarina`; the gym cards of the gym
+  owner's own text and the price list's own lines have theirs in their rows, so a price
+  said there too is changed in each place.
 - **Every price has its bazna cijena** (Croatia's rule on showing a base price: beside
   each price, the one applied on 10.9.2026 or when first offered): a slot beside each
   price slot (`copy.BASE_OF`; a gym card's `base_price` / `base_year_price`), printed by
   `_plan_price.html`'s `base()` as a muted line under a price that holds a number ("Bazna
   cijena na 10.9.2026.: 50 €"; nothing under "na upit"). A price's first number is stored
-  as its base too.
-- **Plan names** on `/cjenik`'s and `/moja-clanarina`'s cards are slots (`plan.<plan>.name`); everywhere
-  else `PLAN_LABELS` are the app's own names for its records. A card of `/cjenik` is one
-  text (`cjenik.<plan>.text`, `cjenik.online.<tier>.text`).
+  as its base too. The words before it are `copy.base_label(<price key>)`:
+  `price.base_label`, or for QMove's prices **`price.base_label_online`, "Bazna cijena na
+  1.12.2026."** (1.12.2026, the owner: "the date when these are released").
+- **Plan names** on `/cjenik` and `/moja-clanarina` are slots (`plan.<plan>.name`, starting
+  as `copy.PLAN_NAMES`); everywhere else `PLAN_LABELS` are the app's own names for its
+  records. On `/cjenik` a plan's note is `cjenik.<plan>.note`. (The cards' texts,
+  `cjenik.<plan>.text` and `cjenik.online.<tier>.text`, went with the cards on 1.12.2026;
+  production's rows of them are still there, read by nothing.)
 
 - **The exact prices the payment window adds up** are not these texts but numbers staff
   keep on `/clanarine/podaci` (`docs/booking.md`): "od 40 €" cannot be added up. A price

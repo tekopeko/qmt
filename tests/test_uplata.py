@@ -208,7 +208,7 @@ def test_the_window_adds_up_the_termini_and_says_where_to_pay():
     reh = unescape(c.get("/uplata/rehabilitacija?n=3").text)
     assert '<span data-f="total">106,50</span>' in reh and '<span data-f="sum">3 × 35,50 €</span>' in reh
     assert '<span data-f="base">35</span> € <span class="t">/ termin</span>' in reh
-    assert fields_of(c.get("/uplata/rehabilitacija?n=2").text)["Opis plaćanja"] == "Rehabilitacija 2 termina"
+    assert fields_of(c.get("/uplata/rehabilitacija?n=2").text)["Opis plaćanja"] == "Kineziterapija 2 termina"
 
 
 def test_the_group_s_window_takes_its_three_pakets_and_opens_on_the_member_s_own():
@@ -471,7 +471,10 @@ def test_a_gym_card_s_button_opens_its_plan_s_window_and_staff_choose_it():
     home = ivan.get("/").text
     assert 'href="/uplata/grupni" data-window=""' in home and 'href="/uplata/reformer" data-window=""' in home
     assert 'id="winDlg"' in home and 'class="ed-buys"' not in home
-    assert 'href="/cjenik#plan-poluindividualni"' in home             # no window: its card on Cjenik
+    # no window: the contact, for a member too (its card on Cjenik until
+    # 1.12.2026, when Cjenik stopped selling anything)
+    polu_card = home[home.index("Polu</span></h3>"):]
+    assert 'href="#kontakt"' in polu_card[:polu_card.index("</a>")] and "/cjenik#" not in home
     visitor = TestClient(app).get("/").text
     assert 'data-next="/?plan=reformer" data-for="Reformer"' in visitor
 
@@ -492,27 +495,20 @@ def test_a_gym_card_s_button_opens_its_plan_s_window_and_staff_choose_it():
     assert 'href="/uplata/individualni"' not in ivan.get("/").text
 
 
-def test_cjenik_s_and_moja_clanarina_s_buttons_open_the_windows():
+def test_moja_clanarina_s_buttons_open_the_windows():
+    """(Cjenik's opened them too until 1.12.2026: it sells nothing,
+    tests/test_cjenik.py.)"""
     uid = make_user("ivan@test.local")
     set_details(make_user("trener@test.local", is_trainer=True))
     c = client_for("ivan@test.local")
-    html = c.get("/cjenik").text
-    for plan in PAY_PLANS:
-        assert re.search(rf'href="/uplata/{plan}"[^>]*data-window', html), plan
-    for tier in ("start", "pro", "elite"):
-        assert re.search(rf'href="/pretplata/{tier}\?razdoblje=month"[^>]*data-window|'
-                         rf'href="/pretplata/{tier}"[^>]*data-window', html), tier
-    assert 'id="winDlg"' in html
     db.record_payment(uid, "reformer", slots=3)
     db.record_payment(uid, "grupni", sessions_per_cycle=8)
     html = unescape(c.get("/moja-clanarina").text)
     assert "Dokupi termine →" in html and "Podaci za uplatu →" in html
     # nothing that is paid to the account, or online, sends anyone to the gym
     assert "Uplatu obavi u dvorani" not in html and "— u dvorani." not in html
-    for key in [f"cjenik.{p}.text" for p in PAY_PLANS] + [f"cjenik.online.{t}.text" for t in ("start", "pro", "elite")]:
-        assert "u dvorani" not in copy.SLOTS[key].default, key
-    assert "Plaća se na račun" in copy.SLOTS["cjenik.reformer.text"].default
-    assert "u dvorani" in copy.SLOTS["cjenik.poluindividualni.text"].default          # nothing changed there
+    assert html.count("data-window") >= 2 and 'id="winDlg"' in html
+    assert 'href="/uplata/reformer"' in html and 'href="/uplata/grupni"' in html
 
 
 # ---------- an online tier's confirmation (/pretplata/<tier>) ----------

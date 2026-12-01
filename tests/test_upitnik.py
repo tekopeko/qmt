@@ -44,7 +44,7 @@ import os
 import pathlib
 import re
 import threading
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from html import unescape
 from urllib.parse import unquote
 
@@ -59,7 +59,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect as sa_inspect, text as sa_text
 
 from qmt import auth, config, copy, db, upitnik
-from qmt.models import Base, User
+from qmt.models import Base, Membership, User, add_month
 from qmt.web.app import app
 
 # the gym owner's questions, by their answers' keys
@@ -697,17 +697,20 @@ def test_a_multi_is_sent_as_several_ticks_stored_as_a_list_and_joined_on_the_kar
 
 
 def test_who_gets_the_page_and_who_may_send_it():
-    """A client with an online plan fills it; one without is sent to his
-    karton, both ways, as before. The trainer and the owner get the page
+    """A client with an online plan or a gym plan fills it (the gym's since
+    1.12.2026: below); one with neither (prehrana alone, a lapsed plan) is
+    sent to his karton, both ways. The trainer and the owner get the page
     with no plan of their own (it is where it is edited) and never send
     it: their submission is refused and stores nothing, the owner's too
     when he holds an online plan (his page is the editor's, a choice his
     options list)."""
     owner = make_user("trener@test.local")                      # the owner (OWNER_EMAIL), not a trainer, an online plan
     studio = make_user("studio@test.local", is_trainer=True, plans=())
-    make_user("sara@test.local", plans=("grupni",))
+    lapsed = make_user("sara@test.local", plans=("prehrana", "grupni"))
+    with db.session_scope() as s:
+        s.query(Membership).filter_by(user_id=lapsed, plan="grupni").one().next_payment = date(2025, 1, 1)
     make_user("ivan@test.local")
-    gate = "/karton?error=Upitnik+je+dio+online+članarine+—+javi+se+treneru."
+    gate = "/karton?error=Upitnik je dio članarine — javi se treneru."
     sara = client_for("sara@test.local")
     for r in (sara.get("/upitnik", follow_redirects=False), sara.post("/upitnik", data=form(), follow_redirects=False)):
         assert r.status_code == 303 and unquote(r.headers["location"]) == gate
@@ -734,6 +737,140 @@ def test_who_gets_the_page_and_who_may_send_it():
     assert '<section class="q-step" id="step-q17" data-q="q17" data-kind="text" data-parent="q15" data-is="da">' in page
     assert 'class="avatar' not in page and 'id="mainNav"' not in page     # the brand alone at the top
     assert 'class="topbar compact"' in page
+
+
+# ---------- the gym's members: asked before they book (1.12.2026) ----------
+#
+# The owner: "Do the gym users have to complete the questionaire? If not,
+# should we ask them to fill it out before booking a first training slot
+# […] make it optional with an option to postpone the notification for a
+# month, but it never goes away until the user fills it out. Only postponed
+# for a month."
+
+ASK = 'class="card up-ask"'
+
+
+def test_a_gym_member_fills_it_from_question_one_and_goes_back_to_the_raspored():
+    """Any plan that books termini opens it. The guide is the online
+    programmes', so he starts at the questions, and with no programmes he
+    ends on the raspored, where he books; a member with both plans keeps
+    the guide and the programmes."""
+    for n, plan in enumerate(("grupni", "individualni", "poluindividualni", "rehabilitacija", "reformer")):
+        uid = make_user(f"gym{n}@test.local", plans=(plan,))
+        c = client_for(f"gym{n}@test.local")
+        page = c.get("/upitnik")
+        assert page.status_code == 200 and 'data-start="step-q1"' in page.text, plan
+        r = c.post("/upitnik", data=form(), follow_redirects=False)
+        assert unquote(r.headers["location"]).startswith("/raspored?ok=Upitnik je spremljen"), plan
+        assert db.get_onboarding(uid).consented_at is not None, plan
+        assert c.get(r.headers["location"]).status_code == 200
+    make_user("both@test.local", plans=("grupni", "online"))
+    c = client_for("both@test.local")
+    assert 'data-start="step-vodic"' in c.get("/upitnik").text
+    r = c.post("/upitnik", data=form(), follow_redirects=False)
+    assert unquote(r.headers["location"]).startswith("/treninzi?ok=Upitnik je spremljen")
+
+
+def test_a_gym_members_karton_offers_it_and_promises_no_programmes():
+    """His karton has the way in, says what it is for, and once it is filled
+    his razina without the programmes he does not have."""
+    make_user("sara@test.local", plans=("grupni",))
+    make_user("both@test.local", plans=("grupni", "online"))
+    make_user("none@test.local", plans=())
+    sara, both = client_for("sara@test.local"), client_for("both@test.local")
+    page = sara.get("/karton").text
+    assert '<a class="btn btn-sm" href="/upitnik">' in page and "Pomaže treneru da ti prilagodi trening." in page
+    assert "programi se otvaraju odmah" not in page and "Online trening" not in page[page.index('class="upitnik"'):][:600]
+    assert "programi se otvaraju odmah" in both.get("/karton").text
+    assert "kad imaš članarinu za dvoranu ili online" in client_for("none@test.local").get("/karton").text
+    for c in (sara, both):
+        c.post("/upitnik", data=form())
+    said = " — programi na /treninzi prate ovu razinu."
+    page = sara.get("/karton").text
+    assert re.search(r'class="ramp-note">Razina \d od 3\.<', page) and said not in page
+    assert said in both.get("/karton").text
+
+
+def test_the_raspored_asks_a_gym_member_until_he_fills_it(monkeypatch):
+    """The card on the raspored, its week and its month: for a member with a
+    gym plan running, until he fills the questionnaire. "Podsjeti me za
+    mjesec dana" puts it away until the same day next month, and it comes
+    back by itself, as often as he puts it off. There is no other way to
+    close it, and it stops no booking."""
+    today = config.today()
+    uid = make_user("sara@test.local", plans=("grupni",))
+    other = make_user("ivan@test.local", plans=("grupni",))
+    c = client_for("sara@test.local")
+    for path in ("/raspored", "/raspored?view=month"):
+        page = c.get(path).text
+        assert page.count(ASK) == 1, path
+        card = page[page.index(ASK):].split("</section>")[0]
+        assert 'href="/upitnik"' in card and 'action="/upitnik/odgodi"' in card
+        assert card.count("<button") == 1 and "✕" not in card              # put off or filled, nothing else
+    # booking works with the card there
+    start = datetime.now(config.TZ) + timedelta(days=1)
+    sid = db.add_oneoff_session("Grupni trening", start, 60, 8, None)
+    assert "error" not in c.post(f"/book/{sid}", data={"week": ""}, follow_redirects=False).headers["location"]
+    assert ASK in c.get("/raspored").text                                  # booked, and still asked
+
+    back = add_month(today)
+    for asked_on in (today, back):                                          # put off, back a month later, put off again
+        monkeypatch.setattr(config, "today", lambda d=asked_on: d)
+        with db.session_scope() as s:                                       # his plan runs all along
+            s.query(Membership).filter_by(user_id=uid).one().next_payment = asked_on + timedelta(days=90)
+        assert ASK in c.get("/raspored").text, asked_on
+        until = add_month(asked_on)
+        r = c.post("/upitnik/odgodi", follow_redirects=False)
+        assert unquote(r.headers["location"]) == f"/raspored?ok=Podsjetit ćemo te {until:%-d.%-m.%Y.}"
+        assert ASK not in c.get("/raspored").text and ASK not in c.get("/raspored?view=month").text
+        with db.session_scope() as s:
+            assert s.get(User, uid).upitnik_remind_on == until
+            assert s.get(User, other).upitnik_remind_on is None             # his own alone
+        monkeypatch.setattr(config, "today", lambda d=until: d - timedelta(days=1))
+        assert ASK not in c.get("/raspored").text, "a day early"
+
+    last = add_month(back)
+    monkeypatch.setattr(config, "today", lambda: last)
+    with db.session_scope() as s:
+        s.query(Membership).filter_by(user_id=uid).one().next_payment = last + timedelta(days=90)
+    assert ASK in c.get("/raspored").text
+    c.post("/upitnik", data=form())
+    assert ASK not in c.get("/raspored").text                               # filled: for good
+    monkeypatch.setattr(config, "today", lambda: last + timedelta(days=60))
+    assert ASK not in c.get("/raspored").text
+
+
+def test_the_raspored_asks_no_one_else():
+    """Not a member with no gym plan running (he cannot book), not staff, and
+    not one who filled an older version. Only a member puts it off: a guest
+    logs in, and staff who press it change nothing."""
+    online = make_user("ivan@test.local", plans=("online",))
+    make_user("none@test.local", plans=("prehrana",))
+    old = make_user("sara@test.local", plans=("grupni",))
+    studio = make_user("studio@test.local", is_trainer=True, plans=("grupni",))
+    db.save_onboarding(old, "{}", 10, "pocetna", "cijelo", version=1, pain_level=None, pain_high=False,
+                       needs_review=False, consented_at=None)
+    for email in ("ivan@test.local", "none@test.local", "sara@test.local", "studio@test.local"):
+        assert ASK not in client_for(email).get("/raspored").text, email
+    r = TestClient(app).post("/upitnik/odgodi", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
+    client_for("studio@test.local").post("/upitnik/odgodi")
+    with db.session_scope() as s:
+        assert s.get(User, studio).upitnik_remind_on is None and s.get(User, online).upitnik_remind_on is None
+
+
+def test_staff_acting_as_a_member_see_the_card_and_never_put_it_off():
+    """His reminder is his to put off: staff in his account are refused, and
+    it stays."""
+    uid = make_user("sara@test.local", plans=("grupni",))
+    t = client_for_trainer()
+    assert t.post(f"/kao/{uid}", follow_redirects=False).status_code == 303
+    assert ASK in t.get("/raspored").text
+    r = t.post(f"/upitnik/odgodi?kao={uid}", follow_redirects=False)
+    assert unquote(r.headers["location"]) == "/raspored?error=Podsjetnik odgađa član sam."
+    with db.session_scope() as s:
+        assert s.get(User, uid).upitnik_remind_on is None
+    assert ASK in client_for("sara@test.local").get("/raspored").text
 
 
 def test_the_error_shows_under_the_title_and_the_form_starts_empty():

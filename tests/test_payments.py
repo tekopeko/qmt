@@ -302,34 +302,23 @@ def test_no_double_subscription_and_portal_needs_a_customer(stripe_on):
 
 
 def test_cjenik_shows_the_owners_prices_stripe_or_not(stripe_on, monkeypatch):
-    """Cjenik's prices ("Dodaj plan" until the night of 30.11.2026) are the owner's text, the price slots, Stripe
+    """Cjenik's prices are the owner's text, the price slots, Stripe
     configured or not (18.10.2026). Stripe has online at 55 € and grupni's
-    tiers at 60 / 70 / 80 €: online still says 50 € and 55 € is nowhere;
-    grupni says its slots and its text (the note under its price until
-    21.10.2026 is a line of it). Since 30.11.2026 no card here starts a
-    checkout by itself, Stripe or not: a QMove tier's button opens its
-    confirmation, with the two boxes before any payment, and a plan paid to
-    the account its payment window."""
+    tiers at other amounts than his: online still says 50 € and 55 € is
+    nowhere. Since 1.12.2026 nothing on it starts a payment
+    (tests/test_cjenik.py)."""
+    db.set_copy("cjenik.grupni12.price", "72", None)                # his paket's price, unlike Stripe's 70 €
     make_user("ivan@test.local")
     r = client_for("ivan@test.local").get("/cjenik")
     assert r.status_code == 200
     page = r.text
-    online, grupni = _card(page, "online"), _card(page, "grupni")
-    assert "50 € / mjesečno" in _text(online)
+    assert "50 € / mjesečno" in _text(_card(page, "online"))
     assert "55 €" not in page and "55,00 €" not in page             # Stripe's online price: nowhere
-    assert "60–80 € / paket Bazna cijena na 10.9.2026. : 60–80 € na upit Satni termini" in _text(grupni)  # its slots, monthly
-                                                                    # (its bazna cijena under it) and yearly, then its text
-    assert "8, 12 ili 16 treninga" in _text(grupni)                  # (its old note a line of it)
-    for tier, key in (("start", "online"), ("pro", "online-pro"), ("elite", "online-elite")):
-        card = _card(page, key)                                     # every QMove tier: its own confirmation
-        assert f'href="/pretplata/{tier}" data-window="period"><span class="t">Odaberi plan →</span></a>' in card, tier
-        assert "/placanje/" not in card and "Pretplati se karticom" not in card, tier
+    assert "12 treninga mjesečno · 3x tjedno 72 € 5,83 € po treningu" in _text(page)
     assert "8, 12, 16 treninga mjesečno" not in _text(page)          # not the hint built from Stripe's tiers
-    assert 'href="/uplata/grupni" data-window=""><span class="t">Odaberi plan →</span></a>' in grupni
-    assert "/placanje/" not in grupni and "70 €" not in _text(grupni)   # paid to the account: no checkout, no Stripe amount
-    assert "35 € / trening" in _text(page)
-    assert ("od 3 € / mjesečno Bazna cijena na 10.9.2026. : od 3 € na upit 3 € uz dvoranu ( Bazna cijena na 10.9.2026. : 3 &nbsp;€) , "
-            "5 € uz online ( Bazna cijena na 10.9.2026. : 5 &nbsp;€)") in _text(page)   # prehrana: the MojiMakrosi add-on, 3 or 5 €
+    main = page[page.index('<div class="cj">'):page.index("</main>")]
+    assert "/placanje/" not in main and "Pretplati se karticom" not in main and "data-window" not in main
+    assert "MojiMakrosi uz dvoranu 3 €" in _text(page) and "MojiMakrosi uz online 5 €" in _text(page)
 
     monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "")   # unconfigured: the same prices, no card
     payments._price_cache = (0.0, {})
@@ -337,8 +326,7 @@ def test_cjenik_shows_the_owners_prices_stripe_or_not(stripe_on, monkeypatch):
     assert r.status_code == 200, r.text[-400:]
     page = r.text
     assert "Pretplati se" not in page and 'name="sessions"' not in page
-    assert "50 € / mjesečno" in _text(page) and "60–80 € / paket" in _text(page)   # the shop's numbers
-    assert "Za upis se javi treneru" in page              # the cash-only copy
+    assert "50 € / mjesečno" in _text(page) and "3x tjedno 72 €" in _text(page)     # the same numbers
 
 
 def _text(html: str) -> str:
@@ -385,13 +373,8 @@ def test_moja_clanarina_follows_how_each_plan_is_paid(stripe_on):
     assert 'action="/placanje/online"' in o and '><span class="t">Prebaci na karticu</span></button>' in o
     assert "Kartica, računi, otkazivanje" not in o and "promjena" not in o
 
-    # the plans he does not hold are Cjenik's (the night of 30.11.2026):
-    # none sold by card there but those with a Stripe Price and no window
-    prices = c.get("/cjenik").text
-    assert "Pretplati se karticom" not in prices and "Pretplati se karticom" not in page
-    assert prices.count("Za upis se javi treneru u dvorani.") == 2    # poluindividualni, prehrana
-    assert prices.count("Plaća se na račun; trener ga aktivira kad uplata stigne.") == 4
-    assert "Podaci za uplatu" not in _card(prices, "grupni")         # his is renewed by card
+    # the plans he does not hold are not sold here
+    assert "Pretplati se karticom" not in page
 
     bills = page[page.index('aria-labelledby="mcBills"'):]
     assert "Računi i kartica u Stripe portalu" in bills            # the portal's invoices
@@ -471,8 +454,7 @@ def test_the_owners_prices_print_everywhere_even_with_stripe_prices(stripe_on, m
     assert ">8 treninga · 60 €</button>" in g and ">16 treninga · 80 €</button>" in g   # the switch: Stripe's
     assert asked                                                   # (read for those forms only)
     prices = client_for("ivan@test.local").get("/cjenik").text
-    online = _card(prices, "online")                               # not held, sold by card: its confirmation first
-    assert "50 € / mjesečno" in _text(online) and 'href="/pretplata/start" data-window="period"' in online
+    assert "50 € / mjesečno" in _text(_card(prices, "online"))
     assert not any(x in page + prices for x in ("55 €", "55,00 €"))
 
 

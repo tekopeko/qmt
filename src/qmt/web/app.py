@@ -220,6 +220,7 @@ templates.env.tests["numeric"] = _numeric
 # every price's bazna cijena (23.11.2026): a price slot's base slot, a gym
 # card's price column's base column (_plan_price.html's base, landing.html)
 templates.env.globals["BASE_OF"] = copy.BASE_OF
+templates.env.globals["base_label"] = copy.base_label       # the words before a price's base (QMove's name their own day)
 templates.env.globals["GYM_BASE_OF"] = copy.GYM_CARD_BASE_OF
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
@@ -409,6 +410,14 @@ def _has_gym(user) -> bool:
     While staff act as a member it is asked of the member (current_user):
     his plans decide, as for every tab."""
     return bool(user) and (_is_staff(user) or "dvorana" in _member_groups(db.active_plan_kinds(user.id)))
+
+
+def _has_upitnik(user) -> bool:
+    """May this user fill the questionnaire: a member with an online plan
+    or, since 1.12.2026, a gym plan running (the owner: the gym's members
+    are asked to fill it before they book), and staff, who edit it."""
+    return bool(user) and (_is_staff(user)
+                           or bool({"online", "dvorana"} & set(_member_groups(db.active_plan_kinds(user.id)))))
 
 
 def _pop_feedback_prompt(request: Request, user):
@@ -844,7 +853,8 @@ def _copy_save(request: Request, key: str, text: str, index: str, reset: str, pa
     so no text can ever land in an image slot. An announcement's field (a
     row, not a slot: aktualno.<id>.<field>) is edited the same way, by the
     type its field has (see _copy_save_announcement), and so is a gym
-    card's (dvorana.<id>.<field>, see _copy_save_gym_card) and an upitnik
+    card's (dvorana.<id>.<field>, see _copy_save_gym_card), a price list
+    line's (cjenik.<id>.<field>, see _copy_save_price_item) and an upitnik
     question's (upitnik.<id>.<field>, see _copy_save_question). A rows slot
     (the opening hours) is edited a cell or a row at a time, and an
     emptied cell stays empty (see _copy_save_rows)."""
@@ -861,6 +871,9 @@ def _copy_save(request: Request, key: str, text: str, index: str, reset: str, pa
         found = _gym_card_field(key)
         if found is not None:
             return _copy_save_gym_card(*found, text, index, reset, user.id)
+        found = _price_item_field(key)
+        if found is not None:
+            return _copy_save_price_item(*found, text, reset, user.id)
         found = _upitnik_field(key)
         if found is not None:
             return _copy_save_question(*found, text, index, reset, user.id)
@@ -918,6 +931,9 @@ def _copy_save(request: Request, key: str, text: str, index: str, reset: str, pa
 _ANNOUNCEMENT_KEY = re.compile(r"aktualno\.([1-9][0-9]{0,8})\.([a-z]+)")
 _GYM_CARD_KEY = re.compile(r"dvorana\.([1-9][0-9]{0,8})\.([a-z_]+)")
 _UPITNIK_KEY = re.compile(r"upitnik\.([1-9][0-9]{0,8})\.([a-z_]+)")
+# a line of the price list, cjenik.<id>.<field> (1.12.2026; its slots,
+# cjenik.title or cjenik.grupni8.price, have no number there)
+_PRICE_ITEM_KEY = re.compile(r"cjenik\.([1-9][0-9]{0,8})\.([a-z_]+)")
 
 
 def _row_field(pattern: re.Pattern, slots: dict, get, key: str) -> tuple[int, str, object] | None:
@@ -940,6 +956,12 @@ def _announcement_field(key: str) -> tuple[int, str, copy.Slot | copy.FlagSlot |
 def _gym_card_field(key: str) -> tuple[int, str, copy.Slot | copy.ListSlot | copy.FlagSlot] | None:
     """The same for a gym card (dvorana.<id>.<field>, copy.GYM_CARD_SLOTS)."""
     return _row_field(_GYM_CARD_KEY, copy.GYM_CARD_SLOTS, db.gym_card, key)
+
+
+def _price_item_field(key: str) -> tuple[int, str, copy.Slot] | None:
+    """The same for a line of the price list (cjenik.<id>.<field>,
+    copy.PRICE_ITEM_SLOTS)."""
+    return _row_field(_PRICE_ITEM_KEY, copy.PRICE_ITEM_SLOTS, db.price_item, key)
 
 
 def _upitnik_field(key: str) -> tuple[int, str, copy.Slot | copy.ListSlot] | None:
@@ -1044,6 +1066,26 @@ def _copy_save_gym_card(card_id: int, field: str, slot, text: str, index: str, r
             slot, text, reset, lambda on: db.set_gym_card_shown(card_id, on, user_id),
             lambda cleaned: db.set_gym_card_field(card_id, copy.GYM_CARD_COLUMNS[field], cleaned, user_id),
             also=first_price if base else None)
+    except LookupError:
+        return JSONResponse({"ok": False, "error": "Nepoznat tekst."}, status_code=404)
+
+
+def _copy_save_price_item(item_id: int, field: str, slot, text: str, reset: str, user_id: int) -> JSONResponse:
+    """One change to a line of the price list (cjenik.<id>.<field>,
+    1.12.2026), answered as a gym card's text (_copy_save_row): the first
+    number typed into its price is its bazna cijena too, while that holds
+    none. A line deleted meanwhile answers 404, as an unknown key does."""
+    def first_price(stored: str) -> list[dict]:
+        item = db.price_item(item_id)
+        if item is None or not _numeric(stored) or _numeric(item.base_price):
+            return []
+        return [{"key": f"cjenik.{item_id}.base_price",
+                 "text": db.set_price_item_field(item_id, "base_price", stored, user_id)}]
+
+    try:
+        return _copy_save_row(slot, text, reset, None,
+                              lambda cleaned: db.set_price_item_field(item_id, field, cleaned, user_id),
+                              also=first_price if field == "price" else None)
     except LookupError:
         return JSONResponse({"ok": False, "error": "Nepoznat tekst."}, status_code=404)
 
@@ -1514,13 +1556,16 @@ def dvorana_obrisi(request: Request, card_id: int):
 
 @app.get("/cjenik", response_class=HTMLResponse)
 def cjenik(request: Request):
-    """Every plan and its price, a tab of its own (the night of 30.11.2026;
-    the plans were on /moja-clanarina from 18.10.2026, this address a way
-    there): a member's running plans say they are his. For everyone (the
-    owner's answer: "Visitors too"), as the landing's prices are, so while
-    PUBLIC_PRICES=off hides prices from guests one is sent to log in and
-    has no link to it (base.html). It asks Stripe nothing: every price is
-    the owner's text."""
+    """The price list, a tab of its own (the night of 30.11.2026), since
+    1.12.2026 as the gym owner sent it: the app's plans at their own price
+    slots and his other services (db.price_items), by section. **It sells
+    nothing**: no button pays, books or opens a window (the gym owner's
+    decision, the owner: "lets remove the payment buttons from the cjenik
+    tab completely"); one line says where a plan is chosen and who to ask
+    for the rest, and a member's running plans say they are his. For
+    everyone (the owner's answer: "Visitors too"), as the landing's prices
+    are, so while PUBLIC_PRICES=off hides prices from guests one is sent to
+    log in and has no link to it (base.html)."""
     user = current_user(request)
     if user is None and not config.prices_public():
         from urllib.parse import quote
@@ -1528,13 +1573,42 @@ def cjenik(request: Request):
     today = config.today()
     running = [m for m in db.memberships_for(user.id) if m.is_active(today)] if user is not None else []
     online = next((m for m in running if m.plan == "online"), None)
+    lines = db.price_items()
     return templates.TemplateResponse(request, "cjenik.html", _ctx(
-        request, user, copy_texts=db.copy_texts(), tiers=ONLINE_TIERS,
+        request, user, copy_texts=db.copy_texts(), tiers=ONLINE_TIERS, pakets=PAKETI, lines=lines,
         my_tier=(online.tier if online.tier in ONLINE_TIERS else ONLINE_TIERS[0]) if online is not None else None,
-        gym_plans=[p for p in PLAN_TYPES if p != "online"], mine={m.plan for m in running},
-        # renewed by card: no payment to the account to offer
-        by_card={m.plan for m in running if payments.enabled() and m.stripe_subscription_id},
-        sellable=payments.sellable_plans() if user is not None else {}))
+        mine={m.plan for m in running}, LINE=copy.PRICE_ITEM_SLOTS,
+        can_add_line=_can_edit_copy(user) and sum(map(len, lines.values())) < db.MAX_PRICE_ITEMS))
+
+
+# ---------- the price list's own lines: add and delete (their fields: POST /copy/{key}) ----------
+
+@app.post("/cjenik/stavka/nova")
+def cjenik_nova(request: Request, section: str = Form("")):
+    """The editor's "+ Dodaj uslugu" under a section (edit mode, a plain
+    form): a new line at its end, with placeholder texts to retype in place.
+    Back to that section; a section that is none, or the cap, says why."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    try:
+        item = db.add_price_item(section, user.id)
+    except ValueError:
+        return RedirectResponse("/cjenik?error=Nepoznat+dio+cjenika.", status_code=303)
+    if item is None:
+        return RedirectResponse(f"/cjenik?error=Najviše+{db.MAX_PRICE_ITEMS}+usluga.#cj-{section}", status_code=303)
+    return RedirectResponse(f"/cjenik#cj-{section}", status_code=303)
+
+
+@app.post("/cjenik/stavka/{item_id}/obrisi")
+def cjenik_obrisi(request: Request, item_id: int):
+    """The editor's "Obriši uslugu" (edit mode, a plain form the pill sends
+    at its second tap). A line already gone is nothing to do."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    section = db.delete_price_item(item_id)
+    return RedirectResponse("/cjenik" + (f"#cj-{section}" if section else ""), status_code=303)
 
 
 def _subscribed_tier(m, table: dict) -> dict | None:
@@ -2263,8 +2337,12 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         overview["valid_until"] = max((m.dospijece for m in plans if m.plan in SESSION_KINDS
                                        and m.is_active(today) and not m.per_slot), default=None)
 
+    gym_plan = any(m.plan in SESSION_KINDS and m.is_active(today) for m in plans)
     return templates.TemplateResponse(request, "calendar.html", _ctx(
         request, user,
+        # the card that asks a member of the gym for the questionnaire
+        # (1.12.2026): it never stops a booking, and only filling it ends it
+        ask_upitnik=not staff and gym_plan and db.upitnik_due(user, today),
         days=days, monday=monday, series_offer=series_offer, selected_day=selected_day,
         prev_week=(monday - timedelta(days=7)).isoformat(),
         # none past the window's last week for a client (the phone's swipe too)
@@ -2280,7 +2358,7 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         # themselves are on /moja-clanarina since 18.10.2026): a plan that
         # books termini (SESSION_KINDS; 29.11.2026: online or prehrana alone
         # never said so)
-        has_active_plan=any(m.plan in SESSION_KINDS and m.is_active(today) for m in plans),
+        has_active_plan=gym_plan,
         # what is left of the plans held by termini and until when
         # (30.11.2026), said under the week and the month: (the plan's key,
         # its name, [(how many, "30.12.")], a 0 with no date for none)
@@ -3444,6 +3522,7 @@ def _render_karton(request: Request, viewer, subject, own: bool):
     # his plans as _ctx read them (29.11.2026, _member_plans: one read a page),
     # his status and, on his own karton, the questionnaire card's online plan
     plans = [] if _can_edit_copy(subject) else _member_plans(request, subject)
+    groups = set(_member_groups(_running(plans, today)))
     subject_status = (_status_of(subject, {} if _can_edit_copy(subject) else {subject.id: member_status(plans, today)})
                       if names else None)
     # the slash forms read as the member's (27.11.2026): the texts here are
@@ -3451,7 +3530,9 @@ def _render_karton(request: Request, viewer, subject, own: bool):
     return templates.TemplateResponse(request, "karton.html", _ctx(
         request, viewer, copy_texts=texts, subject=subject, own=own, age=age, staff_own=staff_own, rod=subject.sex,
         subject_status=subject_status,
-        can_upitnik=own and not staff_own and "online" in _member_groups(_running(plans, today)),
+        can_upitnik=own and not staff_own and bool(groups & {"online", "dvorana"}),
+        # the programmes' words about his razina: for a member who has them
+        has_programmes="online" in groups,
         onboarding=onboarding, answers=answers,
         levels=upitnik.LEVELS, goals=upitnik.GOALS, max_score_v1=upitnik.MAX_SCORE_V1,
         u_rows=u_rows, u_chips=u_chips, u_score=u_score, pain_ask=upitnik.PAIN_ASK, pain_where=pain_where,
@@ -3608,6 +3689,10 @@ def vodic_page(request: Request):
     return templates.TemplateResponse(request, "vodic.html", _ctx(request, user))
 
 
+# a member with no plan of the gym's or the online one
+UPITNIK_REFUSED = "Upitnik je dio članarine — javi se treneru."
+
+
 @app.get("/upitnik", response_class=HTMLResponse)
 def upitnik_page(request: Request, od: str = ""):
     """The online-trening upitnik (qmt.upitnik, version 2 since 26.10.2026),
@@ -3615,7 +3700,8 @@ def upitnik_page(request: Request, od: str = ""):
     their order (qmt.upitnik.steps), a conditional one (27.10.2026) only
     when the answer it is asked after is given (the page's script, from
     each step's data-parent and its condition). A client with an online
-    plan fills it, from the first question every time: a refill starts
+    plan or (since 1.12.2026) a gym plan running fills it (_has_upitnik),
+    from the first question every time: a refill starts
     fresh, nothing is preselected; he is asked the shown questions that no
     hidden question mutes (upitnik.client_steps, built from every row, so
     a hidden question hides the questions asked after it). The
@@ -3629,16 +3715,17 @@ def upitnik_page(request: Request, od: str = ""):
     while there is room for another. Since 29.10.2026 it opens on the guide
     through the training (_vodic.html: the gym owner's introduction, before
     question 1), a refill too, the editor's preview too; with ?od=1 (the
-    guide read: /vodic's button, a refused submission) on the first
+    guide read: /vodic's button, a refused submission), and for a member
+    with no online plan (the guide is its programmes'), on the first
     question. The form's data-start names that step."""
+    from urllib.parse import quote
+
     user = current_user(request)
     if user is None:
-        from urllib.parse import quote
         return RedirectResponse(f"/login?next={quote('/upitnik')}", status_code=303)
     editor = _can_edit_copy(user)
-    if not editor and not _has_online(user):
-        return RedirectResponse(
-            "/karton?error=Upitnik+je+dio+online+članarine+—+javi+se+treneru.", status_code=303)
+    if not editor and not _has_upitnik(user):
+        return RedirectResponse("/karton?error=" + quote(UPITNIK_REFUSED), status_code=303)
     rows = db.upitnik_questions()
     steps = upitnik.steps(rows) if editor else upitnik.client_steps(rows)
     # the questions others are asked after (shown ones that a deletion
@@ -3650,7 +3737,8 @@ def upitnik_page(request: Request, od: str = ""):
     return templates.TemplateResponse(request, "upitnik.html", _ctx(
         request, user, steps=steps, scale=upitnik.SCALE, yes=upitnik.YES, no=upitnik.NO,
         text_max=upitnik.TEXT_MAX, pain_high_at=upitnik.PAIN_HIGH,
-        start=f"step-{first}" if od == "1" else "step-vodic",
+        # the guide is the online programmes': a gym member starts at the questions
+        start=f"step-{first}" if od == "1" or not _has_online(user) else "step-vodic",
         last_row=len(rows), summary=upitnik.scoring_summary(steps) if editor else None,
         lines={q.id: upitnik.setting_line(q) for q in steps} if editor else {},
         ifs={q.id: upitnik.condition_line(q) for q in steps} if editor else {},
@@ -3673,7 +3761,8 @@ async def upitnik_submit(request: Request):
     (upitnik.evaluate: the scored scales, the safety rules), saved with the
     goal upitnik.GOAL, and straight to the programmes: the flash names the
     level, and for a client in pain adds the sentence that sends him to the
-    trainer first (upitnik.pain_note). The trainer and the owner edit the
+    trainer first (upitnik.pain_note). A member with no online plan has no
+    programmes: to the raspored (1.12.2026). The trainer and the owner edit the
     questionnaire and never fill it (the page they get is the editor's: a
     choice is his options list, no radio): refused. A refusal comes back
     with ?od=1, on the first question (29.10.2026): whoever sends the form
@@ -3697,11 +3786,11 @@ def _upitnik_submit(request: Request, form):
     if _can_edit_copy(user):
         return RedirectResponse(
             "/upitnik?od=1&error=Upitnik+ispunjavaju+članovi+—+ovdje+se+uređuju+samo+tekstovi.", status_code=303)
-    if not _has_online(user):
-        return RedirectResponse(
-            "/karton?error=Upitnik+je+dio+online+članarine+—+javi+se+treneru.", status_code=303)
     import json
     from urllib.parse import quote
+
+    if not _has_upitnik(user):
+        return RedirectResponse("/karton?error=" + quote(UPITNIK_REFUSED), status_code=303)
 
     texts = db.copy_texts()
     asked = upitnik.client_steps(db.upitnik_questions())
@@ -3720,12 +3809,34 @@ def _upitnik_submit(request: Request, form):
     db.save_onboarding(user.id, json.dumps(answers, ensure_ascii=False), result.score, result.level, upitnik.GOAL,
                        version=upitnik.VERSION, pain_level=result.pain_level, pain_high=result.pain_high,
                        needs_review=result.needs_review, consented_at=datetime.now(config.TZ))
-    # straight to the programmes — the routing is the whole point of the upitnik
+    # straight to the programmes — the routing is the whole point of the
+    # upitnik; a gym member has none, and goes back to book (1.12.2026)
     flash = f"Upitnik je spremljen — {upitnik.LEVELS[result.level]}."
     note = texts.get("upitnik.pain_note", copy.SLOTS["upitnik.pain_note"].default)
     if result.pain_high and note:
         flash += f" {note}"
-    return RedirectResponse("/treninzi?ok=" + quote(flash), status_code=303)
+    return RedirectResponse(("/treninzi" if _has_online(user) else "/raspored") + "?ok=" + quote(flash),
+                            status_code=303)
+
+
+@app.post("/upitnik/odgodi")
+def upitnik_odgodi(request: Request):
+    """The raspored card's "Podsjeti me za mjesec dana" (1.12.2026): it asks
+    again a month from today (db.postpone_upitnik). The member's own to
+    press: staff acting as him are refused, or his reminder would be put
+    off without him. Nothing else takes the card away but the filled
+    questionnaire."""
+    from urllib.parse import quote
+
+    user = current_user(request)
+    if user is None:
+        return RedirectResponse("/login", status_code=303)
+    if _actor(request):
+        return RedirectResponse("/raspored?error=" + quote("Podsjetnik odgađa član sam."), status_code=303)
+    if not _can_edit_copy(user):
+        until = db.postpone_upitnik(user.id, config.today())
+        return RedirectResponse("/raspored?ok=" + quote(f"Podsjetit ćemo te {until:%-d.%-m.%Y.}"), status_code=303)
+    return RedirectResponse("/raspored", status_code=303)
 
 
 # ---------- the upitnik's questions: added, set, moved, deleted (their texts: POST /copy/{key}) ----------

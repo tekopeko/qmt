@@ -15,7 +15,8 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `GET /admin/session/{id}`, `POST …/cancel` | staff | a termin's roster; cancelling a termin |
 | `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan removed |
 | `GET /moja-clanarina` | member; staff see it to edit its texts | a member's own plans, his "Računi" |
-| `GET /cjenik` | everyone (while `PUBLIC_PRICES=off`, members) | every plan and its price, the plans' texts |
+| `GET /cjenik` | everyone (while `PUBLIC_PRICES=off`, members) | the price list: it sells nothing |
+| `POST /cjenik/stavka/nova`, `POST /cjenik/stavka/{id}/obrisi` | staff | a line of the price list: add, delete (`docs/copy.md`) |
 | `GET /uplata/{plan}`, `…/podaci` (JSON), `…/kod.png` | member (a visitor logs in first) | a plan's payment window: the account, the amount, the reference, the code |
 | `GET`/`POST /clanarine/podaci` | staff | "Podaci za uplatu": the account, the contact, the exact prices |
 | `GET`/`POST /pretplata/{tier}` | member; the POST closed while staff act as him | an online tier's confirmation before its payment |
@@ -29,7 +30,9 @@ they came to be is in `roadmap/STATUS.md` and git.
 
 - `TrainingSession.capacity = 8` is a group class, `capacity = 1` an individual termin:
   one table, one `book()`. Every session carries a `kind`, one of `SESSION_KINDS`
-  (grupni, individualni, poluindividualni, rehabilitacija, reformer). **The kind, not the
+  (grupni, individualni, poluindividualni, rehabilitacija, reformer; **`rehabilitacija` reads
+  "Kineziterapija"** since 1.12.2026 (`PLAN_LABELS`): the key stays, it is stored, in
+  addresses and on people's statements). **The kind, not the
   title, decides** which plan books a termin and who sees it. Termini of one hour stand
   in `SESSION_KINDS`' order everywhere (`db._kind_order`).
 - **Concrete sessions come from `SessionTemplate` rows by lazy materialization**: viewing
@@ -95,9 +98,17 @@ they came to be is in `roadmap/STATUS.md` and git.
 - **A member**: the week with "Moje rezervacije"; "Tvoj sljedeći termin" under the week's
   head (the soonest booking, its ✕, and "Upiši trening →" while its gym training is
   open). With no running plan that books termini, one line under the termini: "Nemaš
-  aktivnu članarinu — bez nje rezervacija nije moguća." with "Pogledaj cjenik →". A
+  aktivnu članarinu — bez nje rezervacija nije moguća." with "Odaberi plan →", which leads
+  to the gym's cards on the front page (`/#dvorana`: `/cjenik` sells nothing). A
   termin after his dospijeće offers nothing; the week says once "Članarina vrijedi do
   8.5. — za kasnije termine produlji članarinu.".
+- **"Ispuni upitnik prije treninga"** (1.12.2026, the owner: "optional with an option to
+  postpone the notification for a month, but it never goes away until the user fills it
+  out"): a card above the week and the month for a member with a gym plan running who
+  never filled the questionnaire (`db.upitnik_due`). It stops no booking and has no ✕:
+  "Podsjeti me za mjesec dana" (`POST /upitnik/odgodi`, the member's own, refused while
+  staff act as him) puts it away until `User.upitnik_remind_on`, the same day next month,
+  as often as he likes; only the filled questionnaire ends it.
 - **On phones (≤ 860 px) one day at a time**: a day strip (the chosen day filled, today
   ringed, a dot on days with his booking), `?day=` kept through every reload and form, a
   sideways swipe moves a day; each termin is one 56 px row whose title is clamped to one
@@ -257,14 +268,15 @@ they came to be is in `roadmap/STATUS.md` and git.
   "Produljeno za" while an extended cycle is his, its door into the app, a card
   subscriber's portal); "Računi", the ledger newest first.
 - **`/cjenik`** (a tab of its own since the night of 30.11.2026, for **everyone**, a guest's
-  bar too; the owner: "Visitors too") is every plan, poluindividualni too (never on the
-  front page), in two groups, each with its own Mjesečno / Godišnje switch (Online
-  treninzi opens on Godišnje, Treninzi u dvorani on Mjesečno). A card's button follows
-  who looks: a guest's asks him to log in and leads back to that plan's window here, a
-  member's opens the window; a plan of his that runs says "✓ Tvoj plan" and leads to its
-  payment or into the app; a plan with no window is asked about ("Javi nam se →").
-  "Pogledaj cjenik →" leads here. Prices and texts:
-  `docs/copy.md`.
+  bar too; the owner: "Visitors too") is, since 1.12.2026, **the gym owner's price list as
+  he sent it** (a PDF): sections of lines, in its order, then Prehrana (the app's own) and
+  the notes. **It sells nothing** (his decision; "lets remove the payment buttons from the
+  cjenik tab completely"): no button, form or window, Stripe or not; one line leads to
+  the plans on the front page and to the contact. A member's running plan says "✓ Tvoj
+  plan". Poluindividualni is bought nowhere in the app (never on the front page), and with
+  Stripe on, a plan with no window and no card (prehrana) has no way to be bought either:
+  owed before that. The plan gate's alert, "Pogledaj cjenik →", leads to the plan's line
+  (`#plan-<key>`). Lines, prices and texts: `docs/copy.md`.
 
 ## Paying to the account
 
@@ -276,8 +288,8 @@ hand, as every uplata: nothing reads the bank.
   `SLOT_PLANS` by the number of termini. **Poluindividualni has none** until the owner has
   asked the gym owner whether it stays. A gym card's button opens its plan's window
   (`GymCard.pay_plan`: the first such plan it stands for, else `buys`, which staff pick in
-  edit mode, "Gumb otvara"); `/moja-clanarina` and `/cjenik` have "Dokupi termine →", "Podaci za uplatu
-  →" and "Odaberi plan →". The payment reminder leads there too.
+  edit mode, "Gumb otvara"); `/moja-clanarina` has "Dokupi termine →" and "Podaci za
+  uplatu →". The payment reminder leads there too.
 - **Members alone see the account.** A visitor's button opens the login window, which
   leads back to the same window (`?plan=`, `docs/shell.md`). Every answer is
   `private, no-store`.

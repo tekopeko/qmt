@@ -884,18 +884,18 @@ def test_landing_hero_follows_the_membership():
 
 
 def test_the_plans_page_is_reachable_without_hunting_for_it():
-    """Every plan is on /cjenik, a tab of its own (the night of 30.11.2026;
-    on the Moja članarina tab before, which keeps a member's own). The
-    timetable lists them no more (18.10.2026), so a client with a plan
-    running finds no plan lines and no link of their own there. One with no
-    plan running keeps the booking gate's one line and the way to the
-    plans; how to join is that page's to say."""
+    """Every plan's price is on /cjenik, a tab of its own (the night of
+    30.11.2026), which sells none of them since 1.12.2026; Moja članarina
+    keeps a member's own. The timetable lists no plans (18.10.2026), so a
+    client with a plan running finds no plan lines and no link of their own
+    there. One with no plan running keeps the booking gate's one line and
+    the way to where a plan is chosen: the gym's cards on the front page."""
     make_user("ana@test.local", plans=())
     ca = client_for("ana@test.local")
     page = ca.get("/raspored").text
     assert '<a href="/moja-clanarina" class="">Moja članarina</a>' in page   # the nav tab
     assert ('<p class="hint gate-line"><span class="t">Nemaš aktivnu članarinu — bez nje rezervacija nije moguća.</span> '
-            '<a class="btn btn-sm" href="/cjenik"><span class="t">Pogledaj cjenik →</span></a></p>') in page
+            '<a class="btn btn-sm" href="/#dvorana"><span class="t">Odaberi plan →</span></a></p>') in page
     assert '<a href="/cjenik" class="">Cjenik</a>' in page
     assert "Za upis se javi treneru" not in page and "<h2>Moja članarina" not in page
     assert 'href="/moja-clanarina' not in TestClient(app).get("/").text   # never for a guest: members only
@@ -904,7 +904,7 @@ def test_the_plans_page_is_reachable_without_hunting_for_it():
     page = client_for("ivan@test.local").get("/raspored").text
     assert '<a href="/moja-clanarina" class="">Moja članarina</a>' in page
     for gone in ("<h2>Moja članarina", "Grupni trening · aktivna", 'class="mlines"', "Moja članarina →",
-                 'class="hint gate-line"', "Pogledaj cjenik →</span></a>"):
+                 'class="hint gate-line"', "Odaberi plan →</span></a>"):
         assert gone not in page, gone
 
     # the trainer does not buy plans, but edits the plans' texts there: the
@@ -917,7 +917,7 @@ def test_the_plans_page_is_reachable_without_hunting_for_it():
     t.post("/pogled", data={"view": "member"})
     page = t.get("/raspored").text                               # the member view
     assert '<a href="/moja-clanarina" class="">Moja članarina</a>' in page and "<span>Moja članarina</span>" not in page
-    assert '<a class="btn btn-sm" href="/cjenik">' not in page   # no booking gate for him: his own line in its place
+    assert '<a class="btn btn-sm" href="/#dvorana">' not in page   # no booking gate for him: his own line in its place
     assert page.count('class="hint gate-line"') == 1 and '<p class="hint gate-line">Admin račun ne rezervira termine.</p>' in page
 
 
@@ -1213,10 +1213,10 @@ def test_landing_offer_is_three_cards_with_public_prices(monkeypatch):
     for price in ("60–80 € / paket", "35 € / trening"):
         assert price in shown(gym), price
     read = " ".join(unescape(re.sub(r"<[^>]+>", "", gym)).split())        # the tags dropped without a space
-    assert ("u dvoje ili troje 25 € / trening (Bazna cijena na 10.9.2026.: 25 €) · rehabilitacija od 30 € / tretman "
-            "(Bazna cijena na 10.9.2026.: od 30 €)") in read                            # Individualno's line, each base in brackets
+    assert ("u dvoje ili troje 25 € / trening (Bazna cijena na 10.9.2026.: 25 €) · kineziterapija 50 € / terapija "
+            "(Bazna cijena na 10.9.2026.: 50 €)") in read                            # Individualno's line, each base in brackets
     assert "od 60" not in shown(offer + gym)
-    for amount, unit in (("25", "/ trening"), ("od 30", "/ tretman")):   # a price and its unit are held together
+    for amount, unit in (("25", "/ trening"), ("50", "/ terapija")):   # a price and its unit are held together
         assert f'<span class="t">{amount}</span>&nbsp;€&nbsp;<span class="t">{unit}</span>' in gym, amount
     # MojiMakrosi: no add-on line on any card, the tiers' gone since
     # 21.10.2026 (the owner: "lets leave out the moji makrosi out of here
@@ -2366,13 +2366,13 @@ def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_t
         assert _span(page, "Mjesec")[2] == this, junk
 
 
-def test_month_view_without_a_plan_tints_nothing_and_points_to_the_cjenik():
+def test_month_view_without_a_plan_tints_nothing_and_points_to_the_plans():
     make_user("ana@test.local", plans=())                        # no plan at all (sara in the demo)
     page = client_for("ana@test.local").get("/raspored?view=month").text
     cells = _month_cells(page)
     assert len(cells) >= 28 and not any("covered" in x["classes"] for x in cells)
     assert ('<p class="hint month-note"><span class="t">Nemaš aktivnu članarinu za treninge u dvorani.</span> '
-            '<a class="act" href="/cjenik"><span class="t">Pogledaj cjenik →</span></a></p>') in page
+            '<a class="act" href="/#dvorana"><span class="t">Odaberi plan →</span></a></p>') in page
     assert "Članarina vrijedi do" not in page
 
 
@@ -2543,8 +2543,8 @@ def test_the_reformer_is_a_type_of_its_own():
     it (the weekly timetable, a one-off one) and record its plan; its member
     books its termini and no one else does; it is in the admin's lists by
     its name and its two letters, on /cjenik with its price (the
-    gym owner's, "od 40" until he retypes it, and its bazna cijena) and its
-    text, and, held, a door to the raspored."""
+    gym owner's, 40, and its bazna cijena) and its note, and, held, a door
+    to the raspored."""
     make_user("trener@test.local", is_trainer=True, plans=())
     ana = make_user("ana@test.local", plans=())
     t = client_for("trener@test.local")
@@ -2558,9 +2558,9 @@ def test_the_reformer_is_a_type_of_its_own():
     with pytest.raises(db.MembershipRequired):
         db.book(ana, sid)
     page = client_for("ana@test.local").get("/cjenik").text
-    card = page[page.index('id="plan-reformer"'):].split('<div class="card plan', 1)[0]
-    assert ">od 40</span> €" in card and "Bazna cijena na 10.9.2026." in card
-    assert "Trening na reformeru 1:1 s trenerom, po tvojoj mjeri." in card and "Reformer</span></h3>" in card
+    line = page[page.index('id="plan-reformer"'):].split("</li>", 1)[0]
+    assert ">40</span> €" in line and "Bazna cijena na 10.9.2026." in line
+    assert "Trening na reformeru</span></h3>" in line and "Cijena po treningu" in line
     r = t.post(f"/clanarine/{ana}/uplata", data={"plan": "reformer", "slots": "5"}, follow_redirects=False)
     assert re.fullmatch(r"/clanarine\?ok=Reformer: uplata evidentirana — 5 termina do [\d.]+, ukupno preostalo 5\.",
                         unquote(r.headers["location"]))

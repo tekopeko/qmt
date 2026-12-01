@@ -33,7 +33,8 @@ from .models import (FEELING_LABELS, ONLINE_TIERS, PAY_PLANS, PLAN_LABELS, SECTI
                      Exercise, GYM_BLOCK_KINDS, GymCard, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
                      GymTrainingItem, LimitationFile, Membership,
                      OnboardingResponse,
-                     Pack, Payment, PaymentDetails, PlanExtension, Program, ProgramDay, PRICE_KEYS, PushDevice, PushKeys,
+                     Pack, Payment, PaymentDetails, PlanExtension, Program, ProgramDay, PRICE_KEYS,
+                     PRICE_SECTIONS, PriceItem, PushDevice, PushKeys,
                      ProgramDayCircuit, ProgramDayItem, ProgramDayPart, ProgressPhoto, ReminderLog, SessionTemplate,
                      SiteCopy, SlotUse,
                      TrainingLog, TrainingSession,
@@ -520,6 +521,80 @@ def set_gym_card_shown(card_id: int, shown: bool, user_id: int | None = None) ->
     with session_scope() as s:
         g = _gym_card_row(s, card_id)
         g.shown, g.updated_by = shown, user_id
+
+
+# ---------- the price list's own lines (/cjenik; models.PriceItem) ----------
+
+MAX_PRICE_ITEMS = 40           # 1.12.2026: the gym owner's list has eight; a guard against a runaway one
+
+
+def price_items() -> dict[str, list[PriceItem]]:
+    """Every line by its section (each of PRICE_SECTIONS, one with none
+    too), in position order."""
+    with session_scope() as s:
+        out: dict[str, list[PriceItem]] = {section: [] for section in PRICE_SECTIONS}
+        for item in s.scalars(select(PriceItem).order_by(PriceItem.position)):
+            out[item.section].append(item)
+        return out
+
+
+def price_item(item_id: int) -> PriceItem | None:
+    with session_scope() as s:
+        return s.get(PriceItem, item_id)
+
+
+def add_price_item(section: str, user_id: int | None, values: dict | None = None) -> PriceItem | None:
+    """A new line at the end of its section: the placeholder texts
+    (copy.PRICE_ITEM_BLANK) and today's day before its bazna cijena, the
+    day it is first offered (copy.price_item_label). `values` is a whole
+    line instead (the demo seed's); no route passes it. None at the cap
+    (MAX_PRICE_ITEMS), ValueError for a section that is none. The count and
+    the next position are read under a table lock, as add_gym_card reads
+    them: two quick taps never pass the cap together nor take one position
+    twice, and the page's plain reads never wait on it."""
+    if section not in PRICE_SECTIONS:
+        raise ValueError(f"not a section of the price list: {section!r}")
+    line = {**copy.PRICE_ITEM_BLANK, "base_label": copy.price_item_label(config.today()), **(values or {})}
+    with session_scope() as s:
+        s.execute(sa_text("LOCK TABLE price_items IN SHARE ROW EXCLUSIVE MODE"))
+        n, last = s.execute(select(func.count(), func.coalesce(func.max(PriceItem.position), 0))
+                            .select_from(PriceItem)).one()
+        if n >= MAX_PRICE_ITEMS:
+            return None
+        item = PriceItem(section=section, position=last + 1, updated_by=user_id, **line)
+        s.add(item)
+        s.flush()
+        return item
+
+
+def set_price_item_field(item_id: int, column: str, text: str, user_id: int | None) -> str:
+    """Set one text of a line (a key of copy.PRICE_ITEM_SLOTS, its column's
+    own name), cleaned as copy is and stored as it is, an empty one too.
+    Returns what is stored. ValueError: not such a column, or a text past
+    copy.CAP; LookupError: no such line."""
+    if column not in copy.PRICE_ITEM_SLOTS:
+        raise ValueError(f"not a text of a price list line: {column!r}")
+    cleaned = copy.clean(text)
+    if len(cleaned) > copy.CAP:
+        raise ValueError(f"{len(cleaned)} characters, at most {copy.CAP}")
+    with session_scope() as s:
+        item = s.get(PriceItem, item_id, with_for_update=True)
+        if item is None:
+            raise LookupError(f"no price list line {item_id}")
+        setattr(item, column, cleaned)
+        item.updated_by = user_id
+    return cleaned
+
+
+def delete_price_item(item_id: int) -> str | None:
+    """Delete a line: its section, or None when it was gone already."""
+    with session_scope() as s:
+        item = s.get(PriceItem, item_id, with_for_update=True)
+        if item is None:
+            return None
+        section = item.section
+        s.delete(item)
+        return section
 
 
 # ---------- the upitnik's questions (/upitnik; models.UpitnikQuestion) ----------
@@ -2278,6 +2353,27 @@ def get_onboarding(user_id: int) -> OnboardingResponse | None:
     with session_scope() as s:
         return s.scalar(select(OnboardingResponse)
                         .where(OnboardingResponse.user_id == user_id))
+
+
+def upitnik_due(user: User, today: date) -> bool:
+    """Whether the raspored asks this member to fill the questionnaire
+    (1.12.2026): he never has (an old version's answers count as filled, as
+    everywhere), and he has not put it off (postpone_upitnik) or that month
+    is over. Nothing else ends it (the owner: "it never goes away until the
+    user fills it out")."""
+    if user.upitnik_remind_on is not None and today < user.upitnik_remind_on:
+        return False
+    return get_onboarding(user.id) is None
+
+
+def postpone_upitnik(user_id: int, today: date) -> date:
+    """"Podsjeti me za mjesec dana": the raspored asks again a month from
+    today (the same day next month, add_month's rule). Returns that day.
+    From the day it is pressed, so a second press that day changes nothing."""
+    until = _add_month(today)
+    with session_scope() as s:
+        s.execute(sa_update(User).where(User.id == user_id).values(upitnik_remind_on=until))
+    return until
 
 
 def pending_feedback(user_id: int) -> list[TrainingSession]:

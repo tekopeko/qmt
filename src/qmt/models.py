@@ -24,6 +24,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 # "reformer" (30.11.2026, migration c4e8b1d7a290) is the 1:1 training on the
 # reformer, its own plan beside individualni (the owner: "We need a new
 # training type alongside group, individual etc called reformer").
+# "rehabilitacija" reads "Kineziterapija" since 1.12.2026 (PLAN_LABELS; the
+# owner: "The rehabilitacija will then be renamed to kineziterapija"): the
+# key stays, for it is stored, in addresses and in the order of PLAN_NO.
 SESSION_KINDS = ("grupni", "individualni", "poluindividualni", "rehabilitacija", "reformer")
 PLAN_TYPES = SESSION_KINDS + ("online", "prehrana")
 # The plans sold by the number of termini, not by the month (30.11.2026, the
@@ -56,7 +59,7 @@ PLAN_LABELS = {
     "grupni": "Grupni trening",
     "individualni": "Individualni trening",
     "poluindividualni": "Poluindividualni trening",
-    "rehabilitacija": "Rehabilitacija",
+    "rehabilitacija": "Kineziterapija",
     "reformer": "Reformer",
     "online": "Online trening",
     "prehrana": "Prehrana",
@@ -125,7 +128,7 @@ PLAN_ABBR = {
     "grupni": "GT",
     "individualni": "IT",
     "poluindividualni": "PI",
-    "rehabilitacija": "RH",
+    "rehabilitacija": "KT",
     "reformer": "RF",
     "online": "OT",
     "prehrana": "PR",
@@ -181,6 +184,11 @@ class User(Base):
     # the slash forms of what he reads ("bio/la") read as his
     # (grammar.gendered); shown to nobody.
     sex: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    # The day the raspored asks him to fill the questionnaire again
+    # (1.12.2026, db.postpone_upitnik; the owner: "an option to postpone the
+    # notification for a month, but it never goes away until the user fills
+    # it out"): a month after he put it off, NULL for never.
+    upitnik_remind_on: Mapped[SADate | None] = mapped_column(Date, nullable=True)
     password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # The trainer runs the timetable and sees rosters; clients only see their own
     # bookings. Same one-owner shape as mojimakrosi's is_admin.
@@ -781,6 +789,49 @@ class GymCard(Base):
         except ValueError:
             return []
         return [x for x in data if isinstance(x, str) and x] if isinstance(data, list) else []
+
+
+
+# The sections of the price list (/cjenik) that hold staff's own lines
+# (PriceItem), in the page's order; their headings are the cjenik.h.* slots.
+# The group's pakets, QMove and Prehrana are the app's own plans alone.
+PRICE_SECTIONS = ("individualni", "terapije", "procjena", "abc", "eknjige")
+
+
+class PriceItem(Base):
+    """A line of the price list (/cjenik) that is no plan of the app (the
+    gym owner's price list of 1.12.2026: Tecar, the ABC packages, the
+    e-book …): its name, a note under it, its price and the price's bazna
+    cijena. A row staff add and delete in edit mode, at most
+    db.MAX_PRICE_ITEMS of them, for the list he sent is "podložna dopunama".
+    Its texts are edited in place through virtual keys cjenik.<id>.<field>
+    (app.py, copy_save; copy.PRICE_ITEM_SLOTS), cleaned as copy is
+    (copy.clean); an emptied one stays empty. A plan's line is not here: it
+    prints its own price slots, so one number is one slot on every page.
+
+    `section` is one of PRICE_SECTIONS, `position` the order of them all,
+    1-based (a deleted row leaves a gap). `base_label` is the words before
+    its bazna cijena, the day among them: for a service the law's day is
+    10.9.2026, but for one first offered after it the day it was offered, so
+    each line says its own (a new one's is the day it is added)."""
+
+    __tablename__ = "price_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    section: Mapped[str] = mapped_column(String(16))
+    position: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    note: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    price: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    base_price: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    base_label: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    __table_args__ = (UniqueConstraint("position", name="uq_price_items_position"),
+                      CheckConstraint("section IN ('individualni', 'terapije', 'procjena', 'abc', 'eknjige')",
+                                      name="ck_price_items_section"))
 
 
 class UpitnikQuestion(Base):

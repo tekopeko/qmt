@@ -372,9 +372,11 @@ def test_every_way_to_the_prices_leads_to_cjenik_and_to_his_own_plans_here():
     assert "istekla" not in re.sub(r'<span class="st-sr">[^<]*</span>', "", page)
 
     # without a plan: the timetable, its month page and the plan gate's alert
-    # (Cjenik's since the night of 30.11.2026, as their words say)
-    assert '<a class="btn btn-sm" href="/cjenik"><span class="t">Pogledaj cjenik →</span></a>' in ana.get("/raspored").text
-    assert '<a class="act" href="/cjenik"><span class="t">Pogledaj cjenik →</span></a>' in ana.get("/raspored?view=month").text
+    # (since 1.12.2026 the timetable's lead to the gym's cards, whose buttons
+    # open the payment windows: Cjenik sells nothing; the alert's still to
+    # the plan's price there, as its words say)
+    assert '<a class="btn btn-sm" href="/#dvorana"><span class="t">Odaberi plan →</span></a>' in ana.get("/raspored").text
+    assert '<a class="act" href="/#dvorana"><span class="t">Odaberi plan →</span></a>' in ana.get("/raspored?view=month").text
     sid = db.add_oneoff_session("Grupni trening", datetime.now(config.TZ) + timedelta(days=1), 60, 8, None)
     loc = ana.post(f"/book/{sid}", data={"week": ""}, follow_redirects=False).headers["location"]
     assert '<a class="act" href="/cjenik#plan-grupni"><span class="t">Pogledaj cjenik →</span></a>' in ana.get(loc).text
@@ -439,7 +441,7 @@ def test_the_headings_and_the_plans_names_are_the_owners_text_on_this_page_only(
     make_user("trener@test.local", is_trainer=True)
     t = client_for("trener@test.local")
     for key, txt in (("plan.grupni.name", "Grupa"), ("clanarina.h.plans", "Moji paketi"),
-                     ("clanarina.h.gym", "U dvorani"), ("clanarina.h.bills", "Uplate")):
+                     ("plan.individualni.name", "Jedan na jedan"), ("clanarina.h.bills", "Uplate")):
         assert t.post(f"/copy/{key}", data={"text": txt}).json() == {"ok": True, "text": txt, "default": False}, key
 
     page = client_for("ivan@test.local").get("/moja-clanarina").text
@@ -448,10 +450,9 @@ def test_the_headings_and_the_plans_names_are_the_owners_text_on_this_page_only(
     assert '<h2 id="mcBills"><span class="t">Uplate</span></h2>' in page
     bills = section(page, "mcBills")
     assert "Grupni trening" in bills and "Grupa<" not in bills       # the ledger names the record
+    # (the group is on Cjenik by its pakets, under that section's own heading)
     sara = client_for("sara@test.local").get("/cjenik").text
-    assert '<h2 id="cjGym"><span class="t">U dvorani</span></h2>' in sara
-    assert '<h3 class="plan-h"><span class="t">Grupa</span></h3>' in card(sara, "grupni")
-    assert '<h3 class="plan-h"><span class="t">Individualni trening</span></h3>' in card(sara, "individualni")
+    assert '<h3><span class="t">Jedan na jedan</span></h3>' in card(sara, "individualni") and "Grupa<" not in sara
 
     clanarine = t.get("/clanarine").text                              # the app's own names stay
     assert "<strong>Grupni trening</strong>" in clanarine and "Grupa<" not in clanarine
@@ -460,8 +461,8 @@ def test_the_headings_and_the_plans_names_are_the_owners_text_on_this_page_only(
     editor, prices = t.get("/moja-clanarina").text, t.get("/cjenik").text
     for key in ("clanarina.h.plans", "clanarina.h.bills"):
         assert f'data-copy="{key}"' in editor, key
-    for key in ("cjenik.title", "cjenik.lead", "clanarina.h.online", "clanarina.h.gym",
-                *(f"plan.{p}.name" for p in PLAN_TYPES if p != "online")):
+    for key in ("cjenik.title", "cjenik.lead", *(f"plan.{p}.name" for p in PLAN_TYPES
+                                                 if p not in ("grupni", "online", "prehrana"))):
         assert f'data-copy="{key}"' in prices, key
     assert 'data-copy="plan.online.name"' not in prices              # the tiers: their cards' titles
 
@@ -538,237 +539,12 @@ def test_the_tab_not_a_line_on_clanarine_leads_to_the_members_page():
     assert r.status_code == 303 and r.headers["location"] == "/login"
 
 
-# ---------- Cjenik's plans: two groups, a card one text ----------
-#
-# ("Dodaj plan" here until the night of 30.11.2026.) The owner, 21.10.2026,
-# of "Dodaj plan" in edit mode (six cards, each a heading, a
-# lead, the price, a note and two hints, every piece its own box): "every
-# tab is one big text cell except the number i.e. price which is connected
-# to the front page. Here, it should also be split into the QMOVE online
-# trainings with 'godišnje' as default and everything else in the gym
-# separate with 'mjesečni' as default."
-
-def group(page: str, heading_id: str) -> str:
-    """One of Cjenik's groups, by its heading's id, up to the next."""
-    return _until_next(page, _tag_start(page, f'aria-labelledby="{heading_id}"'), 'class="cj-group"')
-
-
-def cards_in(markup: str) -> dict[str, str]:
-    """Cjenik's cards in some markup, by their ids (plan-<id>), each
-    from its class list to the next card."""
-    return {re.search(r'id="plan-([\w-]+)"', part).group(1): part for part in markup.split('<div class="card plan')[1:]}
-
-
-def shown_lines(markup: str) -> list[str]:
-    """The periods of a card's price lines that are not hidden."""
-    return re.findall(r'<div class="price" data-period="(\w+)">', markup)
-
-
-def test_cjenik_is_two_groups_each_with_its_own_switch():
-    """Cjenik is two groups, each its heading (a slot) and its own
-    Mjesečno / Godišnje switch (_period.html), a [data-period-group] whose
-    cards' prices base.html's script flips (in a browser:
-    tests/test_copy.py). Online first: the landing's three QMove tiers,
-    named by their cards' title slots (a rename shows on both pages),
-    opening on Godišnje: every tier's yearly line shown, its monthly hidden.
-    Then the gym's plans in PLAN_TYPES order, opening on Mjesečno, the
-    other way round. Every card for everyone, whatever plans he holds (a
-    plan held was left out until the night of 30.11.2026)."""
-    make_user("trener@test.local", is_trainer=True)
-    make_user("ivan@test.local", plans=("grupni", "individualni", "online"))
-    make_user("sara@test.local")
-    t = client_for("trener@test.local")
-    assert t.post("/copy/offer.online2.title", data={"text": "QMove PRO+"}).json()["text"] == "QMove PRO+"
-
-    page = t.get("/cjenik").text
-    main = page.split("<main", 1)[1].split("</main>", 1)[0]
-    assert main.count("data-period-group") == 2 and main.count('class="period"') == 2
-    assert main.index('id="cjOnline"') < main.index('id="cjGym"')
-    online, gym = group(page, "cjOnline"), group(page, "cjGym")
-    assert '<h2 id="cjOnline"><span class="ed t" data-copy="clanarina.h.online"' in online
-    assert '<h2 id="cjGym"><span class="ed t" data-copy="clanarina.h.gym"' in gym
-    # its words are slots (period.*, 25.11.2026) printed plain, the editor's
-    # too: in edit mode the switch keeps switching (they are edited on /tekstovi)
-    tab = '<button type="button" role="tab" aria-selected="{}" data-period="{}">{}</button>'
-    for markup, start in ((online, "year"), (gym, "month")):    # each switch says its group's opening
-        assert markup.count('class="period"') == 1 and '<div class="period" role="tablist"' in markup
-        assert tab.format(str(start == "month").lower(), "month", "Mjesečno") in markup, start
-        assert tab.format(str(start == "year").lower(), "year", "Godišnje") in markup, start
-    tiers = cards_in(online)                                     # the tiers by their landing titles, in order
-    assert list(tiers) == ["online", "online-pro", "online-elite"]
-    for markup, slot in zip(tiers.values(), ("offer.online", "offer.online2", "offer.online3")):
-        assert f'<h3 class="plan-h"><span class="ed t" data-copy="{slot}.title"' in markup, slot
-        assert shown_lines(markup) == ["year"] and markup.count('data-period="month" hidden>') == 1, slot
-    assert ">QMove PRO+</span></h3>" in tiers["online-pro"]       # the landing card's title, renamed
-    plans = cards_in(gym)                                        # the gym's plans, each opening monthly
-    assert list(plans) == [p for p in PLAN_TYPES if p != "online"]
-    for key, markup in plans.items():
-        assert f'data-copy="plan.{key}.name"' in markup, key
-        assert shown_lines(markup) == ["month"] and markup.count('data-period="year" hidden>') == 1, key
-
-    for c in (client_for("ivan@test.local"), client_for("sara@test.local"), TestClient(app)):
-        page = c.get("/cjenik").text
-        assert list(cards_in(group(page, "cjOnline"))) == ["online", "online-pro", "online-elite"]
-        assert list(cards_in(group(page, "cjGym"))) == [p for p in PLAN_TYPES if p != "online"]
-        assert "data-copy" not in page.split("<main", 1)[1].split("</main>", 1)[0]   # no editor markup
-
-
-def button_of(markup: str) -> str:
-    """A Cjenik card's foot, as it is read, with where its button leads."""
-    foot = markup[markup.index('<div class="foot">'):]
-    said = text(foot.split("</div>")[0])
-    return said + "".join(f" [{h}]" for h in re.findall(r'(?:href|action)="([^"]+)"', foot.split("</div>")[0]))
-
-
-def test_cjenik_is_everyones_and_each_button_follows_who_is_looking(monkeypatch):
-    """The owner: "lets create the cjenik tab", "Visitors too". Every plan
-    for everyone, poluindividualni too (never on the front page). A visitor's
-    button asks him to log in and leads back to the plan's window here; a
-    member's opens it; a plan of his that runs says so, with the way to more
-    of it or into the app, a lapsed one is sold again; a plan with no
-    window is asked about. The tab is in everyone's bar."""
-    make_user("sara@test.local")
-    ivan = make_user("ivan@test.local", plans=("grupni", "prehrana"))
-    db.record_payment(ivan, "online", tier="pro")
-    db.record_payment(ivan, "reformer", slots=3)
-    db.record_payment(ivan, "poluindividualni")
-    db.record_payment(ivan, "individualni", slots=2)
-    with db.session_scope() as s:                                       # the individualni termini ended long ago
-        m = s.scalar(select(Membership).where(Membership.plan == "individualni"))
-        m.packs = m.packs.replace(str(config.today().year + (1 if config.today().month == 12 else 0)) + "-", "2025-", 1)
-        rows = json.loads(m.packs)
-        rows[0]["since"], rows[0]["until"] = "2025-01-01T12:00:00+01:00", "2025-02-01"
-        m.packs = json.dumps(rows)
-
-    def buttons(c) -> dict[str, str]:
-        page = c.get("/cjenik")
-        assert page.status_code == 200 and "<title>Cjenik — QMT</title>" in page.text
-        return {k: button_of(v) for k, v in cards_in(page.text).items()}
-
-    guest = TestClient(app)
-    seen = buttons(guest)
-    assert list(seen) == ["online", "online-pro", "online-elite", *(p for p in PLAN_TYPES if p != "online")]
-    for key, card_ in (("online-start", "online"), ("online-pro", "online-pro"), ("grupni", "grupni"),
-                       ("individualni", "individualni"), ("rehabilitacija", "rehabilitacija"), ("reformer", "reformer")):
-        assert seen[card_] == f"Odaberi plan → [/login?next=/cjenik%3Fplan%3D{key}]", card_
-    assert seen["poluindividualni"] == seen["prehrana"] == "Javi nam se → [/#kontakt]"
-    page = guest.get("/cjenik").text
-    assert 'data-auth="login" data-next="/cjenik?plan=reformer" data-for="Reformer"' in page
-    assert 'id="winDlg"' not in page and "data-window" not in page and "Tvoj plan" not in page
-    assert '<a href="/cjenik" class="dark">Cjenik</a>' in page
-    assert "oluindividualn" not in guest.get("/").text                  # the front page: never
-
-    sara = buttons(client_for("sara@test.local"))
-    assert sara["reformer"] == "Odaberi plan → [/uplata/reformer]" and sara["online"] == "Odaberi plan → [/pretplata/start]"
-    assert sara["prehrana"] == "Javi nam se → [/#kontakt]"
-
-    c = client_for("ivan@test.local")
-    his = buttons(c)
-    assert his["grupni"] == "✓ Tvoj plan Podaci za uplatu → [/uplata/grupni]"
-    assert his["reformer"] == "✓ Tvoj plan Dokupi termine → [/uplata/reformer]"
-    assert his["poluindividualni"] == "✓ Tvoj plan Rezerviraj termin → [/raspored]"
-    assert his["prehrana"] == "✓ Tvoj plan Otvori MojiMakrosi → [/prehrana]" or his["prehrana"].startswith("✓ Tvoj plan ")
-    assert his["online-pro"] == "✓ Tvoj plan Otvori online treninge → [/treninzi]"
-    assert his["online"] == "Odaberi plan → [/pretplata/start]"          # another tier: its confirmation
-    assert his["individualni"] == "Odaberi plan → [/uplata/individualni]"   # ended: sold as to anyone
-    page = c.get("/cjenik").text
-    mine = [k for k, v in cards_in(page).items() if "mine" in v[:v.index('"')].split()]
-    assert mine == ["online-pro", "grupni", "poluindividualni", "reformer", "prehrana"]
-    assert '<a href="/cjenik" class="on">Cjenik</a>' in page and 'id="winDlg"' in page
-
-    # renewed by card: no payment to the account is offered
-    monkeypatch.setattr(payments, "enabled", lambda: True)
-    set_membership(ivan, "grupni", stripe_subscription_id="sub_1")
-    assert buttons(c)["grupni"] == "✓ Tvoj plan Rezerviraj termin → [/raspored]"
-
-
-def test_cjenik_is_the_members_alone_while_prices_are_hidden_from_guests(monkeypatch):
-    """PUBLIC_PRICES=off hides every price from guests: the price list too,
-    its link with it; a member keeps both."""
-    make_user("sara@test.local")
-    monkeypatch.setattr(config, "prices_public", lambda: False)
-    monkeypatch.setitem(app_templates().env.globals, "prices_public", lambda: False)
-    guest = TestClient(app)
-    r = guest.get("/cjenik", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/login?next=/cjenik"
-    assert 'href="/cjenik"' not in guest.get("/").text
-    page = client_for("sara@test.local").get("/cjenik").text
-    assert "60–80" in page and '<a href="/cjenik" class="on">Cjenik</a>' in page
-
-
-def app_templates():
-    from qmt.web import app as web
-    return web.templates
-
-
-def test_cjenik_asks_stripe_nothing_and_says_how_each_kind_is_paid(monkeypatch):
-    from qmt import payments as pay
-    make_user("sara@test.local")
-    monkeypatch.setattr(pay, "price_table", lambda: pytest.fail("Cjenik asked Stripe"))
-    for c in (TestClient(app), client_for("sara@test.local")):
-        page = c.get("/cjenik").text
-        assert ("Grupni i online treninzi plaćaju se mjesečno. Individualni trening, rehabilitacija i reformer kupuju "
-                "se po broju termina, koji vrijede mjesec dana.") in page
-    assert "cjenik.hint" not in copy.SLOTS and "clanarina.h.add" not in copy.SLOTS
-
-
-def test_a_plan_card_is_its_name_its_prices_and_one_text():
-    """A card of Cjenik is its name, its two price lines and ONE text, in
-    that order, then its button (below). The text is a slot, cjenik.<plan>.text
-    (cjenik.online.<tier>.text for a tier), whose default is what the card
-    said in its pieces until 21.10.2026, a line each: for grupni its lead,
-    its note and "Za upis…" (and the card line, which named gotovina, until
-    30.11.2026). An edit shows, line breaks and all; emptied it stays
-    empty, and a member gets no paragraph for it, the editor an empty box;
-    Zadano brings the three lines back. The pieces left
-    the registry, and POST /copy/{key} knows them no more."""
-    make_user("trener@test.local", is_trainer=True)
-    make_user("sara@test.local")
-    gone = [*(f"cjenik.{p}" for p in PLAN_TYPES), "cjenik.note", "clanarina.card_hint",
-            *(f"price.{p}.note" for p in PLAN_TYPES)]
-    assert not set(gone) & set(copy.SLOTS)
-    # how it is paid: to the account, for the plans paid there (30.11.2026;
-    # "Za upis se javi treneru u dvorani." until then, as the others still)
-    end = "Plaća se na račun; trener ga aktivira kad uplata stigne."
-    three = "Satni termini u malim grupama do 8 polaznika — rezerviraš u rasporedu.\n8, 12 ili 16 treninga\n" + end
-    assert copy.SLOTS["cjenik.grupni.text"] == copy.Slot(three, copy.CAP, "Cjenik: tekst plana · grupni")
-    assert copy.SLOTS["cjenik.individualni.text"].default == "Rad 1:1 s trenerom, termini po dogovoru.\n" + end
-    for n, tier in enumerate(("start", "pro", "elite"), start=1):   # each tier starts with the online plan's lines
-        assert copy.SLOTS[f"cjenik.online.{tier}.text"] == copy.Slot(
-            "Programi po tvojoj razini, s video uputama — gdje god jesi.", copy.CAP,
-            f"Cjenik: tekst plana · online {n}")
-    t = client_for("trener@test.local")
-    for key in gone:
-        assert t.post(f"/copy/{key}", data={"text": "x"}).status_code == 404, key
-
-    def grupni(c) -> str:
-        return cards_in(group(c.get("/cjenik").text, "cjGym"))["grupni"]
-
-    sara = client_for("sara@test.local")
-    g = grupni(sara)
-    assert f'<p class="plan-desc"><span class="t">{three}</span></p>' in g
-    at = [g.index(mark) for mark in ('<h3 class="plan-h">', 'data-period="month"', 'data-period="year"', 'class="plan-desc"')]
-    assert at == sorted(at) and g.count("plan-desc") == 1 and "price-hint" not in g   # one text, no note
-    r = t.post("/copy/cjenik.grupni.text", data={"text": "Male grupe.\n\nJavi se treneru."})
-    assert r.json() == {"ok": True, "text": "Male grupe.\n\nJavi se treneru.", "default": False}
-    assert '<p class="plan-desc"><span class="t">Male grupe.\n\nJavi se treneru.</span></p>' in grupni(sara)
-    r = t.post("/copy/cjenik.grupni.text", data={"text": " \n "})    # emptied: it stays empty
-    assert r.json() == {"ok": True, "text": "", "default": False}
-    assert "plan-desc" not in grupni(sara) and "Male grupe" not in grupni(sara)
-    assert ('<p class="plan-desc"><span class="ed t" data-copy="cjenik.grupni.text" data-max="2000" '
-            'data-label="Cjenik: tekst plana · grupni"></span></p>') in grupni(t)
-    r = t.post("/copy/cjenik.grupni.text", data={"text": "x", "reset": "1"})
-    assert r.json() == {"ok": True, "text": three, "default": True} and db.copy_texts() == {}
-
-
 def test_no_price_carries_a_note_and_prehranas_hint_keeps_the_two_amounts():
     """_plan_price.html prints no note under a price since 21.10.2026 (the
-    price.<plan>.note slots went; grupni's and rehabilitacija's notes are
-    lines of their Cjenik texts): not on a card of Cjenik, not under a
-    held plan's Cijena, not for the editor. Prehrana's hint, the
-    MojiMakrosi add-on's two amounts (addon.dvorana, addon.online), still
-    prints under its price: on its Cjenik card under both price lines,
-    and under a member's own card's Cijena."""
+    price.<plan>.note slots went): not under a held plan's Cijena, not for
+    the editor. Prehrana's hint, the MojiMakrosi add-on's two amounts
+    (addon.dvorana, addon.online), prints under a member's own card's
+    Cijena; on Cjenik they are two lines of their own (tests/test_cjenik.py)."""
     make_user("trener@test.local", is_trainer=True)
     make_user("ivan@test.local", plans=("grupni", "rehabilitacija", "prehrana"))
     ivan = client_for("ivan@test.local").get("/moja-clanarina").text
@@ -783,11 +559,6 @@ def test_no_price_carries_a_note_and_prehranas_hint_keeps_the_two_amounts():
             "5 € uz online ( Bazna cijena na 10.9.2026. : 5 &nbsp;€) Uplaćeno") in text(card(ivan, "prehrana"))
     editor = client_for("trener@test.local").get("/cjenik").text
     assert not re.search(r'data-copy="price\.\w+\.note"', editor)
-    prehrana = cards_in(group(editor, "cjGym"))["prehrana"]        # the hint after both lines
-    assert '<div class="hint price-hint"><span class="ed t" data-copy="addon.dvorana"' in prehrana
-    assert 'data-copy="addon.online"' in prehrana
-    assert ("od 3 € / mjesečno Bazna cijena na 10.9.2026. : od 3 € na upit 3 € uz dvoranu ( Bazna cijena na 10.9.2026. : 3 &nbsp;€) , "
-            "5 € uz online ( Bazna cijena na 10.9.2026. : 5 &nbsp;€)") in text(prehrana)
 
 
 # ---------- the online plan's tiers (20.10.2026) ----------

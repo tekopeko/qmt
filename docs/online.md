@@ -15,7 +15,8 @@ exercises on the live site.
 | `GET /treninzi/{id}/uredi`, `POST …/edit`, `…/delete`, `…/dani` | staff | a programme's editor |
 | `GET …/dan/{did}/uredi`, `POST …/dan/{did}`, `…/pomak`, `…/obrisi`, `…/video`, `…/video/ukloni`, `…/stavke`, `…/stavke/{iid}`, `…/pomak`, `…/obrisi`, `…/vjezba`, `…/mjesto`, `…/dio/{section}/krug`, `…/dio/{section}/naziv` | staff | a day's editor |
 | `GET /treninzi/vjezbe`, `GET/POST …/nova`, `GET/POST …/{id}`, `POST …/{id}/video`, `…/video/ukloni`, `…/obrisi` | staff | the library |
-| `GET/POST /upitnik`, `POST /upitnik/pitanje/nova`, `…/{id}`, `…/{id}/pomak`, `…/{id}/obrisi` | member; staff edit | the questionnaire and its questions |
+| `GET/POST /upitnik`, `POST /upitnik/pitanje/nova`, `…/{id}`, `…/{id}/pomak`, `…/{id}/obrisi` | member with a running online or gym plan; staff edit | the questionnaire and its questions |
+| `POST /upitnik/odgodi` | member alone | puts off the raspored's card that asks for it, a month (`docs/booking.md`) |
 | `GET /vodic` | member, staff | the guide through the training |
 
 The gates stack: a running `online` plan → a filled questionnaire → the matched
@@ -135,6 +136,11 @@ chips for tags at least two exercises carry.
   0); a multi and a free text go on with "Dalje"; the consent last. Without JS the whole
   form with one submit. Staff open it to edit: every step stacked, each question's
   controls and a line saying what they do.
+- **The gym's members fill it too** since 1.12.2026 (`app._has_upitnik`: the group "online"
+  or "dvorana"), and the raspored asks them to (`docs/booking.md`). The questions are the
+  online members' until the owner changes them. With no online plan one starts at the
+  first question (the guide is the online programmes'), ends on the raspored, and his
+  karton promises no programmes.
 - The consent, the title, the parts' headings and the buttons are slots (`upitnik.*`).
 
 ## The guide (`/vodic`)

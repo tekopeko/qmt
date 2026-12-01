@@ -142,6 +142,10 @@ ALLOWED: dict[str, set[str]] = {
         # the studio's address and email: each the text of the link it opens (the map, mailto:)
         "Virovska ulica 1, 10040 Zagreb", "qualitymovementtraining@gmail.com",
     },
+    "cjenik.html": {
+        # the editor's own controls (edit mode only)
+        "Obriši uslugu", "+ Dodaj uslugu",
+    },
     "calendar.html": {
         # a confirm that names the termin (its title, day and time)
         "@data-confirm: u", "@data-confirm: Mjesto se oslobađa za druge.", "@data-confirm: . Mjesto se oslobađa za druge.",
@@ -161,7 +165,8 @@ ALLOWED: dict[str, set[str]] = {
         "@data-confirm: kg od", "@data-confirm: bit će trajno obrisan.", "@data-confirm: Dokument „",
         "@data-confirm: ” bit će trajno obrisan.", "@data-confirm: Fotografija za", "@data-confirm: bit će trajno obrisana.",
         "kg", "Kartoni", "Karton —", "god.", "Bolovi", "bodova", "Razina",
-        "od 3 — programi na /treninzi prate ovu razinu.", "Dokument (pdf, jpg, png ili webp, do", "MB)", "Visina", "cm",
+        # (1.12.2026: the programmes' half only for a member who has them)
+        "od 3", "— programi na /treninzi prate ovu razinu", "Dokument (pdf, jpg, png ili webp, do", "MB)", "Visina", "cm",
         "Fotografija (jpg, png ili webp, do", "Zadnji put:", "Procjena maksimuma:", "napor", "od",
         "Svi tekstovi kartona",
         "Ovdje su i tekstovi koje vidi samo član ili su u prozorima za potvrdu. Promjena u prozorima i poljima vidi "
@@ -298,8 +303,10 @@ def test_a_member_facing_template_prints_no_literal_text_but_the_allowed():
     # reader, _status.html's; 147 since 30.11.2026: the editor's "Gumb
     # otvara" on a gym card and two of its choices; 148 the same evening, the
     # "do" between bought termini and their last day; 149 that night, the
-    # nav's Cjenik): a long list means texts were left out
-    assert sum(len(v) for v in ALLOWED.values()) <= 149
+    # nav's Cjenik; 152 since 1.12.2026: the editor's two controls on
+    # Cjenik's own lines, and the karton's razina sentence in two halves, the
+    # second for a member with programmes): a long list means texts were left out
+    assert sum(len(v) for v in ALLOWED.values()) <= 152
 
 
 def test_the_scan_sees_a_new_literal_and_strips_what_is_code():
@@ -336,7 +343,7 @@ def test_every_plain_slot_is_on_the_texts_page_once():
         "Uvjeti i ugovor": "/uvjeti-koristenja",
         "Prehrana": "/prehrana", "Upitnik": "/upitnik", "Vodič": "/vodic", "Profil": "/profil",
         "Prijava i registracija": None, "Aplikacija": None}
-    assert [page for page, _, lists, _ in copy.TEXT_PAGES if lists] == ["Početna", "Upitnik", "Vodič"]
+    assert [page for page, _, lists, _ in copy.TEXT_PAGES if lists] == ["Početna", "Cjenik", "Upitnik", "Vodič"]
     order = {k: n for n, k in enumerate(copy.SLOTS)}
     for page, _, _, areas in copy.TEXT_PAGES:
         assert areas and all(keys for _, keys in areas), page
@@ -355,7 +362,7 @@ BUILD_KEYS = {
     "clanarina.fact.next", "clanarina.fact.until", "clanarina.fact.paket", "clanarina.fact.used",
     "clanarina.fact.extended", "clanarina.fact.slots", "clanarina.fact.slots_until",
     "clanarina.portal", "clanarina.switch.kicker", "clanarina.switch.cta", "clanarina.to_card.hint",
-    "clanarina.to_card.go", "clanarina.subscribe", "clanarina.lapsed.hint", "clanarina.add.featured",
+    "clanarina.to_card.go", "clanarina.subscribe", "clanarina.lapsed.hint",
     "clanarina.addon.gym", "clanarina.addon.online", "clanarina.bills.portal", "clanarina.bills.col_date",
     "clanarina.bills.col_plan", "clanarina.bills.col_amount",
     "prehrana.kicker", "prehrana.text_a", "prehrana.text_app", "prehrana.text_b", "prehrana.hint_a",
@@ -383,8 +390,10 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     on to and whom to ask (auth.modal.*); then 294, the profile's
     "Obavijesti" (profil.push.*); then 297, until when bought termini last
     and that they have ended; then 294, the desktop's three week buttons
-    gone (arrows and icons at every width)."""
-    assert len(BUILD) == 294
+    gone (arrows and icons at every width); 297 since 1.12.2026: the card
+    that asks for the questionnaire came (raspored.upitnik.*, four) and
+    Cjenik's "Najpopularnije" went."""
+    assert len(BUILD) == 297
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

@@ -102,7 +102,7 @@ owner).
   → nothing runs. So acting needs JavaScript; a member's own forms carry no marker.
 - **Closed while acting**: the three `/placanje` routes ("Plaćanje karticom pokreće član
   sam."), `POST /pretplata/{tier}` (he ticks its boxes himself), `POST /upitnik` (the
-  consent must be his), and push notifications: the profile's card is not drawn, for the
+  consent must be his) and `POST /upitnik/odgodi` (so is his reminder), and push notifications: the profile's card is not drawn, for the
   browser is the staff member's and his reminders would come to it.
 - **The record** (`ActingLog`): a row for the entry and for every write that runs while
   acting (the exit too; none for a GET): when, who, as whom, the method, the path, the

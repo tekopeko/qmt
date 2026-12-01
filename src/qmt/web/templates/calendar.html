@@ -99,9 +99,20 @@
 
   .mine-list { margin-top: 34px; }
   .mine-list h2 { font-size: 1.05rem; margin-bottom: 10px; }
+  /* The card that asks for the questionnaire: its words and its two
+     actions on one line, the actions under the words where both do not
+     fit (a phone). */
+  .up-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+            gap: 12px 20px; padding: 14px 18px; margin-bottom: 18px; }
+  .up-ask h2 { font-size: 1.02rem; overflow-wrap: anywhere; }
+  .up-ask .up-txt { flex: 1 1 300px; min-width: 0; }
+  .up-ask .hint { margin-top: 2px; }
+  .up-ask .up-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+  .up-ask form { margin: 0; }
   /* A client with no plan running: the booking gate's one line where the
-     termini end, and the way to the plans. They are on /cjenik, its own
-     tab (the night of 30.11.2026; on /moja-clanarina before): the "Moja članarina" block that
+     termini end, and the way to the plans: since 1.12.2026 the gym's cards
+     on the front page, whose buttons open the payment windows (the price
+     list, /cjenik, sells nothing): the "Moja članarina" block that
      listed them here went on 18.10.2026. The month page's note idiom: the
      button wraps under the sentence when both do not fit. */
   .gate-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 24px; }
@@ -480,6 +491,24 @@
 </section>
 {% endif %}
 
+{% if ask_upitnik %}
+{# a member of the gym who has not filled the questionnaire (1.12.2026, the
+   owner: asked before his first booking, "optional with an option to
+   postpone the notification for a month, but it never goes away until the
+   user fills it out"): no ✕, and nothing it stops; booking works as ever.
+   Under the next termin, so a newcomer, who has none, meets it first #}
+<section class="card up-ask" aria-labelledby="upAsk">
+  <div class="up-txt">
+    <h2 id="upAsk">{{ c.t("raspored.upitnik.title") }}</h2>
+    {{ c.opt("raspored.upitnik.text", "p", ' class="hint"') }}
+  </div>
+  <div class="up-act">
+    <a class="btn btn-sm" href="/upitnik">{{ c.t("raspored.upitnik.fill") }}</a>
+    <form method="post" action="/upitnik/odgodi"><button type="submit" class="act act-quiet">{{ c.t("raspored.upitnik.later") }}</button></form>
+  </div>
+</section>
+{% endif %}
+
 {% if view == "month" %}
 {# the month overview (?view=month): the page is the month, under a
    member's next-termin card. A day's link opens its week on that day. #}
@@ -520,7 +549,7 @@
 <p class="hint month-note"><span>{{ c.t("raspored.plan.until") }} {{ valid_until.strftime("%-d.%-m.%Y.") }}</span></p>
 {% elif slots_left %}{# the line below says what is left #}
 {% else %}
-<p class="hint month-note">{{ c.t("raspored.month.none") }} <a class="act" href="/cjenik">{{ c.t("raspored.gate.link") }}</a></p>
+<p class="hint month-note">{{ c.t("raspored.month.none") }} <a class="act" href="/#dvorana">{{ c.t("raspored.gate.link") }}</a></p>
 {% endif %}
 {% else %}
 {# the week: its interval between the arrows, above the days (shown for an
@@ -662,9 +691,9 @@
 {%- endif %}
 
 {% if not can_edit_copy and not has_active_plan and view != "month" %}{# the month page has its own note #}
-{# the moment they most want to know what a plan costs — so say it here;
-   how to join is on that page #}
-<p class="hint gate-line">{{ c.t("raspored.gate.none") }} <a class="btn btn-sm" href="/cjenik">{{ c.t("raspored.gate.link") }}</a></p>
+{# the moment they most want a plan: the way to the gym's cards, with
+   their prices and their payment windows #}
+<p class="hint gate-line">{{ c.t("raspored.gate.none") }} <a class="btn btn-sm" href="/#dvorana">{{ c.t("raspored.gate.link") }}</a></p>
 {% endif %}
 {% if period_until %}
 {# the week's termini after a running plan's dospijeće offer nothing: said

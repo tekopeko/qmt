@@ -16,3 +16,8 @@ data/uploads/
 
 # the gym owner's working sheets (his content, not the repo's)
 *.xlsx
+
+# the papers Amir sends (his price list, the contracts members sign): for
+# reading only, never in the repo. Under data/, which neither the image
+# (.dockerignore) nor the deploy takes
+data/amir/

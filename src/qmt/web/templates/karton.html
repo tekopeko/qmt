@@ -5,17 +5,17 @@
 {% block head %}
 <style>
   /* ===== razina: one colour ramp, defined for BOTH themes =====
-     Intensity reading (zelena → jantar → crvena), with the top tier landing on
+     Intensity reading (zelena → zlatna → crvena, the app's own tokens since
+     1.12.2026), with the top tier landing on
      the app's red. Colour never carries the meaning alone — the razina is always
      spelled out and the ramp says "Razina N od 3" underneath. */
   .upitnik { --lvl: var(--muted); --lvl-soft: transparent; }
-  /* light values are deeper than the dark ones on purpose: each sits on its own
-     10-13% tint and has to clear 4.5:1 there (measured by the audit) */
-  .lvl-pocetna  { --lvl:var(--good-strong); --lvl-soft:rgba(22,163,74,.10); }
-  .lvl-srednja  { --lvl:#a34a08; --lvl-soft:rgba(163,74,8,.10); }
+  /* each sits on its own 10-15% tint and has to clear 4.5:1 there (measured by
+     the audit): on light the green is the strong one */
+  .lvl-pocetna  { --lvl:var(--good-strong); --lvl-soft:color-mix(in srgb, var(--good) 10%, transparent); }
+  .lvl-srednja  { --lvl:var(--warn); --lvl-soft:var(--warn-soft); }
   .lvl-napredna { --lvl:var(--accent-tint-ink); --lvl-soft:var(--accent-dim); }
-  [data-theme="dark"] .lvl-pocetna  { --lvl:#4ade80; --lvl-soft:rgba(74,222,128,.13); }
-  [data-theme="dark"] .lvl-srednja  { --lvl:#fbbf24; --lvl-soft:rgba(251,191,36,.13); }
+  [data-theme="dark"] .lvl-pocetna  { --lvl:var(--good); --lvl-soft:color-mix(in srgb, var(--good) 13%, transparent); }
 
   /* ===== the upitnik block: its own group, first thing on the page ===== */
   .upitnik {
@@ -621,7 +621,7 @@
   <div class="ramp" aria-hidden="true">
     {% for i in range(3) %}<span class="{% if i < rung %}on{% endif %}"></span>{% endfor %}
   </div>
-  <p class="ramp-note">Razina {{ rung }} od 3 — programi na /treninzi prate ovu razinu.</p>
+  <p class="ramp-note">Razina {{ rung }} od 3{% if has_programmes %} — programi na /treninzi prate ovu razinu{% endif %}.</p>
   {% if v2 and onboarding.pain_high and pain_note %}<p class="u-note">{{ pain_note | gendered }}</p>{% endif %}
   {% if not v2 and own %}<p class="u-old">{{ c.t("karton.upitnik.old") }} <a class="tlink" href="/upitnik">{{ c.t("karton.upitnik.old_link") }}</a>.</p>
   {% elif not v2 and (can_edit_copy or copy_text("karton.staff.old", copy_texts)) %}<p class="u-old">{{ c.t("karton.staff.old") }}</p>{% endif %}
@@ -650,13 +650,15 @@
     <div>
       {% if eyebrow %}<span class="eyebrow">{{ c.t("karton.upitnik.eyebrow") }}</span>{% endif %}
       <h2 style="font-size:1.15rem; margin-top:6px;">{{ c.t("karton.upitnik.none_title") }}</h2>
-      {% if can_edit_copy or copy_text("karton.upitnik.none_text", copy_texts) %}<p class="hint" style="margin-top:4px;">{{ c.t("karton.upitnik.none_text") }}</p>{% endif %}
+      {# what it is for: the programmes' razina, or with a gym plan alone (1.12.2026) the trainer #}
+      {% set why = "karton.upitnik.none_text" if has_programmes else "karton.upitnik.none_gym" %}
+      {% if can_edit_copy or copy_text(why, copy_texts) %}<p class="hint" style="margin-top:4px;">{{ c.t(why) }}</p>{% endif %}
     </div>
     <a class="btn btn-sm" href="/upitnik">{{ c.t("karton.upitnik.fill") }}</a>
   </div>
 </section>
 {% else %}
-{# a member with no online plan (his own), or a client who has not filled
+{# a member with no gym or online plan (his own), or a client who has not filled
    it (the trainer's view): the eyebrow and one sentence, the block gone
    when both are emptied (.u-none) #}
 {% set text = "karton.upitnik.no_plan" if own else "karton.staff.upitnik_none" %}

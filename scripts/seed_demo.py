@@ -217,7 +217,7 @@ def main() -> None:
 # payment code's own specification (no one's account), the studio's address,
 # and the prices the owner gave.
 DEMO_IBAN = "HR1210010051863000160"
-DEMO_PRICES = {"grupni:8": 60, "grupni:12": 70, "grupni:16": 80, "individualni": 35, "rehabilitacija": 35,
+DEMO_PRICES = {"grupni:8": 60, "grupni:12": 70, "grupni:16": 80, "individualni": 35, "rehabilitacija": 50,
                "reformer": 40}
 
 
@@ -502,17 +502,37 @@ def seed_gym_cards() -> None:
     from qmt.copy import GYM_CARD_BLANK, GYM_CARD_EXAMPLES
     from qmt.models import GymCard
 
-    own = ({**GYM_CARD_BLANK, "title": "Rehabilitacija", "lead": "Povratak nakon ozljede",
-            "points": ("Javi nam se s povjerenjem", "Rad 1:1, stručno vođen"), "price": "od 30 €",
-            "unit": "/ tretman", "base_price": "od 30 €", "plans": "", "buys": "rehabilitacija"},
+    own = ({**GYM_CARD_BLANK, "title": "Kineziterapija", "lead": "Povratak nakon ozljede",
+            "points": ("Javi nam se s povjerenjem", "Rad 1:1, stručno vođen"), "price": "50 €",
+            "unit": "/ terapija", "base_price": "50 €", "plans": "", "buys": "rehabilitacija"},
            {**GYM_CARD_BLANK, "title": "Reformer", "lead": "Trening po tvojoj mjeri",
-            "points": ("Trening 1:1", "Potpuna posvećenost tebi i tvom cilju"), "price": "od 40 €",
-            "unit": "/ trening", "base_price": "od 40 €", "plans": "", "buys": "reformer"})
+            "points": ("Trening 1:1", "Potpuna posvećenost tebi i tvom cilju"), "price": "40 €",
+            "unit": "/ trening", "base_price": "40 €", "plans": "", "buys": "reformer"})
     with db.session_scope() as s:
         s.execute(delete(GymCard))
     for card in (*GYM_CARD_EXAMPLES, *own):
         db.add_gym_card(None, card)
-    print(f"  {len(GYM_CARD_EXAMPLES) + len(own)} kartice (Dvorana, Individualno, Rehabilitacija, Reformer)")
+    print(f"  {len(GYM_CARD_EXAMPLES) + len(own)} kartice (Dvorana, Individualno, Kineziterapija, Reformer)")
+
+
+def seed_price_items() -> None:
+    """The price list's own lines (/cjenik), as the gym owner's list of
+    1.12.2026 has them (copy.PRICE_ITEM_EXAMPLES), in place of whatever
+    lines there were: a dev RESET, as the rest. Their bazna cijena is the
+    same price on 10.9.2026, as in production."""
+    from datetime import date
+
+    from sqlalchemy import delete
+
+    from qmt.copy import PRICE_ITEM_EXAMPLES, price_item_label
+    from qmt.models import PriceItem
+
+    with db.session_scope() as s:
+        s.execute(delete(PriceItem))
+    for section, name, note, price in PRICE_ITEM_EXAMPLES:
+        db.add_price_item(section, None, {"name": name, "note": note, "price": price, "base_price": price,
+                                          "base_label": price_item_label(date(2026, 9, 10))})
+    print(f"  {len(PRICE_ITEM_EXAMPLES)} usluga u cjeniku")
 
 
 def seed_upitnik() -> None:
@@ -754,5 +774,6 @@ if __name__ == "__main__":
     seed_announcements()
     print("dvorana:")
     seed_gym_cards()
+    seed_price_items()
     print("podaci za uplatu:")
     seed_payment_details()
