@@ -116,9 +116,10 @@ which leads back to it. Any other plan: a member → "Javi nam se", a guest →
 - **A base never says "od"** (1.12.2026, the owner: "I never want to have things like
   "od 30€""): `copy.as_base` takes it off whatever is saved as one, typed or copied from a
   price's first number, in all three places (`db.set_copy` for a slot of `BASE_KEYS`, a
-  gym card's and a service's base columns). **Nor does a price**: none the app starts
-  with, and none of production's since that day ("please remove it from the app
-  completely"). A price is kept as typed, so staff could type one. Grupni's base outside
+  gym card's and a service's base columns). **Nor does a price, but poluindividualni's**:
+  none the app starts with, and of production's that one alone, "od 18 €" (the owner:
+  "Lets leave the od 18€ only for the poluindividualni"). A price is kept as typed; the
+  app takes no "od" off it (asked, "No need"). Grupni's base outside
   Cjenik is its three pakets' own, "60 / 70 / 80 €", beside the range "60–80 €".
 - **Plan names** on `/cjenik` and `/moja-clanarina` are slots (`plan.<plan>.name`, starting
   as `copy.PLAN_NAMES`); everywhere else `PLAN_LABELS` are the app's own names for its
