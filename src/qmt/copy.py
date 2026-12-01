@@ -225,7 +225,7 @@ the MojiMakrosi add-on's amount beside online and beside the dvorana
 (addon.online / addon.dvorana: the prehrana plan's hint is the one place
 they print since 21.10.2026), so the gym owner retypes a price the way he
 retypes any text. The amount is text, printed as typed with " €" after it
-when it holds a number ("60–80", "od 30"; not "na upit"). Their defaults
+when it holds a number ("60–80", "30"; not "na upit"). Their defaults
 are REFERENCE_PRICES, YEARLY_PRICE and MOJIMAKROSI_ADDON below, the shop's
 numbers. Most of them print on two pages, the landing and /moja-clanarina,
 the only slots that do: one number, one slot, so an edit shows wherever
@@ -243,17 +243,51 @@ price.base_label_online: base_label below). It prints under its price, "Bazna
 cijena: 50 €", wherever the price holds a number and, for a visitor, the
 base does too. The first number typed into a price whose base holds none
 becomes its base as well (app.py, copy_save); Zadano never touches a base.
-A gym card's own prices have theirs in its row (GYM_CARD_BASE_OF).
+A gym card's own prices have theirs in its row (GYM_CARD_BASE_OF). A base
+never says "od" (1.12.2026, the owner: "I never want to have things like
+"od 30€""): whatever is saved as one loses it (as_base). Nor does a price the
+app starts with, or one of production's since that day ("please remove it
+from the app completely"); a price is still kept as it is typed.
+
+A text says how many a group takes as {grupa} (GROUP_TOKEN, 1.12.2026),
+which every page prints as the studio's one number; the editor sees and
+types the word, as the slash forms show him theirs.
 """
 import json
 import re
 from dataclasses import dataclass
 
-from .models import ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_LABELS
+from .models import ONLINE_TIER_SLOTS, ONLINE_TIERS, PAY_PLANS, PLAN_LABELS
 
 CAP = 2000       # characters per text or list item, counted after clean()
 CAP_LEGAL = 40_000   # the two legal texts (30.11.2026, pravno.*.text): pages long
 CAP_ITEMS = 12   # items per list
+
+# How a text says the size of a group (1.12.2026, the owner: "it should be 8
+# everywhere. Lets store this number at only one place"): every page prints
+# it as the number (app.py, _with_group; db.group_size), so no text holds a
+# number that a change on Termini would leave wrong.
+GROUP_TOKEN = "{grupa}"
+# A number typed where it may be that size: one with people or places after
+# it ("do 8 polaznika", "6 osoba") or with "u grupi". Saved as typed, for it
+# may be another service's, and the editor is told of the word (copy_save).
+# Never "8 treninga", a paket.
+_TYPED_SIZE = re.compile(r"\b\d{1,2}\s+(?:polaznik|osob|ljud|vježbač|sudionik|mjest|u\s+grupi)", re.I)
+
+
+def typed_size(text: str) -> bool:
+    """Whether a text types a number that may be a group's size."""
+    return _TYPED_SIZE.search(text) is not None
+
+
+_FROM = re.compile(r"\bod\s*(?=\d)", re.I)
+
+
+def as_base(text: str) -> str:
+    """A bazna cijena as it is kept: the amounts, never "od" before one
+    ("od 30 €" is "30 €"). It is the price that applied on a day, not the
+    least it may be."""
+    return _FROM.sub("", text)
 
 
 @dataclass(frozen=True)
@@ -311,7 +345,7 @@ ONLINE_POINTS = ("Program po tvojoj razini", "Video upute za svaku vježbu",
 # a Stripe Price neither (the templates print the slots alone), so this table is what
 # they say until someone edits. The shop's notes under two of them ("8, 12
 # ili 16 treninga", "paketi od 5 i 10 tretmana") were price.<plan>.note
-# slots until 21.10.2026, lines of those plans' texts until 1.12.2026.
+# slots until 21.10.2026, lines of those plans' texts since (PLAN_TEXTS).
 REFERENCE_PRICES = {
     "grupni": ("60–80", "/ paket"),
     "individualni": ("35", "/ trening"),
@@ -319,7 +353,7 @@ REFERENCE_PRICES = {
     "rehabilitacija": ("50", "/ terapija"),   # kineziterapija and the reformer: the gym owner's
     "reformer": ("40", "/ trening"),          # price list of 1.12.2026, not the shop's
     "online": ("50", "/ mjesečno"),
-    "prehrana": ("od 3", "/ mjesečno"),
+    "prehrana": ("3", "/ mjesečno"),          # beside the dvorana; its hint has the 5 € beside online
 }
 
 # A gym plan's yearly price until the gym owner types one (amount text,
@@ -328,23 +362,36 @@ REFERENCE_PRICES = {
 # landing cards' yearly prices (offer.online*.year_price / .year_unit).
 YEARLY_PRICE = ("na upit", "")
 
-# The price list (/cjenik) as the gym owner sent it on 1.12.2026 (a PDF,
-# "radna verzija"): what it says of the app's own plans. Until then each plan
-# was a card with one text (cjenik.<plan>.text, PLAN_TEXTS) and a button.
-# The group's pakets: how many a month, their price, and what that is a
-# training (the owner's text too, never worked out here).
+# The group's pakets on /cjenik, as the gym owner's price list of 1.12.2026
+# has them: how many a month, their price, and what that is a training (the
+# owner's text too, never worked out here).
 PAKET_LINES = {
     8: ("8 treninga mjesečno", "60", "7,50 € po treningu"),
     12: ("12 treninga mjesečno · 3x tjedno", "70", "5,83 € po treningu"),
     16: ("16 treninga mjesečno · 4x tjedno", "80", "5,00 € po treningu"),
 }
-# the note under each of the other plans' names
-PLAN_NOTES = {
-    "individualni": "Jedan na jedan s trenerom",
-    "poluindividualni": "Cijena po treningu",
-    "reformer": "Cijena po treningu",
-    "rehabilitacija": "Cijena po terapiji",
+# A plan's bazna cijena until someone edits it: its price's amounts. The
+# group's is its three pakets' own: a range names none of them.
+BASE_DEFAULTS = {**{plan: as_base(amount) for plan, (amount, _) in REFERENCE_PRICES.items()},
+                 "grupni": " / ".join(price for _, price, _ in PAKET_LINES.values())}
+# /cjenik's cards, one text each (21.10.2026, the owner: "every tab is one big
+# text cell except the number"): the cjenik.<plan>.text slot of a gym plan,
+# cjenik.online.<tier>.text of each QMove programme, which start alike. A
+# list of lines from the morning of 1.12.2026, with a note a plan; that
+# evening the cards came back, for the owner had wanted the price list's
+# numbers and not its looks. Each is the plan's lines, then how it is paid:
+# a plan paid to the account says that, the online ones nothing (their
+# confirmation does), poluindividualni whom to ask.
+PLAN_TEXTS = {
+    "grupni": f"Satni termini u malim grupama do {GROUP_TOKEN} polaznika — rezerviraš u rasporedu.",
+    "individualni": "Rad 1:1 s trenerom, termini po dogovoru.",
+    "poluindividualni": "Trening u dvoje ili troje — pola puta između grupe i 1:1.",
+    "rehabilitacija": "Programi povratka nakon ozljede, 1:1 stručno vođeni.",
+    "reformer": "Trening na reformeru 1:1 s trenerom, po tvojoj mjeri.",
 }
+PLAN_TEXT_ONLINE = "Programi po tvojoj razini, s video uputama — gdje god jesi."
+PLAN_TEXT_END = "Za upis se javi treneru u dvorani."
+PLAN_TEXT_END_PAID = "Plaća se na račun; trener ga aktivira kad uplata stigne."
 # A plan's name on the pages where it is a slot (plan.<plan>.name) starts as
 # PLAN_LABELS', but for the one his list writes out.
 PLAN_NAMES = {**PLAN_LABELS, "reformer": "Trening na reformeru"}
@@ -475,7 +522,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "stage.title": Slot("Dvorana u Dubravi", CAP, "Naslov na fotografiji"),
     "stage.text": Slot("Jedan prostor za sve — grupni treninzi, individualni rad i kineziterapija, "
                        "s trenerom koji te poznaje.", CAP, "Tekst na fotografiji (nije na mobitelu)"),
-    "stage.chip1": Slot("do 8 polaznika", CAP, "Oznaka na fotografiji, lijeva"),
+    "stage.chip1": Slot(f"do {GROUP_TOKEN} polaznika", CAP, "Oznaka na fotografiji, lijeva"),
     "stage.chip2": Slot("07–20 h", CAP, "Oznaka na fotografiji, desna"),
     # ---- landing: the offer ----
     "offer.kicker": Slot("Ponuda", CAP, "Mala oznaka iznad ponude"),
@@ -575,7 +622,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # ---- the bazna cijena beside every price (23.11.2026; BASE_OF below) ----
     # The words printed before every base amount ("Bazna cijena na 10.9.2026.: 50 €",
     # the template puts the colon after them), then each price's base:
-    # per plan its amount's (default the amount's own) and, but for online,
+    # per plan its amount's (default BASE_DEFAULTS) and, but for online,
     # its yearly amount's ("na upit", as the yearly amount); each QMove
     # tier's typed prices' ("na upit", as they are); the add-on's two
     # amounts' (theirs). All numbers, so required: emptied, the default
@@ -589,7 +636,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                     "Bazna cijena na 1.12.2026.: natpis uz cijene QMove programa", required=True),
     **{f"price.{plan}.{part}": Slot(text, CAP, f"Cijena · {_plan_word(plan)}: {label}", required=True)
        for plan, row in REFERENCE_PRICES.items()
-       for part, label, text in (("base", "bazni iznos", row[0]),
+       for part, label, text in (("base", "bazni iznos", BASE_DEFAULTS[plan]),
                                  *((("year_base", "bazni godišnji iznos", YEARLY_PRICE[0]),) if plan != "online" else ()))},
     "offer.online.year_base": Slot("na upit", CAP, "Online 1: bazna godišnja cijena", required=True),
     "offer.online2.base": Slot("na upit", CAP, "Online 2: bazna mjesečna cijena", required=True),
@@ -615,11 +662,11 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "info.contact.extra": ListSlot((), CAP_ITEMS, CAP, "Kontakt: dodatni tekst"),
     "footer": Slot("© Quality Movement Training, Zagreb", CAP, "Podnožje"),
     # ---- cjenik: a page of its own, for everyone, since the night of
-    # 30.11.2026; since 1.12.2026 the gym owner's price list (cjenik.html),
-    # with no button that pays or books (his decision): its "how" line says
-    # where a plan is chosen and who to ask for the rest. The lines that are
-    # no plan of the app are rows (models.PriceItem, PRICE_ITEM_SLOTS below)
-    # ----
+    # 30.11.2026; since 1.12.2026 with every service of the gym owner's price
+    # list (cjenik.html), and no button that pays or books (his decision):
+    # its "how" line says where a plan is chosen and who to ask for the
+    # rest. The services that are no plan of the app are rows
+    # (models.PriceItem, PRICE_ITEM_SLOTS below) ----
     "cjenik.title": Slot("Cjenik", CAP, "Cjenik: naslov", required=True),
     "cjenik.lead": Slot("Grupni treninzi plaćaju se mjesečno. Individualni trening, kineziterapija i trening na "
                         "reformeru kupuju se po broju termina, koji vrijede mjesec dana.", CAP, "Cjenik: uvodna rečenica"),
@@ -628,30 +675,24 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "cjenik.how_other": Slot("Za ostale usluge", CAP, "Cjenik: ostale usluge, početak", required=True),
     "cjenik.how_contact": Slot("javi se treneru", CAP, "Cjenik: ostale usluge, poveznica na kontakt", required=True),
     "cjenik.mine": Slot("✓ Tvoj plan", CAP, "Cjenik: plan koji član ima", required=True),
-    "cjenik.h.grupni": Slot("Grupni treninzi", CAP, "Cjenik: naslov · Grupni treninzi", required=True),
-    "cjenik.h.individualni": Slot("Individualni i mali grupni treninzi", CAP, "Cjenik: naslov · Individualni", required=True),
-    "cjenik.h.terapije": Slot("Kineziterapija i terapije", CAP, "Cjenik: naslov · Terapije", required=True),
-    "cjenik.h.procjena": Slot("Procjena stanja", CAP, "Cjenik: naslov · Procjena stanja", required=True),
-    "cjenik.h.abc": Slot("ABC edukativni paketi", CAP, "Cjenik: naslov · ABC paketi", required=True),
-    "cjenik.h.eknjige": Slot("E-knjige", CAP, "Cjenik: naslov · E-knjige", required=True),
-    "cjenik.h.online": Slot("QMove · Online članarina", CAP, "Cjenik: naslov · QMove", required=True),
-    "cjenik.h.prehrana": Slot("Prehrana", CAP, "Cjenik: naslov · Prehrana", required=True),
-    "cjenik.h.notes": Slot("Napomene", CAP, "Cjenik: naslov · Napomene", required=True),
+    "cjenik.featured": Slot("Najpopularnije", CAP, "Cjenik: oznaka istaknute kartice"),
+    "cjenik.h.online": Slot("Online treninzi", CAP, "Cjenik: naslov · Online treninzi", required=True),
+    "cjenik.h.dvorana": Slot("Usluge u dvorani", CAP, "Cjenik: naslov · Usluge u dvorani", required=True),
+    "cjenik.h.edukacija": Slot("Edukacija i e-knjige", CAP, "Cjenik: naslov · Edukacija i e-knjige", required=True),
     # the group's three pakets: a price each, so a number and its base
     **{f"cjenik.grupni{n}.{part}": Slot(text, CAP, f"Cjenik · paket {n}: {label}", required=part in ("price", "base"))
        for n, (name, price, per) in PAKET_LINES.items()
        for part, label, text in (("name", "naziv", name), ("price", "cijena", price),
                                  ("base", "bazna cijena", price), ("per", "po treningu", per))},
-    **{f"cjenik.{plan}.note": Slot(text, CAP, f"Cjenik · {_plan_word(plan)}: opis") for plan, text in PLAN_NOTES.items()},
-    "cjenik.online.month": Slot("Mjesečno", CAP, "Cjenik · QMove: iznad mjesečne cijene", required=True),
-    "cjenik.online.year": Slot("Godišnja pretplata", CAP, "Cjenik · QMove: iznad godišnje cijene", required=True),
-    # prehrana is no line of the gym owner's list: the MojiMakrosi add-on,
-    # its two amounts (addon.*, above)
-    "cjenik.addon.dvorana": Slot("MojiMakrosi uz dvoranu", CAP, "Cjenik · MojiMakrosi uz dvoranu: naziv", required=True),
-    "cjenik.addon.online": Slot("MojiMakrosi uz online", CAP, "Cjenik · MojiMakrosi uz online: naziv", required=True),
-    "cjenik.addon.note": Slot("Cijena po mjesecu", CAP, "Cjenik · MojiMakrosi: opis"),
-    "cjenik.notes": ListSlot(("Cijene označene s „od” ovise o programu, problemu ili odabranoj opciji.",
-                              "QMove cijene prikazane su po mjesecu, uz mjesečnu ili godišnju naplatu."),
+    # a card's one text (PLAN_TEXTS above): a gym plan's, then each QMove programme's
+    **{f"cjenik.{plan}.text": Slot(f"{line}\n{PLAN_TEXT_END_PAID if plan in PAY_PLANS else PLAN_TEXT_END}", CAP,
+                                   f"Cjenik: tekst kartice · {_plan_word(plan)}")
+       for plan, line in PLAN_TEXTS.items()},
+    **{f"cjenik.online.{tier}.text": Slot(PLAN_TEXT_ONLINE, CAP, f"Cjenik: tekst kartice · online {n}")
+       for n, tier in enumerate(ONLINE_TIERS, start=1)},
+    # (the list's other note, of the prices marked "od", went on 1.12.2026 with
+    # ELITE's: the owner, "remove the comment on the cjenik … The footnote")
+    "cjenik.notes": ListSlot(("QMove cijene prikazane su po mjesecu, uz mjesečnu ili godišnju naplatu.",),
                              CAP_ITEMS, CAP, "Cjenik · napomene: stavka"),
     # ---- moja članarina (18.10.2026): the rest of the page's own words ----
     # The plans' names, texts and prices are /cjenik's (above). Since 25.11.2026 the facts' captions, the chips' words,
@@ -1697,10 +1738,10 @@ _TEXT_RULES = (
                            "clanarina.lapsed.", "clanarina.none.", "clanarina.subscribe")),
         ("Računi", ("clanarina.h.bills", "clanarina.bills.")))),
     ("Cjenik", "/cjenik", True, (
-        ("Zaglavlje", ("cjenik.title", "cjenik.lead", "cjenik.how", "cjenik.mine")),
+        ("Zaglavlje", ("cjenik.title", "cjenik.lead", "cjenik.how", "cjenik.mine", "cjenik.featured")),
         ("Naslovi", ("cjenik.h.",)),
-        ("Paketi grupnih treninga", ("cjenik.grupni",)),
-        ("Opisi", ("cjenik.",)),
+        ("Paketi grupnih treninga", tuple(f"cjenik.grupni{n}." for n in PAKET_LINES)),
+        ("Tekstovi kartica", ("cjenik.",)),
         ("Nazivi planova", ("plan.",)),
         ("Cijene", ("price.", "addon.", "clanarina.addon.")))),
     ("Uplata na račun", "/uplata/reformer", False, (("Uplata na račun", ("uplata.",)),)),
@@ -1790,6 +1831,8 @@ BASE_OF = {
     "addon.dvorana": "addon.dvorana.base",
     **{f"cjenik.grupni{n}.price": f"cjenik.grupni{n}.base" for n in PAKET_LINES},
 }
+# the slots that hold a bazna cijena: each is kept as as_base has it (db.set_copy)
+BASE_KEYS = frozenset(BASE_OF.values())
 
 
 def base_label(price_key: str) -> str:
@@ -1871,7 +1914,7 @@ GYM_CARD_BLANK = {"title": "Nova kartica", "lead": "Kratki opis — klikni i upi
 # 23.11.2026, base_price / base_year_price: a plan's are its slots').
 GYM_CARD_EXAMPLES = (
     {"title": "Dvorana", "lead": "Grupni treninzi u Dubravi.",
-     "points": ("Male grupe do 8 polaznika", "8, 12 ili 16 treninga mjesečno", "Termin rezerviraš u aplikaciji"),
+     "points": (f"Male grupe do {GROUP_TOKEN} polaznika", "8, 12 ili 16 treninga mjesečno", "Termin rezerviraš u aplikaciji"),
      "extra": (), "price": "", "unit": "", "year_price": "na upit", "year_unit": "", "base_price": "",
      "base_year_price": "", "plans": "grupni"},
     {"title": "Individualno", "lead": "Trener samo za tebe.",
@@ -1918,45 +1961,49 @@ GYM_CARD_COLUMNS = {"title": "title", "lead": "lead", "price": "price", "unit": 
 # BASE_OF maps a price slot to its base's
 GYM_CARD_BASE_OF = {"price": "base_price", "year_price": "base_year_price"}
 
-# ---- the price list's own lines (/cjenik) ----
+# ---- the price list's own services (/cjenik) ----
 # Rows of the price_items table (models.PriceItem), not slots, since
 # 1.12.2026: the services of the gym owner's price list that are no plan of
-# the app, which he adds and deletes in edit mode, up to db.MAX_PRICE_ITEMS.
+# the app, a card each, which he adds and deletes in edit mode, up to
+# db.MAX_PRICE_ITEMS.
 
 
 def price_item_label(day) -> str:
-    """The words before a line's bazna cijena, naming `day`."""
+    """The words before a service's bazna cijena, naming `day`."""
     return f"Bazna cijena na {day:%-d.%-m.%Y.}"
 
 
-# a new line ("+ Dodaj uslugu"): these placeholders to retype; its
+# a new service ("+ Dodaj uslugu"): these placeholders to retype; its
 # base_label is the day it is added (db.add_price_item), and the first
 # number typed into its price becomes its base too (app.py)
-PRICE_ITEM_BLANK = {"name": "Nova usluga", "note": "Kratki opis — klikni i upiši.", "price": "na upit", "base_price": ""}
+PRICE_ITEM_BLANK = {"name": "Nova usluga", "note": "Kratki opis — klikni i upiši.", "price": "na upit", "unit": "",
+                    "base_price": ""}
 
-# A line's fields as the editor's virtual keys name them, cjenik.<id>.<field>
+# A service's fields as the editor's virtual keys name them, cjenik.<id>.<field>
 # (each its column's name): its default the placeholder Zadano puts back. An
 # emptied one stays empty; base_label's Zadano is the law's day.
 PRICE_ITEM_SLOTS = {
     "name": Slot(PRICE_ITEM_BLANK["name"], CAP, "naziv"),
     "note": Slot(PRICE_ITEM_BLANK["note"], CAP, "opis"),
     "price": Slot(PRICE_ITEM_BLANK["price"], CAP, "cijena"),
+    "unit": Slot(PRICE_ITEM_BLANK["unit"], CAP, "uz cijenu"),
     "base_price": Slot(PRICE_ITEM_BLANK["base_price"], CAP, "bazna cijena"),
     "base_label": Slot("Bazna cijena na 10.9.2026.", CAP, "natpis uz baznu cijenu"),
 }
 
-# the lines of his price list of 1.12.2026 (section, name, note, price), all
-# offered at these prices on 10.9.2026 (the owner's answer): the demo
-# seed's; migration d4b7e2c9a610, which put them in production, has its own copy
+# the services of his price list of 1.12.2026 (section, name, note, price,
+# unit), all offered at these prices on 10.9.2026 (the owner's answer): the
+# demo seed's. Production has them from migration d4b7e2c9a610, as c6e2a9b7f415
+# then changed them, each with its own copy
 PRICE_ITEM_EXAMPLES = (
-    ("terapije", "Tecar tretman", "Cijena po tretmanu", "30"),
-    ("terapije", "Limfna drenaža", "Cijena po tretmanu", "15"),
-    ("terapije", "Paket 10 tretmana leđa", "Paket za problem s leđima", "500"),
-    ("procjena", "Analiza posture i procjena stanja", "Polazna procjena prije programa", "60"),
-    ("abc", "ABC of Fitness", "Osnove treninga", "150"),
-    ("abc", "ABC of Nutrition", "Osnove prehrane", "200"),
-    ("abc", "ABC of Spine", "Zdravlje leđa", "200"),
-    ("eknjige", "E-book: Bolna leđa", "Digitalno izdanje", "29"),
+    ("dvorana", "Tecar tretman", "", "30", "/ tretman"),
+    ("dvorana", "Limfna drenaža", "", "15", "/ tretman"),
+    ("dvorana", "Paket 10 tretmana leđa", "Paket za problem s leđima", "500", ""),
+    ("dvorana", "Analiza posture i procjena stanja", "Polazna procjena prije programa", "60", ""),
+    ("edukacija", "ABC of Fitness", "Osnove treninga", "150", ""),
+    ("edukacija", "ABC of Nutrition", "Osnove prehrane", "200", ""),
+    ("edukacija", "ABC of Spine", "Zdravlje leđa", "200", ""),
+    ("edukacija", "E-book: Bolna leđa", "Digitalno izdanje", "29", ""),
 )
 
 # ---- the gym training's templates (27.11.2026, build 1 of

@@ -105,6 +105,7 @@ STAFF_TEMPLATES = (
     "treninzi_admin.html", "trening_edit.html", "trening_day_edit.html", "vjezbe.html", "vjezba.html",
     "tekstovi.html", "kao.html", "kao_zapisi.html", "dvoranski_predlosci.html", "dvoranski_predlozak.html",
     "kartoni.html", "dvoranski_clanovi.html", "uplata_podaci.html",
+    "_places.html",                          # a termin's places, in Termini's forms (1.12.2026)
 )
 
 # a sentence built around a value: the fixed words whose grammar hangs on a

@@ -1,0 +1,39 @@
+{# How many a termin takes, in the three forms that make or edit one
+   (admin.html's two, template_edit.html). A group's is the studio's one size
+   (GymSettings.group_size, "Veličina grupe" on Termini; the owner,
+   1.12.2026: "Lets store this number at only one place", and no exceptions),
+   so for "Grupni trening" the script puts the size, with the way to it, in
+   the number's place. Without the script the number stays, and the server
+   leaves it out for a group (db.own_places).
+   Use: {% from "_places.html" import places_field, places_script %}, the
+   field in the form that holds select[name=kind], the script once. #}
+{% macro places_field(id, value, group, at) -%}
+<div class="field" data-places>
+  <label for="{{ id }}">Mjesta (1 = individualno)</label>
+  <input id="{{ id }}" type="number" name="capacity" value="{{ value }}" min="1" max="40">
+  <p class="places-group" hidden><strong>{{ group }}</strong> · <a class="tlink" href="{{ at }}">Veličina grupe</a></p>
+</div>
+{%- endmacro %}
+
+{% macro places_script() -%}
+<style>
+  /* as tall as the field it stands for, so the row keeps its line */
+  .places-group { display: flex; align-items: center; gap: 6px; min-height: 41px; font-variant-numeric: tabular-nums; }
+  .places-group[hidden] { display: none; }
+</style>
+<script>
+  // a group's places are the studio's one size: no number to type
+  [].forEach.call(document.querySelectorAll("[data-places]"), function (box) {
+    var kind = box.closest("form").elements.kind, input = box.querySelector("input"),
+        label = box.querySelector("label"), own = label.textContent;
+    function fit() {
+      var group = kind.value === "grupni";
+      input.hidden = input.disabled = group;
+      box.querySelector(".places-group").hidden = !group;
+      label.textContent = group ? "Mjesta" : own;
+    }
+    kind.addEventListener("change", fit);
+    fit();
+  });
+</script>
+{%- endmacro %}

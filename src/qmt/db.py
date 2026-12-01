@@ -27,10 +27,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, joinedload, load_only, selectinload, sessionmaker
 
 from . import config, copy, push, upitnik
-from .models import (FEELING_LABELS, ONLINE_TIERS, PAY_PLANS, PLAN_LABELS, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS, SLOTS_MAX,
+from .models import (FEELING_LABELS, GROUP_KIND, GROUP_MAX, GROUP_MIN, GROUP_SIZE, ONLINE_TIERS, PAY_PLANS, PLAN_LABELS, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS, SLOTS_MAX,
                      ActingLog, Announcement,
                      Base, Booking,
-                     Exercise, GYM_BLOCK_KINDS, GymCard, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
+                     Exercise, GYM_BLOCK_KINDS, GymCard, GymSettings, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
                      GymTrainingItem, LimitationFile, Membership,
                      OnboardingResponse,
                      Pack, Payment, PaymentDetails, PlanExtension, Program, ProgramDay, PRICE_KEYS,
@@ -253,17 +253,20 @@ def copy_texts() -> dict[str, str]:
         return {row.key: row.text for row in s.scalars(select(SiteCopy))}
 
 
-def set_copy(key: str, text: str, user_id: int | None) -> None:
+def set_copy(key: str, text: str, user_id: int | None) -> str:
     """Store a slot's text as given, "" too: an emptied optional text is a
     row whose text is "" (20.10.2026), which pages print as nothing; only
-    reset_copy brings a default back. One statement, an upsert on the key
+    reset_copy brings a default back. A bazna cijena without its "od"
+    (copy.as_base). Returns what is stored. One statement, an upsert on the key
     (29.11.2026): two editors' first saves of one text at once both went
     to insert, and the second broke on the primary key, a 500; now the
     later one's text stands."""
+    text = copy.as_base(text) if key in copy.BASE_KEYS else text
     with session_scope() as s:
         s.execute(pg_insert(SiteCopy).values(key=key, text=text, updated_by=user_id)
                   .on_conflict_do_update(index_elements=[SiteCopy.key],
                                          set_={"text": text, "updated_by": user_id, "updated_at": func.now()}))
+    return text
 
 
 def reset_copy(key: str) -> None:
@@ -431,6 +434,8 @@ def add_gym_card(user_id: int | None, values: dict | None = None) -> GymCard | N
     card = dict(copy.GYM_CARD_BLANK if values is None else values)
     for column in ("points", "extra"):                          # a JSON array each, as a list slot's row
         card[column] = copy.dump_items(list(card[column]))
+    for column in copy.GYM_CARD_BASE_OF.values():
+        card[column] = copy.as_base(card[column])
     with session_scope() as s:
         s.execute(sa_text("LOCK TABLE gym_cards IN SHARE ROW EXCLUSIVE MODE"))
         n, last = s.execute(select(func.count(), func.coalesce(func.max(GymCard.position), 0))
@@ -466,14 +471,16 @@ def set_gym_card_field(card_id: int, column: str, text: str, user_id: int | None
     """Set one text of a card. `column` is where the row keeps it
     (copy.GYM_CARD_COLUMNS: title, lead, price, unit, year_price,
     year_unit, and since 23.11.2026 base_price, base_year_price: the two
-    prices' bazna cijena). The text is cleaned as copy is (copy.clean) and stored as
-    it is, an empty one too (20.10.2026, as an announcement's: its
+    prices' bazna cijena, kept without an "od": copy.as_base). The text is
+    cleaned as copy is (copy.clean) and stored as it is, an empty one too (20.10.2026, as an announcement's: its
     placeholder, copy.GYM_CARD_BLANK, comes back only when the caller
     passes it, Zadano). Returns what is stored. ValueError: not such a
     column, or a text past copy.CAP; LookupError: no such card."""
     if column not in copy.GYM_CARD_COLUMNS.values():
         raise ValueError(f"not a text of a gym card: {column!r}")
     cleaned = copy.clean(text)
+    if column in copy.GYM_CARD_BASE_OF.values():
+        cleaned = copy.as_base(cleaned)
     if len(cleaned) > copy.CAP:
         raise ValueError(f"{len(cleaned)} characters, at most {copy.CAP}")
     with session_scope() as s:
@@ -523,13 +530,13 @@ def set_gym_card_shown(card_id: int, shown: bool, user_id: int | None = None) ->
         g.shown, g.updated_by = shown, user_id
 
 
-# ---------- the price list's own lines (/cjenik; models.PriceItem) ----------
+# ---------- the price list's own services (/cjenik; models.PriceItem) ----------
 
 MAX_PRICE_ITEMS = 40           # 1.12.2026: the gym owner's list has eight; a guard against a runaway one
 
 
 def price_items() -> dict[str, list[PriceItem]]:
-    """Every line by its section (each of PRICE_SECTIONS, one with none
+    """Every service by its section (each of PRICE_SECTIONS, one with none
     too), in position order."""
     with session_scope() as s:
         out: dict[str, list[PriceItem]] = {section: [] for section in PRICE_SECTIONS}
@@ -544,10 +551,10 @@ def price_item(item_id: int) -> PriceItem | None:
 
 
 def add_price_item(section: str, user_id: int | None, values: dict | None = None) -> PriceItem | None:
-    """A new line at the end of its section: the placeholder texts
+    """A new service at the end of its section: the placeholder texts
     (copy.PRICE_ITEM_BLANK) and today's day before its bazna cijena, the
     day it is first offered (copy.price_item_label). `values` is a whole
-    line instead (the demo seed's); no route passes it. None at the cap
+    one instead (the demo seed's); no route passes it. None at the cap
     (MAX_PRICE_ITEMS), ValueError for a section that is none. The count and
     the next position are read under a table lock, as add_gym_card reads
     them: two quick taps never pass the cap together nor take one position
@@ -555,6 +562,7 @@ def add_price_item(section: str, user_id: int | None, values: dict | None = None
     if section not in PRICE_SECTIONS:
         raise ValueError(f"not a section of the price list: {section!r}")
     line = {**copy.PRICE_ITEM_BLANK, "base_label": copy.price_item_label(config.today()), **(values or {})}
+    line["base_price"] = copy.as_base(line["base_price"])
     with session_scope() as s:
         s.execute(sa_text("LOCK TABLE price_items IN SHARE ROW EXCLUSIVE MODE"))
         n, last = s.execute(select(func.count(), func.coalesce(func.max(PriceItem.position), 0))
@@ -568,13 +576,16 @@ def add_price_item(section: str, user_id: int | None, values: dict | None = None
 
 
 def set_price_item_field(item_id: int, column: str, text: str, user_id: int | None) -> str:
-    """Set one text of a line (a key of copy.PRICE_ITEM_SLOTS, its column's
-    own name), cleaned as copy is and stored as it is, an empty one too.
-    Returns what is stored. ValueError: not such a column, or a text past
+    """Set one text of a service (a key of copy.PRICE_ITEM_SLOTS, its
+    column's own name), cleaned as copy is and stored as it is, an empty one
+    too; its bazna cijena without an "od" (copy.as_base). Returns what is
+    stored. ValueError: not such a column, or a text past
     copy.CAP; LookupError: no such line."""
     if column not in copy.PRICE_ITEM_SLOTS:
         raise ValueError(f"not a text of a price list line: {column!r}")
     cleaned = copy.clean(text)
+    if column == "base_price":
+        cleaned = copy.as_base(cleaned)
     if len(cleaned) > copy.CAP:
         raise ValueError(f"{len(cleaned)} characters, at most {copy.CAP}")
     with session_scope() as s:
@@ -834,6 +845,78 @@ def _kind_order(column):
     return case({kind: i for i, kind in enumerate(SESSION_KINDS)}, value=column, else_=len(SESSION_KINDS))
 
 
+# The group's size as a statement reads it beside its rows, no read of its own
+_GROUP_SIZE_SQL = func.coalesce(select(GymSettings.group_size).where(GymSettings.id == 1).scalar_subquery(), GROUP_SIZE)
+
+
+def own_places(kind: str, capacity: int | None) -> int | None:
+    """The places a weekly slot or a termin of `kind` keeps for itself:
+    none for a group, whatever it was given (the one size, models.GROUP_SIZE;
+    the owner, 1.12.2026: no exceptions)."""
+    return None if kind == GROUP_KIND else capacity
+
+
+def places(row: SessionTemplate | TrainingSession, group: int) -> int:
+    """How many a termin (or a weekly slot's termini) takes: its own places,
+    or with none the group's size `group` (group_size())."""
+    return group if row.capacity is None else row.capacity
+
+
+def group_size() -> int:
+    """How many a group termin takes (models.GymSettings): the one reading
+    of it for the pages and their texts ({grupa})."""
+    with session_scope() as s:
+        return _group_size(s)
+
+
+def _group_size(s: Session, share: bool = False) -> int:
+    """The same inside a transaction. `share` holds the row FOR SHARE until
+    it ends, as every booking of a group termin does (_refusal): bookings
+    never wait on each other, but a change of the size waits for the ones
+    under way and the ones after it read the new size."""
+    q = select(GymSettings.group_size).where(GymSettings.id == 1)
+    size = s.scalar(q.with_for_update(read=True) if share else q)
+    return GROUP_SIZE if size is None else size
+
+
+def set_group_size(size: int, user_id: int | None) -> tuple[int, int]:
+    """Set how many a group termin takes, for every group termin that has
+    not started, with or without bookings. Nobody loses a booking: a termin
+    holding more than the new size is full until enough of them cancel. A
+    termin that has started keeps the size it had, written on its own row
+    now, so what was held never changes. Returns (the size before, how many
+    coming termini hold more than the new one). ValueError past
+    GROUP_MIN … GROUP_MAX.
+
+    Locks, in book()'s order (a termin's row, then the group's size): the
+    started termini's rows first, in starts_at order, then the size's row,
+    which waits for the bookings that hold it (_group_size's share). So a
+    booking is counted against the size it read, and one that comes after
+    the change against the new one, and neither ever waits on the other in
+    a circle. Two changes at once: the second reads the first's size as the
+    one before."""
+    if not GROUP_MIN <= size <= GROUP_MAX:
+        raise ValueError(f"Veličina grupe je od {GROUP_MIN} do {GROUP_MAX} mjesta.")
+    now = datetime.now(config.TZ)
+    with session_scope() as s:
+        s.execute(pg_insert(GymSettings).values(id=1, group_size=GROUP_SIZE).on_conflict_do_nothing())
+        started = list(s.scalars(
+            select(TrainingSession.id)
+            .where(TrainingSession.kind == GROUP_KIND, TrainingSession.capacity.is_(None), TrainingSession.starts_at <= now)
+            .order_by(TrainingSession.starts_at, TrainingSession.id).with_for_update()))
+        row = s.scalar(select(GymSettings).where(GymSettings.id == 1).with_for_update())
+        before = row.group_size
+        if size != before:
+            if started:
+                s.execute(sa_update(TrainingSession).where(TrainingSession.id.in_(started)).values(capacity=before))
+            row.group_size, row.updated_by = size, user_id
+            s.flush()
+        taken = select(func.count()).select_from(Booking).where(Booking.session_id == TrainingSession.id).scalar_subquery()
+        over = s.scalar(select(func.count()).select_from(TrainingSession).where(
+            TrainingSession.kind == GROUP_KIND, TrainingSession.starts_at > now, ~TrainingSession.canceled, taken > size))
+        return before, over
+
+
 def list_templates() -> list[SessionTemplate]:
     with session_scope() as s:
         return list(s.scalars(
@@ -843,10 +926,11 @@ def list_templates() -> list[SessionTemplate]:
 
 
 def add_template(title: str, weekday: int, start_min: int, duration_min: int,
-                 capacity: int, note: str | None, kind: str = "grupni") -> int:
+                 capacity: int | None, note: str | None, kind: str = "grupni") -> int:
+    """A new weekly slot; a group's keeps no places of its own (own_places)."""
     with session_scope() as s:
         t = SessionTemplate(title=title, kind=kind, weekday=weekday, start_min=start_min,
-                            duration_min=duration_min, capacity=capacity, note=note)
+                            duration_min=duration_min, capacity=own_places(kind, capacity), note=note)
         s.add(t)
         s.flush()
         return t.id
@@ -891,14 +975,16 @@ def _prune_future_unbooked(s, template_id: int) -> None:
 
 
 def update_template(template_id: int, title: str, weekday: int, start_min: int,
-                    duration_min: int, capacity: int, note: str | None,
+                    duration_min: int, capacity: int | None, note: str | None,
                     kind: str = "grupni") -> bool:
+    """An edited weekly slot; a group's keeps no places of its own
+    (own_places), so one that becomes a group gives its number up."""
     with session_scope() as s:
         t = s.get(SessionTemplate, template_id)
         if t is None:
             return False
         t.title, t.weekday, t.start_min = title, weekday, start_min
-        t.duration_min, t.capacity, t.note, t.kind = duration_min, capacity, note, kind
+        t.duration_min, t.capacity, t.note, t.kind = duration_min, own_places(kind, capacity), note, kind
         _prune_future_unbooked(s, template_id)
         return True
 
@@ -969,20 +1055,22 @@ def materialize_week(monday) -> None:
 
 
 def sessions_between(start: datetime, end: datetime, now: datetime | None = None) -> list[dict]:
-    """Sessions in [start, end) with booking counts, oldest first, those of
-    one hour in _kind_order. `closed`
+    """Sessions in [start, end) with booking counts and how many each takes
+    (`places`: its own, or the group's size, read in the same statement),
+    oldest first, those of one hour in _kind_order. `closed`
     is is_closed() at `now` (the page's own moment, so a row and the page
     around it agree; the current time when none is given)."""
     now = now or datetime.now(config.TZ)
     with session_scope() as s:
         rows = s.execute(
-            select(TrainingSession, func.count(Booking.id))
+            select(TrainingSession, func.count(Booking.id), _GROUP_SIZE_SQL)
             .join(Booking, Booking.session_id == TrainingSession.id, isouter=True)
             .where(TrainingSession.starts_at >= start, TrainingSession.starts_at < end)
             .group_by(TrainingSession.id)
             .order_by(TrainingSession.starts_at, _kind_order(TrainingSession.kind), TrainingSession.id)
         ).all()
-        return [{"session": sess, "booked": n, "closed": is_closed(sess, n, now)} for sess, n in rows]
+        return [{"session": sess, "booked": n, "places": places(sess, group), "closed": is_closed(sess, n, now)}
+                for sess, n, group in rows]
 
 
 def user_booking_ids(user_id: int, session_ids: list[int]) -> set[int]:
@@ -996,10 +1084,12 @@ def user_booking_ids(user_id: int, session_ids: list[int]) -> set[int]:
 
 
 def add_oneoff_session(title: str, starts_at: datetime, duration_min: int,
-                       capacity: int, note: str | None, kind: str = "grupni") -> int:
+                       capacity: int | None, note: str | None, kind: str = "grupni") -> int:
+    """A termin outside the weekly timetable; a group's takes the one size
+    like every other (own_places)."""
     with session_scope() as s:
         sess = TrainingSession(title=title, kind=kind, starts_at=starts_at,
-                               duration_min=duration_min, capacity=capacity, note=note)
+                               duration_min=duration_min, capacity=own_places(kind, capacity), note=note)
         s.add(sess)
         s.flush()
         return sess.id
@@ -1093,7 +1183,9 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
     the paket is counted (28.11.2026: a training staff add outside a termin
     counts in the paket too and takes the same row, so a booking and an add
     never both take its last place; the session row first, then the
-    membership's, wherever both are taken).
+    membership's, wherever both are taken), and last, for a termin with no
+    places of its own, the group's size FOR SHARE (1.12.2026: the size
+    cannot change under a booking that counts against it; set_group_size).
 
     book() and book_series() both ask this, so their rules cannot drift, and
     both are bound by the same two limits: the booking window (this week and
@@ -1141,7 +1233,8 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
                 f"Iskoristio/la si svih {quota} treninga u ciklusu "
                 f"{start:%-d.%-m.}–{(end - timedelta(days=1)):%-d.%-m.} — "
                 "otkaži neki termin ili pričekaj sljedeći ciklus.")
-    if taken >= sess.capacity:
+    room = sess.capacity if sess.capacity is not None else _group_size(s, share=True)
+    if taken >= room:
         return "popunjen", BookingError("Termin je popunjen.")
     return None
 

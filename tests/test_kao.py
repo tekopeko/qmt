@@ -1329,7 +1329,7 @@ def test_a_tabs_view_draws_the_staff_members_own_bar():
             assert hrefs and all(h.startswith("/kao/izlaz?kamo=/") for h in hrefs), (email, path, hrefs)
             assert {h.split("=", 1)[1] for h in hrefs} == {"/", "/kartoni", "/clanarine", "/kao", "/raspored", "/admin",
                                                          "/dvoranski/clanovi", "/programi", "/treninzi/vjezbe", "/tekstovi",
-                                                         "/upitnik", "/vodic", "/profil"} | (
+                                                         "/cjenik", "/upitnik", "/vodic", "/profil"} | (
                 {"/korisnici", "/statistika"} if owners else set()), path
             assert re.search(rf'id="{tab}Btn" class="navbtn menu-btn on"', page), (email, path)
             assert re.findall(r'<a href="([^"]+)" role="menuitem" aria-current="page">', page) == \

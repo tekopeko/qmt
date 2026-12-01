@@ -28,7 +28,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import auth, config, copy, db, grammar, mailer, payments, push, reminders, storage, upitnik, uplatnica
-from ..models import (FEELING_LABELS, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_ABBR,
+from ..models import (FEELING_LABELS, GROUP_MAX, GROUP_MIN, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_ABBR,
                       PAKETI, PAY_PLANS, PLAN_LABELS, PLAN_TYPES, PRICE_KEYS, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS,
                       SLOTS_MAX, price_key,
                       WEEKDAYS as DAY_WEEKDAYS, WEEKDAYS_SHORT,
@@ -164,14 +164,29 @@ templates.env.globals["prices_public"] = config.prices_public
 templates.env.filters["program_name"] = db.program_name
 
 
+def _with_group(text, request: Request | None = None):
+    """A text with the group's size in place of each {grupa}
+    (copy.GROUP_TOKEN, 1.12.2026). The size is read only for a text that
+    says it, and once a page (kept on the request)."""
+    if not isinstance(text, str) or copy.GROUP_TOKEN not in text:
+        return text
+    size = getattr(request.state, "group_size", None) if request is not None else None
+    if size is None:
+        size = db.group_size()
+        if request is not None:
+            request.state.group_size = size
+    return text.replace(copy.GROUP_TOKEN, str(size))
+
+
 @pass_context
 def _gendered(ctx, text):
     """A text as this page's reader reads it (27.11.2026, the slash forms:
     grammar.gendered by the context's `rod`, _ctx): the filter `gendered`,
     which _copy.html's macros print every text through, and every flash
     and refusal a template prints. For a reader who has not said his sex
-    (rod None, every guest) the text itself."""
-    return grammar.gendered(text, ctx.get("rod"))
+    (rod None, every guest) the text itself. Since 1.12.2026 with the
+    group's size where the text says {grupa} (_with_group), for everyone."""
+    return grammar.gendered(_with_group(text, ctx.get("request")), ctx.get("rod"))
 
 
 templates.env.filters["gendered"] = _gendered
@@ -182,13 +197,13 @@ def _copy_text(ctx, key: str, texts: dict[str, str]):
     """A slot's text where no span can hold it: an attribute (a confirm's
     words, a placeholder), a script's word, a select's option, and the
     templates' conditions on a text being there. As the page's reader reads
-    it since 27.11.2026 (the slash forms, as _gendered), which no condition
-    minds: a text resolved is never emptied."""
-    return grammar.gendered(texts.get(key, copy.SLOTS[key].default), ctx.get("rod"))
+    it (the slash forms and the group's size, as _gendered), which no
+    condition minds: a text resolved is never emptied."""
+    return grammar.gendered(_with_group(texts.get(key, copy.SLOTS[key].default), ctx.get("request")), ctx.get("rod"))
 
 
 # a price slot's text as the page prints it, and whether it is a number at
-# all: "€" follows "50" and "od 30", not "na upit" (landing.html,
+# all: "€" follows "50" and "60–80", not "na upit" (landing.html,
 # _plan_price.html), nor an amount that carries its own (21.10.2026: a gym
 # card's yearly price, typed with its sign where the landing added none,
 # is its plan's price.<plan>.year_amount slot since migration 6e2b9d41c7a3)
@@ -481,8 +496,8 @@ _PAGE_KINDS = (
     ("admin", r"/treninzi/[0-9]+(/dan/[0-9]+)?/uredi"),           # the programme's and a day's editors
     ("admin", r"/karton/[0-9]+"),                                  # the read-only karton
     ("member", r"/(karton|dvoranski|treninzi)(/.*)?"),
-    ("member", r"/(moja-clanarina|cjenik)"),
-    ("shared", r"/|/raspored|/prehrana|/nutricionizam|/profil"),
+    ("member", r"/moja-clanarina"),
+    ("shared", r"/|/raspored|/cjenik|/prehrana|/nutricionizam|/profil"),
     ("shared", r"/(login|signup|forgot|reset|auth/verify)"),
     ("shared", r"/uplata/[^/]+(/podaci|/kod\.png)?|/pretplata/[^/]+|/uvjeti-koristenja|/ugovor-o-pretplati"),
     ("shared", r"/(slika|media)/[^/]+|/sw\.js|/healthz"),          # no page: the view stays
@@ -810,31 +825,48 @@ def copy_save(request: Request, key: str, text: str = Form(""), index: str = For
     editor's script posts the sex its page's reader reads as (`rod`: the
     editor's own, the member's on the trainer's view of a karton; nothing
     for none), and the answer then carries the text to show beside each it
-    stores (_shown); with none, the answer as it was."""
-    return _shown(_copy_save(request, key, text, index, reset, part, remove, add), rod if rod in SEXES else None)
+    stores (_shown); with none, the answer as it was. A number typed where
+    it may be the group's size is saved, and the answer's "note" says how a
+    text names it (GROUP_NOTE, 1.12.2026)."""
+    answer = _shown(_copy_save(request, key, text, index, reset, part, remove, add), rod if rod in SEXES else None,
+                    request)
+    if reset == "1" or not copy.typed_size(text):
+        return answer
+    data = json.loads(answer.body)
+    return JSONResponse({**data, "note": GROUP_NOTE}) if data.get("ok") else answer
 
 
-def _shown(answer: JSONResponse, sex: str | None) -> JSONResponse:
+# after a save that typed a number with people after it: said, never refused
+# (another service may well be "do 6 osoba")
+GROUP_NOTE = f"Spremljeno. Ako je to veličina grupe, napiši {copy.GROUP_TOKEN} umjesto broja, pa će uvijek biti točna."
+
+
+def _shown(answer: JSONResponse, sex: str | None, request: Request) -> JSONResponse:
     """POST /copy/{key}'s answer for a page whose reader is of `sex` (the
     slash forms, 27.11.2026): beside each text it carries, the text that
-    page shows (grammar.gendered), so the editor shows it once edit mode
-    ends, no reload: "shown" beside a text ("text", and each of "also"),
-    "shown_items" beside a list's "items", "shown_rows" beside a table's
-    "rows". A refusal, a switch's or a photo's answer, and every answer for
-    no sex, stay as they were."""
-    if sex is None:
+    page shows (grammar.gendered, and the group's size for {grupa}), so the
+    editor shows it once edit mode ends, no reload: "shown" beside a text
+    ("text", and each of "also"), "shown_items" beside a list's "items",
+    "shown_rows" beside a table's "rows". A refusal, a switch's or a photo's
+    answer, and every answer for no sex with no {grupa} in it, stay as they
+    were."""
+    if sex is None and copy.GROUP_TOKEN.encode() not in answer.body:
         return answer
     data = json.loads(answer.body)
     if not data.get("ok"):
         return answer
+
+    def read(text: str) -> str:
+        return grammar.gendered(_with_group(text, request), sex)
+
     if isinstance(data.get("text"), str):
-        data["shown"] = grammar.gendered(data["text"], sex)
+        data["shown"] = read(data["text"])
     for extra in data.get("also", ()):
-        extra["shown"] = grammar.gendered(extra["text"], sex)
+        extra["shown"] = read(extra["text"])
     if "items" in data:
-        data["shown_items"] = [grammar.gendered(t, sex) for t in data["items"]]
+        data["shown_items"] = [read(t) for t in data["items"]]
     if "rows" in data:
-        data["shown_rows"] = [[grammar.gendered(t, sex) for t in row] for row in data["rows"]]
+        data["shown_rows"] = [[read(t) for t in row] for row in data["rows"]]
     return JSONResponse(data, status_code=answer.status_code)
 
 
@@ -906,8 +938,8 @@ def _copy_save(request: Request, key: str, text: str, index: str, reset: str, pa
     if reset == "1" or (not cleaned and slot.required):
         db.reset_copy(key)
         return JSONResponse({"ok": True, "text": slot.default, "default": True})
-    db.set_copy(key, cleaned, user.id)      # an emptied optional text is stored as ""
-    answer = {"ok": True, "text": cleaned, "default": False}
+    # an emptied optional text is stored as "", a bazna cijena without its "od"
+    answer = {"ok": True, "text": db.set_copy(key, cleaned, user.id), "default": False}
     # A price's first number is its bazna cijena too (23.11.2026): the base
     # of a price that held none ("na upit", a new card's) starts at the price
     # the gym owner types, the price applied on the day it is first offered.
@@ -916,8 +948,7 @@ def _copy_save(request: Request, key: str, text: str, index: str, reset: str, pa
     # beside the saved text, for the editor to redraw (base.html).
     base = copy.BASE_OF.get(key)
     if base and _numeric(cleaned) and not _numeric(db.copy_texts().get(base, copy.SLOTS[base].default)):
-        db.set_copy(base, cleaned, user.id)
-        answer["also"] = [{"key": base, "text": cleaned}]
+        answer["also"] = [{"key": base, "text": db.set_copy(base, cleaned, user.id)}]
     return JSONResponse(answer)
 
 
@@ -931,7 +962,7 @@ def _copy_save(request: Request, key: str, text: str, index: str, reset: str, pa
 _ANNOUNCEMENT_KEY = re.compile(r"aktualno\.([1-9][0-9]{0,8})\.([a-z]+)")
 _GYM_CARD_KEY = re.compile(r"dvorana\.([1-9][0-9]{0,8})\.([a-z_]+)")
 _UPITNIK_KEY = re.compile(r"upitnik\.([1-9][0-9]{0,8})\.([a-z_]+)")
-# a line of the price list, cjenik.<id>.<field> (1.12.2026; its slots,
+# a service of the price list, cjenik.<id>.<field> (1.12.2026; its slots,
 # cjenik.title or cjenik.grupni8.price, have no number there)
 _PRICE_ITEM_KEY = re.compile(r"cjenik\.([1-9][0-9]{0,8})\.([a-z_]+)")
 
@@ -1556,16 +1587,17 @@ def dvorana_obrisi(request: Request, card_id: int):
 
 @app.get("/cjenik", response_class=HTMLResponse)
 def cjenik(request: Request):
-    """The price list, a tab of its own (the night of 30.11.2026), since
-    1.12.2026 as the gym owner sent it: the app's plans at their own price
-    slots and his other services (db.price_items), by section. **It sells
+    """The price list, a tab of its own (the night of 30.11.2026), a card a
+    service: the app's plans at their own price slots, then since 1.12.2026
+    the gym owner's other services (db.price_items), by section. **It sells
     nothing**: no button pays, books or opens a window (the gym owner's
     decision, the owner: "lets remove the payment buttons from the cjenik
     tab completely"); one line says where a plan is chosen and who to ask
     for the rest, and a member's running plans say they are his. For
     everyone (the owner's answer: "Visitors too"), as the landing's prices
     are, so while PUBLIC_PRICES=off hides prices from guests one is sent to
-    log in and has no link to it (base.html)."""
+    log in and has no link to it (base.html). Staff have it in both views
+    (Sadržaj → Cjenik in the admin's), so it is a shared page."""
     user = current_user(request)
     if user is None and not config.prices_public():
         from urllib.parse import quote
@@ -1573,20 +1605,20 @@ def cjenik(request: Request):
     today = config.today()
     running = [m for m in db.memberships_for(user.id) if m.is_active(today)] if user is not None else []
     online = next((m for m in running if m.plan == "online"), None)
-    lines = db.price_items()
+    services = db.price_items()
     return templates.TemplateResponse(request, "cjenik.html", _ctx(
-        request, user, copy_texts=db.copy_texts(), tiers=ONLINE_TIERS, pakets=PAKETI, lines=lines,
+        request, user, copy_texts=db.copy_texts(), tiers=ONLINE_TIERS, pakets=PAKETI, services=services,
         my_tier=(online.tier if online.tier in ONLINE_TIERS else ONLINE_TIERS[0]) if online is not None else None,
-        mine={m.plan for m in running}, LINE=copy.PRICE_ITEM_SLOTS,
-        can_add_line=_can_edit_copy(user) and sum(map(len, lines.values())) < db.MAX_PRICE_ITEMS))
+        mine={m.plan for m in running}, SERVICE=copy.PRICE_ITEM_SLOTS,
+        can_add_service=_can_edit_copy(user) and sum(map(len, services.values())) < db.MAX_PRICE_ITEMS))
 
 
-# ---------- the price list's own lines: add and delete (their fields: POST /copy/{key}) ----------
+# ---------- the price list's own services: add and delete (their fields: POST /copy/{key}) ----------
 
 @app.post("/cjenik/stavka/nova")
 def cjenik_nova(request: Request, section: str = Form("")):
     """The editor's "+ Dodaj uslugu" under a section (edit mode, a plain
-    form): a new line at its end, with placeholder texts to retype in place.
+    form): a new card at its end, with placeholder texts to retype in place.
     Back to that section; a section that is none, or the cap, says why."""
     user, redirect = _require_trainer(request)
     if redirect:
@@ -1603,7 +1635,7 @@ def cjenik_nova(request: Request, section: str = Form("")):
 @app.post("/cjenik/stavka/{item_id}/obrisi")
 def cjenik_obrisi(request: Request, item_id: int):
     """The editor's "Obriši uslugu" (edit mode, a plain form the pill sends
-    at its second tap). A line already gone is nothing to do."""
+    at its second tap). A service already gone is nothing to do."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -2242,15 +2274,15 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
                     "id": sess.id, "title": sess.title,
                     "time": local.strftime("%H:%M"),
                     "end": (local + timedelta(minutes=sess.duration_min)).strftime("%H:%M"),
-                    "booked": r["booked"], "capacity": sess.capacity,
-                    "full": r["booked"] >= sess.capacity,
+                    "booked": r["booked"], "capacity": r["places"],
+                    "full": r["booked"] >= r["places"],
                     "canceled": sess.canceled,
                     "past": sess.starts_at <= now,
                     # empty, and CLOSE_EMPTY_HOURS or less to go (db.is_closed)
                     "closed": r["closed"],
                     "mine": sess.id in mine,
                     "can_cancel": sess.id in mine and now < db.cancel_deadline(sess),
-                    "one_on_one": sess.capacity == 1,
+                    "one_on_one": r["places"] == 1,
                     # may this client book this kind? (trainer never books via UI)
                     "allowed": staff or sess.kind in my_plans,
                     # his, but the bought termini are used up
@@ -3037,25 +3069,52 @@ def admin_page(request: Request):
         return redirect
     # the timetable as the same 7-column week the clients see, but editable
     days = [{"name": name, "templates": []} for name in WEEKDAYS]
+    group = db.group_size()
     for t in db.list_templates():                # already weekday+time ordered
         end = (t.start_min + t.duration_min) % (24 * 60)
         days[t.weekday]["templates"].append({
             "id": t.id, "title": t.title, "active": t.active, "kind": t.kind,
-            "capacity": t.capacity, "note": t.note,
+            "places": db.places(t, group), "note": t.note,
             "time": f"{t.start_min // 60:02d}:{t.start_min % 60:02d}",
             "end": f"{end // 60:02d}:{end % 60:02d}",
         })
     return templates.TemplateResponse(request, "admin.html", _ctx(
         request, user, days=days, weekdays=WEEKDAYS,
         kinds=SESSION_KINDS, kind_labels=PLAN_LABELS,
+        group_size=group, group_min=GROUP_MIN, group_max=GROUP_MAX,
     ))
+
+
+@app.post("/admin/grupa")
+def set_group_size(request: Request, size: str = Form("")):
+    """"Veličina grupe" on Termini: how many every group termin ahead takes,
+    the one place that number is kept (db.set_group_size, the owner's "Lets
+    store this number at only one place"). Lowered, it takes nobody's
+    booking: the flash says how many termini hold more than it."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    from urllib.parse import quote
+
+    try:
+        _, over = db.set_group_size(int(size), user.id)
+    except ValueError:                           # no number, or past its bounds
+        return RedirectResponse("/admin?error=" + quote(f"Veličina grupe je od {GROUP_MIN} do {GROUP_MAX} mjesta."),
+                                status_code=303)
+    msg = f"Grupni termini sada imaju {int(size)} {plural(int(size), 'mjesto', 'mjesta', 'mjesta')}."
+    if over:
+        msg += (f" Više od toga već je rezervirano u {over} {plural(over, 'terminu', 'termina', 'termina')}: "
+                "nitko ne gubi mjesto, a novih rezervacija tamo nema dok se ne oslobodi.")
+    return RedirectResponse("/admin?ok=" + quote(msg), status_code=303)
 
 
 @app.post("/admin/templates")
 def add_template(request: Request, title: str = Form(...), weekday: int = Form(...),
                  time: str = Form(...), duration_min: int = Form(60),
-                 capacity: int = Form(8), note: str = Form(""),
+                 capacity: int = Form(1), note: str = Form(""),
                  kind: str = Form("grupni")):
+    """A new weekly slot. `capacity` is every kind's but a group's, which
+    takes the one size (db.own_places)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -3088,7 +3147,7 @@ def edit_template_page(request: Request, template_id: int):
         raise HTTPException(status_code=404)
     return templates.TemplateResponse(request, "template_edit.html", _ctx(
         request, user, t=t, weekdays=WEEKDAYS,
-        kinds=SESSION_KINDS, kind_labels=PLAN_LABELS,
+        kinds=SESSION_KINDS, kind_labels=PLAN_LABELS, group_size=db.group_size(),
         time_value=f"{t.start_min // 60:02d}:{t.start_min % 60:02d}",
     ))
 
@@ -3096,7 +3155,7 @@ def edit_template_page(request: Request, template_id: int):
 @app.post("/admin/templates/{template_id}/edit")
 def edit_template(request: Request, template_id: int, title: str = Form(...),
                   weekday: int = Form(...), time: str = Form(...),
-                  duration_min: int = Form(60), capacity: int = Form(8),
+                  duration_min: int = Form(60), capacity: int = Form(1),
                   note: str = Form(""), kind: str = Form("grupni")):
     user, redirect = _require_trainer(request)
     if redirect:
@@ -3153,7 +3212,7 @@ def session_roster(request: Request, session_id: int):
     people = db.roster(session_id)
     statuses = db.member_statuses(p.id for p in people if not _can_edit_copy(p))
     return templates.TemplateResponse(request, "roster.html", _ctx(
-        request, user, sess=sess,
+        request, user, sess=sess, places=db.places(sess, db.group_size()),
         local_time=sess.starts_at.astimezone(config.TZ),
         people=people,
         # "Kao član →" on a member's row (26.11.2026), never on staff's
@@ -3178,7 +3237,8 @@ def add_oneoff(request: Request, title: str = Form(...), day: str = Form(...),
                time: str = Form(...), duration_min: int = Form(60),
                capacity: int = Form(1), note: str = Form(""),
                kind: str = Form("grupni")):
-    """One-off session outside the weekly timetable (extra 1:1, workshop...)."""
+    """One-off session outside the weekly timetable (extra 1:1, workshop...).
+    `capacity` is every kind's but a group's (db.own_places)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect

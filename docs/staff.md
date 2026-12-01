@@ -42,7 +42,7 @@ route, or the status colours.
   else: every route keeps who may open it.
 - **The admin view's bar**: Početna, then three menus: **Članovi** (Kartoni, Trenutne
   članarine, Gledaj kao član, the owner's Korisnici), **Treninzi** (Raspored, Termini,
-  Dvoranski treninzi, Online treninzi, Vježbe), **Sadržaj** (Tekstovi, Upitnik, Vodič),
+  Dvoranski treninzi, Online treninzi, Vježbe), **Sadržaj** (Tekstovi, Cjenik, Upitnik, Vodič),
   and the owner's **Statistika**. **The member view's bar** is a member's with every plan
   (staff count as holding every plan and book none).
 - No tab opens its page in edit mode: every page opens in normal mode, the ✎ pill there

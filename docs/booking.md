@@ -12,11 +12,12 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `POST /book/{session_id}` (`series=1` books the weekly repeat too), `POST /book/{session_id}/series` | member | a booking, a weekly series |
 | `POST /cancel/{session_id}` | member | drops a booking (its gym training with it: `docs/gym-training.md`, rule 3) |
 | `GET /admin`, `POST /admin/templates`, `GET /admin/templates/{id}`, `POST …/edit`, `…/delete`, `…/toggle`, `POST /admin/oneoff` | staff | "Termini": the weekly timetable as an editable grid, one-off termini |
+| `POST /admin/grupa` | staff | "Veličina grupe" on Termini: how many every group termin takes |
 | `GET /admin/session/{id}`, `POST …/cancel` | staff | a termin's roster; cancelling a termin |
 | `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan removed |
 | `GET /moja-clanarina` | member; staff see it to edit its texts | a member's own plans, his "Računi" |
-| `GET /cjenik` | everyone (while `PUBLIC_PRICES=off`, members) | the price list: it sells nothing |
-| `POST /cjenik/stavka/nova`, `POST /cjenik/stavka/{id}/obrisi` | staff | a line of the price list: add, delete (`docs/copy.md`) |
+| `GET /cjenik` | everyone (while `PUBLIC_PRICES=off`, members) | the price list, a card a service: it sells nothing |
+| `POST /cjenik/stavka/nova`, `POST /cjenik/stavka/{id}/obrisi` | staff | a service of the price list: add, delete (`docs/copy.md`) |
 | `GET /uplata/{plan}`, `…/podaci` (JSON), `…/kod.png` | member (a visitor logs in first) | a plan's payment window: the account, the amount, the reference, the code |
 | `GET`/`POST /clanarine/podaci` | staff | "Podaci za uplatu": the account, the contact, the exact prices |
 | `GET`/`POST /pretplata/{tier}` | member; the POST closed while staff act as him | an online tier's confirmation before its payment |
@@ -28,13 +29,27 @@ they came to be is in `roadmap/STATUS.md` and git.
 
 ## One booking mechanism
 
-- `TrainingSession.capacity = 8` is a group class, `capacity = 1` an individual termin:
-  one table, one `book()`. Every session carries a `kind`, one of `SESSION_KINDS`
+- A group class (`kind` "grupni") and an individual termin (`capacity = 1`) are one
+  table, one `book()`. Every session carries a `kind`, one of `SESSION_KINDS`
   (grupni, individualni, poluindividualni, rehabilitacija, reformer; **`rehabilitacija` reads
   "Kineziterapija"** since 1.12.2026 (`PLAN_LABELS`): the key stays, it is stored, in
   addresses and on people's statements). **The kind, not the
   title, decides** which plan books a termin and who sees it. Termini of one hour stand
   in `SESSION_KINDS`' order everywhere (`db._kind_order`).
+- **How many a group takes is kept in one place** (1.12.2026, the owner: "it should be 8
+  everywhere. Lets store this number at only one place", and no exceptions):
+  `gym_settings.group_size`, which he and the gym owner change on Termini ("Veličina
+  grupe", 2 to 40, `db.set_group_size`). `models.GROUP_SIZE` is only what it starts as. A
+  weekly group slot and a group termin keep no number of their own (`capacity` NULL: the
+  CHECKs, `db.own_places`, which leaves out one a form sends); every other kind has one.
+  **Read a termin's places with `db.places(row, db.group_size())`**, or a
+  `sessions_between` row's `places`, never `capacity` by itself.
+  - A change reaches every group termin that has not started, booked or not. **It takes
+    nobody's booking**: a termin that holds more is full until enough cancel, and the
+    flash says how many there are. A started termin keeps the size it had: the change
+    writes it on those rows first.
+  - Texts say the size as `{grupa}` (`docs/copy.md`). `tests/test_grupa.py` fails for a
+    number anywhere else.
 - **Concrete sessions come from `SessionTemplate` rows by lazy materialization**: viewing
   a week upserts that week's sessions (`db.materialize_week`, `ON CONFLICT DO NOTHING` on
   `uq_session_template_start`), only inside the booking window. No cron, safe under
@@ -76,6 +91,10 @@ they came to be is in `roadmap/STATUS.md` and git.
   page offers the way to more), **paket** (a tiered plan's cycle is spent), **popunjen**.
 - The paket and the bought termini are counted under the member's membership row FOR
   UPDATE, taken after the session row. Everywhere both are taken, the session row comes first.
+- **The group's size is last**: a booking of a group termin holds its row FOR SHARE until
+  it is in (bookings never wait on each other), and a change of the size takes the started
+  termini's rows first and the size's FOR UPDATE after them, the same order. So a change
+  waits for the bookings under way and counts them, and the ones after it meet the new size.
 - **Cancelling** is allowed until `CANCEL_CUTOFF_HOURS` (4) before the termin: one rule,
   `db.cancel_deadline`, asked by `cancel_booking` and by both calendar buttons; its
   number is printed from config in every sentence and in the reminder email. A booking
@@ -268,15 +287,23 @@ they came to be is in `roadmap/STATUS.md` and git.
   "Produljeno za" while an extended cycle is his, its door into the app, a card
   subscriber's portal); "Računi", the ledger newest first.
 - **`/cjenik`** (a tab of its own since the night of 30.11.2026, for **everyone**, a guest's
-  bar too; the owner: "Visitors too") is, since 1.12.2026, **the gym owner's price list as
-  he sent it** (a PDF): sections of lines, in its order, then Prehrana (the app's own) and
-  the notes. **It sells nothing** (his decision; "lets remove the payment buttons from the
-  cjenik tab completely"): no button, form or window, Stripe or not; one line leads to
-  the plans on the front page and to the contact. A member's running plan says "✓ Tvoj
-  plan". Poluindividualni is bought nowhere in the app (never on the front page), and with
-  Stripe on, a plan with no window and no card (prehrana) has no way to be bought either:
-  owed before that. The plan gate's alert, "Pogledaj cjenik →", leads to the plan's line
-  (`#plan-<key>`). Lines, prices and texts: `docs/copy.md`.
+  bar too; the owner: "Visitors too") is **a card a service**, with what the gym owner's
+  price list of 1.12.2026 says (a PDF, whose own look lasted a day: "I only wanted you to
+  take the new info from Amir's pdf, not use his design"). Three groups: **Online
+  treninzi** first, as on the front page (QMove's three, with their Mjesečno / Godišnje
+  switch); **Usluge u dvorani** (the five plans that book termini, then his other
+  services; no switch, every yearly price is "na upit"); **Edukacija i e-knjige**. The
+  group is one card with its three pakets' prices, each with its own bazna cijena. The
+  notes are small, at the bottom. **Nothing of MojiMakrosi** (no prehrana card) until it
+  is connected (the owner); elsewhere it stays as it is for now.
+- **It sells nothing** (the gym owner's decision; "lets remove the payment buttons from
+  the cjenik tab completely"): no button that buys, form or window, Stripe or not; one
+  line leads to the plans on the front page and to the contact. A member's running plan
+  says "✓ Tvoj plan" on its card. Poluindividualni is bought nowhere in the app (never on
+  the front page), and with Stripe on, a plan with no window and no card (prehrana) has no
+  way to be bought either: owed before that. The plan gate's alert, "Pogledaj cjenik →",
+  leads to the plan's card (`#plan-<key>`). Staff open it at Sadržaj → Cjenik too, and it
+  keeps the view they are in. Services, prices and texts: `docs/copy.md`.
 
 ## Paying to the account
 
@@ -295,7 +322,7 @@ hand, as every uplata: nothing reads the bank.
   `private, no-store`.
 - **`PaymentDetails`**, one row, is staff's to edit on `/clanarine/podaci`: the recipient,
   its address, the IBAN, the phone, and each price of `PRICE_KEYS` with its bazna cijena.
-  These are the only prices that are numbers; what members read elsewhere ("od 40 €")
+  These are the only prices that are numbers; what members read elsewhere ("60–80 €")
   stays the owner's text slots, and the two are changed apart. With no IBAN or recipient,
   or no price for a service, its window shows the contact alone.
 - **The IBAN**: Croatian, its control digits asked (`uplatnica.read_iban`), and **every

@@ -314,11 +314,11 @@ def test_cjenik_shows_the_owners_prices_stripe_or_not(stripe_on, monkeypatch):
     page = r.text
     assert "50 € / mjesečno" in _text(_card(page, "online"))
     assert "55 €" not in page and "55,00 €" not in page             # Stripe's online price: nowhere
-    assert "12 treninga mjesečno · 3x tjedno 72 € 5,83 € po treningu" in _text(page)
+    assert "72 € 12 treninga mjesečno · 3x tjedno 5,83 € po treningu" in _text(page)
     assert "8, 12, 16 treninga mjesečno" not in _text(page)          # not the hint built from Stripe's tiers
     main = page[page.index('<div class="cj">'):page.index("</main>")]
     assert "/placanje/" not in main and "Pretplati se karticom" not in main and "data-window" not in main
-    assert "MojiMakrosi uz dvoranu 3 €" in _text(page) and "MojiMakrosi uz online 5 €" in _text(page)
+    assert "MojiMakrosi" not in _text(main)                          # on no card until it is connected
 
     monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "")   # unconfigured: the same prices, no card
     payments._price_cache = (0.0, {})
@@ -326,7 +326,7 @@ def test_cjenik_shows_the_owners_prices_stripe_or_not(stripe_on, monkeypatch):
     assert r.status_code == 200, r.text[-400:]
     page = r.text
     assert "Pretplati se" not in page and 'name="sessions"' not in page
-    assert "50 € / mjesečno" in _text(page) and "3x tjedno 72 €" in _text(page)     # the same numbers
+    assert "50 € / mjesečno" in _text(page) and "72 € 12 treninga" in _text(page)   # the same numbers
 
 
 def _text(html: str) -> str:

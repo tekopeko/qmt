@@ -760,6 +760,9 @@
     @media (max-width: 599px) { .copy-bar .cb-hint, .copy-bar .cb-more { display: none; } }
     .copy-bar .cb-msg { color: var(--accent); font-weight: 600; }
     .copy-bar .cb-msg:empty { display: none; }
+    /* a note on a text already saved (1.12.2026): no error, and nothing left to save or drop, only "U redu" */
+    .copy-bar.is-note .cb-msg { color: var(--text); }
+    .copy-bar.is-note :is(#cbSave, #cbReset, .cb-hint) { display: none; }
 
     /* ===== the post-login osvrt prompt ===== */
     .fb-modal {
@@ -789,7 +792,7 @@
     .auth-tabs button[aria-selected="true"] { background: var(--accent-dim); color: var(--accent-tint-ink); }
     /* ===== Mjesečno / Godišnje (_period.html): a switch per group of cards
        with a monthly and a yearly price, the landing's two sections and
-       /cjenik's two groups (promoted from the landing
+       /cjenik's QMove group (promoted from the landing
        on 21.10.2026, when the second page needed it). The .auth-tabs idiom,
        the chosen half in the accent tint with its own ink. The track is
        --surface with a hairline, not .auth-tabs' --surface-2: in dark the
@@ -1393,7 +1396,7 @@
          /admin's other pages; Dvoranski treninzi, /dvoranski/clanovi and the
          templates' pages; Online treninzi, /programi and the programme's and
          a day's editors; Vježbe, the library's pages), Sadržaj (Tekstovi,
-         Upitnik, Vodič). In a tab's view (kao_tab: this bar over the
+         Cjenik since 1.12.2026, Upitnik, Vodič). In a tab's view (kao_tab: this bar over the
          member's page) his /karton… lights Članovi → Kartoni, his
          /dvoranski… Treninzi → Dvoranski treninzi, every link the exit
          (bar_href). In the ☰ drawer Početna is the first row, then each menu
@@ -1409,6 +1412,7 @@
       {% set at_online = path == '/programi' or (path.startswith('/treninzi/') and path.endswith('/uredi')) %}
       {% set at_tekstovi = path.startswith('/tekstovi') %}
       {% set at_pocetna = path == '/' %}
+      {% set at_cjenik = path.startswith('/cjenik') %}
       {% set at_upitnik = path.startswith('/upitnik') %}
       {% set at_vodic = path.startswith('/vodic') %}
       <div class="menu-wrap"><a href="{{ bar_href('/') }}" class="navbtn{% if at_pocetna %} on{% endif %}">Početna</a></div>
@@ -1457,11 +1461,14 @@
       </div>
       <div class="menu-wrap nav-admin">
         <p class="nav-cap">Sadržaj</p>
-        <button type="button" id="sadrzajBtn" class="navbtn menu-btn{% if at_tekstovi or at_upitnik or at_vodic %} on{% endif %}"
+        <button type="button" id="sadrzajBtn" class="navbtn menu-btn{% if at_tekstovi or at_cjenik or at_upitnik or at_vodic %} on{% endif %}"
                 aria-haspopup="true" aria-expanded="false" aria-controls="sadrzajMenu">Sadržaj <span class="caret" aria-hidden="true">▾</span></button>
         <div class="menu admin-menu" id="sadrzajMenu" role="menu" aria-labelledby="sadrzajBtn">
           <a href="{{ bar_href('/tekstovi') }}" role="menuitem"{% if at_tekstovi %} aria-current="page"{% endif %}>
             <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5V5h14v1.5M12 5v14M9 19h6"/></svg><span>Tekstovi</span>
+          </a>
+          <a href="{{ bar_href('/cjenik') }}" role="menuitem"{% if at_cjenik %} aria-current="page"{% endif %}>
+            <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.8 3.5h6.2a1.5 1.5 0 0 1 1.5 1.5v6.2L11 20.7a1.6 1.6 0 0 1-2.3 0l-5.4-5.4a1.6 1.6 0 0 1 0-2.3z"/><circle cx="16.2" cy="7.8" r="1.3"/></svg><span>Cjenik</span>
           </a>
           <a href="{{ bar_href('/upitnik') }}" role="menuitem"{% if at_upitnik %} aria-current="page"{% endif %}>
             <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.5" width="14" height="17" rx="2.5"/><path d="M9.5 3h5v3h-5zM8.5 11h7M8.5 14.5h7M8.5 18h4"/></svg><span>Upitnik</span>
@@ -1715,7 +1722,10 @@
   // data-raw. Edit mode shows and edits what is stored (the resolved text
   // waits in data-shown), leaving it shows the resolved one again; a save
   // posts the page's sex, and its answer the text to show beside each it
-  // stored (shown, shown_items, shown_rows), so no reload is needed.
+  // stored (shown, shown_items, shown_rows), so no reload is needed. The
+  // group's size goes the same way (1.12.2026): stored {grupa}, shown as
+  // the number. A saved text's answer may carry a note (a number typed
+  // where the group's size may be meant): the bar says it once it is saved.
   (function () {
     var mode = false, cur = null, orig = "";
     var tog = document.getElementById("copyToggle"), bar = document.getElementById("copyBar");
@@ -1770,6 +1780,7 @@
     function begin(el, quiet) {
       if (cur === el) return;
       if (cur) end(false);
+      note(false);
       cur = el; orig = el.textContent; msg.textContent = "";
       el.setAttribute("contenteditable", "plaintext-only"); el.classList.add("ed-on");
       label.textContent = el.dataset.label + (isItem(el) ? " " + (+el.dataset.index + 1) : "");
@@ -1857,26 +1868,36 @@
         body: body + rod, credentials: "same-origin"
       }).then(function (r) { return r.json(); }).then(function (d) {
         if (!d.ok) { msg.textContent = d.error || "Nije spremljeno."; return; }
-        if (d.rows) {                                // a table of rows: redraw it from the answer
-          var table = el.closest("table");
-          if (cur && table.contains(cur)) end(true);
-          drawRows(table, d.rows, d.shown_rows); return;
-        }
-        if (d.items) {                               // a list: redraw it from the answer
-          var ul = el.closest("ul");
-          el.removeAttribute("data-fresh");
-          if (cur && ul.contains(cur)) end(true);
-          draw(ul, d.items, d.shown_items); return;
-        }
-        // the same text can sit in several places (the add-on's amount on every tier)
-        document.querySelectorAll('[data-copy="' + el.dataset.copy + '"]').forEach(function (x) { stored(x, d.text, d.shown); });
-        // and what was saved with it, wherever it shows: a price's first
-        // number is its bazna cijena too (23.11.2026, app.py's copy_save)
-        (d.also || []).forEach(function (a) {
-          document.querySelectorAll('[data-copy="' + a.key + '"]').forEach(function (x) { stored(x, a.text, a.shown); });
-        });
-        orig = d.text; end(true);
+        saved(el, d);
+        if (d.note && !cur) { says(el.dataset.label, d.note); note(true); }
       }).catch(function () { msg.textContent = "Nije spremljeno — provjeri vezu."; });
+    }
+    // the bar as a note (its one button "U redu"), or as the open text's again
+    function note(on) {
+      bar.classList.toggle("is-note", on);
+      document.getElementById("cbCancel").textContent = on ? "U redu" : "Odustani";
+    }
+    // what the answer to a saved text changes on the page
+    function saved(el, d) {
+      if (d.rows) {                                // a table of rows: redraw it from the answer
+        var table = el.closest("table");
+        if (cur && table.contains(cur)) end(true);
+        drawRows(table, d.rows, d.shown_rows); return;
+      }
+      if (d.items) {                               // a list: redraw it from the answer
+        var ul = el.closest("ul");
+        el.removeAttribute("data-fresh");
+        if (cur && ul.contains(cur)) end(true);
+        draw(ul, d.items, d.shown_items); return;
+      }
+      // the same text can sit in several places (the add-on's amount on every tier)
+      document.querySelectorAll('[data-copy="' + el.dataset.copy + '"]').forEach(function (x) { stored(x, d.text, d.shown); });
+      // and what was saved with it, wherever it shows: a price's first
+      // number is its bazna cijena too (23.11.2026, app.py's copy_save)
+      (d.also || []).forEach(function (a) {
+        document.querySelectorAll('[data-copy="' + a.key + '"]').forEach(function (x) { stored(x, a.text, a.shown); });
+      });
+      orig = d.text; end(true);
     }
     // removing something a person wrote asks first: the first tap arms the ✕
     // into "Ukloni?", the second within four seconds removes, anything else disarms
@@ -1963,6 +1984,7 @@
     // again.
     var imgFile = document.getElementById("edImgFile");
     function says(name, text) {
+      note(false);
       if (!cur) { label.textContent = name; count.textContent = ""; bar.hidden = false; }
       msg.textContent = text;
     }
@@ -2895,7 +2917,7 @@
 
   // Mjesečno / Godišnje (.period, _period.html): each switch works the
   // prices of its own group, its closest [data-period-group] (the landing's
-  // two sections, /cjenik's two groups), each its own
+  // two sections, /cjenik's QMove group), each its own
   // choice since 20.10.2026 (the owner: "unlink them"). A page opens as the
   // server renders it, each group on its opening period (the other price
   // hidden, that tab selected), so nothing runs on load. Pressing one shows

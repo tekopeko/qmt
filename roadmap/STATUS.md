@@ -2,6 +2,19 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 1.12.2026, the evening — Cjenik as cards, the group's size in one place, no "od", Cjenik in Sadržaj (Opus 5.5, direct)
+
+The owner, of the morning's price list: "can we go back to the previous layout we had of the cjenik. I only wanted you to take the new info from Amir's pdf, not use his design". His answers: the online trainings first; Grupni one card with three prices; no switch in the gym's group; "60 / 70 / 80 €" as Grupni's base elsewhere; MojiMakrosi left alone outside Cjenik; the size changed in the app, and "7A", no exceptions. Then, of the pictures: "Approved, deploy when it passes". Migrations `a3f7c1e9d584`, `c6e2a9b7f415`. The rules: `docs/booking.md` (one booking mechanism, `/cjenik`), `docs/copy.md` (prices, the group's size in a text).
+
+1. **Cjenik is cards again** (tests/test_cjenik.py), in three groups, with every service of the gym owner's list; no button that buys, nothing of MojiMakrosi. His eight services are cards he still adds, retypes and deletes (`PriceItem.unit`, two sections). Grupni spans two rows: its three prices had left the cards beside it half empty.
+2. **How many a group takes is one number** (tests/test_grupa.py): "it should be 8 everywhere. Lets store this number at only one place to avoid this mistake in the future". `gym_settings.group_size`, changed on Termini; group slots and coming group termini keep none of their own (`capacity` NULL); a started one keeps what it had; lowering it takes nobody's booking. Texts say `{grupa}`; a number typed is saved with a reminder.
+3. **A bazna cijena never says "od"** ("I never want to have things like "od 30€""), and then no price either: ELITE's "od 40 €" had stayed "by accident" (Amir took it off himself at 18:36), and of START's, PRO's and poluindividualni's: "please remove it from the app completely if there are more occurences of it". They came from Amir's PDF, which says "od" for these four. The footnote that explained it went too.
+4. **Cjenik is in Sadržaj** ("How can I even open the cjenik as an admin?"), a shared page: it keeps the view.
+
+- **Checked**: the whole audit, 0 new findings. A first whole run found one test that listed the admin menu's links without Cjenik (`tests/test_kao.py`). The migrations and the live texts were rehearsed on a local copy of production's public texts and timetable, both ways.
+- **The previous code cannot start on this schema** (its Alembic does not know the revisions, and it cannot read a group termin without a number): a rollback to it needs `alembic downgrade d4b7e2c9a610` from the new code first.
+- **To tell Amir**: poluindividualni now says 18 € flat. If two people pay more each than four do, the exact prices are his to type.
+
 ## 1.12.2026 — the gym owner's price list, kineziterapija, the questionnaire for the gym's members, softer colours (Opus 5.5, direct)
 
 The owner, with Amir's price list (a PDF) and the two papers members sign. His answers: kineziterapija's bazna cijena is **50 € on 10.9.** (the old "od 35" was wrong); the new services' are **their prices on 10.9.**; the legal texts get **a draft for a lawyer**; "**Yes, with those cards**" to the deploy, the live prices and the front page's three cards; and, for the colours, "**Yes, together**": one deploy. Migration `d4b7e2c9a610`. The rules: `docs/booking.md`, `docs/copy.md`, `docs/online.md`.

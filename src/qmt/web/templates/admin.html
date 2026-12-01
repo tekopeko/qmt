@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_places.html" import places_field, places_script %}
 {% block title %}Termini — QMT{% endblock %}
 {% block head %}
 <style>
@@ -24,14 +25,36 @@
             padding: 1px 6px; margin-left: 4px; vertical-align: 1px; }
   .none { color: var(--muted); font-size: .8rem; padding: 12px 11px; }
   @media (max-width: 860px) { .week { grid-template-columns: 1fr; } }
+  /* "Veličina grupe" (1.12.2026): the one number every group termin takes,
+     its form beside its words, under them on a phone */
+  .gs { max-width: 860px; margin: 18px 0 26px; padding: 18px 20px; scroll-margin-top: 90px;
+        display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 28px; }
+  .gs-say { flex: 1 1 320px; min-width: 0; }
+  .gs h2 { font-size: 1.05rem; margin-bottom: 4px; }
+  .gs form { display: flex; align-items: flex-end; gap: 10px; margin: 0; }
+  .gs input { width: 96px; font-variant-numeric: tabular-nums; }
+  .gs .field { margin: 0; }
+  .gs button { min-height: 40px; }                  /* the field's height */
 </style>
 {% endblock %}
 {% block content %}
 <h1>Termini</h1>
 <p class="hint">
   Stavke se automatski pretvaraju u termine za svaki tjedan koji netko otvori.
-  Kapacitet <strong>1</strong> = individualni termin (1:1).
 </p>
+
+<section class="card gs" id="grupa" aria-labelledby="gsH">
+  <div class="gs-say">
+    <h2 id="gsH">Veličina grupe</h2>
+    <p class="hint">Vrijedi za sve grupne termine koji dolaze i za svaki tekst u kojem piše <strong>{grupa}</strong>.
+      Ako je smanjiš, nitko ne gubi rezervirano mjesto. Prošli termini ostaju kakvi su bili.</p>
+  </div>
+  <form method="post" action="/admin/grupa">
+    <div class="field"><label for="g-size">Broj mjesta</label>
+      <input id="g-size" type="number" name="size" value="{{ group_size }}" min="{{ group_min }}" max="{{ group_max }}" required></div>
+    <button type="submit" class="btn btn-sm">Spremi</button>
+  </form>
+</section>
 
 <div class="week">
   {% for day in days %}
@@ -40,8 +63,8 @@
     {% for t in day.templates %}
     <div class="sess {% if not t.active %}paused{% endif %}">
       <div class="t">{{ t.time }}–{{ t.end }}</div>
-      <div class="name">{{ t.title }}{% if t.capacity == 1 %}<span class="tag-11">1:1</span>{% endif %}</div>
-      <div class="cap">{{ kind_labels[t.kind] }} · {{ t.capacity }} mj.{% if not t.active %} · <strong>pauzirana</strong>{% endif %}{% if t.note %} · {{ t.note }}{% endif %}</div>
+      <div class="name">{{ t.title }}{% if t.places == 1 %}<span class="tag-11">1:1</span>{% endif %}</div>
+      <div class="cap">{{ kind_labels[t.kind] }} · {{ t.places }} mj.{% if not t.active %} · <strong>pauzirana</strong>{% endif %}{% if t.note %} · {{ t.note }}{% endif %}</div>
       <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
         <a class="btn-sm btn-ghost btn" href="/admin/templates/{{ t.id }}">Uredi</a>
         <form method="post" action="/admin/templates/{{ t.id }}/toggle" style="margin:0;">
@@ -70,7 +93,7 @@
       <select id="t-day" name="weekday">{% for w in weekdays %}<option value="{{ loop.index0 }}">{{ w }}</option>{% endfor %}</select></div>
     <div class="field"><label for="t-time">Početak</label><input id="t-time" type="time" name="time" value="18:00" required></div>
     <div class="field"><label for="t-dur">Trajanje (min)</label><input id="t-dur" type="number" name="duration_min" value="60" min="15" step="5"></div>
-    <div class="field"><label for="t-cap">Mjesta (1 = individualno)</label><input id="t-cap" type="number" name="capacity" value="8" min="1" max="40"></div>
+    {{ places_field("t-cap", 1, group_size, "#grupa") }}
   </div>
   <div class="field"><label for="t-note">Napomena (opcionalno)</label><input id="t-note" type="text" name="note"></div>
   <button type="submit" class="btn-signal">Dodaj u raspored</button>
@@ -89,9 +112,10 @@
     <div class="field"><label for="o-day">Datum</label><input id="o-day" type="date" name="day" required></div>
     <div class="field"><label for="o-time">Početak</label><input id="o-time" type="time" name="time" value="09:00" required></div>
     <div class="field"><label for="o-dur">Trajanje (min)</label><input id="o-dur" type="number" name="duration_min" value="60" min="15" step="5"></div>
-    <div class="field"><label for="o-cap">Mjesta (1 = individualno)</label><input id="o-cap" type="number" name="capacity" value="1" min="1" max="40"></div>
+    {{ places_field("o-cap", 1, group_size, "#grupa") }}
   </div>
   <div class="field"><label for="o-note">Napomena (neobavezno)</label><input id="o-note" type="text" name="note"></div>
   <button type="submit" class="btn-signal">Dodaj termin</button>
 </form>
 {% endblock %}
+{% block scripts %}{{ places_script() }}{% endblock %}

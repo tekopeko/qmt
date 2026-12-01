@@ -1034,8 +1034,8 @@ def test_a_gym_cards_bullets_are_a_list_edited_item_by_item():
     def post(**data):
         return t.post(f"/copy/{key}", data=data)
 
-    r = post(text="  Male grupe   do 10 polaznika ", index="0")              # edit one item (prod's own words)
-    first = "Male grupe do 10 polaznika"
+    r = post(text="  Male grupe   u Dubravi ", index="0")                    # edit one item
+    first = "Male grupe u Dubravi"
     assert r.status_code == 200 and r.json() == {"ok": True, "items": [first, d[1], d[2]], "default": False}
     r = post(text="Četvrta stavka", index="3")                              # index == count appends
     assert r.json()["items"] == [first, d[1], d[2], "Četvrta stavka"]
@@ -1176,7 +1176,8 @@ def test_the_migration_turns_the_two_gym_slots_into_rows():
         mig.fold_gym(conn)
     cards = db.gym_cards()
     then = [dict(example) for example in copy.GYM_CARD_EXAMPLES]            # (its old name for kineziterapija,
-    then[1]["points"] = tuple(x.replace("Kineziterapija", "Rehabilitacija") for x in then[1]["points"])   # until 1.12.2026)
+    then[1]["points"] = tuple(x.replace("Kineziterapija", "Rehabilitacija") for x in then[1]["points"])   # until 1.12.2026,
+    then[0]["points"] = tuple(x.replace(copy.GROUP_TOKEN, "8") for x in then[0]["points"])    # and the group's size typed)
     assert [gym_texts(g.id) for g in cards] == then
     assert [(g.position, g.shown, g.updated_by) for g in cards] == [(1, True, None), (2, True, None)]
     with db.engine.begin() as conn:                                         # and back: nothing differs, no row
@@ -1347,7 +1348,8 @@ def test_every_slot_is_on_a_page_and_only_editors_see_the_editor():
     # named by their landing titles), and the editor holds no plans: it is
     # on /tekstovi since 25.11.2026, as every plain slot
     assert set(seen) == set(copy.SLOTS) - copy.CARD_TEXTS, f"slots on no page: {set(copy.SLOTS) - set(seen)}"
-    assert seen["addon.online"] == seen["addon.dvorana"] == ["/cjenik", "/tekstovi"], seen["addon.online"]
+    # MojiMakrosi is on no card of Cjenik until it is connected (1.12.2026); a prehrana member's page has the amounts
+    assert seen["addon.online"] == seen["addon.dvorana"] == ["/tekstovi"], seen["addon.online"]
     for c in (TestClient(app), client_for("ivan@test.local")):
         for path in PAGES:
             page = c.get(path).text
@@ -1377,7 +1379,7 @@ SHOP = {
     "rehabilitacija": ("50", "/ terapija"),   # kineziterapija and the reformer: not the shop's,
     "reformer": ("40", "/ trening"),          # the gym owner's price list of 1.12.2026
     "online": ("50", "/ mjesečno"),
-    "prehrana": ("od 3", "/ mjesečno"),
+    "prehrana": ("3", "/ mjesečno"),
 }
 
 
@@ -1435,12 +1437,11 @@ def test_the_price_slots_start_as_the_shops_prices():
 
 
 def card_on(page: str, key: str) -> str:
-    """A plan's card on /moja-clanarina, or its line, tile or section on
-    /cjenik, up to the next one or the section's end."""
+    """A plan's card on /moja-clanarina or on /cjenik, up to the next one
+    or the section's end."""
     start = page.rindex("<", 0, page.index(f'id="plan-{key}"'))
-    ends = [page.find(m, page.index(">", start)) for m in ('id="plan-', 'class="mc-sec"', "</main>")]
-    if page.startswith("<li", start):                                        # a line of /cjenik
-        ends.append(page.index("</li>", start))
+    ends = [page.find(m, page.index(">", start)) for m in ('id="plan-', '<div class="card plan', 'class="mc-sec"',
+                                                           'class="cj-notes"', "</main>")]
     return page[start:min(i for i in ends if i > 0)]
 
 
@@ -1450,10 +1451,10 @@ def test_an_edited_price_shows_on_the_landing_and_on_moja_clanarina():
     landing and the online plan's card on /moja-clanarina, and the same for
     a gym card that stands for a plan (a row since 20.10.2026): Dvorana's
     price is grupni's slot, the one /moja-clanarina's grupni card prints.
-    The dvorana add-on's amount the same, in the prehrana plan's hint on
-    /moja-clanarina (one slot, no number of its own there), and on no
-    landing card: none carries an add-on line since 21.10.2026 (the gym's
-    since 20.10.2026).
+    The dvorana add-on's amount is in the prehrana plan's hint on
+    /moja-clanarina alone (one slot, no number of its own there): on no
+    landing card, where none carries an add-on line since 21.10.2026 (the
+    gym's since 20.10.2026), nor on Cjenik since 1.12.2026.
     Individualno's line reads the two other plans' slots. "Zadano" brings
     the shop's number back and leaves no row."""
     make_user("ivan@test.local", plans=("online",)); make_user("trener@test.local", is_trainer=True)
@@ -1473,14 +1474,15 @@ def test_an_edited_price_shows_on_the_landing_and_on_moja_clanarina():
         assert 'class="addon"' not in c and '+<span class="t">4</span>' not in c
     assert ("u dvoje ili troje 28 € / trening (Bazna cijena na 10.9.2026.: 25 €) · kineziterapija 50 € / dolazak "
             "(Bazna cijena na 10.9.2026.: 50 €)") in read(individualno)               # a base stays as it was (23.11.2026)
-    assert prices(dvorana)[0] == ("month", "65 € / paket", "Bazna cijena na 10.9.2026.: 60–80 €")   # the gym's plan card: grupni's
+    assert prices(dvorana)[0] == ("month", "65 € / paket", "Bazna cijena na 10.9.2026.: 60 / 70 / 80 €")   # the gym's plan card: grupni's
                                                                             # slot (its base as it was, 23.11.2026)
     mine = client_for("ivan@test.local").get("/moja-clanarina").text
     assert "Cijena 45 € / mjesečno" in shown(card_on(mine, "online"))
-    mine = client_for("ivan@test.local").get("/cjenik").text                # the price list: the same slots (1.12.2026)
-    assert prices(card_on(mine, "online"))[0] == ("", "45 € / mjesečno", "Bazna cijena na 1.12.2026.: 50 €")
-    assert "28 € Cijena po treningu Bazna cijena na 10.9.2026. : 25 €" in shown(card_on(mine, "poluindividualni"))
-    assert "MojiMakrosi uz dvoranu 4 € Cijena po mjesecu Bazna cijena na 10.9.2026. : 3 €" in shown(card_on(mine, "prehrana"))
+    mine = client_for("ivan@test.local").get("/cjenik").text                # Cjenik: the same slots
+    assert prices(card_on(mine, "online"))[0] == ("month", "45 € / mjesečno", "Bazna cijena na 1.12.2026.: 50 €")
+    assert prices(card_on(mine, "poluindividualni")) == [("", "28 € / trening", "Bazna cijena na 10.9.2026.: 25 €")]
+    assert prices(card_on(mine, "rehabilitacija")) == [("", "50 € / dolazak", "Bazna cijena na 10.9.2026.: 50 €")]
+    assert "MojiMakrosi" not in mine.split("<main")[1]                      # on none of its cards (1.12.2026)
 
     page = t.get("/").text                                                  # the editor gets them as slots
     start = page.split('id="usluge"')[1].split('class="card offer')[1]
@@ -1492,10 +1494,8 @@ def test_an_edited_price_shows_on_the_landing_and_on_moja_clanarina():
     for key in ("poluindividualni.amount", "poluindividualni.unit", "rehabilitacija.amount", "rehabilitacija.unit"):
         assert f'data-copy="price.{key}"' in individualno.split('class="price-note"')[1], key
     mc = t.get("/cjenik").text
-    assert 'data-copy="price.online.amount"' in mc
-    prehrana = card_on(mc, "prehrana")                                      # its two lines: the add-on's slots
-    assert 'data-copy="addon.dvorana"' in prehrana and 'data-copy="addon.online"' in prehrana
-    assert "price.prehrana.note" not in mc
+    assert 'data-copy="price.online.amount"' in mc and 'data-copy="price.poluindividualni.unit"' in mc
+    assert 'data-copy="addon.' not in mc and "price.prehrana.note" not in mc
 
     r = t.post("/copy/price.online.amount", data={"reset": "1"})            # Zadano: the shop's 50, no row
     assert r.json() == {"ok": True, "text": "50", "default": True} and "price.online.amount" not in db.copy_texts()
@@ -1559,8 +1559,8 @@ def test_one_number_is_one_slot_on_the_landing_and_on_moja_clanarina():
     both. A gym plan's yearly price is a slot of its own,
     price.<plan>.year_amount / .year_unit ("na upit" until typed), on the
     landing's gym card the plan prices (Dvorana's is grupni's), " €" after a
-    number; the gym owner's list has none, so Cjenik prints none since
-    1.12.2026. A QMove tier's prices are its landing card's (PRO's monthly
+    number; Cjenik prints none of the gym's since 1.12.2026, for every one
+    is "na upit". A QMove tier's prices are its landing card's (PRO's monthly
     offer.online2.price / .unit), printed as typed on both. A yearly amount is a number: emptied,
     its default comes back on both pages. A gym card that stands for no
     plan keeps its row's yearly price (tests/test_booking.py)."""
@@ -1625,7 +1625,6 @@ def test_an_emptied_text_stays_empty_and_only_a_number_gets_its_default_back():
         *(f"price.{plan}.amount" for plan in PLAN_TYPES),
         *(f"price.{plan}.year_amount" for plan in PLAN_TYPES if plan != "online"), "addon.online", "addon.dvorana",
         "cjenik.title", "cjenik.mine", "cjenik.how", "cjenik.how_plans", "cjenik.how_other", "cjenik.how_contact",
-        "cjenik.online.month", "cjenik.online.year", "cjenik.addon.dvorana", "cjenik.addon.online",
         *(k for k in copy.SLOTS if k.startswith("cjenik.h.")),                 # Cjenik's (1.12.2026), its pakets'
         *(f"cjenik.grupni{n}.price" for n in (8, 12, 16)),                     # prices among them
         *copy.BASE_OF.values(), "price.base_label", "price.base_label_online",   # the bazna cijena's (23.11.2026)
@@ -1758,9 +1757,9 @@ def test_the_qmove_tiers_print_no_mojimakrosi_line():
     for key in gone:                                # rows the removed keys left behind (prod's, say): never read
         db.set_copy(key, "off" if key.endswith("_on") else "MojiMakrosi +5", None)
     assert {who: usluge(c.get("/").text) for who, c in visitors} == before
-    mine = client_for("ivan@test.local").get("/cjenik").text   # the amounts: prehrana's two lines
-    said = shown(card_on(mine, "prehrana"))
-    assert "MojiMakrosi uz dvoranu 3 € " in said and "MojiMakrosi uz online 5 € " in said
+    for c in (TestClient(app), client_for("ivan@test.local"), t):   # nor Cjenik since 1.12.2026, whatever rows are left
+        main = c.get("/cjenik").text.split("<main")[1]
+        assert "MojiMakrosi" not in main and "addon" not in main
 
 
 # ---------- the extra lines (20.10.2026) ----------
@@ -1922,7 +1921,7 @@ def test_the_migration_makes_each_plan_card_one_text_and_carries_the_yearly_pric
     18.10.2026. Each plan's card becomes ONE text, its pieces a line each as
     the site showed them (an edit where there is one, else the old
     default, an empty piece dropped), the online plan's in each of the
-    three tiers' (Cjenik printed these texts until 1.12.2026), who touched
+    three tiers' (Cjenik prints these texts, but for prehrana's), who touched
     a piece last and when its; the pieces' rows go, prehrana's stale note too, uncarried. A plan-backed gym card's
     typed yearly price becomes its plan's slots (an empty amount does not:
     the slot is a number), and both pages read them. Nothing edited:
@@ -1931,7 +1930,7 @@ def test_the_migration_makes_each_plan_card_one_text_and_carries_the_yearly_pric
     cards' columns as the site showed them."""
     mig = _migration("6e2b9d41c7a3_clanarina_texts.py")
     assert (mig.revision, mig.down_revision) == ("6e2b9d41c7a3", "c138157ff6bb")
-    assert not set(mig.TEXT_KEYS) & set(copy.SLOTS)                         # no slots since 1.12.2026 (the price list)
+    assert set(mig.TEXT_KEYS) - set(copy.SLOTS) == {"cjenik.prehrana.text"}   # on no card since 1.12.2026
     for plan in mig.GYM_PLANS:
         assert (copy.SLOTS[f"price.{plan}.year_amount"].default, copy.SLOTS[f"price.{plan}.year_unit"].default) == mig.YEAR_DEFAULT
     assert (copy.GYM_CARD_BLANK["year_price"], copy.GYM_CARD_BLANK["year_unit"]) == mig.YEAR_DEFAULT
@@ -3171,30 +3170,41 @@ PERIOD = r"""([tiers, gym]) => {
   return out;
 }"""
 
-# Cjenik, the gym owner's price list (1.12.2026): in every line the name
-# and the price side by side, then the note and the bazna cijena, all inside
-# the line and none over another; every tile's texts inside it; and the
-# section's lines inside its card.
-LIST = r"""() => {
+# Cjenik's cards (1.12.2026, `services` of his own): every part of a card
+# inside it and under the one before, no card over another or past its grid,
+# and no row left with a hole: from 700px the group's card is as tall as the
+# two rows beside it, so the five plans fill their grid, and two or four
+# services stand two to a row.
+CARDS = r"""(services) => {
   const box = el => el.getBoundingClientRect(), vis = el => el && el.getClientRects().length > 0 && box(el).width > 0;
-  const out = [], rows = [...document.querySelectorAll('.cj-row')].filter(vis);
-  if (rows.length < 14) out.push(`${rows.length} lines`);
-  const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-  for (const r of rows) {
-    const name = r.querySelector('h3').textContent.trim().slice(0, 20), R = box(r);
-    const parts = ['h3', '.cj-price', '.cj-note', '.base', '.ed-gym-x > button'].map(q => [q, r.querySelector(q)]).filter(x => vis(x[1]));
-    for (const [q, el] of parts) { const b = box(el);
-      if (b.left < R.left - 1 || b.right > R.right + 1 || b.bottom > R.bottom + 1) out.push(`${q} is outside its line "${name}"`); }
-    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++)
-      if (over(box(parts[i][1]), box(parts[j][1]))) out.push(`${parts[i][0]} is over ${parts[j][0]} in "${name}"`);
-    const C = box(r.closest('.cj-list'));
-    if (R.left < C.left || R.right > C.right) out.push(`the line "${name}" is wider than its card`);
+  const out = [], cards = [...document.querySelectorAll('.plan')].filter(vis), wide = innerWidth >= 700, three = innerWidth >= 1000;
+  if (cards.length !== 8 + services) out.push(`${cards.length} cards`);
+  for (const c of cards) {
+    const name = c.querySelector('h3').textContent.trim().slice(0, 20), C = box(c);
+    const parts = [...c.children].flatMap(x => getComputedStyle(x).display === 'contents' ? [...x.children] : [x])
+      .filter(x => vis(x) && getComputedStyle(x).position !== 'absolute');
+    parts.forEach((el, i) => { const b = box(el);
+      if (b.left < C.left - 1 || b.right > C.right + 1 || b.bottom > C.bottom + 1) out.push(`${el.className || el.tagName} is outside "${name}"`);
+      if (i && b.top < box(parts[i - 1]).bottom - 1) out.push(`${el.className || el.tagName} is over the part before it in "${name}"`); });
+    const G = box(c.parentElement);
+    if (C.left < G.left - 1 || C.right > G.right + 1) out.push(`"${name}" is past its grid`);
   }
-  const tiles = [...document.querySelectorAll('.cj-tile')].filter(vis);
-  if (tiles.length !== 6) out.push(`${tiles.length} tiles`);
-  for (const t of tiles) { const T = box(t);
-    for (const el of t.children) { const b = box(el);
-      if (vis(el) && (b.left < T.left - 1 || b.right > T.right + 1 || b.bottom > T.bottom + 1)) out.push(`${el.className || el.tagName} is outside its tile`); } }
+  for (const grid of document.querySelectorAll('.plan-grid')) {
+    const own = [...grid.children].filter(vis), tall = own[0].classList.contains('featured');
+    for (let i = 0; i < own.length; i++) for (let j = i + 1; j < own.length; j++) { const a = box(own[i]), b = box(own[j]);
+      if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push(`card ${i + 1} is over card ${j + 1}`); }
+    const cols = !wide ? 1 : three && !grid.classList.contains('pairs') ? 3 : 2, lefts = new Set(own.map(x => Math.round(box(x).left)));
+    if (lefts.size !== Math.min(cols, own.length)) out.push(`${lefts.size} columns, not ${cols}`);
+    if (tall && wide) {
+      const last = cols === 3 ? own.slice(3, 5) : [own[2]];
+      for (const x of last) if (Math.abs(box(own[0]).bottom - box(x).bottom) > 1) out.push(`the group's card ends ${Math.round(box(own[0]).bottom - box(x).bottom)}px past the row beside it`);
+    }
+    if (wide && (tall ? own.length === 5 : [2, 4].includes(own.length))) {      // every row is full
+      const right = Math.max(...own.map(x => box(x).right)), end = Math.max(...own.map(x => box(x).bottom));
+      const foot = own.filter(x => Math.abs(box(x).bottom - end) <= 1).reduce((w, x) => w + box(x).width, 0);
+      if (right - box(grid).left - foot - 14 * (cols - 1) > 2) out.push(`its last row is not full: ${Math.round(foot)}px of ${Math.round(right - box(grid).left)}`);
+    }
+  }
   return out;
 }"""
 
@@ -3912,20 +3922,19 @@ def test_layout_holds_with_long_texts_and_line_breaks(server):
         return [f"[extra lines] {p}" for p in out + [f"js: {e}" for e in errs]]
 
     def cjenik(make, strict=True):
-        """Cjenik in a browser (1.12.2026: the gym owner's price list), with
-        the texts fill() left and eight lines of his own, each text 300
-        characters of `make`: the trainer's, out of edit mode and in it, and
-        ivan's (grupni his), at 360, 390, 900 and 1280px. Nothing overflows,
-        widens the page or is cut (MEASURE), and no part of a line or a
-        tile is over another or outside it (LIST). No page error, nothing in
-        the console."""
+        """Cjenik in a browser, with the texts fill() left and eight services
+        of the gym owner's own, each text 300 characters of `make`: the
+        trainer's, out of edit mode and in it, and ivan's (grupni his), at
+        360, 390, 900 and 1280px. Nothing overflows, widens the page or is
+        cut (MEASURE), no part of a card is over another or outside it, and
+        no row has a hole (CARDS). No page error, nothing in the console."""
         out, errs = [], []
         for items in db.price_items().values():
             for item in items:
                 db.delete_price_item(item.id)
         for section, *_ in copy.PRICE_ITEM_EXAMPLES:
             db.add_price_item(section, None, {"name": make(LONG), "note": make(LONG), "price": "1 € " + make(LONG - 4),
-                                              "base_price": "1 € " + make(LONG - 4), "base_label": make(LONG)})
+                                              "unit": make(LONG), "base_price": "1 € " + make(LONG - 4), "base_label": make(LONG)})
         for email, modes in (("trener@test.local", (False, True)), ("ivan@test.local", (False,))):
             for w in (360, 390, 900, 1280):
                 pg = context(w, email).new_page()
@@ -3937,7 +3946,7 @@ def test_layout_holds_with_long_texts_and_line_breaks(server):
                     if editing:
                         pg.click("#copyToggle")
                     out += [f"{where}: {p}" for p in pg.evaluate(MEASURE, strict)["problems"]]
-                    out += [f"{where}: {p}" for p in pg.evaluate(LIST)]
+                    out += [f"{where}: {p}" for p in pg.evaluate(CARDS, len(copy.PRICE_ITEM_EXAMPLES))]
                 pg.context.close()
         return [f"[cjenik] {p}" for p in out + [f"js: {e}" for e in errs]]
 
@@ -4273,7 +4282,7 @@ def test_layout_holds_with_long_texts_and_line_breaks(server):
         problems += walk("ivan@test.local", (360, 1280), "words")
         problems += karton((360, 390, 900, 1280))     # the karton's three views, every form open, the editor's panel
         problems += members((360, 390, 900, 1280))    # every member page, its dialogs and bars (25.11.2026)
-        problems += cjenik(words)                     # the price list, with lines of its own (1.12.2026)
+        problems += cjenik(words)                     # Cjenik, with services of the gym owner's own (1.12.2026)
         problems += banner()                          # the install banner's week between asks
         db.set_announcement_field(one, "body", LINES, None)   # line breaks: the first announcement's text in three lines
         problems += walk(None, (390, 1280), "lines", lines=True)
@@ -4866,7 +4875,7 @@ def test_a_visitor_sees_the_bazna_cijena_under_every_price_that_is_a_number():
     assert start == [("month", "50 € / mjesečno", "Bazna cijena na 1.12.2026.: 50 €"), ("year", "na upit", None)]   # QMove's day
     assert pro == elite == [("month", "na upit", None), ("year", "na upit", None)]
     dvorana, individualno, third = landing.split('id="dvorana"')[1].split('class="card offer')[1:4]
-    assert prices(dvorana) == [("month", "60–80 € / paket", "Bazna cijena na 10.9.2026.: 60–80 €"), ("year", "na upit", None)]
+    assert prices(dvorana) == [("month", "60–80 € / paket", "Bazna cijena na 10.9.2026.: 60 / 70 / 80 €"), ("year", "na upit", None)]
     assert prices(individualno) == [("month", "35 € / trening", "Bazna cijena na 10.9.2026.: 35 €"), ("year", "na upit", None)]
     assert prices(third) == [("month", "40 / mjesečno", "Bazna cijena na 10.9.2026.: 40 €"), ("year", "na upit", None)]
     assert read(individualno.split('<p class="price-note">')[1].split("</p>")[0]) == (
@@ -4885,28 +4894,29 @@ def test_a_visitor_sees_the_bazna_cijena_under_every_price_that_is_a_number():
 def test_moja_clanarina_and_cjenik_print_the_bazna_cijena_under_their_prices():
     """/moja-clanarina's prices carry their base too, a plan held's Cijena
     fact, and Cjenik's, a visitor's as a member's: its lines' and the QMove
-    tiers' (none under "na upit"; every line of it: tests/test_cjenik.py).
+    tiers' (none under "na upit"; every card of it: tests/test_cjenik.py).
     Prehrana's MojiMakrosi line under the Cijena fact of a member's own has
     each add-on amount with its base in brackets ("3 € uz dvoranu (Bazna
-    cijena na 10.9.2026.: 3 €), …"); on Cjenik each is a line. A price typed
-    with its own sign gets no second one, nor does its base."""
+    cijena na 10.9.2026.: 3 €), …"). A price typed with its own sign gets
+    no second one, nor does its base. A base never says "od", and the
+    group's is its three pakets' own (1.12.2026)."""
     make_user("ivan@test.local", plans=("grupni", "prehrana")); make_user("ana@test.local", plans=("grupni",))
     page = client_for("ivan@test.local").get("/moja-clanarina").text
     fact = '<dt><span class="t">Cijena</span></dt>'                              # its caption, a slot (25.11.2026)
     held = card_on(page, "grupni").split(fact)[1].split("</dd>")[0]
-    assert prices(held) == [("", "60–80 € / paket", "Bazna cijena na 10.9.2026.: 60–80 €")]
+    assert prices(held) == [("", "60–80 € / paket", "Bazna cijena na 10.9.2026.: 60 / 70 / 80 €")]
     held = card_on(page, "prehrana").split(fact)[1].split("</dd>")[0]
-    assert prices(held) == [("", "od 3 € / mjesečno", "Bazna cijena na 10.9.2026.: od 3 €")]
+    assert prices(held) == [("", "3 € / mjesečno", "Bazna cijena na 10.9.2026.: 3 €")]
     hint = "3 € uz dvoranu (Bazna cijena na 10.9.2026.: 3 €), 5 € uz online (Bazna cijena na 10.9.2026.: 5 €)"
     assert read(held.split('class="hint price-hint">')[1].split("</div>")[0]) == hint
     page = TestClient(app).get("/cjenik").text
-    assert "Individualni trening 35 € Jedan na jedan s trenerom Bazna cijena na 10.9.2026. : 35 €" in shown(card_on(page, "individualni"))
-    assert prices(card_on(page, "online")) == [("", "50 € / mjesečno", "Bazna cijena na 1.12.2026.: 50 €"), ("", "na upit", None)]
-    assert prices(card_on(page, "online-pro")) == [("", "na upit", None), ("", "na upit", None)]
-    assert "MojiMakrosi uz online 5 € Cijena po mjesecu Bazna cijena na 10.9.2026. : 5 €" in shown(card_on(page, "prehrana"))
+    assert prices(card_on(page, "individualni")) == [("", "35 € / trening", "Bazna cijena na 10.9.2026.: 35 €")]
+    assert prices(card_on(page, "online")) == [("month", "50 € / mjesečno", "Bazna cijena na 1.12.2026.: 50 €"),
+                                               ("year", "na upit", None)]
+    assert prices(card_on(page, "online-pro")) == [("month", "na upit", None), ("year", "na upit", None)]
     db.set_copy("offer.online2.year_price", "400 €", None); db.set_copy("offer.online2.year_base", "380 €", None)
     pro = card_on(client_for("ivan@test.local").get("/cjenik").text, "online-pro")
-    assert prices(pro)[1] == ("", "400 €", "Bazna cijena na 1.12.2026.: 380 €")
+    assert prices(pro)[1] == ("year", "400 €", "Bazna cijena na 1.12.2026.: 380 €")
 
 
 def test_a_prices_first_number_is_its_bazna_cijena_too():
@@ -4968,8 +4978,11 @@ def test_the_migration_starts_every_typed_price_as_its_own_base_and_back():
     assert mig.BASE_OF == {p: b for p, b in copy.BASE_OF.items() if p not in since} and mig.LABEL in copy.SLOTS
     assert since == {"price.reformer.amount": "price.reformer.base", "price.reformer.year_amount": "price.reformer.year_base",
                      **{f"cjenik.grupni{n}.price": f"cjenik.grupni{n}.base" for n in (8, 12, 16)}}
-    for price, base in copy.BASE_OF.items():                                 # a base starts as its price
-        assert copy.SLOTS[base].default == copy.SLOTS[price].default and copy.SLOTS[base].required, base
+    for price, base in copy.BASE_OF.items():                                 # a base starts as its price, without "od" …
+        assert copy.SLOTS[base].required, base
+        if base != "price.grupni.base":                                      # … and the group's as its pakets' three
+            assert copy.SLOTS[base].default == copy.as_base(copy.SLOTS[price].default), base
+    assert copy.SLOTS["price.grupni.base"].default == "60 / 70 / 80"
     uid = make_user("trener@test.local", is_trainer=True)
     gym_examples()
     own = db.add_gym_card(None).id
@@ -5000,7 +5013,7 @@ def test_the_migration_starts_every_typed_price_as_its_own_base_and_back():
     individualno = TestClient(app).get("/").text.split('id="dvorana"')[1].split('class="card offer')[2]
     assert prices(individualno)[0] == ("month", "38 € / trening", "Bazna cijena na 10.9.2026.: 38 €")
     pro = card_on(client_for("trener@test.local").get("/cjenik").text, "online-pro")
-    assert prices(pro)[0] == ("", "29 €", "Bazna cijena na 1.12.2026.: 29 €")
+    assert prices(pro)[0] == ("month", "29 €", "Bazna cijena na 1.12.2026.: 29 €")
 
     db.set_copy("price.base_label", "Bazna cijena na dan 10.9.2026.", uid)
     run(mig.downgrade)

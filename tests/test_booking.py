@@ -62,10 +62,15 @@ def gym_examples() -> list[int]:
     return [db.add_gym_card(None, example).id for example in copy.GYM_CARD_EXAMPLES]
 
 
-def future_session(hours_from_now: float = 24, capacity: int = 8, **kw) -> int:
-    starts = datetime.now(config.TZ) + timedelta(hours=hours_from_now)
+def future_session(hours_from_now: float = 24, capacity: int | None = None, **kw) -> int:
+    """A termin ahead, a group's unless `kind` says otherwise. A group's
+    `capacity` is the studio's one size, set to it (1.12.2026:
+    tests/test_grupa.py); another kind's is the termin's own."""
+    starts, kind = datetime.now(config.TZ) + timedelta(hours=hours_from_now), kw.get("kind", "grupni")
+    if capacity and kind == "grupni":
+        db.set_group_size(capacity, None)
     return db.add_oneoff_session(kw.get("title", "Test trening"), starts,
-                                 kw.get("duration_min", 60), capacity, None)
+                                 kw.get("duration_min", 60), capacity, None, kind=kind)
 
 
 def booked(uid: int, sid: int) -> None:
@@ -474,9 +479,9 @@ def test_trainer_sees_roster():
 def test_booking_error_is_visible_even_without_week_param():
     """Regression: back='/' once produced '/&error=...' — a malformed query string,
     so the refusal message silently never displayed."""
-    make_user("ivan@test.local")
-    sid = future_session(hours_from_now=24, capacity=1)
-    other = make_user("ana@test.local")
+    make_user("ivan@test.local", plans=("poluindividualni",))
+    sid = future_session(hours_from_now=24, capacity=1, kind="poluindividualni")
+    other = make_user("ana@test.local", plans=("poluindividualni",))
     db.book(other, sid)                          # fill the only spot
     c = client_for("ivan@test.local")
     r = c.post(f"/book/{sid}", data={}, follow_redirects=False)
@@ -650,17 +655,17 @@ def _materialized_next_week():
 
 def test_template_edit_recalculates_future_unbooked_sessions():
     with db.session_scope() as s:
-        s.add(SessionTemplate(title="Grupni", weekday=0, start_min=18 * 60, capacity=8))
+        s.add(SessionTemplate(title="Par", kind="poluindividualni", weekday=0, start_min=18 * 60, capacity=3))
         s.flush(); tid = s.scalar(__import__("sqlalchemy").select(SessionTemplate.id))
     _materialized_next_week()
-    assert db.update_template(tid, "Grupni novi", 1, 17 * 60, 60, 10, None)
+    assert db.update_template(tid, "Par novi", 1, 17 * 60, 60, 4, None, kind="poluindividualni")
     monday = _materialized_next_week()          # re-view triggers re-materialization
     with db.session_scope() as s:
         from sqlalchemy import select
         rows = s.scalars(select(TrainingSession)).all()
         assert len(rows) == 1, [r.starts_at for r in rows]
         sess = rows[0]
-    assert sess.title == "Grupni novi" and sess.capacity == 10
+    assert sess.title == "Par novi" and sess.capacity == 4
     assert sess.starts_at.astimezone(config.TZ).weekday() == 1
     assert sess.starts_at.astimezone(config.TZ).hour == 17
 
@@ -732,7 +737,7 @@ def test_a_cancelled_termin_survives_an_edit_and_a_pause_still_cancelled():
     monday = _materialized_next_week()
     [(sid, day, _)] = _slot_sessions(tid)
     db.set_session_canceled(sid, True)
-    assert db.update_template(tid, "Grupni večernji", 0, 18 * 60, 60, 10, None)       # an edit: its title, its places
+    assert db.update_template(tid, "Grupni večernji", 0, 18 * 60, 90, None, None)     # an edit: its title, its length
     _materialized_next_week()
     assert _slot_sessions(tid) == [(sid, day, True)]
     assert db.set_template_active(tid, False)                                        # a pause
@@ -808,7 +813,7 @@ def test_a_booking_in_flight_survives_an_edit_of_its_slot():
 
     def edit():
         try:
-            db.update_template(tid, "Grupni", 0, 18 * 60, 60, 10, None)
+            db.update_template(tid, "Grupni", 0, 18 * 60, 90, None, None)
         except Exception as e:                                              # pragma: no cover - reported below
             errors.append(e)
 
@@ -831,8 +836,8 @@ def test_a_booking_in_flight_survives_an_edit_of_its_slot():
     assert not editing.is_alive() and not errors, errors
     assert _slot_sessions(tid) == [(sid, day, False)] and db.user_booking_ids(uid, [sid]) == {sid}
     with db.session_scope() as s:
-        assert s.get(TrainingSession, sid).capacity == 8                    # booked: untouched, as ever
-    assert db.get_template(tid).capacity == 10
+        assert s.get(TrainingSession, sid).duration_min == 60               # booked: untouched, as ever
+    assert db.get_template(tid).duration_min == 90
 
 
 def test_landing_offers_only_what_the_visitor_can_actually_do():
@@ -1287,7 +1292,7 @@ def test_landing_gym_cards_are_rows_the_editor_adds_hides_and_prices():
     make_user("ivan@test.local")                        # owns grupni
     dvorana, individualno = gym_examples()
     gym = gym_section(TestClient(app).get("/").text)
-    texts = [text for example in copy.GYM_CARD_EXAMPLES
+    texts = [text.replace(copy.GROUP_TOKEN, "8") for example in copy.GYM_CARD_EXAMPLES
              for text in (example["title"], example["lead"], *example["points"])]
     at = [gym.index(f'<span class="t">{text}</span>') for text in texts]   # every text, in order
     assert at == sorted(at) and gym.count('class="card offer') == 2
@@ -1455,8 +1460,8 @@ def test_a_termin_he_holds_says_so_before_the_paket_and_the_places():
     spent. Another member's is "popunjen" still, another termin "paket"."""
     from urllib.parse import unquote
     held = "Već si rezervirao/la ovaj termin."
-    uid, ana = make_user("ivan@test.local"), make_user("ana@test.local")
-    last = future_session(hours_from_now=48, capacity=1)                 # one place: his
+    uid, ana = (make_user(f"{n}@test.local", plans=("grupni", "poluindividualni")) for n in ("ivan", "ana"))
+    last = future_session(hours_from_now=48, capacity=1, kind="poluindividualni")      # one place: his
     db.book(uid, last)
     with pytest.raises(db.BookingError, match=f"^{held}$"):
         db.book(uid, last)
@@ -2127,14 +2132,14 @@ def test_relative_day_hint():
 
 def test_next_termin_card_shows_the_soonest_booking_to_clients_only():
     from qmt.web.app import WEEKDAYS_SHORT
-    uid = make_user("ivan@test.local")
+    uid = make_user("ivan@test.local", plans=("grupni", "individualni"))
     c = client_for("ivan@test.local")
     assert NEXT not in c.get("/raspored").text              # no booking: no card, no empty state
 
     today = config.today()
     tomorrow, later = today + timedelta(days=1), today + timedelta(days=3)
     first = db.add_oneoff_session("Grupni trening", _at(tomorrow), 60, 8, None)
-    second = db.add_oneoff_session("Individualni trening", _at(later), 60, 1, None)
+    second = db.add_oneoff_session("Individualni trening", _at(later), 60, 1, None, kind="individualni")
     db.book(uid, first)
     db.book(uid, second)
 
@@ -2543,7 +2548,7 @@ def test_the_reformer_is_a_type_of_its_own():
     it (the weekly timetable, a one-off one) and record its plan; its member
     books its termini and no one else does; it is in the admin's lists by
     its name and its two letters, on /cjenik with its price (the
-    gym owner's, 40, and its bazna cijena) and its note, and, held, a door
+    gym owner's, 40, and its bazna cijena) and its text, and, held, a door
     to the raspored."""
     make_user("trener@test.local", is_trainer=True, plans=())
     ana = make_user("ana@test.local", plans=())
@@ -2558,9 +2563,9 @@ def test_the_reformer_is_a_type_of_its_own():
     with pytest.raises(db.MembershipRequired):
         db.book(ana, sid)
     page = client_for("ana@test.local").get("/cjenik").text
-    line = page[page.index('id="plan-reformer"'):].split("</li>", 1)[0]
-    assert ">40</span> €" in line and "Bazna cijena na 10.9.2026." in line
-    assert "Trening na reformeru</span></h3>" in line and "Cijena po treningu" in line
+    card = page[page.index('id="plan-reformer"'):].split('<div class="card plan', 1)[0]
+    assert ">40</span> €" in card and ">/ trening</span>" in card and "Bazna cijena na 10.9.2026." in card
+    assert "Trening na reformeru</span></h3>" in card and "1:1 s trenerom, po tvojoj mjeri." in card
     r = t.post(f"/clanarine/{ana}/uplata", data={"plan": "reformer", "slots": "5"}, follow_redirects=False)
     assert re.fullmatch(r"/clanarine\?ok=Reformer: uplata evidentirana — 5 termina do [\d.]+, ukupno preostalo 5\.",
                         unquote(r.headers["location"]))

@@ -321,28 +321,36 @@ subscriber's portal `.act` and the tier switch (`.switch`: a hairline, the
 `.pc-kicker` "Promijeni paket", the other tiers as `.act` forms with
 `data-confirm`), any other member's "Prebaci na karticu" `.switch` form once Stripe
 is configured. **Cjenik** (`cjenik.html`, a page for everyone since the night
-of 30.11.2026) is, since 1.12.2026, the gym owner's price list: one column
-(`.cj`, max 820px) of `section.cj-sec` (28px apart), each an `h2` kicker
-(700 .78rem / .14em uppercase `--muted`, a `cjenik.h.*` slot) over a
-`.card.cj-list` of `li.cj-row` lines with hairlines between: a grid, the
-name (`h3`, 700 1rem in the body font, no uppercase) and its `.cj-price`
-(800 1.1rem, tabular, right) on one baseline, the muted `.cj-note` (.9rem)
-under the name, and the bazna cijena (`.base`) at the right, on a row of
-its own below 700px and beside the note from there. The group's three
-pakets and QMove's three programmes are `.card.cj-tile` tiles instead
-(`.cj-tiles`: a column, three across from 700px): the name, the price
-(1.5rem; a paket's "po treningu" under it), and for QMove a `.cj-cap`
-caption over each of its two prices, both shown, no switch. **No button,
-form or window**: `.cj-how`, one sentence under the lead, holds two
-`.tlink`s (the plans on the front page, the contact). A running plan of the
-member's says "✓ Tvoj plan" beside its name (`.cj-mine`, `--good`, 10px
-after it, so the prices of a row stay level). Staff's edit mode has "+
-Dodaj uslugu" under each section that holds lines of his own and "Obriši
-uslugu" in each such line (the landing's `form.ed-add-gym` and
-`form.ed-gym-x`); a section with neither plan nor line is `.is-empty`, shown
-in edit mode alone. The browser walk holds that no part of a line or tile is
-over another or outside it, with every text 300 characters, one word too.
-Every price is the owner's text for every plan and every member, a card
+of 30.11.2026) is a card a service, in three `section.cj-group`s (36px apart),
+each an `h2` kicker (700 .78rem / .16em uppercase `--muted`, a `cjenik.h.*`
+slot; QMove's has the `.period` switch under it) over a `.plan-grid` (14px
+gaps, max 1000px): one column, two from 700px, three from 1000px, and
+`.pairs` (two or four cards) stays at two, so no card is left alone. The
+gym's five plans are one grid and the gym owner's other services the next
+(14px under it). A `.card.plan` (`--r-xl`, padding 18px 20px 20px, a column
+with 8px gaps) is its `h3.plan-h` (700 italic 1.2rem display, uppercase),
+its `.price` (800 1.25rem, tabular; the unit a `small`, the `.base` under
+it), one `.plan-desc` (.9rem `--muted`, its line breaks shown) and, for a
+member's running plan, `.plan-mine` ("✓ Tvoj plan", `--good`) at its foot
+with the card's `.mine` edge, so the prices of a row stay level. **Grupni is
+`.featured`**: the accent edge, the `.featured-tag`, and its three pakets in
+a `ul.pakets` (a `.price` each, hairlines between: the price, what it is
+for, `.per`, its own base). From 700px it spans two rows, as tall as the two
+beside it, so its five plans fill their grid, and stands 26px taller at the
+top, where its chip is. **No button that buys, form or window**: `.cj-how`,
+one sentence under the lead, holds two `.tlink`s (the plans on the front
+page, the contact). `.cj-notes` (.82rem `--muted`) are last, with no
+heading. Staff's edit mode has "+ Dodaj uslugu" under the gym's group and
+the last one, and "Obriši uslugu" in each card of the gym owner's own (the
+landing's `form.ed-add-gym` and `form.ed-gym-x`); a group with no card is
+`.is-empty`, shown in edit mode alone. The browser walk holds that no part
+of a card is over another or outside it and that no row has a hole, with
+every text 300 characters, one word too.
+**Termini** (`admin.html`) has `.gs`, a card over the week: "Veličina
+grupe", its words, then its number and "Spremi" (40px, the field's height),
+under them on a phone. In the three forms that make or edit a termin
+(`_places.html`) a group shows that size, with a `.tlink` to it, in place of
+the number field. Every price is the owner's text for every plan and every member, a card
 subscriber's too (his tier is the Paket fact): the landing's own slots, so
 one number is one slot on both pages, printed with `c.t()` so the gym
 owner retypes them here — a plan's `price.<plan>.amount` / `.unit` /

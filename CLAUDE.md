@@ -47,7 +47,7 @@ python scripts/seed_demo.py                # dev RESET: users, timetable, plans,
 python serve.py [--reload] [--port 8100]   # 8100; 8000 is mojimakrosi's local port
 
 createdb qmt_test                          # once
-pytest -q                                  # 964 tests, must stay green (15 to 25 min)
+pytest -q                                  # 985 tests, must stay green (15 to 25 min)
 PYTHONPATH=tests pytest -q -p qmt_webkit tests/test_raspored_ui.py   # a UI file in Safari's engine
 python .claude/skills/qmt-design/scripts/audit.py [--phone]         # the design audit (dev server on 8100)
 ```
@@ -162,7 +162,8 @@ the conversation beats the flag.
 - Screenshots: one per message; oversized images earlier in a session can break every
   later image request.
 - Real studio facts: open pon/sri/čet/pet 07:00–20:00, Virovska ulica 1, 10040 Zagreb;
-  group trainings hourly, capacity 8.
+  group trainings hourly. How many a group takes is set on Termini, in one place
+  (`docs/booking.md`).
 
 ## Roadmap
 

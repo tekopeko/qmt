@@ -1,6 +1,6 @@
 """SQLAlchemy ORM. One booking mechanism for everything QMT runs:
 
-a `TrainingSession` with `capacity=8` is a group class, with `capacity=1` it is a
+a `TrainingSession` of kind "grupni" takes the group (GROUP_SIZE), with `capacity=1` it is a
 1:1 termin (personal training, rehab) — no separate appointment system. Sessions
 are either generated from a weekly `SessionTemplate` (the standing timetable) or
 created one-off.
@@ -29,6 +29,18 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 # key stays, for it is stored, in addresses and in the order of PLAN_NO.
 SESSION_KINDS = ("grupni", "individualni", "poluindividualni", "rehabilitacija", "reformer")
 PLAN_TYPES = SESSION_KINDS + ("online", "prehrana")
+# How many a group termin takes (1.12.2026, the owner: "it should be 8
+# everywhere. Lets store this number at only one place to avoid this mistake
+# in the future"). The one place is GymSettings.group_size, which staff
+# change on /admin ("Veličina grupe", db.set_group_size); GROUP_SIZE is what
+# it starts as, where no row says otherwise. No group termin or weekly slot
+# keeps a number of its own (capacity NULL; his "7A": no exceptions) but one
+# that has started, which keeps the size it had once the size changes
+# (db.places); texts say it as {grupa} (copy.GROUP_TOKEN). 1 would be a 1:1
+# termin, so a group has at least GROUP_MIN.
+GROUP_KIND = "grupni"
+GROUP_SIZE = 8
+GROUP_MIN, GROUP_MAX = 2, 40
 # The plans sold by the number of termini, not by the month (30.11.2026, the
 # owner: "Individualni, rehabilitacija and reformer should be allowed to be
 # bought per slot not per subscription i.e. a fixed number of time slots
@@ -211,14 +223,18 @@ class User(Base):
 
 
 class SessionTemplate(Base):
-    """A standing weekly timetable entry ("Grupni trening, pon 18:00, 8 mjesta").
+    """A standing weekly timetable entry ("Grupni trening, pon 18:00").
 
     Concrete sessions are materialized from templates lazily when a week is first
     viewed — no cron needed, and editing a template only affects weeks nobody has
     opened yet (already-materialized sessions keep their own row and bookings).
+
+    `capacity` is how many one of its termini takes; a group's has none
+    (the CHECK): every group termin takes the one size (GROUP_SIZE above).
     """
 
     __tablename__ = "session_templates"
+    __table_args__ = (CheckConstraint("(kind = 'grupni') = (capacity IS NULL)", name="ck_session_templates_capacity"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(120))
@@ -226,13 +242,18 @@ class SessionTemplate(Base):
     weekday: Mapped[int] = mapped_column(Integer)          # 0 = ponedjeljak
     start_min: Mapped[int] = mapped_column(Integer)        # minutes from midnight, local
     duration_min: Mapped[int] = mapped_column(Integer, server_default=text("60"), default=60)
-    capacity: Mapped[int] = mapped_column(Integer, server_default=text("8"), default=8)
+    capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class TrainingSession(Base):
+    """One termin. `capacity` is how many it takes; a group's is NULL, the
+    one size (GROUP_SIZE above), until that size changes after it has
+    started: then it keeps the size it had (db.set_group_size). Read it with
+    db.places, never by itself; every other kind has a number (the CHECK)."""
+
     __tablename__ = "training_sessions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -243,7 +264,7 @@ class TrainingSession(Base):
     kind: Mapped[str] = mapped_column(String(20), server_default=text("'grupni'"), default="grupni")
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     duration_min: Mapped[int] = mapped_column(Integer, server_default=text("60"), default=60)
-    capacity: Mapped[int] = mapped_column(Integer, server_default=text("8"), default=8)
+    capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Cancelled sessions stay visible (crossed out) rather than vanishing — people
     # remember "there was a training here" and an empty gap looks like a bug.
     canceled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
@@ -251,7 +272,8 @@ class TrainingSession(Base):
 
     # A template must generate a given occurrence at most once (the lazy
     # materializer runs on every week view, possibly concurrently).
-    __table_args__ = (UniqueConstraint("template_id", "starts_at", name="uq_session_template_start"),)
+    __table_args__ = (UniqueConstraint("template_id", "starts_at", name="uq_session_template_start"),
+                      CheckConstraint("kind = 'grupni' OR capacity IS NOT NULL", name="ck_training_sessions_capacity"))
 
     bookings: Mapped[list["Booking"]] = relationship(back_populates="session")
 
@@ -795,25 +817,26 @@ class GymCard(Base):
 # The sections of the price list (/cjenik) that hold staff's own lines
 # (PriceItem), in the page's order; their headings are the cjenik.h.* slots.
 # The group's pakets, QMove and Prehrana are the app's own plans alone.
-PRICE_SECTIONS = ("individualni", "terapije", "procjena", "abc", "eknjige")
+PRICE_SECTIONS = ("dvorana", "edukacija")
 
 
 class PriceItem(Base):
-    """A line of the price list (/cjenik) that is no plan of the app (the
+    """A service of the price list (/cjenik) that is no plan of the app (the
     gym owner's price list of 1.12.2026: Tecar, the ABC packages, the
-    e-book …): its name, a note under it, its price and the price's bazna
-    cijena. A row staff add and delete in edit mode, at most
+    e-book …), a card of its own there: its name, its price with what it is
+    for beside it (`unit`, "/ tretman"), the price's bazna cijena and a note
+    under them. A row staff add and delete in edit mode, at most
     db.MAX_PRICE_ITEMS of them, for the list he sent is "podložna dopunama".
     Its texts are edited in place through virtual keys cjenik.<id>.<field>
     (app.py, copy_save; copy.PRICE_ITEM_SLOTS), cleaned as copy is
-    (copy.clean); an emptied one stays empty. A plan's line is not here: it
+    (copy.clean); an emptied one stays empty. A plan's card is not here: it
     prints its own price slots, so one number is one slot on every page.
 
     `section` is one of PRICE_SECTIONS, `position` the order of them all,
     1-based (a deleted row leaves a gap). `base_label` is the words before
     its bazna cijena, the day among them: for a service the law's day is
     10.9.2026, but for one first offered after it the day it was offered, so
-    each line says its own (a new one's is the day it is added)."""
+    each says its own (a new one's is the day it is added)."""
 
     __tablename__ = "price_items"
 
@@ -823,6 +846,7 @@ class PriceItem(Base):
     name: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
     note: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
     price: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    unit: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
     base_price: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
     base_label: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
@@ -830,8 +854,7 @@ class PriceItem(Base):
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
     __table_args__ = (UniqueConstraint("position", name="uq_price_items_position"),
-                      CheckConstraint("section IN ('individualni', 'terapije', 'procjena', 'abc', 'eknjige')",
-                                      name="ck_price_items_section"))
+                      CheckConstraint("section IN ('dvorana', 'edukacija')", name="ck_price_items_section"))
 
 
 class UpitnikQuestion(Base):
@@ -1102,7 +1125,7 @@ class PaymentDetails(Base):
     ["40.00", "40.00"]}; a key missing has no price, and its window shows
     the contact alone). Staff edit it on /clanarine/podaci (db.
     save_payment_details). The prices members read elsewhere (the landing's
-    and /moja-clanarina's texts, "od 40 €") stay the owner's text slots:
+    and /moja-clanarina's texts, "60–80 €") stay the owner's text slots:
     text cannot be added up. `updated_by` the staff member."""
 
     __tablename__ = "payment_details"
@@ -1128,6 +1151,23 @@ class PaymentDetails(Base):
             return {k: (Decimal(v[0]), Decimal(v[1])) for k, v in data.items() if k in PRICE_KEYS}
         except (ValueError, TypeError, IndexError, AttributeError, ArithmeticError):
             return {}
+
+
+class GymSettings(Base):
+    """What the studio sets for the whole gym (1.12.2026; one row, id 1):
+    `group_size`, how many a group termin takes, the one place that number
+    is kept (GROUP_SIZE above). Staff change it on /admin
+    (db.set_group_size); `updated_by` the staff member."""
+
+    __tablename__ = "gym_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_gym_settings_one"),
+                      CheckConstraint(f"group_size BETWEEN {GROUP_MIN} AND {GROUP_MAX}", name="ck_gym_settings_group_size"))
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    group_size: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
 class ActingLog(Base):

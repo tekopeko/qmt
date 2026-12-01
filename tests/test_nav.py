@@ -30,8 +30,8 @@ page should be in the same hierarchy as the Članovi, Treninzi etc"; an item
 of Sadržaj's menu until then), then three tabs, each a menu in the
 account menu's component, Članovi ▾ (Kartoni, Trenutne članarine, Gledaj
 kao član, the owner's Korisnici), Treninzi ▾ (Raspored, Termini, Dvoranski
-treninzi, Online treninzi, Vježbe), Sadržaj ▾ (Tekstovi, Upitnik,
-Vodič), and the owner's Statistika, a plain tab; a tab .on while one of its
+treninzi, Online treninzi, Vježbe), Sadržaj ▾ (Tekstovi, Cjenik (since
+1.12.2026), Upitnik, Vodič), and the owner's Statistika, a plain tab; a tab .on while one of its
 pages is open, that item aria-current; Admin ▾ and the captions "Kao član"
 / "Admin" gone. In the drawer Početna's row, then three captions, ČLANOVI,
 TRENINZI, SADRŽAJ, their items as rows, a hairline before each group,
@@ -215,7 +215,7 @@ TRAINER_MENUS = {
     "Članovi": [("/kartoni", "Kartoni"), ("/clanarine", "Trenutne članarine"), ("/kao", "Gledaj kao član")],
     "Treninzi": [("/raspored", "Raspored"), ("/admin", "Termini"), ("/dvoranski/clanovi", "Dvoranski treninzi"),
                  ("/programi", "Online treninzi"), ("/treninzi/vjezbe", "Vježbe")],
-    "Sadržaj": [("/tekstovi", "Tekstovi"), ("/upitnik", "Upitnik"), ("/vodic", "Vodič")]}
+    "Sadržaj": [("/tekstovi", "Tekstovi"), ("/cjenik", "Cjenik"), ("/upitnik", "Upitnik"), ("/vodic", "Vodič")]}
 OWNER_MENUS = {**TRAINER_MENUS, "Članovi": TRAINER_MENUS["Članovi"] + [("/korisnici", "Korisnici")]}
 CAPTIONS = ["Članovi", "Treninzi", "Sadržaj"]
 ACCOUNT = ["Profil", "Tamna tema", "Odjava"]
@@ -424,7 +424,7 @@ KINDS = {
     "/uplata/{plan}": "shared", "/uplata/{plan}/podaci": "shared", "/uplata/{plan}/kod.png": "shared",
     "/pretplata/{tier}": "shared", "/uvjeti-koristenja": "shared", "/ugovor-o-pretplati": "shared",
     "/clanarine/podaci": "admin",
-    "/moja-clanarina": "member", "/cjenik": "member",
+    "/moja-clanarina": "member", "/cjenik": "shared",
     "/karton": "member", "/karton/clan": "member", "/karton/termin/{session_id}/trening": "member",
     "/karton/trening/{training_id}": "member", "/karton/trening/{training_id}/osvrt": "member",
     "/dvoranski": "member", "/dvoranski/termin/{session_id}": "member", "/dvoranski/trening/{training_id}": "member",
@@ -468,7 +468,8 @@ def test_a_page_takes_the_view_along_and_a_shared_page_keeps_it():
     did = db.add_day(pid)
     c = client_for("trener@test.local")
     for path, view in (("/", "admin"), ("/prehrana", "admin"), ("/profil", "admin"), ("/raspored", "admin"),
-                       ("/karton", "member"), ("/", "member"), ("/raspored", "member"), ("/profil", "member"),
+                       ("/cjenik", "admin"), ("/karton", "member"), ("/cjenik", "member"),
+                       ("/", "member"), ("/raspored", "member"), ("/profil", "member"),
                        ("/kartoni", "admin"), ("/prehrana", "admin"), ("/dvoranski", "member"), ("/kao", "admin"),
                        ("/treninzi", "member"), (f"/treninzi/{pid}/uredi", "admin"), (f"/treninzi/{pid}", "member"),
                        (f"/treninzi/{pid}/dan/{did}/uredi", "admin"), (f"/treninzi/{pid}/dan/{did}", "member"),
@@ -574,7 +575,7 @@ def test_each_admin_page_lights_its_tab_and_its_item():
              (f"/treninzi/{pid}/dan/{did}/uredi", "Treninzi", "Online treninzi"),
              ("/treninzi/vjezbe", "Treninzi", "Vježbe"), ("/treninzi/vjezbe/nova", "Treninzi", "Vježbe"),
              (f"/treninzi/vjezbe/{eid}", "Treninzi", "Vježbe"),
-             ("/tekstovi", "Sadržaj", "Tekstovi"), ("/upitnik", "Sadržaj", "Upitnik"),
+             ("/tekstovi", "Sadržaj", "Tekstovi"), ("/cjenik", "Sadržaj", "Cjenik"), ("/upitnik", "Sadržaj", "Upitnik"),
              ("/vodic", "Sadržaj", "Vodič")]
     owners = [("/kao/zapisi", "Članovi", "Gledaj kao član"), ("/korisnici", "Članovi", "Korisnici")]
     for email, walk in (("coach@test.local", cases), ("trener@test.local", cases + owners)):

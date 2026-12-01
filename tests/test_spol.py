@@ -734,13 +734,16 @@ def test_an_editor_with_a_sex_reads_the_resolved_text_beside_the_stored_one():
 
 def test_an_editor_with_no_sex_reads_and_edits_what_he_does_today():
     """The trainer who has not said: every span his stored text as it is,
-    no data-raw, no data-rod; a save's answer as it was (no shown text)."""
+    no data-rod, and no data-raw but where a text says the group's size
+    ({grupa}, 1.12.2026: tests/test_grupa.py); a save's answer as it was
+    (no shown text)."""
     seed_questions()
     make_user("trener@test.local", is_trainer=True)
     t = client_for("trener@test.local")
     for path in ("/karton", "/upitnik", "/", "/profil", "/tekstovi", "/vodic"):
         page = t.get(path).text
-        assert ' data-raw="' not in page and ' data-rod="' not in page, path
+        raw = re.findall(r' data-raw="([^"]*)"', page)
+        assert all("{grupa}" in text and "/a" not in text for text in raw) and ' data-rod="' not in page, (path, raw)
     assert span(t.get("/karton").text, "karton.staff.own_diary_lead")[0].endswith(
         ">Tvoji online treninzi i treninzi koje upišeš sam/a.")
     key = "karton.staff.own_diary_lead"

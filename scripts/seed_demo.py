@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from sqlalchemy import select, update
 
 from qmt import auth, db
-from qmt.models import SLOT_PLANS, SessionTemplate, User
+from qmt.models import GROUP_SIZE, SLOT_PLANS, SessionTemplate, User
 
 TRAINER = ("trener@qmt.local", "Trener QMT", "trener123", True)
 CLIENTS = [
@@ -46,8 +46,9 @@ CLIENTS = [
 ]
 
 # Modeled on the real studio (Setmore: open Mon/Wed/Thu/Fri 07:00-20:00):
-# hourly GROUP trainings, capacity 8 — one row per hour block, replacing the
-# 16:05/16:10/16:15 capacity hack the old Setmore setup needed. INDIVIDUAL 1:1
+# hourly GROUP trainings — one row per hour block, replacing the
+# 16:05/16:10/16:15 capacity hack the old Setmore setup needed; a group has no
+# places of its own (None: models.GROUP_SIZE). INDIVIDUAL 1:1
 # Mon-Fri 20:00-21:00 (placeholder until the trainer confirms his real slots —
 # he can edit everything in /admin now).
 GROUP_DAYS = [0, 2, 3, 4]                     # pon, sri, čet, pet
@@ -55,7 +56,7 @@ GROUP_HOURS = ["07:00", "16:00", "17:00", "18:00", "19:00"]
 # REFORMER 1:1 beside every group (30.11.2026, as the trainer entered it):
 # two termini at one hour, of two plans.
 TIMETABLE = (
-    [("Grupni trening", d, h, 60, 8, None, "grupni") for d in GROUP_DAYS for h in GROUP_HOURS]
+    [("Grupni trening", d, h, 60, None, None, "grupni") for d in GROUP_DAYS for h in GROUP_HOURS]
     + [("REFORMER", d, h, 60, 1, None, "reformer") for d in GROUP_DAYS for h in GROUP_HOURS]
     + [("Individualni trening", d, "20:00", 60, 1, None, "individualni") for d in range(5)]
 )
@@ -169,6 +170,7 @@ def main() -> None:
             s.add(SessionTemplate(title=title, kind=kind, weekday=wd, start_min=h * 60 + m,
                                   duration_min=dur, capacity=cap, note=note))
         print(f"  {len(TIMETABLE)} stavki")
+    db.set_group_size(GROUP_SIZE, None)     # a size changed on Termini goes back with the rest
 
     print("clanarine:")
     n = 0
@@ -254,13 +256,14 @@ def fill_bookings() -> None:
             .order_by(TrainingSession.starts_at)))
     # the spread is the groups' and the individual termini's; one reformer is Petra's
     sessions = [x for x in upcoming if x.kind != "reformer"]
+    group = db.group_size()
     # how many of the 6 clients take each of the next sessions
     spread = [6, 3, 5, 1, 8, 2, 4, 0, 3, 1, 2, 5]
     booked = 0
     for i, (sess, n) in enumerate(zip(sessions, spread)):
         # Rotate who attends: always taking clients[:n] puts the first client in
         # every single session, which reads as a bug rather than a busy week.
-        take = min(n, sess.capacity, len(clients))
+        take = min(n, db.places(sess, group), len(clients))
         rotated = clients[i % len(clients):] + clients[: i % len(clients)]
         for c in rotated[:take]:
             try:
@@ -516,9 +519,9 @@ def seed_gym_cards() -> None:
 
 
 def seed_price_items() -> None:
-    """The price list's own lines (/cjenik), as the gym owner's list of
+    """The price list's own services (/cjenik), as the gym owner's list of
     1.12.2026 has them (copy.PRICE_ITEM_EXAMPLES), in place of whatever
-    lines there were: a dev RESET, as the rest. Their bazna cijena is the
+    there was: a dev RESET, as the rest. Their bazna cijena is the
     same price on 10.9.2026, as in production."""
     from datetime import date
 
@@ -529,8 +532,8 @@ def seed_price_items() -> None:
 
     with db.session_scope() as s:
         s.execute(delete(PriceItem))
-    for section, name, note, price in PRICE_ITEM_EXAMPLES:
-        db.add_price_item(section, None, {"name": name, "note": note, "price": price, "base_price": price,
+    for section, name, note, price, unit in PRICE_ITEM_EXAMPLES:
+        db.add_price_item(section, None, {"name": name, "note": note, "price": price, "unit": unit, "base_price": price,
                                           "base_label": price_item_label(date(2026, 9, 10))})
     print(f"  {len(PRICE_ITEM_EXAMPLES)} usluga u cjeniku")
 

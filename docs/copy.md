@@ -14,7 +14,7 @@ the trainer and the owner edit in place**, and a test fails for a literal that i
 | `POST /copy/{key}/slika` | staff | an announcement's photo |
 | `POST /aktualno/nova`, `/aktualno/{id}/obrisi`, `/aktualno/{id}/pomak` | staff | announcements: add, delete, move |
 | `POST /dvorana/nova`, `/dvorana/{id}/obrisi` | staff | the gym's cards: add, delete |
-| `POST /cjenik/stavka/nova`, `/cjenik/stavka/{id}/obrisi` | staff | the price list's own lines: add, delete |
+| `POST /cjenik/stavka/nova`, `/cjenik/stavka/{id}/obrisi` | staff | the price list's own services: add, delete |
 | `GET /tekstovi` | staff | every plain slot on one page |
 | `GET /slika/{name}` | public | an announcement's photo (only names an announcement holds; cached a year) |
 
@@ -59,14 +59,15 @@ Through **virtual keys** on the same route, each field edited as its slot type s
   none, its own price, and "Javi nam se" for a button, which opens the contact or, when
   staff pick a plan in edit mode ("Gumb otvara", `buys`, `POST /dvorana/{id}/gumb`), that
   plan's payment window (`docs/booking.md`).
-- **The price list's own lines** (`/cjenik`; `price_items`, `models.PriceItem`, up to 40):
-  `cjenik.<id>.<field>` (name, note, price, base_price, base_label), the services of the
-  gym owner's list that are no plan of the app, each in one of `PRICE_SECTIONS`. Added at
-  a section's end ("+ Dodaj uslugu"), deleted with two taps (the gym cards' forms, their
-  classes too). The first number typed into a price is its bazna cijena, and `base_label`
+- **The price list's own services** (`/cjenik`; `price_items`, `models.PriceItem`, up to
+  40): `cjenik.<id>.<field>` (name, note, price, `unit` ("/ tretman"), base_price,
+  base_label), the services of the gym owner's list that are no plan of the app, a card
+  each, in one of `PRICE_SECTIONS` (`dvorana`, after the plans; `edukacija`). Added at a
+  group's end ("+ Dodaj uslugu"), deleted with two taps (the gym cards' forms, their
+  classes too). Two or four stand two to a row, so no card is left alone. The first number typed into a price is its bazna cijena, and `base_label`
   ("Bazna cijena na 1.12.2026.") names the day the line was added: for a service first
-  offered after 10.9.2026 the law's day is that one. A section with no line and no plan
-  shows to the editor alone, in edit mode.
+  offered after 10.9.2026 the law's day is that one. A group with no card shows to the
+  editor alone, in edit mode.
 - **The questionnaire's questions** (`upitnik_questions`, up to 40):
   `upitnik.<id>.<field>` for the words; what a question is and does goes through
   `POST /upitnik/pitanje/{id}` (`docs/online.md`).
@@ -102,7 +103,7 @@ which leads back to it. Any other plan: a member → "Javi nam se", a guest →
   `cjenik.grupni8/12/16.*` (their name, price, base and "7,50 € po treningu", typed, never
   worked out). The amount prints as typed, with " €" after a bare number. A plan's slot
   prints on the landing, on `/cjenik` and on `/moja-clanarina`; the gym cards of the gym
-  owner's own text and the price list's own lines have theirs in their rows, so a price
+  owner's own text and the price list's own services have theirs in their rows, so a price
   said there too is changed in each place.
 - **Every price has its bazna cijena** (Croatia's rule on showing a base price: beside
   each price, the one applied on 10.9.2026 or when first offered): a slot beside each
@@ -112,14 +113,20 @@ which leads back to it. Any other plan: a member → "Javi nam se", a guest →
   as its base too. The words before it are `copy.base_label(<price key>)`:
   `price.base_label`, or for QMove's prices **`price.base_label_online`, "Bazna cijena na
   1.12.2026."** (1.12.2026, the owner: "the date when these are released").
+- **A base never says "od"** (1.12.2026, the owner: "I never want to have things like
+  "od 30€""): `copy.as_base` takes it off whatever is saved as one, typed or copied from a
+  price's first number, in all three places (`db.set_copy` for a slot of `BASE_KEYS`, a
+  gym card's and a service's base columns). **Nor does a price**: none the app starts
+  with, and none of production's since that day ("please remove it from the app
+  completely"). A price is kept as typed, so staff could type one. Grupni's base outside
+  Cjenik is its three pakets' own, "60 / 70 / 80 €", beside the range "60–80 €".
 - **Plan names** on `/cjenik` and `/moja-clanarina` are slots (`plan.<plan>.name`, starting
   as `copy.PLAN_NAMES`); everywhere else `PLAN_LABELS` are the app's own names for its
-  records. On `/cjenik` a plan's note is `cjenik.<plan>.note`. (The cards' texts,
-  `cjenik.<plan>.text` and `cjenik.online.<tier>.text`, went with the cards on 1.12.2026;
-  production's rows of them are still there, read by nothing.)
+  records. On `/cjenik` a card has one text: `cjenik.<plan>.text`, a QMove programme's
+  `cjenik.online.<tier>.text` (`copy.PLAN_TEXTS`).
 
 - **The exact prices the payment window adds up** are not these texts but numbers staff
-  keep on `/clanarine/podaci` (`docs/booking.md`): "od 40 €" cannot be added up. A price
+  keep on `/clanarine/podaci` (`docs/booking.md`): "60–80 €" cannot be added up. A price
   that changes is changed in both.
 
 ## The two legal texts
@@ -161,6 +168,17 @@ template context's `rod` (the effective user's; on the read-only karton the memb
 What is stored, and what the editor edits, is always the text with its slashes: in edit
 mode a span shows the stored text (`data-raw`), outside it the resolved one. A reader who
 has not said, and every guest, gets every page as before.
+
+## The group's size in a text
+
+How many a group takes is one number, changed on Termini (`docs/booking.md`), and **a text
+says it as `{grupa}`** (`copy.GROUP_TOKEN`, 1.12.2026). Every text of this page prints it
+as the number (`app._with_group`, in the filter `gendered` and in `copy_text`), and the
+editor sees and types the word, as with the slash forms (`data-raw`, and `shown` in a
+save's answer). A number typed with people or places after it ("do 8 polaznika", "6
+osoba"), or with "u grupi", is **saved, with a reminder in the bar** (`copy.typed_size`,
+the answer's `note`): another service's may be its own. "8 treninga" is a paket, never
+this. No default text may type one (`tests/test_grupa.py`).
 
 ## Data, code, tests
 

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_places.html" import places_field, places_script %}
 {% block title %}Uredi stavku — QMT{% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="Putanja"><a href="/admin">Termini</a><span class="sep">/</span><span class="here">{{ t.title }}</span></nav>
@@ -24,8 +25,7 @@
       <input id="time" type="time" name="time" value="{{ time_value }}" required></div>
     <div class="field"><label for="duration">Trajanje (min)</label>
       <input id="duration" type="number" name="duration_min" value="{{ t.duration_min }}" min="15" step="5"></div>
-    <div class="field"><label for="capacity">Mjesta (1 = individualno)</label>
-      <input id="capacity" type="number" name="capacity" value="{{ t.capacity }}" min="1" max="40"></div>
+    {{ places_field("capacity", t.capacity or 1, group_size, "/admin#grupa") }}
   </div>
   <div class="field"><label for="note">Napomena (neobavezno)</label>
     <input id="note" type="text" name="note" value="{{ t.note or '' }}"></div>
@@ -39,3 +39,4 @@
   <button type="submit" class="btn-ghost" style="border-color:var(--danger); color:var(--danger);">Obriši stavku</button>
 </form>
 {% endblock %}
+{% block scripts %}{{ places_script() }}{% endblock %}

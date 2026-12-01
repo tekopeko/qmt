@@ -450,9 +450,9 @@ def test_the_headings_and_the_plans_names_are_the_owners_text_on_this_page_only(
     assert '<h2 id="mcBills"><span class="t">Uplate</span></h2>' in page
     bills = section(page, "mcBills")
     assert "Grupni trening" in bills and "Grupa<" not in bills       # the ledger names the record
-    # (the group is on Cjenik by its pakets, under that section's own heading)
-    sara = client_for("sara@test.local").get("/cjenik").text
-    assert '<h3><span class="t">Jedan na jedan</span></h3>' in card(sara, "individualni") and "Grupa<" not in sara
+    sara = client_for("sara@test.local").get("/cjenik").text           # and Cjenik's cards
+    for key, name in (("individualni", "Jedan na jedan"), ("grupni", "Grupa")):
+        assert f'<h3 class="plan-h"><span class="t">{name}</span></h3>' in card(sara, key), key
 
     clanarine = t.get("/clanarine").text                              # the app's own names stay
     assert "<strong>Grupni trening</strong>" in clanarine and "Grupa<" not in clanarine
@@ -461,8 +461,7 @@ def test_the_headings_and_the_plans_names_are_the_owners_text_on_this_page_only(
     editor, prices = t.get("/moja-clanarina").text, t.get("/cjenik").text
     for key in ("clanarina.h.plans", "clanarina.h.bills"):
         assert f'data-copy="{key}"' in editor, key
-    for key in ("cjenik.title", "cjenik.lead", *(f"plan.{p}.name" for p in PLAN_TYPES
-                                                 if p not in ("grupni", "online", "prehrana"))):
+    for key in ("cjenik.title", "cjenik.lead", *(f"plan.{p}.name" for p in PLAN_TYPES if p not in ("online", "prehrana"))):
         assert f'data-copy="{key}"' in prices, key
     assert 'data-copy="plan.online.name"' not in prices              # the tiers: their cards' titles
 
@@ -544,7 +543,7 @@ def test_no_price_carries_a_note_and_prehranas_hint_keeps_the_two_amounts():
     price.<plan>.note slots went): not under a held plan's Cijena, not for
     the editor. Prehrana's hint, the MojiMakrosi add-on's two amounts
     (addon.dvorana, addon.online), prints under a member's own card's
-    Cijena; on Cjenik they are two lines of their own (tests/test_cjenik.py)."""
+    Cijena and nowhere on Cjenik (tests/test_cjenik.py)."""
     make_user("trener@test.local", is_trainer=True)
     make_user("ivan@test.local", plans=("grupni", "rehabilitacija", "prehrana"))
     ivan = client_for("ivan@test.local").get("/moja-clanarina").text
@@ -555,7 +554,7 @@ def test_no_price_carries_a_note_and_prehranas_hint_keeps_the_two_amounts():
     # (rehabilitacija's note, "paketi od 5 i 10 tretmana", went on 30.11.2026: any number of termini)
     assert "paketi od" not in "".join(s.default for s in copy.SLOTS.values() if type(s) is copy.Slot)
     # each price over its bazna cijena, each add-on amount with its own in brackets (23.11.2026)
-    assert ("Cijena od 3 € / mjesečno Bazna cijena na 10.9.2026. : od 3 € 3 € uz dvoranu ( Bazna cijena na 10.9.2026. : 3 &nbsp;€) , "
+    assert ("Cijena 3 € / mjesečno Bazna cijena na 10.9.2026. : 3 € 3 € uz dvoranu ( Bazna cijena na 10.9.2026. : 3 &nbsp;€) , "
             "5 € uz online ( Bazna cijena na 10.9.2026. : 5 &nbsp;€) Uplaćeno") in text(card(ivan, "prehrana"))
     editor = client_for("trener@test.local").get("/cjenik").text
     assert not re.search(r'data-copy="price\.\w+\.note"', editor)
@@ -1556,7 +1555,7 @@ def trained(uid: int, *days: date, kind: str = "grupni") -> None:
     """A booked termin of `kind` on each of the days, whatever the clock says."""
     with db.session_scope() as s:
         for d in days:
-            sess = TrainingSession(title="Trening", kind=kind, capacity=8,
+            sess = TrainingSession(title="Trening", kind=kind, capacity=db.own_places(kind, 8),
                                    starts_at=datetime(d.year, d.month, d.day, 18, tzinfo=config.TZ))
             s.add(sess); s.flush()
             s.add(Booking(user_id=uid, session_id=sess.id))
@@ -2125,6 +2124,9 @@ def test_the_migration_gives_the_reformer_its_termini_and_adds_the_extensions():
     db.set_copy("clanarina.none.text", "Za upis se javi treneru u dvorani — plaćanje na račun ili karticom.", None)
     db.set_copy("clanarina.status.where", "— na recepciji.", None)
     with db.engine.begin() as conn:                                          # the tables as before the revision
+        for table in ("session_templates", "training_sessions"):             # (a group's with a number too, until a3f7c1e9d584)
+            conn.execute(sa_text(f"ALTER TABLE {table} DROP CONSTRAINT ck_{table}_capacity"))
+            conn.execute(sa_text(f"UPDATE {table} SET capacity = CASE WHEN title = 'Grupni trening' THEN 8 ELSE 1 END"))
         conn.execute(sa_text("INSERT INTO site_copy (key, text) VALUES ('profil.form.sex_hint', '')"))
         conn.execute(sa_text("DROP TABLE plan_extensions"))
         conn.execute(sa_text("ALTER TABLE memberships DROP COLUMN extended"))
