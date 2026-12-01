@@ -338,8 +338,8 @@ a `ul.pakets` (a `.price` each, hairlines between: the price, what it is
 for, `.per`, its own base). From 700px it spans two rows, as tall as the two
 beside it, so its five plans fill their grid, and stands 26px taller at the
 top, where its chip is. **No button that buys, form or window**: `.cj-how`,
-one sentence under the lead, holds two `.tlink`s (the plans on the front
-page, the contact). `.cj-notes` (.82rem `--muted`) are last, with no
+one sentence under the lead, holds two `.tlink`s (QMove's section on the
+front page, the contact). `.cj-notes` (.82rem `--muted`) are last, with no
 heading. Staff's edit mode has "+ Dodaj uslugu" under the gym's group and
 the last one, and "Obriši uslugu" in each card of the gym owner's own (the
 landing's `form.ed-add-gym` and `form.ed-gym-x`); a group with no card is

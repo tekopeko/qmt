@@ -298,7 +298,7 @@ they came to be is in `roadmap/STATUS.md` and git.
   is connected (the owner); elsewhere it stays as it is for now.
 - **It sells nothing** (the gym owner's decision; "lets remove the payment buttons from
   the cjenik tab completely"): no button that buys, form or window, Stripe or not; one
-  line leads to the plans on the front page and to the contact. A member's running plan
+  line leads to the plans on the front page (`/#usluge`, QMove's) and to the contact. A member's running plan
   says "✓ Tvoj plan" on its card. Poluindividualni is bought nowhere in the app (never on
   the front page), and with Stripe on, a plan with no window and no card (prehrana) has no
   way to be bought either: owed before that. The plan gate's alert, "Pogledaj cjenik →",

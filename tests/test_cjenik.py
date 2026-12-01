@@ -186,7 +186,8 @@ def test_nothing_on_it_pays_or_books_whoever_is_looking(monkeypatch):
     window, for a visitor, a member with and without plans, and with Stripe
     on. The only two buttons are the halves of QMove's Mjesečno / Godišnje
     switch, which changes the prices shown. Two links, in one sentence: to
-    the plans on the front page and to the contact. It never asks Stripe."""
+    the plans on the front page, QMove's section (the owner: not the gym's),
+    and to the contact, both there. It never asks Stripe."""
     his_services()
     make_user("sara@test.local")
     ivan = make_user("ivan@test.local", plans=("grupni", "poluindividualni"))
@@ -202,7 +203,8 @@ def test_nothing_on_it_pays_or_books_whoever_is_looking(monkeypatch):
             assert re.findall(r"<button [^>]*>([^<]+)<", page) == ["Mjesečno", "Godišnje"]
             assert page.count("<button") == page.count('<button type="button" role="tab"') == 2
             assert "/uplata/" not in page and "/pretplata/" not in page and "/placanje/" not in page
-            assert re.findall(r'<a [^>]*href="([^"]+)"', page) == ["/#dvorana", "/#kontakt"]
+            assert re.findall(r'<a [^>]*href="([^"]+)"', page) == ["/#usluge", "/#kontakt"]
+            assert all(f'id="{at}"' in c.get("/").text for at in ("usluge", "kontakt"))
             assert "Plan biraš na početnoj stranici. Za ostale usluge javi se treneru." in read(page)
             assert 'id="winDlg"' not in c.get("/cjenik").text
             assert "data-copy" not in page                             # no editor markup
