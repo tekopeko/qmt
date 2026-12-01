@@ -1,0 +1,114 @@
+"""The app's colours live in one place: base.html's tokens, one value a theme.
+
+The owner, 1.12.2026: "They are too bright. We need a softer tones of red,
+green and all colors […] Are the colors in the code hardcoded at random
+places or do we have a colors file?", and of six sets on a page of his own
+"the calm red with matched other colors palette". Here: the set he chose,
+that every colour used as text is readable (WCAG AA, 4.5:1) where the app
+puts it, in both themes, that the two places which cannot read a CSS
+variable hold the same red, and that no page has a colour of its own.
+"""
+from __future__ import annotations
+
+import pathlib
+import re
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent / "src" / "qmt"
+BASE = (ROOT / "web" / "templates" / "base.html").read_text(encoding="utf-8")
+NUMBER = r"[0-9.]+"
+
+
+def block(selector: str) -> dict[str, str]:
+    """The tokens of one theme's block: {"accent": "#c13934", …}."""
+    start = BASE.index("{", BASE.index(selector)) + 1
+    css = re.sub(r"/\*.*?\*/", "", BASE[start:BASE.index("}", start)], flags=re.S)
+    return {k: v.strip() for k, v in re.findall(r"--([a-z0-9-]+):\s*([^;]+);", css)}
+
+
+LIGHT = block(':root, [data-theme="light"] {')
+DARK = block('[data-theme="dark"] {\n      --bg')
+
+
+def rgb(value: str) -> tuple[float, float, float]:
+    if value.startswith("#"):
+        h = value[1:] if len(value) == 7 else "".join(c * 2 for c in value[1:4])
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return tuple(float(n) for n in re.findall(NUMBER, value)[:3])
+
+
+def over(tint: str, ground: str) -> tuple[float, ...]:
+    """An rgba() tint as it looks on a ground."""
+    *channels, alpha = (float(n) for n in re.findall(NUMBER, tint))
+    return tuple(c * alpha + g * (1 - alpha) for c, g in zip(channels, rgb(ground)))
+
+
+def luminance(colour) -> float:
+    channels = [(c / 255) / 12.92 if c / 255 <= .04045 else ((c / 255 + .055) / 1.055) ** 2.4 for c in colour]
+    return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2]
+
+
+def contrast(a, b) -> float:
+    one, two = sorted((luminance(a), luminance(b)), reverse=True)
+    return (one + .05) / (two + .05)
+
+
+def test_the_set_is_the_one_the_owner_chose():
+    """The calm red for what is filled, in both themes, and the three that
+    match it as the dark theme's text."""
+    assert LIGHT["accent-fill"] == DARK["accent-fill"] == "#c8403a"
+    assert (DARK["good"], DARK["warn"]) == ("#63a77b", "#c4b56c")
+    assert LIGHT["admin-fill"] == DARK["admin-fill"] == "#6d71af"
+    assert set(LIGHT) == set(DARK)                        # no colour in one theme alone
+
+
+def test_every_colour_used_as_text_is_readable_in_both_themes():
+    """4.5:1 or better: each text colour on the three greys, the ones that
+    stand on their own tint there too, and a filled control's words on it,
+    at rest and under the pointer."""
+    low = []
+    for theme, t in (("light", LIGHT), ("dark", DARK)):
+        greys = {g: t[g] for g in ("bg", "surface", "surface-2")}
+
+        def need(what: str, ink: str, ground) -> None:
+            ratio = contrast(rgb(t[ink]), ground)
+            if ratio < 4.5:
+                low.append(f"{theme}: --{ink} {what} is {ratio:.2f}:1")
+
+        for ink in ("text", "muted", "accent", "accent-strong", "accent-tint-ink", "good", "good-strong", "warn", "admin"):
+            for name, grey in greys.items():
+                need(f"on --{name}", ink, rgb(grey))
+        for ink, tint in (("accent-tint-ink", "accent-dim"), ("warn", "warn-soft"), ("admin", "admin-soft")):
+            for name, grey in greys.items():
+                need(f"on --{tint} over --{name}", ink, over(t[tint], grey))
+        for ink, fill in (("accent-ink", "accent-fill"), ("accent-ink", "accent-fill-hover"),
+                          ("good-ink", "good-fill"), ("good-ink", "good-strong"), ("admin-ink", "admin-fill")):
+            need(f"on --{fill}", ink, rgb(t[fill]))
+    assert not low, low
+
+
+def test_an_email_and_the_offline_page_hold_the_same_red():
+    """Neither can read a CSS variable, so each has --accent-fill as a hex:
+    a new red is changed in these two as well."""
+    red = LIGHT["accent-fill"]
+    mailer = (ROOT / "mailer.py").read_text(encoding="utf-8")
+    offline = (ROOT / "web" / "static" / "sw.js").read_text(encoding="utf-8")
+    assert re.findall(r"background:(#[0-9a-f]{6})", mailer) == [red]
+    assert re.findall(r"button\{[^}]*?background:(#[0-9a-f]{6})", offline) == [red]
+
+
+def test_no_page_has_a_colour_of_its_own():
+    """Outside base.html's two blocks of tokens a template writes greys,
+    black and white alone (the dark bar, what lies over a photo): a red, a
+    green, a gold or an indigo is a token, so it changes everywhere at
+    once."""
+    tokens = [BASE[BASE.index(':root, [data-theme="light"] {'):BASE.index("/* Compat aliases")]]
+    found = []
+    for path in sorted((ROOT / "web" / "templates").glob("*.html")):
+        text = path.read_text(encoding="utf-8")
+        if path.name == "base.html":
+            text = text.replace(tokens[0], "")
+        text = re.sub(r"\{#.*?#\}|/\*.*?\*/", "", text, flags=re.S)
+        literals = re.findall(r"[:\s,(](#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))(?=[\s;,)\"'])", text)
+        literals += re.findall(r"rgba?\([0-9][^)]*\)", text)
+        found += [f"{path.name}: {v}" for v in literals if max(rgb(v)) - min(rgb(v)) > 8]
+    assert not found, found

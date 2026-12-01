@@ -32,7 +32,8 @@ def _send(to: str, subject: str, html: str) -> bool:
 
 
 def _button(url: str, label: str) -> str:
-    return (f'<a href="{url}" style="display:inline-block;background:#e10600;color:#fff;'
+    # an email reads no CSS variable: base.html's --accent-fill as a hex
+    return (f'<a href="{url}" style="display:inline-block;background:#c8403a;color:#fff;'
             f'padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:600">{label}</a>')
 
 

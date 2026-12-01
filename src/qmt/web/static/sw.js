@@ -26,7 +26,7 @@ const OFFLINE_HTML = `<!doctype html><html lang="hr"><head><meta charset="utf-8"
 <style>body{background:#101012;color:#f4f4f2;font-family:system-ui,sans-serif;display:flex;
 min-height:100vh;align-items:center;justify-content:center;margin:0;padding:24px;text-align:center}
 div{max-width:22rem}h1{font-size:1.2rem;margin:0 0 .5rem}p{color:#9a9aa0;font-size:.9rem;line-height:1.5}
-button{margin-top:1rem;background:#e10600;color:#fff;border:0;border-radius:12px;padding:.6rem 1.2rem;
+button{margin-top:1rem;background:#c8403a;color:#fff;border:0;border-radius:12px;padding:.6rem 1.2rem;
 font-weight:600;font-size:.9rem;cursor:pointer}</style></head><body><div>
 <h1>Nema internetske veze</h1>
 <p>Za raspored i treninge treba veza. Provjeri mrežu pa pokušaj ponovno.</p>

@@ -28,9 +28,19 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=PT+Sans:ital,wght@0,700;1,700&family=Inter:wght@400;500;600;700;800&display=swap">
   <style>
     /* ===== QMT design tokens — after the logo (red #ff0000, grey #666666) =====
-       The app's red is a shade darker than the logo's on purpose: white small
-       text is 4.0:1 on #ff0000, under AA's 4.5, and 4.97:1 on #e10600 (measured
-       30.11.2026; the owner: "keep the current red").
+       The colours are softer than the logo's on purpose (1.12.2026, the owner:
+       "They are too bright. We need a softer tones of red, green and all
+       colors"; he chose, on a page of six sets, "the calm red with matched
+       other colors palette"). The red is the calm red #c8403a; the other
+       three are what stands at 90, 180 and 270 degrees from it on the
+       painter's (red, yellow, blue) wheel: a gold, a green and an indigo, the
+       four jobs the app's colours had. They are of one strength (OKLCH chroma
+       .095, about half the red's .173), so the red leads. Each is made lighter
+       or darker only as far as its text needs: every ink is 4.5:1 or better
+       on the three greys and where it stands on its own tint, in both themes
+       (tests/test_colours.py). A colour is changed here alone, but for two
+       places that cannot read a variable and hold the red as a hex: mailer.py's
+       button and sw.js's offline page.
        Modern surface language: rounded controls, soft depth, light + dark themes
        (toggle top-right, saved in localStorage as 'qmt-theme'). */
     :root, [data-theme="light"] {
@@ -40,36 +50,35 @@
       --line: #e5e5e1;
       --text: #1c1c1e;
       --muted: #6b6b70;
-      --accent: #e10600;                                   /* the brand red, a shade darker than the logo's #ff0000 */
-      --accent-fill: #e10600;                              /* solid fill under white ink (AA) */
-      --accent-fill-hover: #c00500;
-      --accent-strong: #c00500;
-      --accent-tint-ink: #c00500;                          /* accent-coloured text ON --accent-dim: plain --accent is 4.0-4.3:1 there, under AA */
+      --accent: #c13934;                                   /* the calm red as text */
+      --accent-fill: #c8403a;                              /* the calm red: a solid fill under white ink (4.94:1) */
+      --accent-fill-hover: #b72e2b;
+      --accent-strong: #b8302d;
+      --accent-tint-ink: #b8302d;                          /* accent-coloured text ON --accent-dim: plain --accent is under AA there on the inset grey */
       --accent-ink: #ffffff;
-      --accent-dim: rgba(225, 6, 0, .08);
-      --good: #15803d;                                     /* filled-spots green, readable on light */
+      --accent-dim: rgba(193, 57, 52, .09);
+      --good: #33784e;                                     /* filled-spots green, readable on light */
       --good-ink: #ffffff;                                 /* text ON green */
-      --good-fill: #15803d;                                /* solid green button */
-      --good-strong: #116932;
-      --warn: #a34a08;                                     /* amber: absence, caution — the karton's flags and "Nisam bio/la", /clanarine's trust note (base's since 29.10.2026) */
-      --warn-soft: rgba(163, 74, 8, .13);                  /* its tint */
+      --good-fill: #3e8258;                                /* solid green button */
+      --good-strong: #296f46;
+      --warn: #6e5f0d;                                     /* gold (the amber's job): absence, caution — the karton's flags and "Nisam bio/la", /clanarine's trust note (base's since 29.10.2026) */
+      --warn-soft: rgba(110, 95, 13, .13);                 /* its tint */
       /* a member's status in one colour (28.11.2026, build 3 of the admin
          view): his name's, AA on the three greys of both themes. Here
-         active is the strong green and lapsed the strong red: the plain
-         ones measure 4.35 and 4.31 on the inset grey */
+         active is the strong green and lapsed the strong red */
       --st-active: var(--good-strong);                     /* a plan of his runs: green */
-      --st-grace: var(--warn);                             /* a payment of his is due, the grace week: amber */
+      --st-grace: var(--warn);                             /* a payment of his is due, the grace week: gold */
       --st-lapsed: var(--accent-strong);                   /* he had a plan and none runs: red */
       --st-none: var(--muted);                             /* he never had a plan: grey */
       /* the admin's own colour (28.11.2026), an indigo unlike the four: a
          staff account's avatar and name, every way into a member's
          account, the strip's "Izađi" */
-      --admin: #4338ca;                                    /* the admin's indigo, as text: AA on the three greys and on its tint */
-      --admin-soft: rgba(67, 56, 202, .10);                /* its tint (the buttons into a member's account) */
-      --admin-fill: #4338ca;                               /* solid indigo under --admin-ink */
+      --admin: #5a5e9a;                                    /* the admin's indigo, as text: AA on the three greys and on its tint */
+      --admin-soft: rgba(90, 94, 154, .10);                /* its tint (the buttons into a member's account) */
+      --admin-fill: #6d71af;                               /* solid indigo under --admin-ink (4.53:1) */
       --admin-ink: #ffffff;                                /* text ON the admin's fill */
       --shadow: 0 1px 2px rgba(20, 20, 22, .05), 0 8px 24px rgba(20, 20, 22, .06);
-      --shadow-btn: 0 2px 10px rgba(225, 6, 0, .28);
+      --shadow-btn: 0 2px 10px rgba(200, 64, 58, .18);
     }
     [data-theme="dark"] {
       --bg: #101012;
@@ -78,33 +87,34 @@
       --line: #2c2c31;
       --text: #f4f4f2;
       --muted: #9a9aa0;
-      --accent: #ff342b;                                   /* brighter red for dark contrast */
-      /* the bright dark-theme red is for TEXT on dark; as a fill under white
-         ink it fails AA (3.6:1), so filled controls keep the light theme's red */
-      --accent-fill: #e10600;
-      --accent-fill-hover: #ff342b;
-      --accent-strong: #ff5049;
-      --accent-tint-ink: #ff5049;
+      --accent: #ea5f56;                                   /* a lighter red for text on dark */
+      /* the lighter red is for TEXT on dark; under white ink it is under AA,
+         so filled controls keep the light theme's red, and a hover deepens it
+         (the bright red a hover had until 1.12.2026 was 3.6:1 under white) */
+      --accent-fill: #c8403a;
+      --accent-fill-hover: #b72e2b;
+      --accent-strong: #f5695f;
+      --accent-tint-ink: #fa6e63;
       --accent-ink: #ffffff;
-      --accent-dim: rgba(255, 52, 43, .12);
-      --good: #4ade80;                                     /* brighter green for dark contrast */
-      --good-ink: #06280f;                                 /* dark ink, the light green is bright */
-      --good-fill: #34b06a;                                /* calmer than --good for a filled button */
-      --good-strong: #2b9a5c;
-      --warn: #fbbf24;                                     /* amber on dark (AA on --surface) */
-      --warn-soft: rgba(251, 191, 36, .15);
+      --accent-dim: rgba(234, 95, 86, .14);
+      --good: #63a77b;                                     /* the matched green */
+      --good-ink: #0c2016;                                 /* dark ink ON green */
+      --good-fill: #63a77b;
+      --good-strong: #5a9e72;
+      --warn: #c4b56c;                                     /* the matched gold */
+      --warn-soft: rgba(196, 181, 108, .15);
       --st-active: var(--good);
       --st-grace: var(--warn);
       --st-lapsed: var(--accent-strong);                   /* plain --accent is 4.31 on the inset grey */
       --st-none: var(--muted);
-      --admin: #a5b4fc;                                    /* light indigo for text on dark */
-      --admin-soft: rgba(165, 180, 252, .14);
+      --admin: #959adb;                                    /* light indigo for text on dark */
+      --admin-soft: rgba(149, 154, 219, .14);
       /* the fill under white ink: the text's light indigo is too light for
-         it (2.0:1), a deeper one is 5.1:1 */
-      --admin-fill: #5e5ce6;
+         it, a deeper one is 4.53:1 */
+      --admin-fill: #6d71af;
       --admin-ink: #ffffff;
       --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
-      --shadow-btn: 0 2px 12px rgba(255, 52, 43, .35);
+      --shadow-btn: 0 2px 10px rgba(200, 64, 58, .20);
     }
     /* Compat aliases — older templates use the original token names. */
     :root, [data-theme="light"], [data-theme="dark"] {

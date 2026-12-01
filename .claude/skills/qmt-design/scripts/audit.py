@@ -145,8 +145,8 @@ CHECKS = r"""
   const de = document.documentElement;
   if (de.scrollWidth - de.clientWidth > 0) out.overflow.push(de.scrollWidth - de.clientWidth);
 
-  // colour math that respects alpha: a tinted chip (rgba(255,52,43,.12)) is
-  // NOT solid red — it is 12% red over whatever sits behind it. Composite the
+  // colour math that respects alpha: a tinted chip (rgba(234,95,86,.14)) is
+  // NOT solid red — it is 14% red over whatever sits behind it. Composite the
   // ancestor chain from the body outward, then measure. This is what turned the
   // old "ratio 1" false positives into real numbers.
   // A color-mix() computes to "color(srgb r g b / a)" with channels 0–1,

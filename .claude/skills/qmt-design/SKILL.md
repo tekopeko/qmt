@@ -41,8 +41,12 @@ everything else (`--font-body`, weights 400–800). Body 16px / 1.55. Page title
 1.7–2rem, section titles 1.05rem, card titles 1.02rem, hints .82–.92rem. Numbers
 that line up (dates, times, prices, counts) get `font-variant-numeric: tabular-nums`.
 
-**Colour.** Named tokens only — never a raw hex that works in one theme. The palette
-is deliberately small:
+**Colour.** Named tokens only — never a raw hex that works in one theme
+(`tests/test_colours.py` fails for a colour outside base.html's tokens, and for one that
+is under AA). The palette is deliberately small, and since 1.12.2026 **soft**: the owner
+found the old one too bright and chose the calm red (#c8403a) with the gold, green and
+indigo that match it (the square on the painter's wheel), all three about half as strong,
+so the red leads. No glow but the hero's:
 
 | role | token | use |
 |---|---|---|
@@ -52,9 +56,9 @@ is deliberately small:
 | brand | `--accent` (text) · `--accent-fill` (button fill) · `--accent-dim` (tint) | **the one loud colour — spend it on actions and the current state, never on decoration**; since 28.11.2026 also a member's lapsed status, on his avatar and his name alone (below) |
 | brand, on its own tint | `--accent-tint-ink` | accent-coloured text sitting ON `--accent-dim` (`.btn-quiet`, `.tag-11`, the featured chip): plain `--accent` measures 4.0–4.3:1 there, under AA |
 | positive state | `--good` (text) · `--good-fill` / `--good-ink` (button) | "you have this", success |
-| absence / caution | `--warn` (text) · `--warn-soft` (tint) | amber: the karton's flags and "Nisam bio/la", /clanarine's trust note (base tokens since 29.10.2026); since 28.11.2026 also a member's payment due (his grace week). No longer "someone else's account" (the strip, the buttons into a member's app: the admin's, below) |
-| a member's status | `--st-active` · `--st-grace` · `--st-lapsed` · `--st-none` | his name's colour wherever he is shown and his avatar's fill (28.11.2026, build 3 of the admin view; `_status.html`'s `span.st`, the avatar's `st-<status>`): green a plan runs, amber a payment is due, red he had one and none runs, grey he never had one. Aliases, AA on all three greys in both themes: light `--good-strong` / `--warn` / `--accent-strong` / `--muted` (plain `--good` and `--accent` are 4.35 and 4.31 on `--surface-2`), dark `--good` / `--warn` / `--accent-strong` / `--muted`. Never a word beside the name: a screen reader's words alone |
-| the admin | `--admin` (text) · `--admin-soft` (tint) · `--admin-fill` / `--admin-ink` (fill) | **the one hue of its own, an indigo unlike the four**: a staff account's avatar in the admin view and its name, every way into a member's account (`.act-kao`, the tint), the "Gledaš kao" strip's "Izađi" (the fill). Light #4338ca / its tint at 10% / #4338ca under white; dark #a5b4fc / its tint at 14% / #5e5ce6 under white |
+| absence / caution | `--warn` (text) · `--warn-soft` (tint) | gold (until 1.12.2026 amber): the karton's flags and "Nisam bio/la", /clanarine's trust note (base tokens since 29.10.2026); since 28.11.2026 also a member's payment due (his grace week). No longer "someone else's account" (the strip, the buttons into a member's app: the admin's, below) |
+| a member's status | `--st-active` · `--st-grace` · `--st-lapsed` · `--st-none` | his name's colour wherever he is shown and his avatar's fill (28.11.2026, build 3 of the admin view; `_status.html`'s `span.st`, the avatar's `st-<status>`): green a plan runs, amber a payment is due, red he had one and none runs, grey he never had one. Aliases, AA on all three greys in both themes: light `--good-strong` / `--warn` / `--accent-strong` / `--muted` (the strong ones clear the inset grey with more room), dark `--good` / `--warn` / `--accent-strong` / `--muted`. Never a word beside the name: a screen reader's words alone |
+| the admin | `--admin` (text) · `--admin-soft` (tint) · `--admin-fill` / `--admin-ink` (fill) | **the one hue of its own, an indigo unlike the four**: a staff account's avatar in the admin view and its name, every way into a member's account (`.act-kao`, the tint), the "Gledaš kao" strip's "Izađi" (the fill). Light `--admin` #5a5e9a / its tint at 10% / #6d71af under white; dark #959adb / its tint at 14% / #6d71af under white |
 
 The bar and the "Gledaš kao" strip are dark in both themes: what stands on
 them (the avatar, the strip's words and name, "Izađi") carries
