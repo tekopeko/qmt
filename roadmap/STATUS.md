@@ -1,6 +1,20 @@
-# Where the last session left off — 1.12.2026.
+# Where the last session left off — 4.12.2026.
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
+
+## 2.–4.12.2026 — the grace week's notification, Spol for all, who is asked what, the chat with the trainer (Opus 5.5, direct)
+
+The owner, going to sleep on 2.12.: a notification "on the day their sub runs out telling them they are in their grace period"; "Spol" required "with a third option for users which dont want to give that info"; no pregnancy questions for men, none of the online plan's for the gym's members; and "a chat in the app which will be a chat with the trainer Amir … a bubble in the lower part of the screen … a limit of one message per day". Built that night, a report in the morning (`roadmap/2026-12-03-night-plan.md`). His answers on 4.12.: Amir is told nothing of a new message, "only when he opens the app"; messages are kept; no photos, files or deleting "for now"; "We can redeploy". Migrations `b5d1f3a7c902`, `e8c4a2f6d913`. The rules: `docs/booking.md` (the reminders), `docs/karton.md` (Spol), `docs/online.md` (whom a question is asked), `docs/chat.md`.
+
+1. **"Članarina je istekla"** (tests/test_push.py): on a monthly plan's next_payment day, from 09:00, once per plan per cycle (`p:pocek`), opening the plan's payment window. A notification only; the email three days before stays.
+2. **Spol is required** at sign-up and in the profile, with **"Ne želim navesti"** (`x`); NULL stays "never asked". The six members without one are asked on a one-tap step before the questionnaire, only while a question is "Ne pita se muškarce".
+3. **"Kome"** on every question (`upitnik_questions.audience`): Svima, Samo uz online plan, Ne pita se muškarce; a question asked after a skipped one goes with it.
+4. **The chat** (tests/test_poruke.py): the member's bubble (not on the one-task pages) and `/poruke`; one message a Zagreb day, held by a partial unique index; Amir's inbox in Članovi → Poruke with the unread count; a reply reaches the member as a notification.
+
+- **Found on the way**: `tests/test_raspored_ui.py`'s paid-months colours found no plain day in the weeks it opened when run on a Thursday; it opens a fourth.
+- **Checked**: the whole suite `1003 passed in 1167.25s` (3.–4.12., ending 00:06); the whole audit, `new findings: 0`, the phone pass at 360 and 390 px; on 4.12., after the docs alone changed, the four files of the new features again, `279 passed`.
+- **On prod (4.12.2026, about 06:20 UTC; "We can redeploy")**: commit `b9520f6`. The database dumped just before (`/opt/backups/qmt-pre-chat-20261204T061852.sql.gz`, 37 tables, complete); `deploy.sh` healthy at the first try; alembic `e8c4a2f6d913`, no traceback. A fingerprint of the accounts, memberships, uplate, bookings, the account, every text, the cards, services, slots and the group's size: the same before and after. The undo for both migrations was written and rehearsed on a scratch database (`alembic downgrade e8c4a2f6d913:c6e2a9b7f415 --sql`). Then, by a script with a dry run and the exact texts read on 3.12.: q19 and q23 (the pregnancy questions) "Ne pita se muškarce", q4 ("Gdje ćeš trenirati?") and q3 ("Koliko minuta …") "Samo uz online plan", the other 18 for everyone. From outside: `/poruke` and the inbox send a visitor to log in. Sign-up is closed on production, so its Spol is seen by nobody yet. Not checked: a logged-in page on production, a real phone.
+- **Left to the owner**: what the privacy text says of the messages (the lawyer).
 
 ## 1.12.2026, the evening — Cjenik as cards, the group's size in one place, no "od", Cjenik in Sadržaj (Opus 5.5, direct)
 
