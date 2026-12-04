@@ -86,7 +86,8 @@ ANON = ["/", "/cjenik", "/login", "/signup", "/forgot", "/prehrana", "/uvjeti-ko
 CLIENT = ["/", "/raspored", "/raspored?ok=Rezervirano+%E2%9C%93", "/raspored?view=month", "/karton", "/dvoranski",
           "gym:filled", "gym:osvrt", "gym:open", "gym:krug", "gym:stanica", "gym:setup", "/moja-clanarina", "/prehrana",
           "/profil", "/treninzi", "trening:1", "dan:1", "kreni:1", "krug:1", "kraj:1", "/upitnik", "/upitnik?od=1",
-          "/vodic", "/uplata/reformer?n=5", "/uplata/grupni", "/pretplata/start?razdoblje=month", "/pretplata/start", "/cjenik"]
+          "/vodic", "/uplata/reformer?n=5", "/uplata/grupni", "/pretplata/start?razdoblje=month", "/pretplata/start", "/cjenik",
+          "/poruke"]   # the chat with the trainer as a page (3.12.2026)
 # the library of exercises (30.10.2026): its list, and one exercise's page,
 # "vjezba:<name>", found on the list by the seed's name (scripts/seed_demo.py:
 # a reseed gives the exercises new ids). Goblet čučanj has tags, similar
@@ -118,6 +119,7 @@ CLIENT = ["/", "/raspored", "/raspored?ok=Rezervirano+%E2%9C%93", "/raspored?vie
 OWNER = ["/", "/raspored", "/raspored?view=month", "/kartoni", "/dvoranski/clanovi", "/dvoranski/predlosci", "gymtpl:Kružni trening",
          "/admin", "/clanarine", "/clanarine/podaci", "/korisnici", "/statistika", "/programi", "/treninzi/vjezbe", "vjezba:Goblet čučanj",
          "dan:1:uredi", "predlozak:uredi", "predlozak:dan", "/profil", "/tekstovi", "/kao", "/kao/zapisi",
+         "/poruke/clanovi",                                       # the trainer's inbox (3.12.2026)
          "pogled:member", "/", "/raspored", "/karton", "/dvoranski", "/treninzi", "/moja-clanarina", "/cjenik"]
 TEMPLATE_TITLE = "Predložak — kružni trening"          # scripts/seed_demo.py's TEMPLATE
 

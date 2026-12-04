@@ -2,6 +2,7 @@
    confirm dialog's default words, the osvrt prompt, the error alert's
    link) are copy slots since 25.11.2026: auth.*, app.* (copy.py) #}
 {%- import "_copy.html" as c with context -%}
+{%- from "_sex_field.html" import sex_field with context -%}
 {%- import "_status.html" as st -%}
 <!doctype html>
 <html lang="hr" data-theme="dark">
@@ -849,6 +850,55 @@
     .auth-note { margin-bottom: 12px; font-size: .85rem; }
     .auth .btn { width: 100%; }
 
+    /* ===== the chat with the trainer (3.12.2026): a member's bubble at the
+       foot of his pages (the owner: "the chat box for users will be a
+       bubble in the lower part of the screen"), its window (a sheet from
+       the bottom on a phone, above the bubble on a computer), the thread's
+       bubbles, and the count of unread on the admin's Članovi ▾ / Poruke.
+       The bubble is the brand's one loud thing on the page's foot, under
+       the install and phone cards (z 70) and the editor's pill; a page
+       that holds it keeps 84px free under its last line. ===== */
+    .chat-fab { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 50;
+                width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+                background: var(--accent-fill); color: var(--accent-ink); box-shadow: var(--shadow); text-decoration: none; }
+    .chat-fab:hover { background: var(--accent-fill-hover); }
+    .chat-fab svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.9;
+                    stroke-linecap: round; stroke-linejoin: round; }
+    .chat-dot { position: absolute; top: -3px; right: -3px; min-width: 22px; height: 22px; padding: 0 6px;
+                border-radius: 999px; border: 2px solid var(--bg); background: var(--text); color: var(--bg);
+                font: 700 .72rem/18px var(--font-body); text-align: center; font-variant-numeric: tabular-nums; }
+    body:has(#chatFab) main { padding-bottom: 96px; }
+    .nav-count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 1px 6px; border-radius: 999px;
+                 background: var(--accent-fill); color: var(--accent-ink); font: 700 .72rem var(--font-body);
+                 text-align: center; font-variant-numeric: tabular-nums; vertical-align: 1px; }
+    .menu a .nav-count { margin-left: auto; }
+    .chat-dlg { width: min(420px, calc(100vw - 32px)); }
+    .chat-dlg .fb-box { display: flex; flex-direction: column; max-height: min(680px, calc(100dvh - 120px)); padding-bottom: 16px; }
+    .chat-dlg .chat-thread { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain;
+                             margin: 12px -24px 0; padding: 4px 24px; }
+    @media (min-width: 700px) { .chat-dlg { margin: auto 24px 88px auto; } }
+    @media (max-width: 699px) {
+      .chat-dlg { width: 100%; max-width: none; margin: auto 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 0; }
+      .chat-dlg .fb-box { max-height: calc(100dvh - 48px); padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+    }
+    .chat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+    .chat-row { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+    .chat-row.mine { align-items: flex-end; }
+    .chat-msg { max-width: min(85%, 520px); padding: 10px 14px; border-radius: 16px 16px 16px 6px;
+                background: var(--surface-2); white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; }
+    .chat-row.mine .chat-msg { background: var(--accent-dim); border-radius: 16px 16px 6px 16px; }
+    .chat-meta { margin-top: 3px; padding: 0 4px; color: var(--muted); font-size: .74rem; font-variant-numeric: tabular-nums;
+                 overflow-wrap: anywhere; }
+    .chat-empty { padding: 8px 0; }
+    .chat-form { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .chat-form textarea { width: 100%; min-height: 76px; resize: vertical; }
+    .chat-send { display: flex; align-items: center; gap: 10px; }
+    .chat-send .btn { margin-left: auto; flex: none; }
+    .chat-say { min-width: 0; color: var(--accent); font-size: .86rem; overflow-wrap: anywhere; }
+    .chat-limit { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .chat-page { max-width: 640px; }
+    .chat-card { padding: 18px 18px 16px; margin-top: 14px; }
+
     /* ===== "Dodaj na početni zaslon" (patterns.md §3): phones, browser tab,
        logged-in clients, not on the very first page, dismissed once. ===== */
     .a2hs, .phone-card { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 70;
@@ -1415,17 +1465,21 @@
       {% set at_cjenik = path.startswith('/cjenik') %}
       {% set at_upitnik = path.startswith('/upitnik') %}
       {% set at_vodic = path.startswith('/vodic') %}
+      {% set at_poruke = path.startswith('/poruke') %}
       <div class="menu-wrap"><a href="{{ bar_href('/') }}" class="navbtn{% if at_pocetna %} on{% endif %}">Početna</a></div>
       <div class="menu-wrap nav-admin">
         <p class="nav-cap">Članovi</p>
-        <button type="button" id="clanoviBtn" class="navbtn menu-btn{% if at_kartoni or at_clanarine or at_kao or at_korisnici %} on{% endif %}"
-                aria-haspopup="true" aria-expanded="false" aria-controls="clanoviMenu">Članovi <span class="caret" aria-hidden="true">▾</span></button>
+        <button type="button" id="clanoviBtn" class="navbtn menu-btn{% if at_kartoni or at_clanarine or at_poruke or at_kao or at_korisnici %} on{% endif %}"
+                aria-haspopup="true" aria-expanded="false" aria-controls="clanoviMenu">Članovi{% if inbox_unread %} <span class="nav-count" aria-label="{{ inbox_unread }} nepročitanih poruka">{{ inbox_unread }}</span>{% endif %} <span class="caret" aria-hidden="true">▾</span></button>
         <div class="menu admin-menu" id="clanoviMenu" role="menu" aria-labelledby="clanoviBtn">
           <a href="{{ bar_href('/kartoni') }}" role="menuitem"{% if at_kartoni %} aria-current="page"{% endif %}>
             <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><span>Kartoni</span>
           </a>
           <a href="{{ bar_href('/clanarine') }}" role="menuitem"{% if at_clanarine %} aria-current="page"{% endif %}>
             <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 14.5h4"/></svg><span>Trenutne članarine</span>
+          </a>
+          <a href="{{ bar_href('/poruke/clanovi') }}" role="menuitem"{% if at_poruke %} aria-current="page"{% endif %}>
+            <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5.5h15a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V17.5h-1A1.5 1.5 0 0 1 3 16V7a1.5 1.5 0 0 1 1.5-1.5z"/></svg><span>Poruke</span>{% if inbox_unread %}<span class="nav-count">{{ inbox_unread }}</span>{% endif %}
           </a>
           <a href="{{ bar_href('/kao') }}" role="menuitem"{% if at_kao %} aria-current="page"{% endif %}>
             <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg><span>Gledaj kao član</span>
@@ -1661,6 +1715,7 @@
           <button type="button" class="pw-eye" aria-label="Prikaži lozinku" onclick="qmtEye(this)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
           </button></div></div>
+      {{ sex_field("as-sex") }}
       <button type="submit" class="btn">{{ c.t("auth.signup.submit") }}</button>
     </form>
     {% endif %}
@@ -2226,6 +2281,74 @@
   {{ c.opt("app.phone.lead", "p", ' class="hint phone-lead"') }}
   <div class="phone-actions"><a class="btn btn-sm" href="/profil#p-phone">{{ c.t("app.phone.go") }}</a></div>
 </div>
+{% endif %}
+{% if user and not can_edit_copy and not actor and not solo and nudges and not request.url.path.startswith('/poruke') %}
+{# the chat with the trainer (3.12.2026): a member's bubble on his pages but
+   a one-task page's (the player, the questionnaire), the gym training's
+   (its foot is its own) and the chat's own; never while staff act as him
+   (his messages are his). A link to /poruke without a script; with one, it
+   opens the window, which GET /poruke/nit fills. Its dot counts the
+   trainer's unread replies. #}
+<a id="chatFab" class="chat-fab" href="/poruke" aria-label="Poruke treneru{% if chat_unread %}, {{ chat_unread }} nepročitano{% endif %}">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15A1.5 1.5 0 0 1 21 6.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V17h-1A1.5 1.5 0 0 1 3 15.5v-9A1.5 1.5 0 0 1 4.5 5z"/><path d="M8 10h8M8 13h5"/></svg>
+  {%- if chat_unread %}<span class="chat-dot" aria-hidden="true">{{ chat_unread }}</span>{% endif %}
+</a>
+<dialog id="chatDlg" class="fb-modal chat-dlg" aria-labelledby="chatTitle">
+  <div class="fb-box">
+    <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
+    <h2 id="chatTitle">{{ c.t("poruke.title") }}</h2>
+    {{ c.opt("poruke.lead", "p", ' class="fb-lead"') }}
+    <div id="chatBody"></div>
+  </div>
+</dialog>
+<script>
+  // the bubble opens its window (a link to /poruke without a dialog):
+  // the thread is fetched as it opens (which reads the trainer's replies,
+  // so the dot goes), scrolled to its newest; a message is sent with fetch
+  // and the thread drawn again; a refusal is the server's own sentence; a
+  // network failure sends the form as a page would
+  (function () {
+    var fab = document.getElementById("chatFab"), dlg = document.getElementById("chatDlg");
+    if (!fab || !dlg || typeof dlg.showModal !== "function") return;
+    var body = document.getElementById("chatBody");
+    function load() {
+      return fetch("/poruke/nit", {credentials: "same-origin"}).then(function (r) {
+        if (!r.ok || r.redirected) throw new Error(String(r.status));
+        return r.text();
+      }).then(function (html) {
+        body.innerHTML = html;
+        var thread = body.querySelector("[data-chat-thread]");
+        if (thread) thread.scrollTop = thread.scrollHeight;
+        var dot = fab.querySelector(".chat-dot");
+        if (dot) dot.remove();
+        fab.setAttribute("aria-label", "Poruke treneru");
+        var form = body.querySelector("[data-chat-form]");
+        if (form) form.addEventListener("submit", send);
+      });
+    }
+    function send(e) {
+      var form = e.target, say = form.querySelector(".chat-say"), go = form.querySelector("[type=submit]");
+      e.preventDefault();
+      go.disabled = true;
+      fetch("/poruke", {method: "POST", credentials: "same-origin", headers: {"X-Chat": "1"},
+                        body: new URLSearchParams(new FormData(form))})
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.ok) return load();
+          say.textContent = d.error || "";
+          go.disabled = false;
+        })
+        .catch(function () { form.removeEventListener("submit", send); form.submit(); });
+    }
+    fab.addEventListener("click", function (e) {
+      e.preventDefault();
+      body.innerHTML = "";
+      dlg.showModal();
+      load().catch(function () { location.href = "/poruke"; });
+    });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+  })();
+</script>
 {% endif %}
 {% if user and not can_edit_copy and not actor and nudges %}
 {# the install banner — a PWA nobody installs is a website. JS decides whether

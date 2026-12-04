@@ -180,7 +180,7 @@ def test_the_migration_adds_the_sex_and_its_check_and_back():
     it again, every account not said."""
     mig = _migration("3d9a6f2c8b51_users_sex.py")
     assert (mig.revision, mig.down_revision) == ("3d9a6f2c8b51", "36d6e2c97de7")
-    assert mig.SEXES == tuple(SEXES)                                            # its own copy agrees with the model's
+    assert mig.SEXES == tuple(SEXES)[:2]                                        # the model's then ("x" since 3.12.2026)
     ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
     with db.engine.begin() as conn:                                             # the table as before the revision
         conn.execute(sa_text("ALTER TABLE users DROP COLUMN sex"))
@@ -206,14 +206,14 @@ def test_the_migration_adds_the_sex_and_its_check_and_back():
 
 
 def test_read_sex_takes_f_m_or_nothing_and_update_profile_keeps_it_unless_named():
-    """db.read_sex: "f" and "m" (models.SEXES, spaces around them dropped),
-    "" or spaces for not said (None); anything else "Neispravan spol.".
-    db.update_profile(…, sex=…) checks it again, and a caller that names
-    none (KEEP) leaves the stored one."""
-    assert SEXES == {"f": "Žensko", "m": "Muško"} and list(SEXES) == ["f", "m"]
-    for raw, sex in (("f", "f"), ("m", "m"), (" m ", "m"), ("", None), ("  ", None), (None, None)):
+    """db.read_sex: "f", "m" and since 3.12.2026 "x" (models.SEXES, spaces
+    around them dropped), "" or spaces for none given (None); anything else
+    "Neispravan spol.". db.update_profile(…, sex=…) checks it again, and a
+    caller that names none (KEEP) leaves the stored one."""
+    assert SEXES == {"f": "Žensko", "m": "Muško", "x": "Ne želim navesti"} and list(SEXES) == ["f", "m", "x"]
+    for raw, sex in (("f", "f"), ("m", "m"), (" m ", "m"), ("x", "x"), ("", None), ("  ", None), (None, None)):
         assert db.read_sex(raw) == sex, raw
-    for raw in ("x", "F", "M", "ž", "fm", "žensko", "Žensko", "0", "none"):
+    for raw in ("X", "F", "M", "ž", "fm", "žensko", "Žensko", "0", "none", "n"):
         with pytest.raises(ValueError, match="Neispravan spol."):
             db.read_sex(raw)
     uid = make_user("ivan@test.local")
@@ -223,7 +223,7 @@ def test_read_sex_takes_f_m_or_nothing_and_update_profile_keeps_it_unless_named(
     db.update_profile(uid, "Ivan", "Horvat", date(1990, 1, 1), "")              # KEEP: names none
     assert db.get_user(uid).sex == "f"
     with pytest.raises(ValueError, match="Neispravan spol."):
-        db.update_profile(uid, "Ivo", "Horvat", date(1990, 1, 1), "", sex="x")
+        db.update_profile(uid, "Ivo", "Horvat", date(1990, 1, 1), "", sex="z")
     assert (db.get_user(uid).sex, db.get_user(uid).name) == ("f", "Ivan")       # nothing changed
     db.update_profile(uid, "Ivan", "Horvat", date(1990, 1, 1), "", sex=None)
     assert db.get_user(uid).sex is None
@@ -256,6 +256,8 @@ FORMS = (
     ("profil.welcome", None, "Dobrodošla! Dopuni osnovne podatke", "Dobrodošao! Dopuni osnovne podatke"),
     ("profil.account.since", "Registriran/a od", "Registrirana od", "Registriran od"),
     ("app.confirm.title", "Jesi li siguran/na?", "Jesi li sigurna?", "Jesi li siguran?"),
+    ("poruke.limit", "Danas si već poslao/la poruku. Sljedeću možeš poslati sutra.",        # the chat (3.12.2026)
+     "Danas si već poslala poruku. Sljedeću možeš poslati sutra.", "Danas si već poslao poruku. Sljedeću možeš poslati sutra."),
     ("q5.text", "Koliko redovito si trenirao/la u zadnjih 6 mjeseci (2x tjedno ili više)?",
      "Koliko redovito si trenirala u zadnjih 6 mjeseci (2x tjedno ili više)?",
      "Koliko redovito si trenirao u zadnjih 6 mjeseci (2x tjedno ili više)?"),
@@ -442,67 +444,92 @@ def field(page: str) -> str:
     return page.split('<div class="field"><label for="p-sex">', 1)[1].split("</div>", 1)[0]
 
 
-def test_the_profile_has_spol_after_the_birth_date_its_two_slots_and_tekstovi():
+def test_the_profile_has_spol_after_the_birth_date_its_three_answers_and_tekstovi():
     """/profil's "Spol": after "Datum rođenja", before the phone, a native
-    select named sex, the none option first ("Ne želim navesti") and then
-    models.SEXES in their order (Žensko, Muško), the stored one selected;
-    its label "Spol (neobavezno)" and nothing under it, for the editor
-    neither (30.11.2026, the owner: "lets remove the text box below the
-    'Spol' in the profile page"; a hint, a slot of its own, until then).
-    The two are slots, required (a control's words); /tekstovi lists them
-    under Profil. No other page asks for it: no reminder, nothing at
-    sign-up."""
+    select named sex, required (3.12.2026: asked of everyone): "Odaberi…"
+    stands in it, disabled, only while none is stored, then models.SEXES in
+    their order, the third in profil.form.sex_none's words ("Ne želim
+    navesti"), the stored one selected; its label "Spol" and nothing under
+    it. The three words are slots, required (a control's words); /tekstovi
+    lists them under Profil. The sign-up asks it too, the page and the
+    window; no other page of a member's does."""
     ivan = make_user("ivan@test.local")
     page = client_for("ivan@test.local").get("/profil").text
     assert page.index('for="p-born"') < page.index('for="p-sex"') < page.index('for="p-phone"')
     f = field(page)
-    assert f.startswith('<span class="t">Spol (neobavezno)</span></label>')
-    assert '<select id="p-sex" name="sex">' in f and f.rstrip().endswith("</select>")
-    assert re.findall(r'<option value="([^"]*)"( selected)?>([^<]*)</option>', f) == [
-        ("", "", "Ne želim navesti"), ("f", "", "Žensko"), ("m", "", "Muško")]
+    assert f.startswith('<span class="t">Spol</span></label>')
+    assert '<select id="p-sex" name="sex" required>' in f and f.rstrip().endswith("</select>")
+    options = r'<option value="([^"]*)"( disabled)?( selected)?>([^<]*)</option>'
+    assert re.findall(options, f) == [("", " disabled", " selected", "Odaberi…"), ("f", "", "", "Žensko"),
+                                      ("m", "", "", "Muško"), ("x", "", "", "Ne želim navesti")]
     set_sex(ivan, "m")
     f = field(client_for("ivan@test.local").get("/profil").text)
-    assert '<option value="m" selected>Muško</option>' in f and '<option value="f">Žensko</option>' in f
-    slots = {k: copy.SLOTS[k] for k in ("profil.form.sex", "profil.form.sex_none")}
-    assert [(s.default, s.required) for s in slots.values()] == [("Spol (neobavezno)", True), ("Ne želim navesti", True)]
+    assert re.findall(options, f) == [("f", "", "", "Žensko"), ("m", "", " selected", "Muško"),
+                                      ("x", "", "", "Ne želim navesti")]
+    keys = ("profil.form.sex", "profil.form.sex_choose", "profil.form.sex_none")
+    slots = {k: copy.SLOTS[k] for k in keys}
+    assert [(s.default, s.required) for s in slots.values()] == [("Spol", True), ("Odaberi…", True),
+                                                                ("Ne želim navesti", True)]
     assert "profil.form.sex_hint" not in copy.SLOTS
     profil = next(areas for page_, *_, areas in copy.TEXT_PAGES if page_ == "Profil")
     assert all(k in profil[0][1] for k in slots)
-    trener = make_user("trener@test.local", is_trainer=True)
+    trener = make_user("trener@test.local", is_trainer=True, sex="f")
     t = client_for("trener@test.local")
     tekstovi = t.get("/tekstovi").text
     assert all(f'data-copy="{k}"' in tekstovi for k in slots)
     db.set_copy("profil.form.sex_none", "Radije ne bih", trener)
+    set_sex(ivan, "x")
     f = field(client_for("ivan@test.local").get("/profil").text)
-    assert '<option value="">Radije ne bih</option>' in f
+    assert '<option value="x" selected>Radije ne bih</option>' in f
     edited = field(t.get("/profil").text)                                # the editor's: the label's box alone
     assert edited.count("data-copy=") == 1 and edited.rstrip().endswith("</select>")
     for path in ("/", "/raspored", "/karton", "/moja-clanarina"):
         assert 'name="sex"' not in client_for("ivan@test.local").get(path).text, path
     signup = TestClient(app).get("/signup").text
-    assert 'name="sex"' not in signup and "Spol" not in signup
+    assert '<select id="sex" name="sex" required>' in signup and '<select id="as-sex" name="sex" required>' in signup
+    assert signup.count('<option value="" disabled selected>Odaberi…</option>') == 2
 
 
-def test_the_profile_saves_clears_refuses_junk_and_keeps_what_a_form_does_not_post():
-    """POST /profil: sex=f / m is stored, "" clears it ("Ne želim navesti"),
-    anything else is refused with "Neispravan spol." and nothing at all is
-    saved; a form that posts no sex (a page drawn before the field) keeps
-    the stored one."""
+def test_the_profile_saves_each_answer_refuses_none_and_junk_and_keeps_what_a_form_does_not_post():
+    """POST /profil: sex=f / m / x is stored; "" is refused (3.12.2026,
+    "Odaberi spol …"), as anything else ("Neispravan spol."), and nothing
+    at all is saved; a form that posts no sex (a page drawn before the
+    field) keeps the stored one."""
     ivan = make_user("ivan@test.local")
     ci = client_for("ivan@test.local")
     old = {"name": "Ivan", "last_name": "Horvat", "birth_date": "1990-01-01", "phone": ""}
-    for posted, stored in (("f", "f"), ("m", "m"), ("", None), ("f", "f")):
+    for posted, stored in (("f", "f"), ("m", "m"), ("x", "x"), ("f", "f")):
         r = ci.post("/profil", data={**old, "sex": posted}, follow_redirects=False)
         assert location(r) == "/profil?ok=Podaci su spremljeni." and db.get_user(ivan).sex == stored, posted
-    for junk in ("x", "F", "žensko", "fm", "1"):
+    r = ci.post("/profil", data={**old, "name": "Ivo", "sex": ""}, follow_redirects=False)
+    assert location(r) == "/profil?error=Odaberi spol (ili „Ne želim navesti”)."
+    for junk in ("X", "F", "žensko", "fm", "1"):
         r = ci.post("/profil", data={**old, "name": "Ivo", "sex": junk}, follow_redirects=False)
         assert location(r) == "/profil?error=Neispravan spol.", junk
-        assert (db.get_user(ivan).sex, db.get_user(ivan).name) == ("f", "Ivan"), junk
+    assert (db.get_user(ivan).sex, db.get_user(ivan).name) == ("f", "Ivan")
     r = ci.post("/profil", data={**old, "phone": "091 234 5678"}, follow_redirects=False)   # no sex posted
     assert location(r) == "/profil?ok=Podaci su spremljeni."
     assert (db.get_user(ivan).sex, db.get_user(ivan).phone) == ("f", "091 234 5678")
     page = ci.get("/profil?error=Neispravan spol.").text
     assert '<span>Neispravan spol.</span>' in page
+
+
+def test_the_sign_up_asks_spol_and_refuses_an_account_without_it(monkeypatch):
+    """The owner, 3.12.2026: "lets make the "Spol" mandatory on signup with
+    a third option for users which dont want to give that info". None or
+    junk: refused, no account; each of the three: stored on the account."""
+    monkeypatch.setenv("ALLOWED_EMAILS", "ana@test.local,ivan0@test.local,ivan1@test.local,ivan2@test.local")
+    c = TestClient(app)
+    base = {"name": "Ana", "password": "lozinka123"}
+    for posted, said in ((None, "Odaberi spol (ili „Ne želim navesti”)."), ("", "Odaberi spol (ili „Ne želim navesti”)."),
+                         ("z", "Neispravan spol.")):
+        data = {**base, "email": "ana@test.local", **({"sex": posted} if posted is not None else {})}
+        r = c.post("/signup", data=data, follow_redirects=False)
+        assert location(r) == "/signup?error=" + said and db.get_user_by_email("ana@test.local") is None, posted
+    for n, sex in enumerate(("f", "m", "x")):
+        email = f"ivan{n}@test.local"
+        r = c.post("/signup", data={**base, "email": email, "sex": sex}, follow_redirects=False)
+        assert r.status_code == 200 and db.get_user_by_email(email).sex == sex, sex
 
 
 def test_staff_acting_as_a_member_set_his_sex_and_the_record_has_it():
@@ -540,7 +567,7 @@ def setup_member(sex: str | None) -> tuple[int, int]:
 @pytest.mark.parametrize("sex, word, sure, trained, motivated, welcome, since", [
     ("f", "bila", "sigurna", "trenirala", "motivirana", "Dobrodošla", "Registrirana od"),
     ("m", "bio", "siguran", "trenirao", "motiviran", "Dobrodošao", "Registriran od"),
-    (None, "bio/la", "siguran/na", "trenirao/la", "motiviran/a", "Dobrodošao/la", "Registriran/a od"),
+    ("x", "bio/la", "siguran/na", "trenirao/la", "motiviran/a", "Dobrodošao/la", "Registriran/a od"),   # would not say
 ])
 def test_a_member_reads_every_text_in_his_form(sex, word, sure, trained, motivated, welcome, since):
     """A member who gave "f", one who gave "m", one who has not: his karton
@@ -569,7 +596,7 @@ def test_a_member_reads_every_text_in_his_form(sex, word, sure, trained, motivat
     db.set_copy("karton.diary.title", "Dnevnik — jesi li bio/la redovit/a?", None)
     db.set_copy("raspored.sheet.booked", "Rezervirao/la si", None)
     karton, raspored = ci.get("/karton").text, ci.get("/raspored").text
-    if sex is None:
+    if sex in (None, "x"):
         assert '<span class="t">Dnevnik — jesi li bio/la redovit/a?</span>' in karton
         assert 'BOOKED = "Rezervirao/la si"' in raspored
     else:
@@ -796,8 +823,10 @@ READER_PAGES = ("/karton", "/raspored", "/upitnik", "/vodic", "/treninzi", "/moj
 
 def unselected(html: str) -> str:
     """A page with the profile's "Spol" showing none chosen: the one place
-    a page shows the sex itself, to its own member (his select)."""
-    return re.sub(r'(<option value="[fm]") selected>', r"\1>", html)
+    a page shows the sex itself, to its own member (his select), and the
+    "Odaberi…" it holds while none is stored (3.12.2026) left out."""
+    html = re.sub(r'\s*<option value="" disabled selected>[^<]*</option>', "", html)
+    return re.sub(r'(<option value="[fmx]") selected>', r"\1>", html)
 
 
 def test_the_sex_reaches_a_readers_page_through_the_resolver_alone(monkeypatch):
@@ -826,9 +855,9 @@ def test_the_sex_reaches_a_readers_page_through_the_resolver_alone(monkeypatch):
     set_sex(ivan, "f"); set_sex(trener, "m")
     now = pages(ci)
     assert '<option value="f" selected>Žensko</option>' in now["/profil"]
-    assert {p: unselected(html) for p, html in now.items()} == before
-    assert {p: unselected(html).replace(' data-rod="m"', "", 1)
-            for p, html in pages(t, before_staff).items()} == before_staff
+    assert {p: unselected(html) for p, html in now.items()} == {p: unselected(html) for p, html in before.items()}
+    assert {p: unselected(html).replace(' data-rod="m"', "", 1) for p, html in pages(t, before_staff).items()} == {
+        p: unselected(html) for p, html in before_staff.items()}
     assert pages(guest, before_guest) == before_guest
     monkeypatch.setattr(grammar, "gendered", real)
     after = pages(ci)

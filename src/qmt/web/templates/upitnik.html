@@ -124,8 +124,8 @@
      removes, hides, reorders and classifies, in edit mode only. A
      question's first line is his controls (.q-ed): its switch (.ed-flag),
      ↑ / ↓ (.ed-mv), "Obriši pitanje" (.ed-q-x), then a select in a pill
-     for each setting (label.ed-set: Dio, Vrsta, Bodovanje on a scale,
-     Uloga, Pita se), the gym cards' 32px pills (base.html); under them a
+     for each setting (label.ed-set: Dio, Vrsta, Kome since 3.12.2026,
+     Bodovanje on a scale, Uloga, Pita se), the gym cards' 32px pills (base.html); under them a
      grey line saying what the settings do (.q-ed-line). A
      hidden question is no step outside edit mode; in it, its content is
      dimmed, its controls and its line are not (the gym cards' rule). The
@@ -232,6 +232,9 @@
     </select></label>
     <label class="ed-set">Vrsta <select data-url="{{ url }}" data-field="kind" data-value="{{ q.kind }}" data-label="{{ name }}: vrsta">
       {%- for k, label in kinds.items() %}<option value="{{ k }}"{% if k == q.kind %} selected{% endif %}>{{ label }}</option>{% endfor -%}
+    </select></label>
+    <label class="ed-set">Kome <select data-url="{{ url }}" data-field="audience" data-value="{{ q.audience }}" data-label="{{ name }}: kome">
+      {%- for k, label in audiences.items() %}<option value="{{ k }}"{% if k == q.audience %} selected{% endif %}>{{ label }}</option>{% endfor -%}
     </select></label>
     {%- if q.kind == "scale" %}
     <label class="ed-set">Bodovanje <select data-url="{{ url }}" data-field="scoring" data-value="{{ q.scoring }}" data-label="{{ name }}: bodovanje">

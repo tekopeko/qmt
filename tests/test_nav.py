@@ -212,7 +212,8 @@ MEMBER_ROW = [("/", "Početna"), ("/raspored", "Raspored"), ("/karton", "Karton"
               ("/prehrana", "Prehrana")]
 # the admin view's three menus (28.11.2026), a trainer's; the owner's Korisnici too, and his Statistika tab
 TRAINER_MENUS = {
-    "Članovi": [("/kartoni", "Kartoni"), ("/clanarine", "Trenutne članarine"), ("/kao", "Gledaj kao član")],
+    "Članovi": [("/kartoni", "Kartoni"), ("/clanarine", "Trenutne članarine"), ("/poruke/clanovi", "Poruke"),
+                ("/kao", "Gledaj kao član")],
     "Treninzi": [("/raspored", "Raspored"), ("/admin", "Termini"), ("/dvoranski/clanovi", "Dvoranski treninzi"),
                  ("/programi", "Online treninzi"), ("/treninzi/vjezbe", "Vježbe")],
     "Sadržaj": [("/tekstovi", "Tekstovi"), ("/cjenik", "Cjenik"), ("/upitnik", "Upitnik"), ("/vodic", "Vodič")]}
@@ -425,6 +426,7 @@ KINDS = {
     "/pretplata/{tier}": "shared", "/uvjeti-koristenja": "shared", "/ugovor-o-pretplati": "shared",
     "/clanarine/podaci": "admin",
     "/moja-clanarina": "member", "/cjenik": "shared",
+    "/poruke": "member", "/poruke/nit": "member", "/poruke/clanovi": "admin", "/poruke/clan/{member_id}": "admin",
     "/karton": "member", "/karton/clan": "member", "/karton/termin/{session_id}/trening": "member",
     "/karton/trening/{training_id}": "member", "/karton/trening/{training_id}/osvrt": "member",
     "/dvoranski": "member", "/dvoranski/termin/{session_id}": "member", "/dvoranski/trening/{training_id}": "member",

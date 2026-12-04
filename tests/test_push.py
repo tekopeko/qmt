@@ -743,3 +743,76 @@ def test_phone_an_iphone_outside_the_home_screen_app_is_told_how(server):
             assert until(page, state)["wide"] <= 0
             assert words in page.locator(f'#push [data-state="{state}"]').inner_text()
             browser_.close()
+
+
+def test_the_day_the_paid_month_ends_says_the_grace_week_began_once(service, mails):
+    """The owner, 3.12.2026: "a push notification on the day their sub runs
+    out telling them they are in their grace period". On the plan's
+    next_payment day, from 09:00, once per cycle, a notification alone (no
+    email); not a day before nor after, not for a plan held by termini, nor
+    for a member with no device. Paid again, the next cycle has its own."""
+    from qmt.models import Membership
+
+    ivan = make_user("ivan@test.local", plans=("grupni", "online"))
+    ana = make_user("ana@test.local", plans=("grupni",))                   # no device
+    luka = make_user("luka@test.local", plans=("grupni",))
+    db.record_payment(ivan, "reformer", slots=4)                             # by termini: no grace week
+    db.add_push_device(ivan, address(1), UA_PUBLIC, SECRET)
+    db.add_push_device(luka, address(2), UA_PUBLIC, SECRET)
+    today = config.today()
+
+    def ends(uid: int, plan: str, day) -> None:
+        with db.session_scope() as s:
+            s.scalar(select(Membership).where(Membership.user_id == uid, Membership.plan == plan)).next_payment = day
+
+    for uid, plan in ((ivan, "grupni"), (ivan, "online"), (ana, "grupni")):
+        ends(uid, plan, today)
+    ends(luka, "grupni", today + timedelta(days=1))                          # tomorrow: not yet
+    for hour in (7, 8):
+        assert not any(reminders.run_once(at(hour)).values())               # before 09:00 none
+    assert reminders.run_once(at(9)) == {"clanarina": 0, "termin": 0, "push": 2, "failed": 0}
+    due = today + timedelta(days=Membership.GRACE_DAYS)
+    got = sorted((m["tag"], m["title"], m["body"], m["url"]) for _, m, _ in service["posts"])
+    assert got == [
+        ("pocek-grupni", "Članarina je istekla",
+         f"Grupni trening: do {due:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.", "/uplata/grupni"),
+        ("pocek-online", "Članarina je istekla",
+         f"Online trening: do {due:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.", "/moja-clanarina")]
+    assert {url for url, *_ in service["posts"]} == {address(1)} and mails == []
+    assert all(h["TTL"] == str(reminders.TTL_MEMBERSHIP) for *_, h in service["posts"])
+    service["posts"].clear()
+    for hour in (10, 15, 20):
+        assert not any(reminders.run_once(at(hour)).values())               # once
+    ends(ivan, "grupni", today - timedelta(days=1))                          # yesterday's: not again, not late
+    assert not any(reminders.run_once(at(11)).values())
+    ends(ivan, "grupni", today)                                              # the same cycle: claimed already
+    assert not any(reminders.run_once(at(11)).values())
+    ends(ivan, "grupni", today + timedelta(days=31))                         # paid: a new cycle, its own day
+    assert not any(reminders.run_once(at(12)).values()) and service["posts"] == []
+    with db.session_scope() as s:
+        assert sorted(s.scalars(select(ReminderLog.ref).where(ReminderLog.kind == "p:pocek"))) == [
+            f"grupni:{today.isoformat()}", f"online:{today.isoformat()}"]
+
+
+def test_the_grace_notification_fails_and_comes_again_and_two_passes_send_it_once(service, mails):
+    """Its claim goes back when no device took it, so the next pass tries
+    again that day; two passes at once send it once."""
+    from qmt.models import Membership
+
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    db.add_push_device(ivan, address(), UA_PUBLIC, SECRET)
+    with db.session_scope() as s:
+        s.scalar(select(Membership).where(Membership.user_id == ivan)).next_payment = config.today()
+    service["answers"][address()] = 503
+    assert reminders.run_once(at(9)) == {"clanarina": 0, "termin": 0, "push": 0, "failed": 1}
+    service["answers"].clear()
+    gate, got = threading.Barrier(2), []
+
+    def run():
+        gate.wait()
+        got.append(reminders.run_once(at(10))["push"])
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(got) == [0, 1] and len(service["posts"]) == 2           # the failed one, then the one that went

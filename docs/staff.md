@@ -41,7 +41,8 @@ route, or the status colours.
 - The view decides which bar is drawn and how `/raspored` renders for staff. Nothing
   else: every route keeps who may open it.
 - **The admin view's bar**: Početna, then three menus: **Članovi** (Kartoni, Trenutne
-  članarine, Gledaj kao član, the owner's Korisnici), **Treninzi** (Raspored, Termini,
+  članarine, Poruke since 3.12.2026 with the count of the members' unread messages, which
+  Članovi ▾ carries too: `docs/chat.md`; Gledaj kao član, the owner's Korisnici), **Treninzi** (Raspored, Termini,
   Dvoranski treninzi, Online treninzi, Vježbe), **Sadržaj** (Tekstovi, Cjenik, Upitnik, Vodič),
   and the owner's **Statistika**. **The member view's bar** is a member's with every plan
   (staff count as holding every plan and book none).

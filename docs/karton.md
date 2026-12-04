@@ -120,12 +120,22 @@ announcement photos are the exception: `/slika/{name}`, `docs/copy.md`).
 
 ## `/profil`
 
-Ime, Prezime (120 characters each), Datum rođenja (1900 to today), **Spol
-(neobavezno)** ("Ne želim navesti", Žensko, Muško, no line under it: `users.sex`, read by
-the app's grammar alone, `docs/copy.md`), Mobitel (40 characters; the phone reminder's link focuses it:
+Ime, Prezime (120 characters each), Datum rođenja (1900 to today), **Spol**,
+Mobitel (40 characters; the phone reminder's link focuses it:
 `#p-phone`). Under it the Račun card (the email, "Registriran/a od …") and a member's
 link to `/moja-clanarina`. The email and the password are not changed here (a password:
 "forgot password"). The height is the karton's.
+
+**Spol is asked of everyone** since 3.12.2026 (the owner: "lets make the "Spol" mandatory
+on signup with a third option for users which dont want to give that info"):
+`users.sex` is `f`, `m`, `x` ("Ne želim navesti": `SEX_UNSAID`, its words the slot
+`profil.form.sex_none`) or NULL, never asked. One field, three places (`_sex_field.html`):
+the sign-up's page and window (an account is refused without it, `db.NO_SEX`), the profile
+(a required select; "Odaberi…" stands in it while none is stored; a save without one is
+refused) and, for an account made before, **the step before the questionnaire**, while a
+question is asked of no man (`docs/online.md`). The app's grammar reads `f` and `m`, `x`
+as not said (`docs/copy.md`); the questionnaire asks a man none of its questions marked
+"Ne pita se muškarce". Shown to nobody else.
 
 ## Texts
 

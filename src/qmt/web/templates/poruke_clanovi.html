@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% import "_status.html" as st %}
+{% block title %}Poruke — QMT{% endblock %}
+{% block head %}
+<style>
+  /* Staff's inbox (3.12.2026, Članovi → Poruke): a row a member's thread,
+     the newest message first; his name in his status's colour, when, his
+     newest message's first two lines, and how many of his are unread (bold
+     row, a count). The whole row is the way into the thread. */
+  .ib { list-style: none; margin: 0; padding: 0; max-width: 760px; }
+  .ib-row + .ib-row { margin-top: 10px; }
+  .ib-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 14px 18px;
+             color: var(--text); text-decoration: none; border-radius: var(--r-lg); }
+  .ib-link:hover { background: var(--surface-2); }
+  .ib-name { font-weight: 700; overflow-wrap: anywhere; }
+  .ib-when { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* the newest message, two lines at most (a long word breaks, so nothing runs sideways) */
+  .ib-last { grid-column: 1 / -1; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere;
+             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .ib-row.new .ib-last { color: var(--text); font-weight: 600; }
+  .ib-new { justify-self: end; padding: 1px 9px; border-radius: 999px; background: var(--accent-fill); color: var(--accent-ink);
+            font: 700 .76rem var(--font-body); font-variant-numeric: tabular-nums; }
+</style>
+{% endblock %}
+{% block content %}
+<h1>Poruke</h1>
+<p class="hint">Članovi pišu treneru iz aplikacije, svaki najviše jednu poruku dnevno. Odgovor im stiže u aplikaciju i kao obavijest, ako su je uključili.</p>
+{% if rows %}
+<ul class="ib">
+  {% for r in rows %}
+  <li class="ib-row{% if r.unread %} new{% endif %}">
+    <a class="card ib-link" href="/poruke/clan/{{ r.member.id }}">
+      <span class="ib-name">{{ st.name(r.member.full_name or r.member.email, status_of[r.member.id]) }}</span>
+      <span class="ib-when"><time datetime="{{ r.last.created_at.isoformat() }}">{{ r.last.created_at.astimezone(tz).strftime("%-d.%-m. %H:%M") }}</time>{% if r.unread %} <span class="ib-new">{{ r.unread }}</span>{% endif %}</span>
+      <span class="ib-last">{{ "Ti: " if r.last.from_staff else "" }}{{ r.last.body | replace("\n", " ") }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="hint">Još nema poruka.</p>
+{% endif %}
+{% endblock %}

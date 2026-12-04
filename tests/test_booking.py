@@ -87,11 +87,11 @@ def booked(uid: int, sid: int) -> None:
 def test_signup_allowlist_and_login():
     c = TestClient(app)
     r = c.post("/signup", data={"name": "X", "email": "stranac@test.local",
-                                "password": "lozinka123"}, follow_redirects=False)
+                                "password": "lozinka123", "sex": "f"}, follow_redirects=False)
     assert "samo+uz+poziv" in r.headers["location"]
 
     r = c.post("/signup", data={"name": "Ivan", "email": "ivan@test.local",
-                                "password": "lozinka123"}, follow_redirects=False)
+                                "password": "lozinka123", "sex": "f"}, follow_redirects=False)
     assert r.status_code == 200                   # verify page, NOT signed in
     assert "Provjeri email" in r.text or "Link (dev)" in r.text
 
@@ -100,7 +100,7 @@ def test_signup_allowlist_and_login():
     # otherwise take over the studio. Admin comes only from scripts/make_trainer.
     c2 = TestClient(app)
     c2.post("/signup", data={"name": "T", "email": "trener@test.local",
-                             "password": "lozinka123"}, follow_redirects=False)
+                             "password": "lozinka123", "sex": "f"}, follow_redirects=False)
     u = db.get_user_by_email("trener@test.local")
     assert not u.email_verified
     assert not u.is_trainer
@@ -116,7 +116,7 @@ def test_signup_stays_closed_unless_explicitly_opened(monkeypatch):
     assert not config.email_allowed("stranac@example.com")
     c = TestClient(app)
     r = c.post("/signup", data={"name": "X", "email": "stranac@example.com",
-                                "password": "lozinka123"}, follow_redirects=False)
+                                "password": "lozinka123", "sex": "f"}, follow_redirects=False)
     assert "samo+uz+poziv" in r.headers["location"]
     assert db.get_user_by_email("stranac@example.com") is None
     assert "samo pozvani" in c.get("/signup").text
@@ -124,7 +124,7 @@ def test_signup_stays_closed_unless_explicitly_opened(monkeypatch):
     monkeypatch.setenv("SIGNUP_MODE", "open")         # the explicit switch
     assert config.email_allowed("stranac@example.com")
     r = c.post("/signup", data={"name": "X", "email": "stranac@example.com",
-                                "password": "lozinka123"}, follow_redirects=False)
+                                "password": "lozinka123", "sex": "f"}, follow_redirects=False)
     assert r.status_code == 200                       # verify-email page
     assert db.get_user_by_email("stranac@example.com") is not None
     assert "samo pozvani" not in c.get("/signup").text   # the copy follows the flag
@@ -145,7 +145,7 @@ def test_signup_is_closed_by_default_and_members_still_log_in(monkeypatch):
 
     c = TestClient(app)
     r = c.post("/signup", data={"name": "Ivan", "email": "ivan@test.local",
-                                "password": "lozinka123"}, follow_redirects=False)
+                                "password": "lozinka123", "sex": "f"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/signup"
     assert db.get_user_by_email("ivan@test.local") is None
     page = c.get("/signup").text

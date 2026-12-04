@@ -479,7 +479,9 @@ def test_phone_switches_to_the_month_and_back(server):
             for m in (last_month, this_month, f"{add_month(first):%Y-%m}"):   # the grace week may be the next month's
                 go(pg, f"/raspored?view=month&month={m}")
                 days += pg.evaluate(TINT)
-            for day in (today, today + timedelta(days=3), today + timedelta(days=10)):   # paid, due, dospijeće
+            # paid, due, dospijeće, and a week after it: plain days (3.12.2026: on
+            # a Thursday the dospijeće's week ends on it, and had none)
+            for day in (today, today + timedelta(days=3), today + timedelta(days=10), today + timedelta(days=17)):
                 go(pg, f"/raspored?week={day}&day={day - timedelta(days=day.weekday()) if day.weekday() else day + timedelta(days=6)}")
                 chips += pg.evaluate(TINT)
             for what, seen in (("month", days), ("week", chips)):

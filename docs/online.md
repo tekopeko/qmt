@@ -136,6 +136,17 @@ chips for tags at least two exercises carry.
   0); a multi and a free text go on with "Dalje"; the consent last. Without JS the whole
   form with one submit. Staff open it to edit: every step stacked, each question's
   controls and a line saying what they do.
+- **Whom a question is asked** (3.12.2026, `audience`, the editor's "Kome": the owner,
+  "if a user is male, avoid the pregnancy questions" and "for users who fill the
+  questionaire in the gym, lets avoid questions … which only refer to online training plan
+  users"): *Svima*; *Samo uz online plan* (a member with an online plan running);
+  *Ne pita se muškarce* (`m`: a woman, one who would rather not say and one never asked
+  are asked). A question asked after a skipped one is skipped with it
+  (`upitnik.for_reader`, which GET and POST both use, `app._asked_of`). A member never
+  asked "Spol" says it on a step of its own first (`/upitnik/spol`, `upitnik_spol.html`),
+  but only while a question is marked for no man: nothing is asked that changes nothing.
+  On production the two pregnancy questions are no man's, and "Gdje ćeš trenirati?" and
+  "Koliko minuta imaš za jedan trening?" the online plan's.
 - **The gym's members fill it too** since 1.12.2026 (`app._has_upitnik`: the group "online"
   or "dvorana"), and the raspored asks them to (`docs/booking.md`). The questions are the
   online members' until the owner changes them. With no online plan one starts at the

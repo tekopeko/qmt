@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "_status.html" as st %}
+{% import "_chat.html" as chat with context %}
+{% block title %}Poruke · {{ member.full_name or member.email }} — QMT{% endblock %}
+{% block content %}
+{# One member's thread for staff (3.12.2026): his messages read as it
+   opens, the reply's box (no limit), his karton a tap away. #}
+<nav class="crumbs" aria-label="Putanja"><a href="/poruke/clanovi">Poruke</a><span class="sep">/</span><span class="here">{{ member.full_name or member.email }}</span></nav>
+<div class="chat-page">
+  <h1>{{ st.name(member.full_name or member.email, status) }}</h1>
+  <p class="hint">{{ member.email }} · <a class="tlink" href="/karton/{{ member.id }}">Karton →</a></p>
+  <div class="card chat-card">
+    <div class="chat-thread" data-chat-thread>
+      {%- if messages %}{{ chat.thread(messages, staff=true, member_name=member.full_name or member.email) }}
+      {%- else %}<p class="hint chat-empty">Još nema poruka. Možeš mu pisati prvi.</p>{% endif %}
+    </div>
+    <form class="chat-form" method="post" action="/poruke/clan/{{ member.id }}">
+      <textarea id="replyText" name="tekst" aria-label="Odgovor" rows="4" maxlength="{{ message_max }}" required placeholder="Napiši odgovor…"></textarea>
+      <div class="chat-send"><span class="hint">Član dobiva obavijest ako ju je uključio.</span>
+        <button type="submit" class="btn btn-sm">Pošalji odgovor</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

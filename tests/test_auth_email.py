@@ -32,7 +32,7 @@ def clean_db():
 
 def signup(c, email="ivan@test.local"):
     return c.post("/signup", data={"name": "Ivan", "email": email,
-                                   "password": "lozinka123"}, follow_redirects=False)
+                                   "password": "lozinka123", "sex": "f"}, follow_redirects=False)
 
 
 def member(email: str, password: str = "lozinka123") -> int:
@@ -163,14 +163,14 @@ def test_signup_refuses_a_name_past_its_column_and_says_so():
     (auth.email_ok), as before. The page's and the login window's name
     fields carry the maxlength."""
     c = TestClient(app)
-    r = c.post("/signup", data={"name": " " + "I" * 121, "email": "ivan@test.local", "password": "lozinka123"},
+    r = c.post("/signup", data={"name": " " + "I" * 121, "email": "ivan@test.local", "password": "lozinka123", "sex": "f"},
                follow_redirects=False)
     assert unquote(r.headers["location"]).replace("+", " ") == "/signup?error=Najviše 120 znakova."
     assert db.get_user_by_email("ivan@test.local") is None
-    r = c.post("/signup", data={"name": "x", "email": "i" * 310 + "@test.local", "password": "lozinka123"},
+    r = c.post("/signup", data={"name": "x", "email": "i" * 310 + "@test.local", "password": "lozinka123", "sex": "f"},
                follow_redirects=False)
     assert unquote(r.headers["location"]).replace("+", " ") == "/signup?error=Neispravna email adresa."
-    r = c.post("/signup", data={"name": "I" * 120, "email": "ivan@test.local", "password": "lozinka123"},
+    r = c.post("/signup", data={"name": "I" * 120, "email": "ivan@test.local", "password": "lozinka123", "sex": "f"},
                follow_redirects=False)
     assert r.status_code == 200 and db.get_user_by_email("ivan@test.local").name == "I" * 120
     assert 'id="name" type="text" name="name" autocomplete="name" maxlength="120"' in c.get("/signup").text
@@ -205,7 +205,7 @@ def test_owner_verifying_own_account_sends_no_notice(monkeypatch):
     # the owner's address bypasses the allowlist by design
     c = TestClient(app)
     c.post("/signup", data={"name": "T", "email": "trener@test.local",
-                            "password": "lozinka123"}, follow_redirects=False)
+                            "password": "lozinka123", "sex": "f"}, follow_redirects=False)
     token = auth.make_verify_token("trener@test.local")
     c.get(f"/auth/verify?token={token}", follow_redirects=False)
     assert sent == []

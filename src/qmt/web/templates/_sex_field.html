@@ -1,0 +1,22 @@
+{# "Spol" (27.11.2026; asked of everyone since 3.12.2026, the owner: "lets
+   make the "Spol" mandatory on signup with a third option for users which
+   dont want to give that info"): the profile's, the sign-up page's and the
+   sign-up window's one field. A required native select: "Odaberi…" (a
+   slot) stands in it, disabled, until a value is chosen, and only while
+   none is stored; then models.SEXES in their order, "x" in the words of
+   profil.form.sex_none (a slot: an option holds no box, /tekstovi edits
+   it). The server refuses none too (db.NO_SEX).
+   Use: {% from "_sex_field.html" import sex_field with context %}
+   {{ sex_field("p-sex", user.sex) }} #}
+{% import "_copy.html" as c with context %}
+{% macro sex_field(id, stored=none) -%}
+<div class="field"><label for="{{ id }}">{{ c.t("profil.form.sex") }}</label>
+  <select id="{{ id }}" name="sex" required>
+    {%- if not stored %}
+    <option value="" disabled selected>{{ copy_text("profil.form.sex_choose", copy_texts) }}</option>
+    {%- endif %}
+    {%- for key, label in SEXES.items() %}
+    <option value="{{ key }}"{% if stored == key %} selected{% endif %}>{{ copy_text("profil.form.sex_none", copy_texts) if key == SEX_UNSAID else label }}</option>
+    {%- endfor %}
+  </select></div>
+{%- endmacro %}

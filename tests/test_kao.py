@@ -1329,7 +1329,7 @@ def test_a_tabs_view_draws_the_staff_members_own_bar():
             assert hrefs and all(h.startswith("/kao/izlaz?kamo=/") for h in hrefs), (email, path, hrefs)
             assert {h.split("=", 1)[1] for h in hrefs} == {"/", "/kartoni", "/clanarine", "/kao", "/raspored", "/admin",
                                                          "/dvoranski/clanovi", "/programi", "/treninzi/vjezbe", "/tekstovi",
-                                                         "/cjenik", "/upitnik", "/vodic", "/profil"} | (
+                                                         "/cjenik", "/upitnik", "/poruke/clanovi", "/vodic", "/profil"} | (
                 {"/korisnici", "/statistika"} if owners else set()), path
             assert re.search(rf'id="{tab}Btn" class="navbtn menu-btn on"', page), (email, path)
             assert re.findall(r'<a href="([^"]+)" role="menuitem" aria-current="page">', page) == \
@@ -1547,11 +1547,13 @@ def as_member_reads(page: str) -> str:
     acting) and, since 30.11.2026, the profile's "Obavijesti" with its
     script: the browser is the staff member's, and switched on there it
     would bring the member's reminders to the staff member's phone
-    (tests/test_push.py: the card is not drawn and its routes refuse)."""
+    (tests/test_push.py: the card is not drawn and its routes refuse); and
+    since 3.12.2026 the chat's bubble and window (his messages are his)."""
     page = page.split("<body", 1)[0] + page.split('<header class="topbar', 1)[1]
     page = re.sub(r'\n\n<section class="card push" .*?</section>\n', "", page, flags=re.S)
     page = re.sub(r'\n<script>\n  // The card "Obavijesti":.*?</script>\n', "", page, flags=re.S)
-    return re.sub(r'<div id="a2hs" .*?(?=<dialog id="confirmDlg")', "", page, flags=re.S)
+    page = re.sub(r'\s*(?:<a id="chatFab" |<div id="a2hs" ).*?(?=<dialog id="confirmDlg")', "", page, flags=re.S)
+    return re.sub(r'\s*(?=<dialog id="confirmDlg")', "\n", page, count=1)
 
 
 def test_the_whole_apps_way_in_is_as_before_but_for_the_two_titles():
@@ -2292,6 +2294,7 @@ def test_the_phone_reminder_on_a_phone_and_a_desktop(server):
         pg.wait_for_load_state("networkidle")
         check(pg.evaluate("document.activeElement.id") == "p-phone", "[1280] the phone field has no focus")
         pg.fill("#p-phone", "091 234 5678")
+        pg.select_option("#p-sex", "m")                                # asked of everyone since 3.12.2026
         with pg.expect_navigation():
             pg.click("form[action='/profil'] button[type=submit]")
         pg.wait_for_load_state("networkidle")

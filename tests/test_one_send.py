@@ -250,6 +250,7 @@ def test_a_refused_form_goes_again_and_back_finds_its_button_enabled(server):
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     ivan = make_user("ivan@test.local", "Ivan", plans=("grupni",))
+    db.set_sex(ivan, "m")                       # "Spol" is required to save the profile (3.12.2026)
     SAVE = "form.p-form button[type=submit]"
     STATE = """s => { const b = document.querySelector(s);
                       return [b.disabled, b.getAttribute('aria-disabled'), b.hasAttribute('data-sending'),

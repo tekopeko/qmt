@@ -876,6 +876,26 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "prehrana.note": Slot("Pristup je na poziv — javi se treneru ako se ne možeš registrirati.", CAP, "Prehrana: napomena"),
     # ---- upitnik (26.10.2026): its words around the questions (the
     # questions are rows since 26.10.2026: UPITNIK_* below) ----
+    # ---- the chat with the trainer (3.12.2026): the bubble's window and
+    # /poruke, one shape (_chat_panel.html); the trainer's inbox is staff's
+    # own words ----
+    "poruke.title": Slot("Poruke treneru", CAP, "Poruke: naslov (prozor i stranica)", required=True),
+    "poruke.lead": Slot("Pitaj trenera što te zanima — jedna poruka dnevno, a odgovor stiže ovdje.", CAP,
+                        "Poruke: uvodna rečenica"),
+    "poruke.empty": Slot("Još nema poruka.", CAP, "Poruke: prije prve poruke"),
+    "poruke.placeholder": Slot("Napiši poruku…", CAP, "Poruke: primjer u polju za poruku"),
+    "poruke.send": Slot("Pošalji", CAP, "Poruke: gumb Pošalji", required=True),
+    "poruke.limit": Slot("Danas si već poslao/la poruku. Sljedeću možeš poslati sutra.", CAP,
+                         "Poruke: poslana današnja poruka", required=True),
+    "poruke.me": Slot("Ti", CAP, "Poruke: uz članovu poruku", required=True),
+    "poruke.trainer": Slot("Trener", CAP, "Poruke: uz trenerov odgovor", required=True),
+    "poruke.read": Slot("Pročitano", CAP, "Poruke: trener je pročitao", required=True),
+    # the step before the questionnaire for one never asked "Spol"
+    # (3.12.2026, upitnik_spol.html): its answers are SEXES', the third
+    # profil.form.sex_none
+    "upitnik.spol.title": Slot("Prije upitnika", CAP, "Upitnik · spol: naslov", required=True),
+    "upitnik.spol.lead": Slot("Odaberi spol — tako ti ne postavljamo pitanja koja se tebe ne tiču. "
+                              "Možeš ga promijeniti na profilu.", CAP, "Upitnik · spol: uvodna rečenica"),
     "upitnik.title": Slot("Q Move upitnik", CAP, "Upitnik: naslov"),
     "upitnik.intro": Slot("Odgovori su potrebni da bismo ti odredili razinu treninga. Traje oko 2 minute.", CAP,
                           "Upitnik: uvod"),
@@ -1520,8 +1540,13 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # member reads resolved by it, grammar.gendered): the field's label, its
     # none option (a select's words: printed plain, edited on /tekstovi); no
     # line under the field since 30.11.2026 (profil.form.sex_hint until then)
-    "profil.form.sex": Slot("Spol (neobavezno)", CAP, "Profil: polje Spol", required=True),
-    "profil.form.sex_none": Slot("Ne želim navesti", CAP, "Profil: polje Spol, odgovor bez spola", required=True),
+    # asked of everyone since 3.12.2026 (the sign-up, the profile, the step
+    # before the questionnaire, each with these words): "Odaberi…" stands in
+    # the select until one is chosen, and the third answer is .sex_none's
+    "profil.form.sex": Slot("Spol", CAP, "Profil i registracija: polje Spol", required=True),
+    "profil.form.sex_choose": Slot("Odaberi…", CAP, "Profil i registracija: polje Spol prije odabira", required=True),
+    "profil.form.sex_none": Slot("Ne želim navesti", CAP, "Profil, registracija i upitnik: Spol, treći odgovor",
+                                 required=True),
     "profil.form.phone": Slot("Telefon (neobavezno)", CAP, "Profil: polje Telefon", required=True),
     "profil.form.phone_placeholder": Slot("09x xxx xxxx", CAP, "Profil: primjer u polju Telefon"),
     # (no height since 26.11.2026: the karton's, karton.weight.height_*)
@@ -1750,6 +1775,7 @@ _TEXT_RULES = (
                                                       ("Ugovor o pretplati", ("pravno.ugovor.",)))),
     ("Prehrana", "/prehrana", False, (("Prehrana", ("prehrana.",)),)),
     ("Upitnik", "/upitnik", True, (("Upitnik", ("upitnik.",)),)),
+    ("Poruke treneru", "/poruke", False, (("Poruke", ("poruke.",)),)),
     ("Vodič", "/vodic", True, (("Naslov i gumb", ("vodic.title", "vodic.cta")),
                                *((f"Odjeljak {n}", (f"vodic.{n}.",)) for n in range(1, len(VODIC_SECTIONS) + 1)))),
     ("Profil", "/profil", False, (("Profil", ("profil.",)),)),

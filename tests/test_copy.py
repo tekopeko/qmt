@@ -1631,7 +1631,12 @@ def test_an_emptied_text_stays_empty_and_only_a_number_gets_its_default_back():
         *(k for k in copy.SLOTS if k.startswith("karton.") and k not in KARTON_OPTIONAL),   # the karton's (25.11.2026)
         *(k for k in NEW if k not in NEW_OPTIONAL),                                # every member page's (25.11.2026)
         *(k for k in copy.SLOTS if k.startswith(GYM_PREFIXES) and k not in GYM_OPTIONAL),   # the gym training's (26.11.2026)
-        *(k for k in copy.SLOTS if k.startswith(PAY_PREFIXES) and k not in PAY_OPTIONAL)}   # paying's (30.11.2026)
+        *(k for k in copy.SLOTS if k.startswith(PAY_PREFIXES) and k not in PAY_OPTIONAL),   # paying's (30.11.2026)
+        # 3.12.2026: the step before the questionnaire's title, and the chat's
+        # controls and its fixed words (its lead, its empty line and its
+        # placeholder are no control's words)
+        "upitnik.spol.title",
+        *(k for k in copy.SLOTS if k.startswith("poruke.") and k not in ("poruke.lead", "poruke.empty", "poruke.placeholder"))}
     assert copy.clean("") == "" and copy.clean(" \n\t \n ") == ""             # what an emptied text stores
 
     def line(page: str) -> str:                     # Individualno's line, its markup
@@ -2572,8 +2577,9 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     optional); 294 with the desktop's three week buttons gone
     (raspored.week.prev / .today / .next, required); 297 since 1.12.2026,
     the card that asks for the questionnaire (raspored.upitnik.*, its text
-    optional) less Cjenik's "Najpopularnije"."""
-    assert len(NEW) == 297
+    optional) less Cjenik's "Najpopularnije"; 298 since 3.12.2026, "Odaberi…"
+    in "Spol" until one is chosen (profil.form.sex_choose, required)."""
+    assert len(NEW) == 298
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key

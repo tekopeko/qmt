@@ -171,7 +171,8 @@ def test_the_defaults_are_rows_in_four_parts_with_two_questions_asked_after_the_
     assert all(len(q.options) >= upitnik.MIN_OPTIONS for q in steps if q.kind == "choice")
     assert {k for k in copy.SLOTS if k.startswith("upitnik.")} == {
         "upitnik.title", "upitnik.intro", "upitnik.yes", "upitnik.no", "upitnik.consent", "upitnik.submit",
-        "upitnik.back", "upitnik.next", "upitnik.pain_note", *(f"upitnik.part{n}.h" for n in range(1, 5))}
+        "upitnik.back", "upitnik.next", "upitnik.pain_note", *(f"upitnik.part{n}.h" for n in range(1, 5)),
+        "upitnik.spol.title", "upitnik.spol.lead"}                          # "Spol" before it (3.12.2026)
     assert question(13).text.startswith("Koliko ti je važna")            # no emoji since 26.10.2026 (the owner)
     assert question(1).option_items[3] == "Rehabilitacija / rješavanje bolova"
     assert [(question(n).text, question(n).parent_id, question(n).condition) for n in (16, 17)] == [
@@ -1010,7 +1011,7 @@ def test_a_questions_settings_keep_their_rules():
 
     r = post(12, part="1")
     assert r.json() == {"ok": True, "id": 12, "part": 1, "kind": "scale", "scoring": "", "role": "", "shown": True, "on": True,
-                        "parent_id": None, "condition": ""}
+                        "parent_id": None, "condition": "", "audience": ""}
     for fields, error in (({"part": "5"}, "Nepoznat dio."), ({"part": "x"}, "Nepoznat dio."),
                           ({"kind": "slider"}, "Nepoznata vrsta pitanja."), ({"scoring": "snaga"}, "Nepoznato bodovanje."),
                           ({"role": "boss"}, "Nepoznata uloga."), ({"shown": "maybe"}, "Nepoznata vrijednost."),
@@ -1066,7 +1067,7 @@ def test_pita_se_keeps_its_rules():
 
     r = post(rez, str(porod), "no")
     assert r.json() == {"ok": True, "id": rez, "part": 3, "kind": "choice", "scoring": "", "role": "", "shown": True,
-                        "on": True, "parent_id": porod, "condition": "no"}
+                        "on": True, "parent_id": porod, "condition": "no", "audience": ""}
     assert (question(rez).parent_id, question(rez).condition) == (porod, "no")
     assert post(rez, "", "").json()["condition"] == "" and question(rez).parent_id is None
     assert post(rez, str(godina), "yes").json()["parent_id"] == godina
@@ -1282,8 +1283,8 @@ def test_every_word_is_on_the_page_for_the_editor_and_an_edit_shows_to_the_clien
     make_user("ivan@test.local")
     t = client_for_trainer()
     page = t.get("/upitnik").text
-    for key in (k for k in copy.SLOTS if k.startswith("upitnik.")):
-        assert f'data-copy="{key}"' in page, key
+    for key in (k for k in copy.SLOTS if k.startswith("upitnik.") and not k.startswith("upitnik.spol.")):
+        assert f'data-copy="{key}"' in page, key            # ("Spol" before it: a member's page alone, and /tekstovi)
     for q in asked():
         key = f"upitnik.{q.row}"
         assert page.count(f'data-copy="{key}.text"') == 1, q.id
@@ -1475,6 +1476,7 @@ def test_the_migration_turns_the_question_slots_into_rows_and_back():
         db.set_copy(key, text, uid)
     _run(mig.upgrade)
     _run(nxt.upgrade)
+    _since_then()
     rows = db.upitnik_questions()
     assert [(r.id, r.position, r.shown) for r in rows] == [(n, i, True) for i, n in enumerate(ORDER, start=1)]
     shape = [(r.part, r.kind, r.scoring, r.role, r.parent_id, r.condition) for r in rows]
@@ -1508,6 +1510,7 @@ def test_the_migration_turns_the_question_slots_into_rows_and_back():
     _run(mig.upgrade)
     assert db.get_onboarding(ivan).answers == given                           # the answers never moved
     _run(nxt.upgrade)
+    _since_then()
     rows = {r.id: r for r in db.upitnik_questions()}
     assert len(rows) == 17 and (rows[5].text, rows[12].kind, rows[12].low) == ("Treniraš li redovito?", "scale", "nikada")
     assert rows[6].high == "izvrsna" and rows[2].option_items == ["2", "3", "4", "5+"]
@@ -1515,6 +1518,13 @@ def test_the_migration_turns_the_question_slots_into_rows_and_back():
     stored = json.loads(given)
     stored["q16"] = stored.pop("q14b")
     assert json.loads(db.get_onboarding(ivan).answers) == stored
+
+
+def _since_then() -> None:
+    """The column a later migration added (b5d1f3a7c902, 3.12.2026: whom a
+    question is asked), which the model reads."""
+    with db.engine.begin() as conn:
+        conn.execute(sa_text("ALTER TABLE upitnik_questions ADD COLUMN IF NOT EXISTS audience varchar(8) NOT NULL DEFAULT ''"))
 
 
 def _prod_like_questions(conn) -> None:
@@ -1819,3 +1829,87 @@ def test_two_editors_never_leave_two_pain_questions():
             th.join()
         pain = [q.id for q in db.upitnik_questions() if q.role == "pain"]
         assert not failed and len(pain) == 1 and pain[0] in (12, 13)
+
+
+# ---------- whom a question is asked (3.12.2026) ----------
+#
+# The owner: "if a user is male, avoid the pregnancy questions in the
+# questionaire. Also for users who fill the questionaire in the gym, lets
+# avoid questions "gdje treniras" and "which equipment you use" etc which
+# only refer to online training plan users."
+
+def _audiences() -> tuple[int, int, int]:
+    """Q4 (where, its equipment) online alone; a woman's question and one
+    asked after it (as the gym owner's two on production). Their ids."""
+    db.set_upitnik_question(4, {"audience": "online"}, None)
+    porod = db.add_upitnik_question(None).id
+    db.set_upitnik_question(porod, {"kind": "yesno", "audience": "not_m"}, None)
+    db.set_upitnik_question_field(porod, "text", "Jeste li rodili unazad godinu dana?", None)
+    rez = db.add_upitnik_question(None).id
+    db.set_upitnik_question(rez, {"kind": "text", "parent_id": str(porod), "condition": "yes"}, None)
+    return 4, porod, rez
+
+
+def _member(email: str, plans: tuple[str, ...], sex: str | None) -> TestClient:
+    uid = make_user(email, plans=plans)
+    with db.session_scope() as s:
+        s.get(User, uid).sex = sex
+    return client_for(email)
+
+
+def test_each_member_is_asked_what_is_for_him_and_the_rest_is_skipped():
+    """A man with an online plan: no woman's question, nor the one asked
+    after it; the gym's members: no online question; a woman, one who would
+    rather not say and one with both plans: everything that is theirs. The
+    page draws what the form reads: his answers to those alone save."""
+    where, porod, rez = _audiences()
+    seen = {}
+    for email, plans, sex in (("ivan@test.local", ("online",), "m"), ("ana@test.local", ("grupni",), "f"),
+                              ("sara@test.local", ("grupni", "online"), "x"), ("luka@test.local", ("grupni",), "m")):
+        page = _member(email, plans, sex).get("/upitnik").text
+        seen[email] = {n for n in (where, porod, rez) if f'id="step-q{n}"' in page}
+    assert seen == {"ivan@test.local": {where}, "ana@test.local": {porod, rez},
+                    "sara@test.local": {where, porod, rez}, "luka@test.local": set()}
+    luka = client_for("luka@test.local")
+    r = luka.post("/upitnik", data=form(q4=None), follow_redirects=False)        # no q4, nor the woman's two
+    assert "error" not in r.headers["location"], r.headers["location"]
+    stored = json.loads(db.get_onboarding(db.get_user_by_email("luka@test.local").id).answers)
+    assert not {f"q{n}" for n in (where, porod, rez)} & set(stored)
+
+
+def test_the_editor_sets_whom_and_his_line_says_it():
+    """"Kome" on each question in edit mode (Svima, Samo uz online plan, Ne
+    pita se muškarce), saved at a change like the other settings; the grey
+    line under the settings says it; anything else is refused."""
+    t = client_for_trainer()
+    page = t.get("/upitnik").text
+    assert page.count('data-field="audience"') == len(asked())
+    assert '<option value="online">Samo uz online plan</option>' in page and '<option value="not_m">Ne pita se muškarce</option>' in page
+    r = t.post("/upitnik/pitanje/4", data={"audience": "online"})
+    assert r.json()["audience"] == "online" and question(4).audience == "online"
+    assert "samo uz online plan" in t.get("/upitnik").text.split('id="step-q4"')[1].split('class="q-ed-line')[1][:200]
+    r = t.post("/upitnik/pitanje/4", data={"audience": "zene"})
+    assert r.status_code == 400 and r.json()["error"] == "Nepoznato: kome se pitanje postavlja."
+    assert t.post("/upitnik/pitanje/4", data={"audience": ""}).json()["audience"] == "" and question(4).audience == ""
+
+
+def test_spol_is_asked_first_only_when_a_question_is_not_for_men():
+    """One never asked "Spol" (an account made before 3.12.2026) says it
+    on a step of its own before the questionnaire, while a question is
+    asked of no man; with none such, the questionnaire as ever. Each answer
+    is stored and the questionnaire follows; none or junk is refused."""
+    ci = _member("ivan@test.local", ("grupni",), None)
+    assert 'action="/upitnik/spol"' not in ci.get("/upitnik").text               # nothing depends on it
+    _audiences()
+    page = ci.get("/upitnik").text
+    assert 'action="/upitnik/spol"' in page and 'id="step-q1"' not in page
+    assert re.findall(r'<button type="submit" class="btn-ghost" name="sex" value="(\w)">([^<]+)</button>', page) == [
+        ("f", "Žensko"), ("m", "Muško"), ("x", "Ne želim navesti")]
+    for bad in ("", "z"):
+        r = ci.post("/upitnik/spol", data={"sex": bad}, follow_redirects=False)
+        assert r.headers["location"].startswith("/upitnik?error="), bad
+    r = ci.post("/upitnik/spol", data={"sex": "m", "od": "1"}, follow_redirects=False)
+    assert r.headers["location"] == "/upitnik?od=1" and db.get_user_by_email("ivan@test.local").sex == "m"
+    assert 'id="step-q1"' in ci.get("/upitnik").text
+    t = client_for_trainer()
+    assert 'action="/upitnik/spol"' not in t.get("/upitnik").text                # the editor edits, never asked

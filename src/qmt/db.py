@@ -18,7 +18,7 @@ from datetime import date, datetime, time as dtime, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from types import SimpleNamespace
-from typing import Iterator
+from typing import Iterator, NamedTuple
 
 from sqlalchemy import (and_, case, create_engine, delete as sa_delete, func, or_, select, text as sa_text, union_all,
                         update as sa_update)
@@ -31,7 +31,7 @@ from .models import (FEELING_LABELS, GROUP_KIND, GROUP_MAX, GROUP_MIN, GROUP_SIZ
                      ActingLog, Announcement,
                      Base, Booking,
                      Exercise, GYM_BLOCK_KINDS, GymCard, GymSettings, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
-                     GymTrainingItem, LimitationFile, Membership,
+                     GymTrainingItem, LimitationFile, Membership, Message,
                      OnboardingResponse,
                      Pack, Payment, PaymentDetails, PlanExtension, Program, ProgramDay, PRICE_KEYS,
                      PRICE_SECTIONS, PriceItem, PushDevice, PushKeys,
@@ -80,7 +80,7 @@ def get_user(user_id: int) -> User | None:
         return s.get(User, user_id)
 
 
-def create_user(email: str, name: str, password_hash: str) -> User:
+def create_user(email: str, name: str, password_hash: str, sex: str | None = None) -> User:
     """Create a CLIENT account. Never grants is_trainer.
 
     Sign-up proves nothing about email ownership until verification exists, so
@@ -90,8 +90,10 @@ def create_user(email: str, name: str, password_hash: str) -> User:
     scripts/make_trainer.py, or the dev seed.
     """
     email = email.strip().lower()
+    if sex is not None and sex not in SEXES:
+        raise ValueError(BAD_SEX)
     with session_scope() as s:
-        u = User(email=email, name=name.strip() or None, password_hash=password_hash)
+        u = User(email=email, name=name.strip() or None, password_hash=password_hash, sex=sex)
         s.add(u)
         s.flush()
         return u
@@ -149,18 +151,35 @@ def read_height(raw: str | None) -> int | None:
 
 
 BAD_SEX = "Neispravan spol."
+NO_SEX = "Odaberi spol (ili „Ne želim navesti”)."    # a form that asks it sent none (3.12.2026)
 
 
 def read_sex(raw: str | None) -> str | None:
-    """"Spol" as the profile's select posts it (27.11.2026): "f" or "m"
-    (models.SEXES' keys), "" (or spaces) for not said, None; anything else
-    ValueError BAD_SEX ("Neispravan spol.")."""
+    """"Spol" as a form posts it (27.11.2026): "f", "m" or since 3.12.2026
+    "x" (models.SEXES' keys), "" (or spaces) for none, None; anything else
+    ValueError BAD_SEX ("Neispravan spol."). Every form that asks it
+    refuses none (NO_SEX): the sign-up, the profile, the step before the
+    questionnaire."""
     value = (raw or "").strip()
     if not value:
         return None
     if value not in SEXES:
         raise ValueError(BAD_SEX)
     return value
+
+
+def set_sex(user_id: int, sex: str) -> bool:
+    """"Spol" alone (3.12.2026: the step before the questionnaire, for an
+    account never asked): one of models.SEXES' keys, else ValueError
+    BAD_SEX; False for no such account."""
+    if sex not in SEXES:
+        raise ValueError(BAD_SEX)
+    with session_scope() as s:
+        u = s.get(User, user_id)
+        if u is None:
+            return False
+        u.sex = sex
+        return True
 
 
 KEEP = object()                  # update_profile: a height (since 27.11.2026 a sex) not given stays what it is
@@ -716,7 +735,8 @@ def move_upitnik_question(question_id: int, direction: str, user_id: int | None 
 
 
 def set_upitnik_question(question_id: int, changes: dict[str, str], user_id: int | None) -> UpitnikQuestion:
-    """Change a question's settings: part, kind, scoring, role, shown, as
+    """Change a question's settings: part, kind, scoring, role, shown and
+    since 3.12.2026 audience (whom it is asked), as
     an editor posts them (texts; qmt.upitnik.settings checks them and
     raises ValueError with the sentence he reads), and since 27.10.2026
     when it is asked: parent_id and condition, posted together, the
@@ -745,7 +765,7 @@ def set_upitnik_question(question_id: int, changes: dict[str, str], user_id: int
                 q.updated_by = user_id
                 return q
         new = upitnik.settings({"part": q.part, "kind": q.kind, "scoring": q.scoring, "role": q.role,
-                                "shown": q.shown}, rest)
+                                "shown": q.shown, "audience": q.audience}, rest)
         if new["role"] and new["role"] != q.role:
             for other in s.scalars(select(UpitnikQuestion).where(UpitnikQuestion.role == new["role"],
                                                                  UpitnikQuestion.id != question_id)):
@@ -757,8 +777,8 @@ def set_upitnik_question(question_id: int, changes: dict[str, str], user_id: int
                 if len(items) < upitnik.MIN_OPTIONS and placeholder not in items:
                     items.append(placeholder)
             q.options = copy.dump_items(items)
-        q.part, q.kind, q.scoring, q.role, q.shown = (new["part"], new["kind"], new["scoring"], new["role"],
-                                                      new["shown"])
+        q.part, q.kind, q.scoring, q.role, q.shown, q.audience = (new["part"], new["kind"], new["scoring"], new["role"],
+                                                                  new["shown"], new["audience"])
         q.updated_by = user_id
         return q
 
@@ -1656,6 +1676,20 @@ def memberships_expiring(within_days: int) -> list[tuple[User, Membership]]:
         return [(u, m) for u, m in rows]
 
 
+def memberships_entering_grace(today: date) -> list[tuple[User, Membership]]:
+    """The plans by the month whose paid month ends today (3.12.2026, the
+    owner: "a push notification on the day their sub runs out telling them
+    they are in their grace period"): today is their next_payment, the
+    first day of the grace week; verified accounts alone, as every
+    reminder's. A plan held by termini has no grace week (next_payment
+    NULL), and one paid today has a later next_payment: neither is here."""
+    with session_scope() as s:
+        return [(u, m) for u, m in s.execute(
+            select(User, Membership).join(Membership, Membership.user_id == User.id)
+            .where(Membership.next_payment == today, User.email_verified)
+            .order_by(User.id, Membership.plan)).all()]
+
+
 def slots_expiring(within_days: int) -> list[tuple[User, Membership, date, int]]:
     """Members whose bought termini end unused within `within_days` days
     (30.11.2026), today included: (the member, his plan, their last day, how
@@ -1720,6 +1754,131 @@ def release_reminder(user_id: int, kind: str, ref: str) -> None:
         s.execute(sa_delete(ReminderLog).where(
             ReminderLog.user_id == user_id, ReminderLog.kind == kind,
             ReminderLog.ref == ref))
+
+
+# ---------- the chat with the trainer (3.12.2026; models.Message) ----------
+
+MESSAGE_MAX = 1000             # a message's characters, after copy.clean (the CHECK holds it too)
+CHAT_SHOWN = 200               # a thread's newest messages, on its page and in the bubble's window
+NO_MESSAGE = "Poruka je prazna."
+LONG_MESSAGE = f"Najviše {MESSAGE_MAX} znakova."
+ONE_A_DAY = "Danas si već poslao/la poruku treneru — sljedeću možeš poslati sutra."
+
+
+class Inbox(NamedTuple):
+    """One thread on the trainer's list: the member, his newest message,
+    how many of his are unread."""
+    member: User
+    last: Message
+    unread: int
+
+
+def _message_text(body: str) -> str:
+    """A message as stored: cleaned as a copy text (line breaks kept, runs
+    of spaces one), at most MESSAGE_MAX; ValueError with the sentence."""
+    cleaned = copy.clean(body or "")
+    if not cleaned:
+        raise ValueError(NO_MESSAGE)
+    if len(cleaned) > MESSAGE_MAX:
+        raise ValueError(LONG_MESSAGE)
+    return cleaned
+
+
+def send_member_message(member_id: int, body: str) -> Message:
+    """A member's message to the trainer: one a Zagreb day (the owner: "a
+    limit of one message per day"), held by the partial unique index on
+    (member_id, day), so two sends at once never both pass, and no lock is
+    taken. ValueError: empty, too long, or the day's one sent already
+    (ONE_A_DAY)."""
+    text = _message_text(body)
+    with session_scope() as s:
+        row = s.execute(pg_insert(Message).values(
+            member_id=member_id, sender_id=member_id, from_staff=False, body=text, day=config.today())
+            .on_conflict_do_nothing(index_elements=["member_id", "day"], index_where=sa_text("NOT from_staff"))
+            .returning(Message.id)).first()
+        if row is None:
+            raise ValueError(ONE_A_DAY)
+        return s.get(Message, row.id)
+
+
+def send_staff_message(staff_id: int, member_id: int, body: str) -> Message:
+    """A trainer's reply in a member's thread: no limit. ValueError: empty
+    or too long; LookupError: no such member (staff have no thread)."""
+    text = _message_text(body)
+    with session_scope() as s:
+        member = s.get(User, member_id)
+        if member is None or member.is_trainer or _is_owner_email(member.email):
+            raise LookupError(f"no member {member_id}")
+        m = Message(member_id=member_id, sender_id=staff_id, from_staff=True, body=text, day=config.today())
+        s.add(m)
+        s.flush()
+        return m
+
+
+def _is_owner_email(email: str) -> bool:
+    return bool(config.OWNER_EMAIL) and email.strip().lower() == config.OWNER_EMAIL
+
+
+def sent_today(member_id: int) -> bool:
+    """Has the member sent today's one message?"""
+    with session_scope() as s:
+        return bool(s.scalar(select(func.count()).select_from(Message).where(
+            Message.member_id == member_id, ~Message.from_staff, Message.day == config.today())))
+
+
+def thread(member_id: int) -> list[Message]:
+    """A member's thread, the newest CHAT_SHOWN messages, oldest first,
+    each with its writer's account loaded (a reply shows its trainer's name)."""
+    with session_scope() as s:
+        rows = list(s.scalars(select(Message).where(Message.member_id == member_id)
+                              .order_by(Message.id.desc()).limit(CHAT_SHOWN)))
+        senders = {u.id: u for u in s.scalars(select(User).where(User.id.in_({m.sender_id for m in rows if m.sender_id})))}
+        for m in rows:
+            m.sender = senders.get(m.sender_id)
+        return rows[::-1]
+
+
+def mark_read(member_id: int, by_staff: bool) -> int:
+    """The other side's messages in a member's thread read now: the
+    member's, when staff open it; the trainer's, when the member does. How
+    many."""
+    with session_scope() as s:
+        return s.execute(sa_update(Message).where(
+            Message.member_id == member_id, Message.from_staff == (not by_staff), Message.read_at.is_(None))
+            .values(read_at=func.now())).rowcount
+
+
+def member_unread(member_id: int) -> int:
+    """The trainer's replies the member has not opened: his bubble's dot."""
+    with session_scope() as s:
+        return s.scalar(select(func.count()).select_from(Message).where(
+            Message.member_id == member_id, Message.from_staff, Message.read_at.is_(None))) or 0
+
+
+def staff_unread() -> int:
+    """The members' messages no staff member has opened: the admin bar's count."""
+    with session_scope() as s:
+        return s.scalar(select(func.count()).select_from(Message).where(
+            ~Message.from_staff, Message.read_at.is_(None))) or 0
+
+
+def inbox() -> list[Inbox]:
+    """Every thread, the one with the newest message first: in two
+    statements, whatever the number of members."""
+    with session_scope() as s:
+        newest = (select(func.max(Message.id).label("id"), Message.member_id,
+                         func.count().filter(~Message.from_staff & Message.read_at.is_(None)).label("unread"))
+                  .group_by(Message.member_id).subquery())
+        rows = s.execute(select(Message, newest.c.unread).join(newest, newest.c.id == Message.id)
+                         .order_by(Message.id.desc())).all()
+        members = {u.id: u for u in s.scalars(select(User).where(User.id.in_({m.member_id for m, _ in rows})))}
+        return [Inbox(members[m.member_id], m, unread) for m, unread in rows]
+
+
+def push_devices_of(user_id: int) -> list[PushDevice]:
+    """One member's devices (a reply's notification goes to them)."""
+    with session_scope() as s:
+        return list(s.scalars(select(PushDevice).where(PushDevice.user_id == user_id).order_by(PushDevice.id)))
 
 
 # ---------- push notifications (30.11.2026; qmt/push.py sends them) ----------

@@ -31,6 +31,7 @@ trainer role and runs the gym day to day. Staff is either (`app._is_staff`). Det
 | a member's training in the gym, its blocks, the templates, `/dvoranski` | `docs/gym-training.md` |
 | programmes, the library of exercises, the player, the questionnaire, the guide | `docs/online.md` |
 | the admin bar and its lists, the two views, staff acting as a member, status colours | `docs/staff.md` |
+| the chat with the trainer: the bubble, `/poruke`, the inbox | `docs/chat.md` |
 | any text a member reads, a price, the landing page, the in-place editor | `docs/copy.md` |
 | `base.html`, the top bar, login and sessions, error pages, headers, the PWA, the phone rule | `docs/shell.md` |
 | the look of anything | the `qmt-design` skill (`.claude/skills/qmt-design/`) |
@@ -47,7 +48,7 @@ python scripts/seed_demo.py                # dev RESET: users, timetable, plans,
 python serve.py [--reload] [--port 8100]   # 8100; 8000 is mojimakrosi's local port
 
 createdb qmt_test                          # once
-pytest -q                                  # 985 tests, must stay green (15 to 25 min)
+pytest -q                                  # 1003 tests, must stay green (15 to 25 min)
 PYTHONPATH=tests pytest -q -p qmt_webkit tests/test_raspored_ui.py   # a UI file in Safari's engine
 python .claude/skills/qmt-design/scripts/audit.py [--phone]         # the design audit (dev server on 8100)
 ```

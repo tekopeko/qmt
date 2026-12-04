@@ -2090,7 +2090,8 @@ def test_a_members_page_reads_his_plans_once(monkeypatch):
     starts before his running period, which is today's (db.paid_spans, the
     paid days' colours): from Tuesday to Thursday the week of his termin,
     three days on, does. Counted on a Monday alone, this failed on the
-    Tuesday after (found 1.12.2026)."""
+    Tuesday after (found 1.12.2026). And 1 more on each since 3.12.2026: the
+    chat's bubble, how many of the trainer's replies he has not read."""
     ivan, goblet = _member_with_a_record()
     ci = client_for("ivan@test.local")
     termin = config.today() + timedelta(days=3)
@@ -2098,7 +2099,7 @@ def test_a_members_page_reads_his_plans_once(monkeypatch):
     past = 2 if termin - timedelta(days=termin.weekday()) < config.today() else 0
     paths = (week, "/karton", f"/karton?vjezba={goblet}")
     counts = {path: _counted(ci, path)[0] for path in paths}
-    assert counts == dict(zip(paths, (9 + past, 20, 20))), counts
+    assert counts == dict(zip(paths, (10 + past, 21, 21))), counts
     reads = []
     real = db.memberships_for
     monkeypatch.setattr(db, "memberships_for", lambda uid: reads.append(uid) or real(uid))

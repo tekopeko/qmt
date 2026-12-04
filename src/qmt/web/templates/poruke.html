@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% import "_copy.html" as c with context %}
+{% block title %}Poruke — QMT{% endblock %}
+{% block content %}
+{# A member's chat with the trainer as a page (3.12.2026): the bubble's
+   window without a script, a notification's way in. #}
+<div class="chat-page">
+  <h1>{{ c.t("poruke.title") }}</h1>
+  {{ c.opt("poruke.lead", "p", ' class="hint"') }}
+  <div class="card chat-card">{% include "_chat_panel.html" %}</div>
+</div>
+{% endblock %}

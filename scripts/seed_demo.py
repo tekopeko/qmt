@@ -101,6 +101,10 @@ def upsert_user(email: str, name: str, password: str, is_trainer: bool) -> None:
         u.birth_date = u.birth_date or date(1990 + len(email) % 9, 3, 14)
         u.is_trainer = is_trainer
         u.email_verified = True   # dev accounts skip the email round-trip
+        # "Spol" (3.12.2026): ivan a man (the questionnaire skips its woman's
+        # question for him), ana a woman, sara never asked (the step before
+        # the questionnaire), the rest left as they are
+        u.sex = {"ivan@qmt.local": "m", "ana@qmt.local": "f", "sara@qmt.local": None}.get(email, u.sex)
 
 
 REFUSED_PROD = "ODBIJENO: seed je dev RESET (briše rezervacije i treninge) — nikad na produkciju."
@@ -553,7 +557,16 @@ def seed_upitnik() -> None:
         s.execute(delete(UpitnikQuestion))
     for question in UPITNIK_DEFAULT_QUESTIONS:
         db.add_upitnik_question(None, question)
-    print(f"  {len(UPITNIK_DEFAULT_QUESTIONS)} pitanja (vlasnikova)")
+    # whom they are asked (3.12.2026), as production's: the time a session
+    # takes and the place and equipment are the online programmes', and one
+    # of the gym owner's pregnancy questions (his own on production) is
+    # asked of no man
+    for qid in (3, 4):
+        db.set_upitnik_question(qid, {"audience": "online"}, None)
+    asked = db.add_upitnik_question(None)
+    db.set_upitnik_question(asked.id, {"kind": "yesno", "part": "3", "audience": "not_m"}, None)
+    db.set_upitnik_question_field(asked.id, "text", "Jeste li rodili unazad godinu dana?", None)
+    print(f"  {len(UPITNIK_DEFAULT_QUESTIONS) + 1} pitanja (vlasnikova; 2 samo uz online plan, 1 ne pita se muškarce)")
 
 
 def seed_karton() -> None:

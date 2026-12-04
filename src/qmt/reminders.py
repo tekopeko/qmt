@@ -10,6 +10,11 @@ Two kinds, one idempotent pass:
   Of a plan held by termini (30.11.2026: each uplata's last a month) the
   same for the unused ones, as many days before their last day, once a date:
   one that staff move on is a new date. None unused, none.
+- **poček** (3.12.2026, a notification alone, no email): on the day a plan
+  by the month runs out (its next_payment), that the grace week has begun
+  and until when it still books (the owner: "a push notification on the
+  day their sub runs out telling them they are in their grace period"),
+  once per plan per cycle, at the membership reminders' hours.
 - **termin**: booked, live sessions happening TOMORROW → one mail per client per
   day listing them (each session is claimed individually, so a booking made
   after today's run still gets picked up by tomorrow morning's).
@@ -97,6 +102,20 @@ def _due() -> list[Due]:
     return found
 
 
+def _grace(today) -> list[tuple[int, str, dict]]:
+    """The notifications of the plans whose grace week begins today: (whose,
+    the ref, the message). Its ref carries the cycle's next_payment, as the
+    membership reminder's does: a plan paid and lapsed again is a new one."""
+    found = []
+    for user, m in db.memberships_entering_grace(today):
+        label = PLAN_LABELS.get(m.plan, m.plan)
+        found.append((user.id, f"{m.plan}:{m.next_payment.isoformat()}", {
+            "title": "Članarina je istekla",
+            "body": f"{label}: do {m.dospijece:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.",
+            "url": f"/uplata/{m.plan}" if m.plan in PAY_PLANS else "/moja-clanarina", "tag": f"pocek-{m.plan}"}))
+    return found
+
+
 def run_once(now: datetime | None = None, force: bool = False) -> dict[str, int]:
     """One reminder pass; returns counts for logs/tests ("push": how many
     notifications). No emails without email configured (claiming with a
@@ -104,7 +123,7 @@ def run_once(now: datetime | None = None, force: bool = False) -> dict[str, int]
     with nobody's device. By
     the Zagreb clock (`now`, the moment it is now by default; a test gives
     one): nothing from QUIET_FROM to QUIET_UNTIL, the membership reminders
-    from MEMBERSHIP_FROM, tomorrow's termini (tomorrow of `now`'s day) from
+    (the grace week's notification among them) from MEMBERSHIP_FROM, tomorrow's termini (tomorrow of `now`'s day) from
     TERMIN_FROM. `force` (scripts/send_reminders.py) sends both whatever
     the hour."""
     counts = {"clanarina": 0, "termin": 0, "push": 0, "failed": 0}
@@ -120,6 +139,11 @@ def run_once(now: datetime | None = None, force: bool = False) -> dict[str, int]
         _emails(expiring, tomorrow, counts)
     if devices:
         _notifications(expiring, tomorrow, devices, counts)
+        if force or now.hour >= MEMBERSHIP_FROM:
+            for uid, ref, message in _grace(now.date()):
+                refs = _claim(uid, "p:pocek", [ref], devices)
+                if refs:
+                    _deliver(uid, "p:pocek", refs, devices[uid], message, TTL_MEMBERSHIP, counts)
     return counts
 
 

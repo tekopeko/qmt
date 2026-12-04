@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
                                Response, StreamingResponse)
@@ -29,7 +29,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .. import auth, config, copy, db, grammar, mailer, payments, push, reminders, storage, upitnik, uplatnica
 from ..models import (FEELING_LABELS, GROUP_MAX, GROUP_MIN, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_ABBR,
-                      PAKETI, PAY_PLANS, PLAN_LABELS, PLAN_TYPES, PRICE_KEYS, SECTIONS, SESSION_KINDS, SEXES, SLOT_PLANS,
+                      PAKETI, PAY_PLANS, PLAN_LABELS, PLAN_TYPES, PRICE_KEYS, SECTIONS, SESSION_KINDS, SEX_UNSAID, SEXES, SLOT_PLANS,
                       SLOTS_MAX, price_key,
                       WEEKDAYS as DAY_WEEKDAYS, WEEKDAYS_SHORT,
                       add_month, alpha_key, covered_days, duration_text, effort_of, fold, matches, member_status, plural, sub_month)
@@ -157,6 +157,9 @@ templates.env.globals["plural"] = plural
 templates.env.globals["pay_plans"] = PAY_PLANS
 templates.env.globals["pay_names"] = {p: PLAN_LABELS[p] for p in PAY_PLANS}
 templates.env.globals["studio_phone"] = config.STUDIO_PHONE
+# "Spol"'s answers (_sex_field.html: the profile, the sign-up page and its window)
+templates.env.globals["SEXES"] = SEXES
+templates.env.globals["SEX_UNSAID"] = SEX_UNSAID
 # whether a guest may read prices (PUBLIC_PRICES): his Cjenik link in the bar (base.html)
 templates.env.globals["prices_public"] = config.prices_public
 # a programme as the library's pages name it, "Booty build (napredna razina)"
@@ -496,7 +499,8 @@ _PAGE_KINDS = (
     ("admin", r"/treninzi/[0-9]+(/dan/[0-9]+)?/uredi"),           # the programme's and a day's editors
     ("admin", r"/karton/[0-9]+"),                                  # the read-only karton
     ("member", r"/(karton|dvoranski|treninzi)(/.*)?"),
-    ("member", r"/moja-clanarina"),
+    ("admin", r"/poruke/(clanovi|clan/[0-9]+)"),                   # the trainer's inbox and a thread
+    ("member", r"/moja-clanarina|/poruke(/nit)?"),
     ("shared", r"/|/raspored|/cjenik|/prehrana|/nutricionizam|/profil"),
     ("shared", r"/(login|signup|forgot|reset|auth/verify)"),
     ("shared", r"/uplata/[^/]+(/podaci|/kod\.png)?|/pretplata/[^/]+|/uvjeti-koristenja|/ugovor-o-pretplati"),
@@ -590,6 +594,14 @@ def _running(rows, today: date) -> list[str]:
     return [m.plan for m in rows if m.is_active(today)]
 
 
+def _rod(user) -> str | None:
+    """Whose sex a page's slash forms read as: "f" or "m"; one who would
+    rather not say ("x", 3.12.2026), one never asked and a guest read both
+    forms, the page as it always was (grammar.SEX_CODES)."""
+    sex = getattr(user, "sex", None)
+    return sex if sex in grammar.SEX_CODES else None
+
+
 def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **extra):
     # while a staff member acts as a member: the bar over every page names
     # the member (kao) and its pages carry his id (base.html: body data-kao)
@@ -645,8 +657,12 @@ def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **ext
             # member while staff act as him, None for a guest and for one
             # who has not said; the trainer's view of a karton passes the
             # member's (_render_karton)
-            "rod": getattr(user, "sex", None),
+            "rod": _rod(user),
             "feedback_prompt": _pop_feedback_prompt(request, user),
+            # the chat (3.12.2026): a member's unread replies (his bubble's
+            # dot), and for the admin bar the members' unread messages
+            "chat_unread": db.member_unread(user.id) if member and acting is None else 0,
+            "inbox_unread": db.staff_unread() if view == "admin" else 0,
             "is_owner": _is_owner(user), **extra}
 
 
@@ -741,7 +757,11 @@ def signup_page(request: Request):
 
 @app.post("/signup")
 def signup(request: Request, name: str = Form(""), email: str = Form(...),
-           password: str = Form(...)):
+           password: str = Form(...), sex: str = Form("")):
+    """A new account. Since 3.12.2026 "Spol" is asked (the owner: "lets make
+    the "Spol" mandatory on signup with a third option for users which dont
+    want to give that info"): f, m or x, refused without one (db.NO_SEX),
+    asked after the email and the password are known good."""
     if config.signup_mode() == "closed":
         # the page itself says registration is closed; nothing is created
         return RedirectResponse("/signup", status_code=303)
@@ -756,10 +776,17 @@ def signup(request: Request, name: str = Form(""), email: str = Form(...),
             "/signup?error=Registracija+je+samo+uz+poziv+trenera.", status_code=303)
     if not auth.password_ok(password):
         return RedirectResponse("/signup?error=Lozinka+mora+imati+barem+8+znakova.", status_code=303)
+    try:
+        chosen = db.read_sex(sex)
+        if chosen is None:
+            raise ValueError(db.NO_SEX)
+    except ValueError as e:
+        from urllib.parse import quote
+        return RedirectResponse("/signup?error=" + quote(str(e)), status_code=303)
     if db.get_user_by_email(email) is not None:
         return RedirectResponse("/signup?error=Račun+već+postoji+—+prijavi+se.", status_code=303)
     try:
-        db.create_user(email, name, auth.hash_password(password))
+        db.create_user(email, name, auth.hash_password(password), sex=chosen)
     except Exception:
         # check-then-insert race: two simultaneous signups for the same email —
         # the unique constraint wins, the loser gets the same message as above.
@@ -828,7 +855,7 @@ def copy_save(request: Request, key: str, text: str = Form(""), index: str = For
     stores (_shown); with none, the answer as it was. A number typed where
     it may be the group's size is saved, and the answer's "note" says how a
     text names it (GROUP_NOTE, 1.12.2026)."""
-    answer = _shown(_copy_save(request, key, text, index, reset, part, remove, add), rod if rod in SEXES else None,
+    answer = _shown(_copy_save(request, key, text, index, reset, part, remove, add), rod if rod in grammar.SEX_CODES else None,
                     request)
     if reset == "1" or not copy.typed_size(text):
         return answer
@@ -3355,10 +3382,11 @@ async def profil_save(request: Request, name: str = Form(...), last_name: str = 
     from 23.11.2026, is the karton's since 26.11.2026 (the owner's note:
     "visinu maknut iz profila u karton"; POST /karton/visina): nothing here
     reads it, and a save keeps the stored one. "Spol" (27.11.2026,
-    db.read_sex: "f", "m", "" for not said; anything else refused, nothing
-    saved): a form that posts none (a page drawn before the field) keeps
-    the stored one. It is read off the form itself: FastAPI takes an
-    emptied field for one not sent, and "" here is "Ne želim navesti".
+    db.read_sex: "f", "m" and since 3.12.2026 "x", "Ne želim navesti";
+    "" is refused, db.NO_SEX, as anything else, nothing saved): a form
+    that posts none (a page drawn before the field) keeps the stored one.
+    It is read off the form itself: FastAPI takes an emptied field for one
+    not sent.
     Staff acting as the member set his: it is his profile (the record has
     the write). The form is read here, on the event loop, and the rest in
     the thread pool (29.11.2026: _profil_save), so a database wait holds no
@@ -3391,6 +3419,8 @@ def _profil_save(request: Request, form, name: str, last_name: str, birth_date: 
         if sex is not None and not isinstance(sex, str):
             raise ValueError(db.BAD_SEX)                          # a file where a choice goes
         given = db.KEEP if sex is None else db.read_sex(sex)
+        if given is None:                                         # 3.12.2026: asked of everyone
+            raise ValueError(db.NO_SEX)
     except ValueError as e:
         from urllib.parse import quote
         return RedirectResponse("/profil?error=" + quote(str(e)), status_code=303)
@@ -3588,7 +3618,7 @@ def _render_karton(request: Request, viewer, subject, own: bool):
     # the slash forms read as the member's (27.11.2026): the texts here are
     # about him, the trainer's view of his karton too
     return templates.TemplateResponse(request, "karton.html", _ctx(
-        request, viewer, copy_texts=texts, subject=subject, own=own, age=age, staff_own=staff_own, rod=subject.sex,
+        request, viewer, copy_texts=texts, subject=subject, own=own, age=age, staff_own=staff_own, rod=_rod(subject),
         subject_status=subject_status,
         can_upitnik=own and not staff_own and bool(groups & {"online", "dvorana"}),
         # the programmes' words about his razina: for a member who has them
@@ -3787,7 +3817,13 @@ def upitnik_page(request: Request, od: str = ""):
     if not editor and not _has_upitnik(user):
         return RedirectResponse("/karton?error=" + quote(UPITNIK_REFUSED), status_code=303)
     rows = db.upitnik_questions()
-    steps = upitnik.steps(rows) if editor else upitnik.client_steps(rows)
+    if not editor and user.sex is None and any(q.audience == "not_m" for q in upitnik.client_steps(rows)):
+        # 3.12.2026: a man is asked none of the questions marked so (the
+        # pregnancy ones), so one never asked "Spol" (an account made before
+        # it was asked of all) says it first, while such a question is asked
+        return templates.TemplateResponse(request, "upitnik_spol.html", _ctx(
+            request, user, sexes=SEXES, unsaid=SEX_UNSAID, od=od))
+    steps = upitnik.steps(rows) if editor else _asked_of(user, rows)
     # the questions others are asked after (shown ones that a deletion
     # would leave asked of everyone): their "Obriši pitanje" says so
     parents = {q.parent for q in steps if q.condition and q.shown and q.parent is not None} if editor else set()
@@ -3804,6 +3840,7 @@ def upitnik_page(request: Request, od: str = ""):
         ifs={q.id: upitnik.condition_line(q) for q in steps} if editor else {},
         blocked=upitnik.blocked_moves(steps) if editor else {}, parents=parents,
         kinds=upitnik.KINDS, scorings=upitnik.SCORING, roles=upitnik.ROLE_LABELS, role_kinds=upitnik.ROLES,
+        audiences=upitnik.AUDIENCES,
         parts=upitnik.PARTS, cond_kinds=upitnik.CONDITION_KINDS, short=upitnik.short,
         answer_choices=upitnik.answer_choices,
         can_add_question=editor and len(rows) < db.MAX_UPITNIK_QUESTIONS))
@@ -3853,7 +3890,7 @@ def _upitnik_submit(request: Request, form):
         return RedirectResponse("/karton?error=" + quote(UPITNIK_REFUSED), status_code=303)
 
     texts = db.copy_texts()
-    asked = upitnik.client_steps(db.upitnik_questions())
+    asked = _asked_of(user, db.upitnik_questions())
     # every value a field was sent with (a multi's ticks are several), each
     # cleaned as a copy text is, so an option's text compares as the row
     # stored it (a browser sends a line break inside one as CRLF)
@@ -3877,6 +3914,185 @@ def _upitnik_submit(request: Request, form):
         flash += f" {note}"
     return RedirectResponse(("/treninzi" if _has_online(user) else "/raspored") + "?ok=" + quote(flash),
                             status_code=303)
+
+
+def _asked_of(user, rows) -> tuple:
+    """The questions this member is asked (3.12.2026): the shown ones no
+    hidden question mutes (upitnik.client_steps), less those not for him
+    (upitnik.for_reader: an online plan's without one running, a woman's
+    for a man). GET /upitnik draws them and POST /upitnik reads them."""
+    return upitnik.for_reader(upitnik.client_steps(rows), _has_online(user), user.sex)
+
+
+@app.post("/upitnik/spol")
+def upitnik_spol(request: Request, sex: str = Form(""), od: str = Form("")):
+    """The step before the questionnaire for an account never asked "Spol"
+    (3.12.2026): f, m or x, then the questionnaire. Refused without one,
+    back to it. A member's (staff acting as him set his, as on the
+    profile); staff have no questionnaire to fill."""
+    from urllib.parse import quote
+
+    user = current_user(request)
+    if user is None:
+        return RedirectResponse("/login?next=" + quote("/upitnik"), status_code=303)
+    if _can_edit_copy(user):
+        return RedirectResponse("/upitnik", status_code=303)
+    back = "/upitnik" + ("?od=1" if od == "1" else "")
+    try:
+        chosen = db.read_sex(sex)
+        if chosen is None:
+            raise ValueError(db.NO_SEX)
+    except ValueError as e:
+        return RedirectResponse(back + ("&" if "?" in back else "?") + "error=" + quote(str(e)), status_code=303)
+    db.set_sex(user.id, chosen)
+    return RedirectResponse(back, status_code=303)
+
+
+# ---------- the chat with the trainer (3.12.2026) ----------
+#
+# The owner: "a chat in the app which will be a chat with the trainer Amir.
+# Amir will see messages in his inbox, the chat box for users will be a
+# bubble in the lower part of the screen … Users will have a limit of one
+# message per day sent to Amir via the app." A member's side: the bubble on
+# his pages (base.html) opens a window that GET /poruke/nit fills; /poruke
+# is the same as a page (no script, a phone's link). Staff's: Članovi →
+# Poruke, every thread (/poruke/clanovi) and each one (/poruke/clan/<id>),
+# which they answer without a limit. docs/chat.md.
+
+def _chat_member(request: Request):
+    """(the member, None) for the chat's member routes, or (None, the
+    answer): a guest to the login, staff to their inbox."""
+    from urllib.parse import quote
+
+    user = current_user(request)
+    if user is None:
+        return None, RedirectResponse("/login?next=" + quote("/poruke"), status_code=303)
+    if _can_edit_copy(user):
+        return None, RedirectResponse("/poruke/clanovi", status_code=303)
+    return user, None
+
+
+def _chat_view(request: Request, user) -> dict:
+    """What a member's thread shows: its messages, opened now (the trainer's
+    are read once he sees them, but never while staff act as him: he has
+    not), and whether he may write (today's one not sent, and not staff in
+    his account: his messages are his own)."""
+    acting = _actor(request) is not None
+    if not acting:
+        db.mark_read(user.id, by_staff=False)
+    return {"messages": db.thread(user.id), "can_write": not acting and not db.sent_today(user.id),
+            "acting": acting, "message_max": db.MESSAGE_MAX, "tz": config.TZ}
+
+
+@app.get("/poruke", response_class=HTMLResponse)
+def poruke(request: Request):
+    """A member's thread with the trainer as a page: the bubble's window
+    without a script, and the way in from a notification."""
+    user, answer = _chat_member(request)
+    if answer:
+        return answer
+    return templates.TemplateResponse(request, "poruke.html", _ctx(request, user, **_chat_view(request, user)))
+
+
+@app.get("/poruke/nit", response_class=HTMLResponse)
+def poruke_nit(request: Request):
+    """The bubble's window's insides (fetched when it opens): the thread
+    and the box to write in, the page's own partial."""
+    user, answer = _chat_member(request)
+    if answer:
+        return answer
+    return _private(templates.TemplateResponse(request, "_chat_panel.html",
+                                               _ctx(request, user, **_chat_view(request, user))))
+
+
+@app.post("/poruke")
+def poruke_posalji(request: Request, tekst: str = Form("")):
+    """A member's message: one a day (db.send_member_message). The bubble's
+    window sends it with fetch (X-Chat: 1) and is answered JSON; the page's
+    form, a redirect back to it saying how it went. Refused while staff act
+    as him."""
+    from urllib.parse import quote
+
+    user, answer = _chat_member(request)
+    if answer:
+        return answer
+    error = None
+    if _actor(request):
+        error = "Poruku treneru piše član sam."
+    else:
+        try:
+            db.send_member_message(user.id, tekst)
+        except ValueError as e:
+            error = grammar.gendered(str(e), user.sex)
+    if request.headers.get("x-chat") == "1":
+        return _private(JSONResponse({"ok": error is None, "error": error}, status_code=400 if error else 200))
+    return RedirectResponse("/poruke?" + ("error=" + quote(error) if error else "ok=" + quote("Poruka je poslana.")),
+                            status_code=303)
+
+
+@app.get("/poruke/clanovi", response_class=HTMLResponse)
+def poruke_clanovi(request: Request):
+    """Staff's inbox: every member's thread, the newest message first, its
+    unread count, the member's name in his status's colour."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    rows = db.inbox()
+    statuses = db.member_statuses(r.member.id for r in rows)
+    return templates.TemplateResponse(request, "poruke_clanovi.html", _ctx(
+        request, user, rows=rows, tz=config.TZ, status_of={r.member.id: _status_of(r.member, statuses) for r in rows}))
+
+
+@app.get("/poruke/clan/{member_id}", response_class=HTMLResponse)
+def poruke_clan(request: Request, member_id: int):
+    """One member's thread for staff, his messages read as it opens, and
+    the reply's box. A member who is no member (staff, or none): 404."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    member = db.get_user(member_id)
+    if member is None or _is_staff(member):
+        raise HTTPException(status_code=404)
+    db.mark_read(member_id, by_staff=True)
+    statuses = db.member_statuses([member_id])
+    return templates.TemplateResponse(request, "poruke_clan.html", _ctx(
+        request, user, member=member, messages=db.thread(member_id), tz=config.TZ, message_max=db.MESSAGE_MAX,
+        status=_status_of(member, statuses)))
+
+
+@app.post("/poruke/clan/{member_id}")
+def poruke_odgovor(request: Request, member_id: int, background: BackgroundTasks, tekst: str = Form("")):
+    """A staff member's reply: no limit; the member's devices are told
+    (a notification, after the answer is sent: a slow push service holds
+    nobody up)."""
+    from urllib.parse import quote
+
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    back = f"/poruke/clan/{member_id}"
+    try:
+        db.send_staff_message(user.id, member_id, tekst)
+    except LookupError:
+        raise HTTPException(status_code=404)
+    except ValueError as e:
+        return RedirectResponse(back + "?error=" + quote(str(e)), status_code=303)
+    background.add_task(_tell_member, member_id, tekst)
+    return RedirectResponse(back + "?ok=" + quote("Odgovor je poslan."), status_code=303)
+
+
+def _tell_member(member_id: int, text: str) -> None:
+    """A reply's notification to the member's devices (none switched on:
+    nothing); a failure is a log line, never an error page."""
+    devices = db.push_devices_of(member_id)
+    if not devices:
+        return
+    body = " ".join(copy.clean(text).split())
+    try:
+        reminders.notify(devices, {"title": "Trener ti je odgovorio", "body": body[:140] + ("…" if len(body) > 140 else ""),
+                                   "url": "/poruke", "tag": "poruka"}, reminders.TTL_MEMBERSHIP)
+    except Exception as e:                               # noqa: BLE001 — a notification never fails the reply
+        print(f"[push] {type(e).__name__}")
 
 
 @app.post("/upitnik/odgodi")
@@ -3954,7 +4170,7 @@ def _upitnik_pitanje(request: Request, form, question_id: int):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     return JSONResponse({"ok": True, "id": q.id, "part": q.part, "kind": q.kind, "scoring": q.scoring,
                          "role": q.role, "shown": q.shown, "on": q.shown, "parent_id": q.parent_id,
-                         "condition": q.condition})
+                         "condition": q.condition, "audience": q.audience})
 
 
 @app.post("/upitnik/pitanje/{question_id}/pomak")

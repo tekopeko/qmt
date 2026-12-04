@@ -1,0 +1,25 @@
+{# A member's thread with the trainer (3.12.2026, the chat), oldest first:
+   each message a bubble, his own at the right in the accent's tint, the
+   other side's at the left on --surface-2, its text as typed (line breaks
+   kept: white-space pre-line), under it who wrote it and when, and under
+   the side's last message that the other has read it. Two readers: the
+   member (`staff` false: his are "Ti", the trainer's the poruke.trainer
+   slot, words he edits) and staff (their own each writer's name, the
+   member's his name). The look is base.html's (.chat-*).
+   Use: {% import "_chat.html" as chat with context %} … {{ chat.thread(messages) }} #}
+{% import "_copy.html" as c with context %}
+{% macro thread(messages, staff=false, member_name="") -%}
+{%- set last_mine = (messages | selectattr("from_staff", "equalto", staff) | list | last) -%}
+<ol class="chat-list">
+  {%- for m in messages %}{% set mine = m.from_staff == staff %}
+  <li class="chat-row{% if mine %} mine{% endif %}">
+    <div class="chat-msg">{{ m.body }}</div>
+    <p class="chat-meta">
+      {%- if staff -%}{{ ((m.sender.full_name or m.sender.email) if m.sender else "Trener") if mine else member_name }}
+      {%- else -%}{{ c.t("poruke.me") if mine else c.t("poruke.trainer") }}{%- endif %} · <time datetime="{{ m.created_at.isoformat() }}">{{ m.created_at.astimezone(tz).strftime("%-d.%-m. %H:%M") }}</time>
+      {%- if mine and m.read_at and last_mine and m.id == last_mine.id %} · {% if staff %}pročitano{% else %}{{ c.t("poruke.read") }}{% endif %}{% endif -%}
+    </p>
+  </li>
+  {%- endfor %}
+</ol>
+{%- endmacro %}

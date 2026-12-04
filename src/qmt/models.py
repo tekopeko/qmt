@@ -87,11 +87,16 @@ ONLINE_TIER_SLOTS = {"start": "offer.online", "pro": "offer.online2", "elite": "
 # Post-training feedback (the Strava pattern): RPE number + how it felt.
 FEELING_LABELS = {"slabo": "Slabo", "dobro": "Dobro", "odlicno": "Odlično"}
 
-# A member's sex, as the profile's "Spol" offers it (27.11.2026, optional:
-# User.sex, NULL for not said), in this order after its none option. The
-# app uses it for its grammar alone: a text's slash forms ("bio/la") read
-# as his (grammar.gendered).
-SEXES = {"f": "Žensko", "m": "Muško"}
+# A member's sex, as "Spol" offers it (27.11.2026; User.sex), in this order.
+# Since 3.12.2026 asked of everyone (the owner: "lets make the "Spol"
+# mandatory on signup with a third option for users which dont want to give
+# that info"): "x" is one who would rather not say, its words the
+# profil.form.sex_none slot (SEX_UNSAID), and NULL one never asked. The
+# grammar reads "f" and "m" alone (a text's slash forms, "bio/la", as his:
+# grammar.gendered), "x" as not said; the questionnaire asks no man the
+# questions marked so (qmt.upitnik.AUDIENCES).
+SEXES = {"f": "Žensko", "m": "Muško", "x": "Ne želim navesti"}
+SEX_UNSAID = "x"
 
 # An online programme's day (30.10.2026, ProgramDay): its sections, in the
 # day's order (the dict's order), each item in one of them; and the weekday
@@ -168,7 +173,7 @@ class Base(DeclarativeBase):
 class User(Base):
     __tablename__ = "users"
     # the sex the member gave (27.11.2026, migration 3d9a6f2c8b51): SEXES' keys or NULL
-    __table_args__ = (CheckConstraint("sex IN ('f', 'm')", name="ck_users_sex"),)
+    __table_args__ = (CheckConstraint("sex IN ('f', 'm', 'x')", name="ck_users_sex"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
@@ -190,11 +195,12 @@ class User(Base):
     # own (Weight), his monthly photos too (ProgressPhoto).
     height_cm: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     limitations: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
-    # His sex, if he gave it (27.11.2026, the profile's "Spol", optional;
-    # db.read_sex, db.update_profile): "f" or "m" (SEXES), NULL for not
-    # said, which every account is until he does. For the grammar alone:
-    # the slash forms of what he reads ("bio/la") read as his
-    # (grammar.gendered); shown to nobody.
+    # His sex (27.11.2026, "Spol"; db.read_sex, db.update_profile): "f",
+    # "m" or "x" for one who would rather not say (SEXES), NULL for never
+    # asked, which an account made before 3.12.2026 is until he answers
+    # (the sign-up, the profile, the step before the questionnaire). The
+    # grammar reads it (grammar.gendered) and the questionnaire (no
+    # pregnancy questions for a man); shown to nobody.
     sex: Mapped[str | None] = mapped_column(String(1), nullable=True)
     # The day the raspored asks him to fill the questionnaire again
     # (1.12.2026, db.postpone_upitnik; the owner: "an option to postpone the
@@ -925,6 +931,11 @@ class UpitnikQuestion(Base):
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("upitnik_questions.id", ondelete="SET NULL"),
                                                   nullable=True)
     condition: Mapped[str] = mapped_column(String(80), server_default=sql_text("''"), default="")
+    # whom it is asked (3.12.2026, qmt.upitnik.AUDIENCES; the owner: no
+    # pregnancy questions for a man, no online questions for the gym's
+    # members): "" everyone, "online" a member with an online plan running,
+    # "not_m" no man
+    audience: Mapped[str] = mapped_column(String(8), server_default=sql_text("''"), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -932,6 +943,7 @@ class UpitnikQuestion(Base):
     __table_args__ = (
         UniqueConstraint("position", name="uq_upitnik_questions_position", deferrable=True, initially="DEFERRED"),
         Index("uq_upitnik_questions_role", "role", unique=True, postgresql_where=sql_text("role <> ''")),
+        CheckConstraint("audience IN ('', 'online', 'not_m')", name="ck_upitnik_questions_audience"),
     )
 
     @property
@@ -944,6 +956,39 @@ class UpitnikQuestion(Base):
         except ValueError:
             return []
         return [x for x in data if isinstance(x, str) and x] if isinstance(data, list) else []
+
+
+class Message(Base):
+    """One message of a member's chat with the trainer (3.12.2026, the
+    owner: "a chat in the app which will be a chat with the trainer Amir.
+    Amir will see messages in his inbox … Users will have a limit of one
+    message per day sent to Amir via the app"). A member has one thread,
+    `member_id`; `from_staff` says which side wrote it, `sender_id` who
+    (a staff member's name shows on his replies; SET NULL keeps a message
+    whose writer's account went). `body` is its text as cleaned
+    (copy.clean), at most db.MESSAGE_MAX characters. `day` is the Zagreb
+    day it was sent: a member's ONE a day is the partial unique index, so
+    two sends at once never both pass. `read_at`, when the other side
+    opened the thread with it: the trainer's inbox counts the member's
+    unread, the member's bubble the trainer's. The whole thread goes with
+    the member's account."""
+
+    __tablename__ = "messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    member_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    sender_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    from_staff: Mapped[bool] = mapped_column(Boolean)
+    body: Mapped[str] = mapped_column(Text)
+    day: Mapped[SADate] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_messages_member", "member_id", "id"),
+        Index("uq_messages_member_day", "member_id", "day", unique=True, postgresql_where=sql_text("NOT from_staff")),
+        CheckConstraint("char_length(body) BETWEEN 1 AND 1000", name="ck_messages_body"),
+    )
 
 
 class ReminderLog(Base):

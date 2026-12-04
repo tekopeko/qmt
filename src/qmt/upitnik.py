@@ -146,6 +146,14 @@ SCORING = {"": "Ne boduje se", "baza": "Trening baza", "navike": "Navike"}
 WEIGHTS = {"baza": Fraction(6, 10), "navike": Fraction(4, 10)}
 # The two safety questions (role) and the kind each must be, and as the
 # editor's select names them ("" none). At most one question holds each.
+# Whom a question is asked (3.12.2026, UpitnikQuestion.audience; the owner:
+# "if a user is male, avoid the pregnancy questions", and "for users who fill
+# the questionaire in the gym, lets avoid questions … which only refer to
+# online training plan users"): everyone; a member with an online plan
+# running alone; no man (models.SEXES' "m": a woman, one who would rather
+# not say and one never asked are asked). The editor's "Kome".
+AUDIENCES = {"": "Svima", "online": "Samo uz online plan", "not_m": "Ne pita se muškarce"}
+AUDIENCE_WORDS = {"online": "samo uz online plan", "not_m": "ne pita se muškarce"}
 ROLES = {"pain": "scale", "injuries": "yesno"}
 ROLE_LABELS = {"": "—", "pain": "Bolovi", "injuries": "Ozljede"}
 
@@ -214,6 +222,7 @@ class Question:
     depth: int = 0
     muted: bool = False
     muted_by: int | None = None
+    audience: str = ""            # "" | "online" | "not_m": whom it is asked (AUDIENCES, for_reader)
 
 
 def at_least(condition: str) -> int | None:
@@ -286,7 +295,7 @@ def steps(rows: Iterable) -> tuple[Question, ...]:
         q = Question(f"q{row.id}", row.id, n, row.part, row.kind, row.text, tuple(row.option_items),
                      row.low, row.high, row.scoring if row.kind == "scale" and row.scoring in WEIGHTS else "",
                      role, row.shown, parent, condition, follows, parent_kind, void, place.get(parent), depth,
-                     muted_by is not None, muted_by)
+                     muted_by is not None, muted_by, row.audience if row.audience in AUDIENCES else "")
         out.append(q)
         made[row.id] = q
     return tuple(out)
@@ -297,6 +306,23 @@ def client_steps(rows: Iterable) -> tuple[Question, ...]:
     ones that no hidden question mutes, in order. POST /upitnik reads and
     scores over the same (read, evaluate)."""
     return tuple(q for q in steps(rows) if q.shown and not q.muted)
+
+
+def for_reader(questions: Iterable[Question], online: bool, sex: str | None) -> tuple[Question, ...]:
+    """The questions one member is asked of `questions` (client_steps'),
+    by their audience (AUDIENCES): "online" ones only with an online plan
+    running (`online`), "not_m" ones of no man (`sex` "m"). A question
+    asked after one he is not asked (its condition, up the chain) is not
+    asked either: its answer would never come. GET /upitnik draws these and
+    POST /upitnik reads and scores them, one list."""
+    out, dropped = [], set()
+    for q in questions:
+        skip = (q.audience == "online" and not online) or (q.audience == "not_m" and sex == "m")
+        if skip or (q.follows is not None and q.follows in dropped):
+            dropped.add(q.id)
+            continue
+        out.append(q)
+    return tuple(out)
 
 
 def _number(value) -> bool:
@@ -454,9 +480,10 @@ def score_text(value: float) -> str:
 def settings(now: Mapping, changes: Mapping[str, str]) -> dict:
     """A question's settings after an editor's change (POST
     /upitnik/pitanje/{id}), or ValueError with the sentence his bar shows.
-    `now` holds the row's part, kind, scoring, role and shown; `changes`
-    the posted fields, texts: part "1"–"4", kind (KINDS), scoring ("",
-    "baza", "navike"), role ("", "pain", "injuries"), shown ("on", "off").
+    `now` holds the row's part, kind, scoring, role, shown and audience;
+    `changes` the posted fields, texts: part "1"–"4", kind (KINDS), scoring
+    ("", "baza", "navike"), role ("", "pain", "injuries"), shown ("on",
+    "off"), audience (AUDIENCES: "", "online", "not_m").
     Only a scale scores; the pain question is a scale, the injuries
     question a yes / no. A change of kind keeps the row and its answers,
     and is refused while the question scores or holds a role its new kind
@@ -487,6 +514,10 @@ def settings(now: Mapping, changes: Mapping[str, str]) -> dict:
             if value not in ("on", "off"):
                 raise ValueError("Nepoznata vrijednost.")
             new["shown"] = value == "on"
+        elif field == "audience":
+            if value not in AUDIENCES:
+                raise ValueError("Nepoznato: kome se pitanje postavlja.")
+            new["audience"] = value
         else:
             raise ValueError("Nepoznata postavka.")
     if new["scoring"] and new["kind"] != "scale":
@@ -594,6 +625,8 @@ def setting_line(q: Question) -> str:
             hidden += f", pravilo o {'bolovima' if q.role == 'pain' else 'ozljedama'} ne vrijedi"
         words.append(hidden)
         return " · ".join(words)
+    if q.audience:
+        words.append(AUDIENCE_WORDS[q.audience])
     if q.scoring:
         words.append(f"boduje se: {SCORING[q.scoring].lower()}")
     elif q.kind == "scale" and not q.role:

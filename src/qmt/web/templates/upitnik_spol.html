@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% import "_copy.html" as c with context %}
+{% block title %}Upitnik — QMT{% endblock %}
+{% block head %}<style>
+  /* "Spol" before the questionnaire (3.12.2026), for an account never
+     asked: one tap, three buttons as wide as the card, then the
+     questionnaire. A man is asked no pregnancy question (qmt.upitnik.
+     AUDIENCES), so this comes first. */
+  .sx { max-width: 480px; padding: 22px 22px 24px; }
+  .sx .hint { margin-bottom: 18px; }
+  .sx-pick { display: grid; gap: 10px; }
+  .sx-pick .btn-ghost { width: 100%; min-height: 48px; justify-content: center; overflow-wrap: anywhere; }
+</style>{% endblock %}
+{% block content %}
+<h1>{{ c.t("upitnik.spol.title") }}</h1>
+<form method="post" action="/upitnik/spol" class="card sx">
+  {{ c.opt("upitnik.spol.lead", "p", ' class="hint"') }}
+  <input type="hidden" name="od" value="{{ '1' if od == '1' else '' }}">
+  <div class="sx-pick" role="group" aria-label="Spol">
+    {%- for key, label in sexes.items() %}
+    <button type="submit" class="btn-ghost" name="sex" value="{{ key }}">{{ copy_text("profil.form.sex_none", copy_texts) if key == unsaid else label }}</button>
+    {%- endfor %}
+  </div>
+</form>
+{% endblock %}

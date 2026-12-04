@@ -1,0 +1,23 @@
+{# The inside of the chat (3.12.2026): the member's thread and the box he
+   writes in. The bubble's window fetches it (GET /poruke/nit) and the
+   page /poruke prints it; one shape. With today's one message sent, the
+   box is a line that says so (the owner: "a limit of one message per
+   day"); while staff act as him, neither (his messages are his own). The
+   form posts to /poruke: the window's script sends it with fetch and
+   draws this again, the page reloads. #}
+{% import "_copy.html" as c with context %}
+{% import "_chat.html" as chat with context %}
+<div class="chat-thread" data-chat-thread>
+  {%- if messages %}{{ chat.thread(messages) }}
+  {%- else %}{{ c.opt("poruke.empty", "p", ' class="hint chat-empty"') }}{% endif %}
+</div>
+{% if can_write %}
+<form class="chat-form" method="post" action="/poruke" data-chat-form>
+  {% set ph = copy_text("poruke.placeholder", copy_texts) %}
+  <textarea id="chatText" name="tekst" aria-label="Poruka treneru" rows="3" maxlength="{{ message_max }}" required{% if ph %} placeholder="{{ ph }}"{% endif %}></textarea>
+  <div class="chat-send"><p class="chat-say" role="status" aria-live="polite"></p>
+    <button type="submit" class="btn btn-sm">{{ c.t("poruke.send") }}</button></div>
+</form>
+{% elif not acting %}
+<p class="hint chat-limit">{{ c.t("poruke.limit") }}</p>
+{% endif %}

@@ -380,6 +380,11 @@ verification.
 **Push** (the owner: "Push now, WhatsApp later", the emails keep going out). A member
 switches it on in each browser by itself, on his profile's card "Obavijesti".
 
+- **"Članarina je istekla"** (3.12.2026, the owner: "a push notification on the day their
+  sub runs out telling them they are in their grace period"): a notification alone, no
+  email, on a plan's `next_payment` day (the grace week's first, amber day), from 09:00,
+  once per plan per cycle (`p:pocek`, `db.memberships_entering_grace`): until when it
+  still books, and the way to its payment window. Plans by the month only.
 - The same two reminders, at the same hours. **Each way claims its own** (`termin` the
   email, `p:termin` the notification, `p:clanarina` likewise), so neither's failure, nor
   a switch made after the email went, changes the other. They go without email

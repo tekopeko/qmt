@@ -92,6 +92,10 @@ MEMBER_TEMPLATES = (
     "karton_trening.html", "karton_trening_osvrt.html", "_rest_bar.html", "_tagbar.html", "dvoranski.html",
     "_status.html", "_login_fields.html", "_uplata.html", "uplata.html", "_pretplata.html", "pretplata.html",
     "pravno.html", "_window.html", "_pay_script.html", "_pay_style.html", "_window_link.html", "cjenik.html",
+    # 3.12.2026: "Spol" asked of all (the profile's, the sign-up's, the step
+    # before the questionnaire) and the chat with the trainer (its window,
+    # its page, the thread they share with staff's)
+    "_sex_field.html", "upitnik_spol.html", "_chat.html", "_chat_panel.html", "poruke.html",
 )
 # The templates only staff reach: they stay as they are (the owner was told so).
 # Since 27.11.2026 (build 3 of the dvoranski treninzi) Amir's templates' list
@@ -105,6 +109,7 @@ STAFF_TEMPLATES = (
     "treninzi_admin.html", "trening_edit.html", "trening_day_edit.html", "vjezbe.html", "vjezba.html",
     "tekstovi.html", "kao.html", "kao_zapisi.html", "dvoranski_predlosci.html", "dvoranski_predlozak.html",
     "kartoni.html", "dvoranski_clanovi.html", "uplata_podaci.html",
+    "poruke_clanovi.html", "poruke_clan.html",   # the trainer's inbox and a thread (3.12.2026)
     "_places.html",                          # a termin's places, in Termini's forms (1.12.2026)
 )
 
@@ -125,6 +130,7 @@ ALLOWED: dict[str, set[str]] = {
         "Gledaj kao član", "Termini", "Trenutne članarine", "Upitnik", "Vježbe", "Tekstovi", "Korisnici",
         "Statistika", "Prijava", "Registriraj se", "Kontakt", "Profil", "Tamna tema", "Odjava",
         "Pogled člana", "Admin pogled",
+        "Poruke",                            # Članovi ▾'s inbox (3.12.2026), staff's chrome
         # the strip over every page while staff act as a member (26.11.2026):
         # staff's own chrome, which a member never reads
         "Gledaš kao:", "Izađi",
@@ -142,6 +148,11 @@ ALLOWED: dict[str, set[str]] = {
         "Gumb otvara", "Kontakt", "Uplatu:",
         # the studio's address and email: each the text of the link it opens (the map, mailto:)
         "Virovska ulica 1, 10040 Zagreb", "qualitymovementtraining@gmail.com",
+    },
+    "_chat.html": {
+        # a thread's words for staff alone, the same macro drawing it for them
+        # (the member's are slots: poruke.me, .trainer, .read)
+        "pročitano",
     },
     "cjenik.html": {
         # the editor's own controls (edit mode only)
@@ -248,6 +259,7 @@ ALLOWED: dict[str, set[str]] = {
         "Obriši pitanje", "Dio", "Vrsta", "Bodovanje", "Uloga", "Pita se", "Uvijek", "Samo ako …", "Pitanje",
         "Odgovor", "ili više", "Nijedno pitanje se ne boduje — svi dobivaju početnu razinu.",
         "Ovo vidi član koji odgovori", "ili više:", "+ Dodaj pitanje",
+        "Kome",                              # whom a question is asked (3.12.2026)
     },
     "verify_sent.html": {
         "Link (dev)", "Email nije konfiguriran (dev) — evo linka:",   # the dev server's, never on prod
@@ -306,8 +318,10 @@ def test_a_member_facing_template_prints_no_literal_text_but_the_allowed():
     # "do" between bought termini and their last day; 149 that night, the
     # nav's Cjenik; 152 since 1.12.2026: the editor's two controls on
     # Cjenik's own lines, and the karton's razina sentence in two halves, the
-    # second for a member with programmes): a long list means texts were left out
-    assert sum(len(v) for v in ALLOWED.values()) <= 152
+    # second for a member with programmes; 155 since 3.12.2026: Članovi ▾'s
+    # Poruke, the questionnaire editor's "Kome" and a thread's "pročitano"
+    # for staff): a long list means texts were left out
+    assert sum(len(v) for v in ALLOWED.values()) <= 155
 
 
 def test_the_scan_sees_a_new_literal_and_strips_what_is_code():
@@ -333,8 +347,8 @@ def test_every_plain_slot_is_on_the_texts_page_once():
     assert sorted(placed) == sorted(plain) and len(placed) == len(set(placed))
     assert [page for page, *_ in copy.TEXT_PAGES] == [
         "Početna", "Raspored", "Karton", "Online treninzi", "Trening (izvođenje)", "Trening u dvorani",
-        "Moja članarina", "Cjenik", "Uplata na račun", "Pretplata (online)", "Uvjeti i ugovor", "Prehrana", "Upitnik", "Vodič",
-        "Profil", "Prijava i registracija", "Aplikacija"]
+        "Moja članarina", "Cjenik", "Uplata na račun", "Pretplata (online)", "Uvjeti i ugovor", "Prehrana", "Upitnik",
+        "Poruke treneru", "Vodič", "Profil", "Prijava i registracija", "Aplikacija"]
     # "Trening u dvorani" opens at its tab since 27.11.2026 (build 2 of the
     # dvoranski treninzi: /dvoranski, which staff open for their own trainings)
     assert {page: href for page, href, *_ in copy.TEXT_PAGES} == {
@@ -342,7 +356,7 @@ def test_every_plain_slot_is_on_the_texts_page_once():
         "Trening (izvođenje)": None, "Trening u dvorani": "/dvoranski", "Moja članarina": "/moja-clanarina",
         "Cjenik": "/cjenik", "Uplata na račun": "/uplata/reformer", "Pretplata (online)": "/pretplata/start",
         "Uvjeti i ugovor": "/uvjeti-koristenja",
-        "Prehrana": "/prehrana", "Upitnik": "/upitnik", "Vodič": "/vodic", "Profil": "/profil",
+        "Prehrana": "/prehrana", "Upitnik": "/upitnik", "Poruke treneru": "/poruke", "Vodič": "/vodic", "Profil": "/profil",
         "Prijava i registracija": None, "Aplikacija": None}
     assert [page for page, _, lists, _ in copy.TEXT_PAGES if lists] == ["Početna", "Cjenik", "Upitnik", "Vodič"]
     order = {k: n for n, k in enumerate(copy.SLOTS)}
@@ -393,8 +407,9 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     and that they have ended; then 294, the desktop's three week buttons
     gone (arrows and icons at every width); 297 since 1.12.2026: the card
     that asks for the questionnaire came (raspored.upitnik.*, four) and
-    Cjenik's "Najpopularnije" went."""
-    assert len(BUILD) == 297
+    Cjenik's "Najpopularnije" went; 298 since 3.12.2026, "Odaberi…" in
+    "Spol" until one is chosen (profil.form.sex_choose)."""
+    assert len(BUILD) == 298
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_copy.html" as c with context %}
+{% from "_sex_field.html" import sex_field with context %}
 {% block title %}Profil — QMT{% endblock %}
 {% block head %}<style>
   /* the way to the member's plans, uplate and računi (/moja-clanarina since
@@ -56,16 +57,8 @@
     <div class="field"><label for="p-born">{{ c.t("profil.form.born") }}</label>
       <input id="p-born" type="date" name="birth_date"
              value="{{ user.birth_date.isoformat() if user.birth_date else '' }}"></div>
-    {#- "Spol" (27.11.2026, optional): the none option (its words a slot,
-       edited on /tekstovi: an option holds no box), then models.SEXES; the
-       app's grammar alone reads it (the slash forms of what he reads) #}
-    <div class="field"><label for="p-sex">{{ c.t("profil.form.sex") }}</label>
-      <select id="p-sex" name="sex">
-        <option value="">{{ copy_text("profil.form.sex_none", copy_texts) }}</option>
-        {%- for key, label in sexes.items() %}
-        <option value="{{ key }}"{% if user.sex == key %} selected{% endif %}>{{ label }}</option>
-        {%- endfor %}
-      </select></div>
+    {#- "Spol": the slash forms of what he reads and the questionnaire read it (_sex_field.html) #}
+    {{ sex_field("p-sex", user.sex) }}
     {% set placeholder = copy_text("profil.form.phone_placeholder", copy_texts) %}
     <div class="field"><label for="p-phone">{{ c.t("profil.form.phone") }}</label>
       <input id="p-phone" type="tel" name="phone" value="{{ user.phone or '' }}" maxlength="{{ phone_max }}"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}></div>
