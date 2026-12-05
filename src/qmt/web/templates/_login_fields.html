@@ -3,10 +3,14 @@
    owner: "Shape club has a popup sign in window, we need the same just
    nicer"; a wrong password comes back to the page, which looks the same).
    `pre` keeps the ids apart, `focus` puts the cursor in the email. Each
-   field has its icon inside, decorative: the label says what it is. #}
+   field has its icon inside, decorative: the label says what it is. The
+   email is the account's name for the browser (autocomplete="username",
+   5.12.2026: as "email" Chrome offered saved addresses there, and the
+   saved logins only on the password; the owner: "when I press on the
+   email row I get the google password manager suggestions as well"). #}
 <div class="field"><label for="{{ pre }}-email">{{ c.t("auth.email") }}</label>
   <div class="in-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="m4 8 8 5.5L20 8"/></svg>
-    <input id="{{ pre }}-email" type="email" name="email" autocomplete="email" autocapitalize="none" required{% if focus %} autofocus{% endif %}></div></div>
+    <input id="{{ pre }}-email" type="email" name="email" autocomplete="username" autocapitalize="none" required{% if focus %} autofocus{% endif %}></div></div>
 <div class="field"><div class="auth-lab"><label for="{{ pre }}-pass">{{ c.t("auth.password") }}</label><a class="tlink" href="/forgot">{{ c.t("auth.forgot_link") }}</a></div>
   <div class="pw in-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>
     <input id="{{ pre }}-pass" type="password" name="password" autocomplete="current-password" required>

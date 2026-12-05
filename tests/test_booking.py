@@ -166,12 +166,17 @@ def test_signup_is_closed_by_default_and_members_still_log_in(monkeypatch):
     client_for("ana@test.local")                        # ...logs in as always
 
 
-def test_logout_lands_on_the_landing_page():
+def test_logout_lands_on_the_landing_page_with_the_login_window_open():
+    """(5.12.2026, the owner: "when I press "odjava" I would like the app to
+    land on the same page as when I press "prijava"") The front page, its
+    login window opened by ?prijava (base.html's script)."""
     make_user("ivan@test.local")
     c = client_for("ivan@test.local")
     r = c.post("/logout", follow_redirects=False)
     assert r.status_code == 303
-    assert r.headers["location"] == "/"
+    assert r.headers["location"] == "/?prijava=1"
+    page = c.get("/?prijava=1").text
+    assert '<dialog id="authDlg"' in page and 'q.has("prijava")' in page
     # and the session really is gone
     assert c.get("/raspored", follow_redirects=False).headers["location"] == "/login?next=/raspored"
 

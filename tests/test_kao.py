@@ -572,7 +572,7 @@ def test_izadji_goes_back_and_logout_ends_both():
     assert c.post("/kao/izlaz", follow_redirects=False).headers["location"] == "/kao"   # out already: the picker
     enter(c, ivan)
     r = c.post("/logout", follow_redirects=False)
-    assert r.headers["location"] == "/" and session_of(c) == {}
+    assert r.headers["location"] == "/?prijava=1" and session_of(c) == {}
     assert c.get("/karton", follow_redirects=False).headers["location"].startswith("/login")
 
 
@@ -639,7 +639,7 @@ def test_the_idle_limit_ends_the_view_and_runs_nothing(monkeypatch):
     enter(c, ivan)
     now[0] += 6 * 60
     r = c.post("/logout", follow_redirects=False)                      # the logout still runs
-    assert r.headers["location"] == "/" and session_of(c) == {}
+    assert r.headers["location"] == "/?prijava=1" and session_of(c) == {}
     monkeypatch.setattr(config, "ACT_AS_IDLE_MINUTES", 30)
     c = client_for("coach@test.local")
     enter(c, ivan)
@@ -1548,11 +1548,13 @@ def as_member_reads(page: str) -> str:
     script: the browser is the staff member's, and switched on there it
     would bring the member's reminders to the staff member's phone
     (tests/test_push.py: the card is not drawn and its routes refuse); and
-    since 3.12.2026 the chat's bubble and window (his messages are his)."""
+    since 3.12.2026 the chat's bubble and window (his messages are his);
+    since 5.12.2026 the notifications reminder (the browser is theirs), and
+    the profile's card a preview."""
     page = page.split("<body", 1)[0] + page.split('<header class="topbar', 1)[1]
     page = re.sub(r'\n\n<section class="card push" .*?</section>\n', "", page, flags=re.S)
     page = re.sub(r'\n<script>\n  // The card "Obavijesti":.*?</script>\n', "", page, flags=re.S)
-    page = re.sub(r'\s*(?:<a id="chatFab" |<div id="a2hs" ).*?(?=<dialog id="confirmDlg")', "", page, flags=re.S)
+    page = re.sub(r'\s*(?:<div id="pushCard" |<a id="chatFab" |<div id="a2hs" ).*?(?=<dialog id="confirmDlg")', "", page, flags=re.S)
     return re.sub(r'\s*(?=<dialog id="confirmDlg")', "\n", page, count=1)
 
 

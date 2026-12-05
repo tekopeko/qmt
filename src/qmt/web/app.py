@@ -820,9 +820,12 @@ def logout(request: Request, uredaj: str = Form("")):
     if uredaj and isinstance(uid, int):
         db.drop_push_device(uid, uredaj[:push.ENDPOINT_MAX + 1])
     request.session.clear()
-    # the shop window, not the door back in — logging out is not a prelude to
-    # logging in again
-    return RedirectResponse("/", status_code=303)
+    # the front page with the login window open over it (5.12.2026, the
+    # owner: "when I press "odjava" I would like the app to land on the same
+    # page as when I press "prijava" … they might not notice they logged out
+    # otherwise"; until then the front page alone): base.html's script opens
+    # it for ?prijava and takes the word out of the address
+    return RedirectResponse("/?prijava=1", status_code=303)
 
 
 @app.post("/pogled")
@@ -3302,10 +3305,13 @@ def profil_page(request: Request):
     # notifications (30.11.2026): a member's own, so none for staff (they get
     # no reminders) nor while they act as him: the key his browser subscribes
     # with, None for no card
+    # (5.12.2026: while staff act as him, the card as a preview, its button
+    # disabled, the owner: "I dont see the "ukljuci obavijesti" option")
     key = db.push_keys().public if not _is_staff(user) and not _actor(request) else None
     return templates.TemplateResponse(request, "profil.html", _ctx(
         request, user, first_login="dopuni" in request.query_params, tz=config.TZ, sexes=SEXES,
-        name_max=PROFILE_NAME_MAX, phone_max=PROFILE_PHONE_MAX, push_key=key))
+        name_max=PROFILE_NAME_MAX, phone_max=PROFILE_PHONE_MAX, push_key=key,
+        push_preview=_actor(request) is not None))
 
 
 # ---------- push notifications (30.11.2026) ----------
@@ -3341,6 +3347,15 @@ def push_on(request: Request, endpoint: str = Form(...), p256dh: str = Form(...)
         return _private(JSONResponse({"ok": False}, status_code=400))
     db.add_push_device(user.id, endpoint, p256dh, auth_key)
     return _private(JSONResponse({"ok": True, "on": True}))
+
+
+@app.post("/profil/obavijesti/kljuc")
+def push_key(request: Request):
+    """The app's public key, for a browser to subscribe with (5.12.2026):
+    the reminder card on every member page (base.html) asks for it once its
+    "Uključi" is pressed, so no page reads it for nothing."""
+    user, refusal = _push_member(request)
+    return refusal or _private(JSONResponse({"ok": True, "key": db.push_keys().public}))
 
 
 @app.post("/profil/obavijesti/stanje")

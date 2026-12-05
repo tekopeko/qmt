@@ -821,6 +821,33 @@ def test_phone_a_visitor_signs_in_from_a_plan_and_its_window_opens_by_itself(ser
         browser.close()
 
 
+@pytest.mark.parametrize("width", [390, 360])
+def test_phone_odjava_lands_on_the_login_window_and_the_email_is_the_account_s_name(server, width):
+    """(5.12.2026, the owner) "when I press "odjava" I would like the app to
+    land on the same page as when I press "prijava"": the front page, its
+    login window open, the address without ?prijava (a reload opens none);
+    and the email is the account's name for the password manager
+    (autocomplete="username": as "email" Chrome offered addresses there)."""
+    pw = pytest.importorskip("playwright.sync_api")
+    make_user("ivan@test.local")
+    with pw.sync_playwright() as p:
+        browser, _, page, errors = phone(p, server, "ivan@test.local", width=width)
+        page.goto(server + "/raspored", wait_until="load")
+        page.evaluate("document.querySelector('form[action=\"/logout\"]').requestSubmit()")
+        page.wait_for_selector("#authDlg[open]")
+        assert page.url == server + "/"
+        assert page.locator("#authDlg #al-email").get_attribute("autocomplete") == "username"
+        assert page.locator("#authDlg #al-pass").get_attribute("autocomplete") == "current-password"
+        assert page.evaluate("document.activeElement.id") == "al-email"
+        box = page.locator("#authDlg").bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width
+        page.reload(wait_until="load")
+        page.wait_for_timeout(300)
+        assert page.locator("#authDlg[open]").count() == 0
+        assert errors == []
+        browser.close()
+
+
 def test_phone_the_window_s_amounts_follow_the_number_and_are_copied(server):
     """"a user can select a number of slots he wants to book and the
     payement details will update for him": every value shown, copied and

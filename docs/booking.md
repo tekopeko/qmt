@@ -22,7 +22,7 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `GET`/`POST /clanarine/podaci` | staff | "Podaci za uplatu": the account, the contact, the exact prices |
 | `GET`/`POST /pretplata/{tier}` | member; the POST closed while staff act as him | an online tier's confirmation before its payment |
 | `GET /uvjeti-koristenja`, `GET /ugovor-o-pretplati` | public | the owner's two legal texts (`docs/copy.md`) |
-| `POST /profil/obavijesti`, `…/stanje`, `…/iskljuci`, `…/proba` | the account logged in, not while acting (staff since 5.12.2026, from Poruke → Postavke) | push notifications in this browser (JSON) |
+| `POST /profil/obavijesti`, `…/stanje`, `…/iskljuci`, `…/proba`, `…/kljuc` | the account logged in, not while acting (staff since 5.12.2026, from Poruke → Postavke) | push notifications in this browser (JSON); `…/kljuc` the app's key, for the reminder card |
 | `POST /placanje/{plan}`, `…/promjena`, `POST /placanje/portal`, `POST /stripe/webhook` | member; Stripe | card subscriptions (dormant: no keys) |
 | `GET /korisnici`, `POST /korisnici/{user_id}/trainer` | owner | every account; granting and taking the trainer role |
 | `GET /statistika` | owner | uplate per plan and month, from the ledger |
@@ -378,7 +378,11 @@ an email notifies the owner, once (`send_new_user_notice`); a failed send never 
 verification.
 
 **Push** (the owner: "Push now, WhatsApp later", the emails keep going out). A member
-switches it on in each browser by itself, on his profile's card "Obavijesti".
+switches it on in each browser by itself, on his profile's card "Obavijesti", or since
+5.12.2026 from the reminder card on his pages (`#pushCard`, a month between asks:
+`docs/shell.md`). No browser lets a web app ask at its installation: the question comes
+only from a press. While staff act as him the profile's card is a preview, its button
+disabled.
 
 - **"Članarina je istekla"** (3.12.2026, the owner: "a push notification on the day their
   sub runs out telling them they are in their grace period"): a notification alone, no

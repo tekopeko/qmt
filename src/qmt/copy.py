@@ -1567,8 +1567,8 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "profil.account.since": Slot("Registriran/a od", CAP, "Profil · račun: Registriran/a od, prije datuma"),
     # notifications (30.11.2026): the card, one of its states at a time
     "profil.push.title": Slot("Obavijesti", CAP, "Profil · obavijesti: naslov", required=True),
-    "profil.push.lead": Slot("Podsjetnik na ovaj uređaj dan prije treninga i kad članarina uskoro ističe. "
-                             "Email i dalje stiže.", CAP, "Profil · obavijesti: objašnjenje"),
+    "profil.push.lead": Slot("Na ovaj uređaj: kad ti trener odgovori ili pošalje obavijest, dan prije treninga i kad "
+                             "članarina uskoro ističe. Email i dalje stiže.", CAP, "Profil · obavijesti: objašnjenje"),
     "profil.push.on": Slot("Uključi obavijesti", CAP, "Profil · obavijesti: gumb Uključi", required=True),
     "profil.push.is_on": Slot("✓ Uključene na ovom uređaju", CAP, "Profil · obavijesti: uključene", required=True),
     "profil.push.test": Slot("Pošalji probnu", CAP, "Profil · obavijesti: gumb Pošalji probnu", required=True),
@@ -1671,6 +1671,18 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "app.phone.lead": Slot("Da ti se trener može javiti ako se termin promijeni.", CAP,
                            "Aplikacija · broj mobitela: tekst"),
     "app.phone.go": Slot("Upiši broj", CAP, "Aplikacija · broj mobitela: gumb Upiši broj", required=True),
+    # the notifications reminder (5.12.2026, the owner: "send a notification
+    # to the users just like we notify them to add a phone number and ask
+    # them to turn on notifications every month"): its button switches them
+    # on in this browser, there and then
+    "app.push.title": Slot("Uključi obavijesti", CAP, "Aplikacija · obavijesti: naslov", required=True),
+    "app.push.lead": Slot("Javit ćemo ti kad ti trener odgovori ili pošalje obavijest, dan prije treninga i kad "
+                          "članarina uskoro ističe.", CAP, "Aplikacija · obavijesti: tekst"),
+    "app.push.go": Slot("Uključi", CAP, "Aplikacija · obavijesti: gumb Uključi", required=True),
+    "app.push.done": Slot("✓ Obavijesti su uključene na ovom uređaju.", CAP, "Aplikacija · obavijesti: uključene",
+                          required=True),
+    "app.push.failed": Slot("Nije uspjelo. Možeš ih uključiti u profilu, pod Obavijesti.", CAP,
+                            "Aplikacija · obavijesti: nije uspjelo", required=True),
     "app.confirm.title": Slot("Jesi li siguran/na?", CAP, "Aplikacija · potvrda: naslov kad stranica ne kaže svoj",
                               required=True),
     "app.confirm.cancel": Slot("Odustani", CAP, "Aplikacija · potvrda: gumb Odustani", required=True),
@@ -1804,6 +1816,7 @@ _TEXT_RULES = (
         ("Poruka bez članarine", ("app.alert.",)),
         ("Instalacija", ("app.install.",)),
         ("Broj mobitela", ("app.phone.",)),
+        ("Obavijesti", ("app.push.",)),
         ("Prozor za potvrdu", ("app.confirm.",)),
         ("Osvrt nakon prijave", ("app.feedback.",)),
         ("Stranica greške", ("app.error.",)),

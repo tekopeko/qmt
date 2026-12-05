@@ -163,6 +163,11 @@ ALLOWED: dict[str, set[str]] = {
         # him, staff's own words, which a member never reads
         "Pregled: poruke piše član sam, ovdje ih samo vidiš.",
     },
+    "profil.html": {
+        # (5.12.2026) the line under the "Obavijesti" card's preview while
+        # staff act as the member: staff's own words, which a member never reads
+        "Pregled: obavijesti član uključuje sam, na svom uređaju.",
+    },
     "cjenik.html": {
         # the editor's own controls (edit mode only)
         "Obriši uslugu", "+ Dodaj uslugu",
@@ -330,8 +335,9 @@ def test_a_member_facing_template_prints_no_literal_text_but_the_allowed():
     # second for a member with programmes; 155 since 3.12.2026: Članovi ▾'s
     # Poruke, the questionnaire editor's "Kome" and a thread's "pročitano"
     # for staff; 156 since 5.12.2026: the line under the chat's window
-    # while staff act as the member): a long list means texts were left out
-    assert sum(len(v) for v in ALLOWED.values()) <= 156
+    # while staff act as the member; 157 the same day, the line under the
+    # profile's "Obavijesti" while they do): a long list means texts were left out
+    assert sum(len(v) for v in ALLOWED.values()) <= 157
 
 
 def test_the_scan_sees_a_new_literal_and_strips_what_is_code():
@@ -418,8 +424,9 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     gone (arrows and icons at every width); 297 since 1.12.2026: the card
     that asks for the questionnaire came (raspored.upitnik.*, four) and
     Cjenik's "Najpopularnije" went; 298 since 3.12.2026, "Odaberi…" in
-    "Spol" until one is chosen (profil.form.sex_choose)."""
-    assert len(BUILD) == 298
+    "Spol" until one is chosen (profil.form.sex_choose); 303 since
+    5.12.2026, the notifications reminder (app.push.*)."""
+    assert len(BUILD) == 303
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

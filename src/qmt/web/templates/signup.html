@@ -14,7 +14,7 @@
   {% set placeholder = copy_text("auth.signup.name_placeholder", copy_texts) %}
   <form method="post" action="/signup">
     <div class="field"><label for="name">{{ c.t("auth.signup.name") }}</label><input id="name" type="text" name="name" autocomplete="name" maxlength="120"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}></div>
-    <div class="field"><label for="email">{{ c.t("auth.email") }}</label><input id="email" type="email" name="email" autocomplete="email" required></div>
+    <div class="field"><label for="email">{{ c.t("auth.email") }}</label><input id="email" type="email" name="email" autocomplete="username" required></div>
     <div class="field"><label for="password">{{ c.t("auth.signup.password") }}</label><input id="password" type="password" name="password" autocomplete="new-password" minlength="8" required></div>
     {{ sex_field("sex") }}
     <button type="submit" class="btn-signal" style="width:100%; padding:12px;">{{ c.t("auth.signup.submit") }}</button>

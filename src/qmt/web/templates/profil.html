@@ -74,12 +74,19 @@
   <p class="hint">{{ c.t("profil.account.since") }} {{ user.created_at.astimezone(tz).strftime("%-d.%-m.%Y.") }}</p>
 </div>
 
-{% if push_key %}
+{% if push_key or push_preview %}
 {# notifications in this browser (30.11.2026): drawn hidden, the script shows
-   the card and the one state it is in (without it there is no push at all) #}
-<section class="card push" id="push" aria-labelledby="pushTitle" data-key="{{ push_key }}" hidden>
+   the card and the one state it is in (without it there is no push at all).
+   While staff act as the member (5.12.2026) it is drawn as he first sees it,
+   shown, its button disabled, a line saying why: the browser is theirs, and
+   switched on here his notifications would come to their phone. #}
+<section class="card push" id="push" aria-labelledby="pushTitle"{% if push_key %} data-key="{{ push_key }}" hidden{% endif %}>
   <h2 id="pushTitle">{{ c.t("profil.push.title") }}</h2>
   {{ c.opt("profil.push.lead", "p", ' class="hint"') }}
+  {% if push_preview %}
+  <div data-state="off"><button type="button" class="btn btn-sm" disabled>{{ c.t("profil.push.on") }}</button></div>
+  <p class="push-say">Pregled: obavijesti član uključuje sam, na svom uređaju.</p>
+  {% else %}
   <div data-state="off" hidden><button type="button" class="btn btn-sm" data-do="on">{{ c.t("profil.push.on") }}</button></div>
   <div data-state="on" hidden>
     <p class="push-on">{{ c.t("profil.push.is_on") }}</p>
@@ -96,6 +103,7 @@
     <p class="push-say" data-say="wait" hidden>{{ c.t("profil.push.wait") }}</p>
     <p class="push-say" data-say="failed" hidden>{{ c.t("profil.push.failed") }}</p>
   </div>
+  {% endif %}
 </section>
 {% endif %}
 

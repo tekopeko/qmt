@@ -308,12 +308,37 @@ def test_staff_have_no_card_on_their_profile_and_cannot_switch_a_member_s_on_for
     assert c.post("/profil/obavijesti/stanje", data={"endpoint": address()}).json() == {"ok": True, "on": False}
     assert c.post(f"/kao/{uid}", follow_redirects=False).status_code == 303
     page = c.get("/profil")
-    assert page.status_code == 200 and 'id="push"' not in page.text
-    for path in paths:
+    # (5.12.2026) his card as a preview: shown, its button disabled, no key, a line saying why
+    assert page.status_code == 200 and 'id="push"' in page.text and "data-key" not in page.text
+    assert '<button type="button" class="btn btn-sm" disabled>' in page.text and "Pregled: obavijesti član uključuje sam" in page.text
+    assert 'id="pushCard"' not in c.get("/").text                     # nor the reminder: the browser is theirs
+    for path in (*paths, "/kljuc"):
         r = c.post(f"/profil/obavijesti{path}?kao={uid}", data={**browser(), "kao": str(uid)},
                    headers={"X-QMT-Kao": str(uid)}, follow_redirects=False)
         assert r.status_code in (303, 403, 409), path
     assert db.push_devices() == {}
+
+
+def test_the_reminder_card_is_a_member_s_on_his_pages_but_the_profile():
+    """The notifications reminder (5.12.2026): drawn (hidden, for its
+    script) on a member's pages but the profile (whose card it shortens)
+    and a one-task page; never for a guest or a staff account, nor while
+    staff act as a member. Its "Uključi" takes the app's key from
+    …/kljuc, the account's own (a guest: 401)."""
+    make_user("trener@test.local", is_trainer=True)
+    make_user("ivan@test.local", plans=("grupni", "online"))
+    ci, t = client_for("ivan@test.local"), client_for("trener@test.local")
+    for path in ("/", "/raspored", "/karton", "/moja-clanarina", "/cjenik", "/poruke"):
+        page = ci.get(path).text
+        assert page.count('id="pushCard"') == 1 and 'id="pushCardGo"' in page, path
+    assert 'id="pushCard"' not in ci.get("/profil").text and 'id="pushCard"' not in ci.get("/upitnik").text
+    for c, paths in ((TestClient(app), ("/", "/cjenik")), (t, ("/", "/raspored"))):
+        for path in paths:
+            assert 'id="pushCard"' not in c.get(path).text, path
+    page = ci.get("/").text
+    assert 'data-done="✓ Obavijesti su uključene na ovom uređaju."' in page and "Uključi obavijesti" in page
+    assert ci.post("/profil/obavijesti/kljuc").json() == {"ok": True, "key": db.push_keys().public}
+    assert TestClient(app).post("/profil/obavijesti/kljuc").status_code == 401
 
 
 def test_logging_out_and_a_new_password_switch_them_off():
@@ -745,6 +770,112 @@ def test_phone_an_iphone_outside_the_home_screen_app_is_told_how(server):
             assert until(page, state)["wide"] <= 0
             assert words in page.locator(f'#push [data-state="{state}"]').inner_text()
             browser_.close()
+
+
+# the reminder's card, in the browser (5.12.2026): the phone's card and the
+# install banner kept away (qmt-phone, qmt-a2hs) unless a test says
+QUIET = "if (!sessionStorage.getItem('quiet')) { sessionStorage.setItem('quiet', '1'); " \
+        "localStorage.setItem('qmt-phone', String(Date.now())); localStorage.setItem('qmt-a2hs', 'installed'); }"
+REMINDER = """() => ({
+  shown: !document.getElementById("pushCard").hidden,
+  phone: !!document.getElementById("phoneCard") && !document.getElementById("phoneCard").hidden,
+  say: document.querySelector("#pushCard .push-card-say").hidden ? "" : document.querySelector("#pushCard .push-card-say").textContent,
+  go: !document.getElementById("pushCardGo").hidden,
+  log: window.F ? window.F.log.join() : "",
+  out: document.querySelector('form[action="/logout"] [name="uredaj"]').value,
+  wide: document.documentElement.scrollWidth - innerWidth })"""
+
+
+def reminder_page(p, server: str, before: str = "", quiet: bool = True, width: int = 390):
+    browser_ = p.chromium.launch()
+    ctx = browser_.new_context(viewport={"width": width, "height": 800}, has_touch=True, is_mobile=True,
+                               service_workers="block")
+    ctx.add_cookies([{"name": "session", "value": client_for("ivan@test.local").cookies.get("session"), "url": server}])
+    page = ctx.new_page()
+    if quiet:
+        page.add_init_script(QUIET)
+    if before:
+        page.add_init_script(before)
+    page.add_init_script(FAKE)
+    page.on("pageerror", lambda e: pytest.fail(str(e)))
+    page.goto(server + "/raspored", wait_until="load")
+    return browser_, page
+
+
+def seen_card(page) -> dict:
+    page.wait_for_timeout(300)                     # an allowed browser's subscription is asked first
+    return page.evaluate(REMINDER)
+
+
+@pytest.mark.parametrize("width", [390, 360])
+def test_phone_the_reminder_switches_them_on_in_one_press_and_then_says_no_more(server, service, width):
+    """The owner: "ask them to turn on notifications every month". Shown to
+    a browser that has them not, nothing asked before the press; "Uključi"
+    asks the browser, subscribes with the app's key, tells the server,
+    says so and goes; with them on it is never shown again."""
+    pw = pytest.importorskip("playwright.sync_api")
+    ivan = make_user("ivan@test.local")
+    with pw.sync_playwright() as p:
+        browser_, page = reminder_page(p, server, width=width)
+        card = seen_card(page)
+        assert card["shown"] and card["log"] == "" and card["wide"] <= 0
+        assert page.locator("#pushCardGo").bounding_box()["height"] >= 32
+        page.locator("#pushCardGo").tap()
+        page.wait_for_function("(%s)().say !== ''" % REMINDER, timeout=8000)
+        card = page.evaluate(REMINDER)
+        assert card["say"] == "✓ Obavijesti su uključene na ovom uređaju." and not card["go"]
+        assert card["log"] == "asked,subscribe:true" and card["out"] == address(5)
+        assert [d.endpoint for d in db.push_devices()[ivan]] == [address(5)]
+        assert page.evaluate("F.sub.key") == db.push_keys().public
+        page.wait_for_function("document.getElementById('pushCard').hidden", timeout=8000)
+        page.reload(wait_until="load")
+        assert not seen_card(page)["shown"]
+        browser_.close()
+
+
+def test_phone_the_reminder_later_is_a_month_and_a_refusal_is_for_good(server, service):
+    """✕ ("Kasnije") and the browser's question closed unanswered keep it
+    away a month (shown again after it); the browser's refusal for good;
+    a failed press says where else, and leaves no subscription behind;
+    on a load the phone's card shows, it waits."""
+    pw = pytest.importorskip("playwright.sync_api")
+    ivan = make_user("ivan@test.local")
+    month_ago = "localStorage.setItem('qmt-push-ask', String(Date.now() - 31 * 24 * 3600 * 1000))"
+    with pw.sync_playwright() as p:
+        browser_, page = reminder_page(p, server)
+        assert seen_card(page)["shown"]
+        page.locator("#pushCard .phone-x").tap()
+        assert not page.evaluate(REMINDER)["shown"]
+        page.reload(wait_until="load")
+        assert not seen_card(page)["shown"]
+        page.evaluate(month_ago)
+        page.reload(wait_until="load")
+        assert seen_card(page)["shown"]
+        page.evaluate("F.next = 'default'")                                   # closed unanswered
+        page.locator("#pushCardGo").tap()
+        page.wait_for_function("document.getElementById('pushCard').hidden", timeout=8000)
+        page.reload(wait_until="load")
+        assert not seen_card(page)["shown"] and page.evaluate("F.log.join()") == ""
+        page.evaluate(month_ago)
+        page.reload(wait_until="load")
+        page.route("**/profil/obavijesti", lambda route: route.fulfill(status=500, body=""))
+        page.evaluate("F.next = 'granted'")
+        page.locator("#pushCardGo").tap()
+        page.wait_for_function("(%s)().say !== ''" % REMINDER, timeout=8000)
+        card = page.evaluate(REMINDER)
+        assert card["say"] == "Nije uspjelo. Možeš ih uključiti u profilu, pod Obavijesti." and card["go"]
+        assert card["log"] == "asked,subscribe:true,unsubscribe" and db.push_devices() == {}
+        page.unroute("**/profil/obavijesti")
+        page.evaluate("F.perm = 'denied'; sessionStorage.setItem('F', JSON.stringify({perm: 'denied', sub: null}))")
+        page.reload(wait_until="load")
+        assert not seen_card(page)["shown"]                                  # refused: never asked here again
+        browser_.close()
+        browser_, page = reminder_page(p, server, quiet=False,
+                                       before="localStorage.setItem('qmt-a2hs', 'installed')")
+        card = seen_card(page)
+        assert card["phone"] and not card["shown"]                           # no phone number: that card first
+        browser_.close()
+    assert ivan
 
 
 def test_the_day_the_paid_month_ends_says_the_grace_week_began_once(service, mails):

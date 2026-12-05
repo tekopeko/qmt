@@ -2503,7 +2503,7 @@ NEW_OPTIONAL = {
     "auth.verify.reset_hours",
     "app.install.lead", "app.install.ios_press", "app.install.ios_share", "app.install.ios_where",
     "app.install.android_menu", "app.install.pick", "app.install.pick_item", "app.feedback.one", "app.feedback.note",
-    "app.phone.lead"}
+    "app.phone.lead", "app.push.lead"}
 # texts the pages printed before they were slots (at 72238fa), copied from
 # them character for character: their defaults
 NEW_BEFORE = {
@@ -2580,15 +2580,17 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     (raspored.week.prev / .today / .next, required); 297 since 1.12.2026,
     the card that asks for the questionnaire (raspored.upitnik.*, its text
     optional) less Cjenik's "Najpopularnije"; 298 since 3.12.2026, "Odaberi…"
-    in "Spol" until one is chosen (profil.form.sex_choose, required)."""
-    assert len(NEW) == 298
+    in "Spol" until one is chosen (profil.form.sex_choose, required);
+    303 since 5.12.2026, the notifications reminder (app.push.*, its lead
+    optional)."""
+    assert len(NEW) == 303
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 129
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 130
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),

@@ -1720,7 +1720,7 @@
       <div class="field"><label for="as-name">{{ c.t("auth.signup.name") }}</label>
         <input id="as-name" type="text" name="name" autocomplete="name" maxlength="120"{% if _ph %} placeholder="{{ _ph }}"{% endif %}></div>
       <div class="field"><label for="as-email">{{ c.t("auth.email") }}</label>
-        <input id="as-email" type="email" name="email" autocomplete="email" required></div>
+        <input id="as-email" type="email" name="email" autocomplete="username" required></div>
       <div class="field"><label for="as-pass">{{ c.t("auth.signup.password") }}</label>
         <div class="pw"><input id="as-pass" type="password" name="password" autocomplete="new-password" minlength="8" required>
           <button type="button" class="pw-eye" aria-label="Prikaži lozinku" onclick="qmtEye(this)">
@@ -2293,6 +2293,28 @@
   <div class="phone-actions"><a class="btn btn-sm" href="/profil#p-phone">{{ c.t("app.phone.go") }}</a></div>
 </div>
 {% endif %}
+{% if user and not can_edit_copy and not actor and not solo and nudges
+      and not request.url.path.startswith('/profil') and not kao_tab %}
+{# the notifications reminder (5.12.2026, the owner: "send a notification to
+   the users just like we notify them to add a phone number and ask them to
+   turn on notifications every month"): the phone reminder's card, look and
+   place, a bell where it has a phone, for a member on every page but a
+   one-task page and the profile (whose card it is the short way to); never
+   while staff act as him nor in a tab's view (the browser is theirs). JS
+   decides whether to show it (its script, below) and says how the press
+   went in the card's own words (data-done, data-failed). #}
+<div id="pushCard" class="card phone-card" hidden role="dialog" aria-labelledby="pushCardTitle"
+     data-done="{{ copy_text('app.push.done', copy_texts) }}" data-failed="{{ copy_text('app.push.failed', copy_texts) }}">
+  <button type="button" class="phone-x" aria-label="Kasnije" onclick="qmtPushLater()">✕</button>
+  <div class="phone-head">
+    <span class="phone-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 16.5v-5.5a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg></span>
+    <strong id="pushCardTitle">{{ c.t("app.push.title") }}</strong>
+  </div>
+  {{ c.opt("app.push.lead", "p", ' class="hint phone-lead"') }}
+  <p class="phone-lead push-card-say" role="status" aria-live="polite" hidden></p>
+  <div class="phone-actions"><button type="button" class="btn btn-sm" id="pushCardGo">{{ c.t("app.push.go") }}</button></div>
+</div>
+{% endif %}
 {% if user and not can_edit_copy and not solo and nudges and not request.url.path.startswith('/poruke') %}
 {# the chat with the trainer (3.12.2026): a member's bubble on his pages but
    a one-task page's (the player, the questionnaire), the gym training's
@@ -2691,6 +2713,18 @@
     var a = e.target.closest("a[data-auth]");
     if (a && qmtAuthOpen(a.dataset.auth, a)) e.preventDefault();
   });
+  // after "Odjava" (5.12.2026, the owner: "when I press "odjava" I would
+  // like the app to land on the same page as when I press "prijava" … they
+  // might not notice they logged out otherwise"): /?prijava opens the login
+  // window over the page, and the address loses the word, so a reload or
+  // Back to it does not open it again
+  (function () {
+    var q = new URLSearchParams(location.search);
+    if (!q.has("prijava") || !document.getElementById("authDlg")) return;
+    q.delete("prijava");
+    history.replaceState(history.state, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash);
+    qmtAuthOpen("login");
+  })();
   (function () {
     var d = document.getElementById("authDlg");
     if (d) d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
@@ -3106,6 +3140,85 @@
     box.hidden = false; _phoneShown = true;
   })();
 
+  // ---- the notifications reminder (5.12.2026) ----
+  // The owner: "send a notification to the users just like we notify them
+  // to add a phone number and ask them to turn on notifications every
+  // month". The card (rendered hidden, for a member alone) shows where this
+  // browser can have them (an iPhone: only the app on its home screen,
+  // which the install banner leads to) and has them not: its question not
+  // refused (refused, the browser asks no more; the profile's card says how
+  // to allow them) and not allowed with a subscription. Its ✕ ("Kasnije")
+  // keeps it away a month (qmt-push-ask), and so does the browser's
+  // question closed unanswered. One card a load: the phone reminder's
+  // first, then this one, then the install banner (_pushShown).
+  // "Uključi" asks the browser there and then (an iPhone allows the
+  // question only in a press), takes the app's key (POST …/kljuc),
+  // subscribes and tells the server, the profile card's way; then says it
+  // is done and goes. A failure says where else to switch them on, and
+  // leaves no subscription the server has not got.
+  var PUSH_AGAIN = 30 * 24 * 3600 * 1000;
+  var _pushShown = false;
+  function qmtPushLater() {
+    var box = document.getElementById("pushCard");
+    if (box) box.hidden = true;
+    try { localStorage.setItem("qmt-push-ask", String(Date.now())); } catch (e) {}
+  }
+  (function () {
+    var box = document.getElementById("pushCard");
+    if (!box || _phoneShown) return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window) || !window.fetch) return;
+    if (Notification.permission === "denied") return;
+    try {
+      if (Date.now() - (parseInt(localStorage.getItem("qmt-push-ask"), 10) || 0) < PUSH_AGAIN) return;
+    } catch (e) { return; }
+    if (Notification.permission === "granted") {           // allowed: shown only without a subscription
+      navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
+        .then(function (sub) { if (!sub) box.hidden = false; }).catch(function () {});
+    } else {
+      box.hidden = false; _pushShown = true;
+    }
+    var go = document.getElementById("pushCardGo"), say = box.querySelector(".push-card-say");
+    function bytes(t) {
+      var raw = atob(t.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((t.length + 3) % 4));
+      return Uint8Array.from(raw, function (ch) { return ch.charCodeAt(0); });
+    }
+    function text(buffer) {
+      return btoa(String.fromCharCode.apply(null, new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+    function post(path, fields) {
+      return fetch("/profil/obavijesti" + path, {method: "POST", credentials: "same-origin", body: new URLSearchParams(fields)})
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); });
+    }
+    function tell(words) { say.textContent = words || ""; say.hidden = !words; }
+    go.addEventListener("click", function () {
+      go.disabled = true;
+      tell("");
+      Notification.requestPermission().then(function (p) {
+        if (p === "denied") { box.hidden = true; return; }   // the browser's own no: never asked here again
+        if (p !== "granted") { qmtPushLater(); return; }      // closed unanswered: in a month
+        return post("/kljuc", {}).then(function (d) {
+          return navigator.serviceWorker.ready.then(function (reg) {
+            return reg.pushManager.getSubscription().then(function (old) {
+              var had = old && old.options && old.options.applicationServerKey;
+              if (old && (!had || text(had) === d.key)) return old;
+              return (old ? old.unsubscribe() : Promise.resolve()).then(function () {
+                return reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: bytes(d.key)});
+              });
+            });
+          });
+        }).then(function (sub) {
+          return post("", {endpoint: sub.endpoint, p256dh: text(sub.getKey("p256dh")), auth_key: text(sub.getKey("auth"))})
+            .then(function () {
+              qmtPushMark(sub.endpoint);
+              go.hidden = true;
+              tell(box.dataset.done);
+              setTimeout(function () { box.hidden = true; }, 4000);
+            }, function (e) { return sub.unsubscribe().then(function () { throw e; }); });
+        });
+      }).catch(function () { tell(box.dataset.failed); go.disabled = false; });
+    });
+  })();
+
   // ---- install banner ----
   // Dismissed (the ✕, "U redu", or the native prompt declined), it stays away
   // for a week and then asks again, on and on until the app is installed: the
@@ -3141,7 +3254,7 @@
       loads = (parseInt(localStorage.getItem("qmt-loads") || "0", 10) || 0) + 1;
       localStorage.setItem("qmt-loads", String(loads));
     } catch (e) {}
-    if (!coarse || standalone || dismissed || loads < 2 || _phoneShown) return;   // the phone reminder first
+    if (!coarse || standalone || dismissed || loads < 2 || _phoneShown || _pushShown) return;   // the phone's, the notifications' first
     // an iPad says "Macintosh" (iPadOS 13 on), a Mac has no touch points: iOS's steps (29.11.2026)
     var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     window.addEventListener("beforeinstallprompt", function (e) {

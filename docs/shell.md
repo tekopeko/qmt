@@ -48,6 +48,13 @@ pages, the service worker, or anything that must hold on every screen. The look 
   with it (30.11.2026, found by a test that scrolls first).
 - A password reset and a logout also switch off push notifications (`docs/booking.md`,
   Reminders).
+- **A logout lands on the login window** (5.12.2026, the owner: "when I press "odjava" I
+  would like the app to land on the same page as when I press "prijava" … they might not
+  notice they logged out otherwise"): `/?prijava=1`, the front page with the window open
+  (base.html's script), the word then gone from the address.
+- **The email of a login or a sign-up is `autocomplete="username"`** (5.12.2026: as
+  `email` Chrome offered saved addresses there and the saved logins only on the
+  password). The forgotten password's page keeps `email`.
 - The login's osvrt prompt (`#fbPrompt`) and what it owes: `docs/gym-training.md`,
   rule 8.
 
@@ -106,6 +113,12 @@ pages, the service worker, or anything that must hold on every screen. The look 
   Android. Never while staff act as a member.
 - **The phone reminder** (`#phoneCard`): a member with no phone number; its ✕ keeps it
   away a week; never on a one-task page, `/profil`, or the gym training's pages.
+- **The notifications reminder** (`#pushCard`, 5.12.2026, the owner: "ask them to turn on
+  notifications every month"): the phone reminder's card for a member whose browser can
+  have them and has them not; its "Uključi" switches them on there and then; its ✕, or
+  the browser's question closed unanswered, keeps it away a month; the browser's refusal
+  for good. Never while staff act as a member nor in a tab's view. One card a load: the
+  phone's, then this one, then the install banner. `docs/booking.md`, Reminders.
 - **The rest bar** (`_rest_bar.html`, `window.qmtRest`): the player's and the gym
   training's.
 - **The pickers and filters**: `qmtCombobox` (the library's picker), `qmtFold` (case and
