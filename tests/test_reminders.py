@@ -167,6 +167,7 @@ def test_a_send_the_network_fails_is_a_failed_send_and_the_pass_goes_on(monkeypa
 
     def post(url, **kwargs):
         to = kwargs["json"]["to"][0]
+        assert kwargs["json"]["reply_to"] == "qualitymovementtraining@gmail.com"   # 5.12.2026: replies to the studio
         if to in down:
             raise httpx.ConnectTimeout("timed out")
         sent.append(to)

@@ -13,7 +13,9 @@ def _send(to: str, subject: str, html: str) -> bool:
     """One email through Resend; True when it took it. A timeout or a
     network error is a failed send too (29.11.2026: it raised, a 500 on
     /forgot, /signup and an unverified login, and in the reminders a claim
-    kept and the pass stopped), so every caller's failure path runs."""
+    kept and the pass stopped), so every caller's failure path runs.
+    A reply goes to the studio's inbox (5.12.2026, the move to
+    qmtraining.eu: the sending domain has no inbox of its own)."""
     if not config.email_enabled():
         return False
     import httpx
@@ -22,7 +24,8 @@ def _send(to: str, subject: str, html: str) -> bool:
         r = httpx.post(
             "https://api.resend.com/emails",
             headers={"Authorization": f"Bearer {config.RESEND_API_KEY}"},
-            json={"from": config.EMAIL_FROM, "to": [to], "subject": subject, "html": html},
+            json={"from": config.EMAIL_FROM, "to": [to], "subject": subject, "html": html,
+                  "reply_to": config.EMAIL_REPLY_TO},
             timeout=15,
         )
     except httpx.HTTPError as e:

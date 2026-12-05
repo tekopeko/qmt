@@ -1,6 +1,7 @@
-# Deploy: Scaleway + qmt.mojimakrosi.com
+# Deploy: Scaleway + qmtraining.eu
 
-**Live since 24.10.2026.** Production runs on the Scaleway box below: the
+**Live since 24.10.2026; on `qmtraining.eu` since 5.12.2026** (Amir's domain;
+`qmt.mojimakrosi.com` redirects there, path and query kept). Production runs on the Scaleway box below: the
 cutover in [`../webhost/README.md`](../webhost/README.md) ("Cutover from
 Railway") restored Railway's final dumps there and switched the DNS; Railway
 is retired (the last section here says what it was).
@@ -14,7 +15,8 @@ front, nightly database dumps to Object Storage. Never on the trader's box.
 
     Cloudflare (proxied, SSL Full (strict))
       -> Caddy on the box (Let's Encrypt, HTTP-01 through the proxy)
-           qmt.mojimakrosi.com -> 127.0.0.1:8001 -> the qmt container (:8000)
+           qmtraining.eu -> 127.0.0.1:8001 -> the qmt container (:8000)
+           www.qmtraining.eu, qmt.mojimakrosi.com -> 308 to https://qmtraining.eu
       Postgres 18 in the compose service db: database and role qmt
 
 The image is this repo's `Dockerfile`; `start.sh` runs `alembic upgrade head`,
@@ -104,15 +106,19 @@ Railway's variables were read in the October 2026 breach. Compose also sets
 | `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` | switch card subscriptions on. Test-mode keys work end to end (card `4242 4242 4242 4242`). **18.10.2026: the six test variables were removed from Railway** (the owner's call) so every price on the site is the owner's text (the price slots; the code prints only them since that day, keys or not). Leave them out of `qmt.env` until go-live; adding them switches checkout back on, and the Prices must then be aligned to the slots first: checkout charges the Price, the site shows the slot |
 | `STRIPE_PRICE_<PLAN>` | one recurring **monthly** Price id per flat plan (`INDIVIDUALNI`, `POLUINDIVIDUALNI`, `REHABILITACIJA`, `REFORMER`, `ONLINE`, `PREHRANA`). A plan without one keeps the cash-only path. Online is tiered since 20.10.2026 (QMove START / PRO / ELITE, `Membership.tier`), but `STRIPE_PRICE_ONLINE` is one flat Price: a card subscription records START. **Before go-live online needs three Prices, one per tier**, as grupni has three (below), and the code that maps them, as `STRIPE_TIER_PRICES` maps grupni's |
 | `STRIPE_PRICE_GRUPNI_8` / `_12` / `_16` | grupni is tiered like the shop — one monthly Price per tier (60/70/80 € as of 6.9.2026). Booking counts against the tier's quota per cycle |
-| `PUBLIC_BASE_URL` | `https://qmt.mojimakrosi.com` |
+| `PUBLIC_BASE_URL` | `https://qmtraining.eu` (`https://qmt.mojimakrosi.com` until 5.12.2026) |
 | `RESEND_API_KEY` | existing Resend account (a new key) |
-| `EMAIL_FROM` | `QMT <qmt@mojimakrosi.com>` (mojimakrosi.com is already a verified Resend domain) |
+| `EMAIL_FROM` | `QMT <noreply@qmtraining.eu>` (qmtraining.eu a verified Resend domain since 5.12.2026; `QMT <qmt@mojimakrosi.com>` before) |
+| `EMAIL_REPLY_TO` | leave unset: a reply goes to the studio's Gmail (`config.STUDIO_EMAIL`; the sending address has no inbox) |
 | `MOJIMAKROSI_URL` | `https://mojimakrosi.com` (the default) |
 
-## 4. DNS (Cloudflare, mojimakrosi.com zone)
+## 4. DNS (Cloudflare: the qmtraining.eu zone; the mojimakrosi.com zone's `qmt`)
 
-`qmt` is an **A** record to the box's IP, **Proxied**; the zone's SSL/TLS mode
-is **Full (strict)**. Caddy gets the certificate itself, with Let's Encrypt's
+Since 5.12.2026 `qmtraining.eu` (name servers Cloudflare's, the domain
+registered at GoDaddy, Amir's): A `@` and `www` to the box's IP, **Proxied**,
+and Resend's records, DNS only (`../webhost/README.md`, "Cloudflare:
+qmtraining.eu"). The mojimakrosi.com zone keeps `qmt`, an **A** record to the
+box's IP, **Proxied**, for the redirect. SSL/TLS mode **Full (strict)**. Caddy gets the certificate itself, with Let's Encrypt's
 HTTP-01 challenge through the proxy (details and the fallback:
 `../webhost/README.md`, "Cloudflare").
 
@@ -120,7 +126,7 @@ HTTP-01 challenge through the proxy (details and the fallback:
 
 Only for a fresh install; the cutover restores the existing database instead.
 
-1. Open `https://qmt.mojimakrosi.com`: the landing should render.
+1. Open `https://qmtraining.eu`: the landing should render.
 2. Registration is closed by default, the owner's account too: set
    `SIGNUP_MODE=invite` in `qmt.env`, deploy, sign up with `OWNER_EMAIL`,
    click the verification email.

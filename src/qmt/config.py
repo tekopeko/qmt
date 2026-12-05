@@ -158,6 +158,9 @@ STUDIO_EMAIL = "qualitymovementtraining@gmail.com"
 # shown on-page instead of sent (never in prod — there they would be public).
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 EMAIL_FROM = os.environ.get("EMAIL_FROM", "QMT <onboarding@resend.dev>").strip()
+# where a member's reply to an email goes (5.12.2026, the move to
+# qmtraining.eu, whose sending address has no inbox): the studio's Gmail
+EMAIL_REPLY_TO = os.environ.get("EMAIL_REPLY_TO", STUDIO_EMAIL).strip()
 PUBLIC_BASE_URL = os.environ.get(
     "PUBLIC_BASE_URL", "http://127.0.0.1:8100"
 ).strip().rstrip("/")
