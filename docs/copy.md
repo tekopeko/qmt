@@ -130,12 +130,24 @@ which leads back to it. Any other plan: a member → "Javi nam se", a guest →
   keep on `/clanarine/podaci` (`docs/booking.md`): "60–80 €" cannot be added up. A price
   that changes is changed in both.
 
-## The two legal texts
+## The legal texts
 
-`/uvjeti-koristenja` and `/ugovor-o-pretplati`, open to everyone and linked from the
-online confirmation, hold **the owner's own text** (`pravno.uvjeti.*`,
-`pravno.ugovor.*`), each up to `CAP_LEGAL` (40,000 characters), "Tekst je u pripremi."
-until it is written. Never write binding legal text for them, nor copy another site's.
+`/uvjeti-koristenja`, `/ugovor-o-pretplati` and (since 6.12.2026) `/privatnost`, open
+to everyone, hold `pravno.uvjeti.*`, `pravno.ugovor.*` and `pravno.privatnost.*`, each up
+to `CAP_LEGAL` (40,000 characters), plain text with its line breaks kept. "Tekst je u
+pripremi." until 6.12.2026, when the owner asked for them ("I sent you the documents from
+Amir which he used earlier, can you create something yourself in that style and change
+what is needed and put it there on the page?"): their defaults (`copy.PRAVNO_*`) are
+Amir's Opći uvjeti, Pravila korištenja teretane and privacy form, in his articles, as the
+app works (`data/amir/Nacrt-za-pravnika.docx` lists where the papers and the app
+differ). A lawyer is still to read them. **What they state about the app must stay
+true**: the 4 h cancellation, the 4 weeks ahead, the grace week, termini lasting a month,
+the processors (Scaleway, Cloudflare, Resend, the push services, Google's fonts,
+Stripe), the backups; a change to any of these changes the text (a test reads the
+numbers from config). Never the account number nor an OIB in them. The confirmation of
+an online tier links the first two; the sign-up (page and window, `auth.signup.legal_*`)
+the first and the third; the landing's foot (`footer.terms`, `footer.privacy`) and the
+questionnaire's health consent (`upitnik.privacy_*`) link them too.
 
 ## Every member-facing text
 

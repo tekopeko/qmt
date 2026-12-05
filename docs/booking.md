@@ -21,7 +21,7 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `GET /uplata/{plan}`, `…/podaci` (JSON), `…/kod.png` | member (a visitor logs in first) | a plan's payment window: the account, the amount, the reference, the code |
 | `GET`/`POST /clanarine/podaci` | staff | "Podaci za uplatu": the account, the contact, the exact prices |
 | `GET`/`POST /pretplata/{tier}` | member; the POST closed while staff act as him | an online tier's confirmation before its payment |
-| `GET /uvjeti-koristenja`, `GET /ugovor-o-pretplati` | public | the owner's two legal texts (`docs/copy.md`) |
+| `GET /uvjeti-koristenja`, `GET /ugovor-o-pretplati`, `GET /privatnost` | public | the legal texts (`docs/copy.md`) |
 | `POST /profil/obavijesti`, `…/stanje`, `…/iskljuci`, `…/proba`, `…/kljuc` | the account logged in, not while acting (staff since 5.12.2026, from Poruke → Postavke) | push notifications in this browser (JSON); `…/kljuc` the app's key, for the reminder card |
 | `POST /placanje/{plan}`, `…/promjena`, `POST /placanje/portal`, `POST /stripe/webhook` | member; Stripe | card subscriptions (dormant: no keys) |
 | `GET /korisnici`, `POST /korisnici/{user_id}/trainer` | owner | every account; granting and taking the trainer role |

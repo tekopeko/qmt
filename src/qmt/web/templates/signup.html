@@ -18,6 +18,7 @@
     <div class="field"><label for="password">{{ c.t("auth.signup.password") }}</label><input id="password" type="password" name="password" autocomplete="new-password" minlength="8" required></div>
     {{ sex_field("sex") }}
     <button type="submit" class="btn-signal" style="width:100%; padding:12px;">{{ c.t("auth.signup.submit") }}</button>
+    <p class="hint" style="margin-top:12px; font-size:.82rem;">{{ c.t("auth.signup.legal_a") }} <a class="tlink" href="/uvjeti-koristenja" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_terms") }}</a>. {{ c.t("auth.signup.legal_b") }} <a class="tlink" href="/privatnost" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_privacy") }}</a>.</p>
   </form>
   {% endif %}
   <p class="hint" style="margin-top:16px;">{{ c.t("auth.signup.have_account") }} <a class="tlink" href="/login">{{ c.t("auth.signup.login_link") }}</a>.</p>

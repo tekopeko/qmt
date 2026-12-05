@@ -260,7 +260,215 @@ from dataclasses import dataclass
 from .models import ONLINE_TIER_SLOTS, ONLINE_TIERS, PAY_PLANS, PLAN_LABELS
 
 CAP = 2000       # characters per text or list item, counted after clean()
-CAP_LEGAL = 40_000   # the two legal texts (30.11.2026, pravno.*.text): pages long
+CAP_LEGAL = 40_000   # the legal texts (30.11.2026, pravno.*.text): pages long
+
+
+# ---- the three legal texts' defaults (6.12.2026, the owner: "I sent you the
+# documents from Amir which he used earlier, can you create something yourself
+# in that style and change what is needed and put it there on the page?"):
+# Amir's Opći uvjeti and Pravila korištenja teretane, and his privacy form,
+# as the app works (data/amir/Nacrt-za-pravnika.docx lists where the papers
+# and the app differ); a lawyer still to read them. Edited in place as every
+# text; a saved one is the site's, these the defaults ----
+PRAVNO_UVJETI = (
+    'OPĆI UVJETI POSLOVANJA I PRAVILA KORIŠTENJA DVORANE\n'
+    'QUALITY MOVEMENT TRAINING d.o.o.\n'
+    '\n'
+    'Primjenjuju se od 6. prosinca 2026.\n'
+    '\n'
+    'I. OPĆE ODREDBE\n'
+    '\n'
+    'Članak 1.\n'
+    'Ovim Općim uvjetima poslovanja (u daljnjem tekstu: „Opći uvjeti“) društvo QUALITY MOVEMENT TRAINING d.o.o., s poslovnim prostorom na adresi Virovska ulica 1, 10040 Zagreb (u daljnjem tekstu: „Pružatelj usluga“), uređuje međusobna prava i obveze s korisnicima svojih usluga (u daljnjem tekstu: „Korisnik“), uvjete pod kojima pruža usluge sportske poduke, rekreacije i kineziterapije te uvjete korištenja aplikacije na adresi qmtraining.eu (u daljnjem tekstu: „Aplikacija“).\n'
+    'Kontakt Pružatelja usluga: qualitymovementtraining@gmail.com, +385 91 442 4418.\n'
+    '\n'
+    'Članak 2.\n'
+    'Pružatelj usluga pruža usluge individualnih, poluindividualnih i grupnih treninga, kineziterapije i treninga na reformeru u svom poslovnom prostoru te osigurava korištenje prostora, sportskih naprava i opreme potrebne za održavanje tih treninga.\n'
+    'U Aplikaciji Korisnik rezervira i otkazuje termine, prati svoju članarinu i uplate, vodi svoj karton i dnevnik treninga te šalje poruke treneru. Online programi treninga uređuju se i Ugovorom o pretplati.\n'
+    '\n'
+    'Članak 3.\n'
+    'Korisnik usluga može biti fizička ili pravna osoba; račun u Aplikaciji otvara se za svaku osobu koja trenira. Maloljetna osoba može koristiti usluge uz pristanak roditelja odnosno drugog zakonskog zastupnika, koji se daje Pružatelju usluga osobno u dvorani. Osoba mlađa od 16 godina ne može sama otvoriti račun u Aplikaciji.\n'
+    'Za otvaranje računa Korisnik daje ime, e-mail adresu i lozinku te potvrđuje e-mail adresu putem poveznice koju primi. Korisnik odgovara za točnost i ažurnost svojih podataka; važećima se smatraju podaci koje je Korisnik zadnje unio.\n'
+    'Korisnik je dužan čuvati svoju lozinku i ne smije svoj račun ustupiti drugoj osobi. O svakoj zlouporabi računa Korisnik je dužan bez odgode obavijestiti Pružatelja usluga.\n'
+    'Radi sigurnog vježbanja Pružatelj usluga može od Korisnika zatražiti podatke o zdravstvenom stanju, kao što su bolesti, ranije ozljede, ograničenja, terapija te životne i sportske navike. Način obrade tih podataka opisan je u Obavijesti o zaštiti osobnih podataka.\n'
+    '\n'
+    'II. CJENIK, ČLANARINA I PLAĆANJE\n'
+    '\n'
+    'Članak 4.\n'
+    'Cijene usluga utvrđene su cjenikom koji je objavljen u Aplikaciji i u poslovnom prostoru Pružatelja usluga, a primjenjuje se cjenik koji je na snazi u vrijeme uplate.\n'
+    'Pružatelj usluga ovlašten je mijenjati cjenik. O izmjenama obavještava Korisnike objavom u Aplikaciji, a na postojeće Korisnike izmjene primjenjuje najranije 30 dana od dana objave, osim izmjena u korist Korisnika, koje se primjenjuju bez odgode. Korisnik koji ne prihvaća izmjenu može prestati koristiti usluge u skladu s člankom 10.\n'
+    '\n'
+    'Članak 5.\n'
+    'Grupni i poluindividualni treninzi plaćaju se mjesečnom članarinom. Članarina je naknada za korištenje usluga i opreme Pružatelja usluga, a za grupne treninge uključuje broj treninga u mjesecu prema paketu iz cjenika koji je Korisnik odabrao.\n'
+    'Članarina vrijedi mjesec dana od dana kada Pružatelj usluga evidentira uplatu, a svaka sljedeća članarina nastavlja se od dana dospijeća prethodne, neovisno o tome je li uplaćena ranije ili kasnije.\n'
+    'Ako Korisnik ne plati do dana dospijeća, može još 7 dana rezervirati i trenirati na povjerenje (tjedan počeka). Treninzi iz tjedna počeka pripadaju mjesecu koji počinje danom dospijeća. Ako Korisnik ne plati ni do isteka tjedna počeka, nove rezervacije nisu moguće dok ne plati.\n'
+    'Članarina se plaća na račun Pružatelja usluga; podaci za uplatu i kod za plaćanje prikazuju se prijavljenom Korisniku u Aplikaciji. Plaćanje na drugi način moguće je uz dogovor s trenerom. Pružatelj usluga za svaku uplatu izdaje račun u skladu s propisima.\n'
+    '\n'
+    'Članak 6.\n'
+    'Individualni treninzi, kineziterapija i treninzi na reformeru plaćaju se po broju termina. Termini svake uplate vrijede mjesec dana, do istog dana sljedećeg mjeseca. Neiskorišteni termini nakon tog dana istječu, osim ako ih Pružatelj usluga produlji; Aplikacija Korisnika na to podsjeća prije isteka. Rezervacija napravljena prije isteka ostaje važeća.\n'
+    '\n'
+    'Članak 7.\n'
+    'Ako Korisnik ne plati članarinu ni do isteka tjedna počeka, Pružatelj usluga može otkazati ugovor, a Korisnik je dužan podmiriti sve do tada nepodmirene obveze. U slučaju kašnjenja s plaćanjem Pružatelj usluga ima pravo obračunati zakonsku zateznu kamatu.\n'
+    '\n'
+    'III. REZERVACIJE I TERMINI\n'
+    '\n'
+    'Članak 8.\n'
+    'Termini se rezerviraju u Aplikaciji, u okviru važeće članarine ili kupljenih termina i do popunjenja mjesta. Termini se objavljuju 4 tjedna unaprijed.\n'
+    'Korisnik može otkazati rezervaciju u Aplikaciji najkasnije 4 sata prije početka termina i tada se termin ne računa kao iskorišten. Rezervacija koja nije otkazana na vrijeme računa se kao iskorišten trening, i ako Korisnik ne dođe.\n'
+    'Pružatelj usluga može otkazati termin, primjerice zbog spriječenosti trenera, a termin na koji nitko nije prijavljen može se zatvoriti 4 sata prije početka. Termin koji je otkazao Pružatelj usluga ne računa se kao iskorišten.\n'
+    '\n'
+    'Članak 9.\n'
+    'Korisnik ima pravo jednom godišnje zatražiti mirovanje članarine u trajanju od najmanje 14 dana i najviše godine dana, i to iz posebno važnih osobnih razloga kao što su trudnoća, teža bolest ili ozljeda, smrt člana uže obitelji i slično. Za vrijeme mirovanja članarina se produljuje za odobreni broj dana.\n'
+    'Ako Pružatelj usluga određeno vrijeme ne može pružati ugovorene usluge niti osigurati odgovarajuću zamjenu, članarina i kupljeni termini produljuju se za odgovarajući broj dana.\n'
+    '\n'
+    'Članak 10.\n'
+    'Korisnik može u bilo kojem trenutku prestati koristiti usluge, bez navođenja razloga, tako da ne obnovi članarinu ili o tome obavijesti Pružatelja usluga. Korisnik nema pravo na povrat već plaćene članarine ili kupljenih termina, ali ih može iskoristiti do isteka njihova razdoblja.\n'
+    'Ako je ugovor sklopljen na daljinu, Korisnik koji je potrošač može od njega jednostrano odustati u roku od 14 dana od sklapanja, bez navođenja razloga, izjavom poslanom na qualitymovementtraining@gmail.com. Ako su na njegov zahtjev usluge počele prije isteka tog roka, Korisnik plaća razmjerni dio cijene za usluge pružene do odustanka.\n'
+    'Pružatelj usluga može otkazati ugovor s trenutnim učinkom ako se Korisnik ne pridržava ovih Općih uvjeta ili Pravila korištenja dvorane, a Korisnik je tada dužan podmiriti sve do tada nepodmirene obveze.\n'
+    'Brisanje računa u Aplikaciji Korisnik može zatražiti na qualitymovementtraining@gmail.com.\n'
+    '\n'
+    'IV. ZDRAVLJE I SIGURNOST\n'
+    '\n'
+    'Članak 11.\n'
+    'Vježbanje Korisnik obavlja na vlastitu odgovornost. Prije početka korištenja usluga, kao i prije svakog treninga, Korisnik je dužan upoznati trenera sa svakim zdravstvenim stanjem, ozljedom, trudnoćom ili terapijom koje bi mogle utjecati na vrstu i intenzitet vježbanja, a u slučaju dvojbe posavjetovati se s liječnikom.\n'
+    'Pružatelj usluga ne odgovara za posljedice netočnih ili prešućenih podataka o zdravstvenom stanju. Time se ne isključuje odgovornost Pružatelja usluga za štetu prouzročenu namjerno ili krajnjom nepažnjom.\n'
+    'Upitnik i podaci u kartonu služe prilagodbi treninga i ne zamjenjuju liječnički pregled. Online programe i snimke vježbi Korisnik izvodi bez neposrednog nadzora trenera, u skladu sa svojim mogućnostima.\n'
+    '\n'
+    'V. APLIKACIJA\n'
+    '\n'
+    'Članak 12.\n'
+    'Aplikacija je namijenjena osobnoj upotrebi Korisnika. Sadržaji u Aplikaciji, kao što su programi treninga, snimke i opisi vježbi te tekstovi, vlasništvo su Pružatelja usluga ili njegovih suradnika i ne smiju se umnožavati, javno objavljivati ni dijeliti s drugima bez njegova pristanka.\n'
+    'Poruke treneru služe za pitanja o treninzima i dolascima, a broj poruka i radno vrijeme u kojem trener odgovara navedeni su u Aplikaciji. Poruke nisu namijenjene hitnim slučajevima.\n'
+    'Podsjetnici i obavijesti šalju se e-poštom ili kao obavijest na uređaj, ako ih je Korisnik uključio.\n'
+    'Pružatelj usluga nastoji da Aplikacija radi bez prekida, ali ne jamči njezinu stalnu dostupnost. Dok Aplikacija nije dostupna, termini se mogu rezervirati i otkazati izravno kod trenera.\n'
+    '\n'
+    'VI. PRAVILA KORIŠTENJA DVORANE\n'
+    '\n'
+    '– dvorana se može koristiti samo za vježbanje;\n'
+    '– nalog ili opomenu osoblja Korisnik je dužan poslušati;\n'
+    '– Pružatelj usluga nije odgovoran za dragocjenosti Korisnika;\n'
+    '– nakon korištenja utege i ostalu opremu potrebno je uvijek vratiti na mjesto s kojeg su uzeti;\n'
+    '– ne smije se vikati ili vrištati u dvorani;\n'
+    '– ne smiju se bacati utezi niti nepravilno rukovati opremom;\n'
+    '– u dvorani se može koristiti samo obuća za dvoransko vježbanje;\n'
+    '– nakon korištenja Korisnik je dužan obrisati i osušiti sprave koje je koristio;\n'
+    '– nije dopušteno snimati ni fotografirati druge korisnike bez njihova dopuštenja;\n'
+    '– strogo je zabranjeno unošenje alkohola, droga i dopinga u dvoranu te pušenje u prostorijama dvorane; Korisnik koji dvoranu koristi pod utjecajem alkohola, droga ili dopinga bit će udaljen iz dvorane;\n'
+    '– Korisnik koji je u dvorani bio nasilan ili je nekome prijetio bit će odmah udaljen iz dvorane i isključen iz članstva;\n'
+    '– ako Korisnik prekrši bilo koje od navedenih pravila, Pružatelj usluga može otkazati ugovor s trenutnim učinkom.\n'
+    '\n'
+    'VII. ZAVRŠNE ODREDBE\n'
+    '\n'
+    'Članak 13.\n'
+    'Prigovor Korisnik može uputiti pisanim putem na qualitymovementtraining@gmail.com ili osobno u poslovnom prostoru Pružatelja usluga. Pružatelj usluga potvrdit će primitak prigovora i na njega odgovoriti u roku od 15 dana od dana primitka.\n'
+    '\n'
+    'Članak 14.\n'
+    'Pružatelj usluga može izmijeniti ove Opće uvjete. Izmjene objavljuje u Aplikaciji najmanje 30 dana prije nego što stupe na snagu, osim izmjena u korist Korisnika. Korisnik koji ne prihvaća izmjene može prestati koristiti usluge u skladu s člankom 10.\n'
+    '\n'
+    'Članak 15.\n'
+    'Na odnose između Pružatelja usluga i Korisnika primjenjuje se pravo Republike Hrvatske. Sporove strane nastoje riješiti sporazumno, a ako u tome ne uspiju, nadležan je stvarno nadležni sud u Zagrebu, osim ako je za Korisnika koji je potrošač zakonom propisana drukčija nadležnost.\n'
+    '\n'
+    'Otvaranjem računa u Aplikaciji ili potpisom ovih Općih uvjeta Korisnik potvrđuje da je pročitao/la i razumio/la Opće uvjete i Pravila korištenja dvorane te ih prihvaća. Za maloljetnog Korisnika Opće uvjete prihvaća njegov zakonski zastupnik.'
+)
+PRAVNO_UGOVOR = (
+    'UGOVOR O PRETPLATI NA ONLINE PROGRAME QMOVE\n'
+    'QUALITY MOVEMENT TRAINING d.o.o.\n'
+    '\n'
+    'Primjenjuje se od 6. prosinca 2026.\n'
+    '\n'
+    'Članak 1.\n'
+    'Ovim Ugovorom o pretplati (u daljnjem tekstu: „Ugovor“) uređuju se uvjeti pretplate na online programe treninga QMove u aplikaciji na adresi qmtraining.eu (u daljnjem tekstu: „Aplikacija“) između društva QUALITY MOVEMENT TRAINING d.o.o., s poslovnim prostorom na adresi Virovska ulica 1, 10040 Zagreb (u daljnjem tekstu: „Pružatelj usluga“), i korisnika koji pretplatu sklopi (u daljnjem tekstu: „Korisnik“).\n'
+    'Na sve što ovim Ugovorom nije uređeno primjenjuju se Opći uvjeti poslovanja Pružatelja usluga (Uvjeti korištenja).\n'
+    '\n'
+    'Članak 2.\n'
+    'Pretplata daje pristup online programima, snimkama i opisima vježbi te drugim sadržajima razine pretplate (START, PRO ili ELITE) koju Korisnik odabere, kako su opisani u Aplikaciji u trenutku sklapanja Ugovora.\n'
+    'Pružatelj usluga može dopunjavati i mijenjati sadržaj programa, zadržavajući bitna obilježja odabrane razine.\n'
+    '\n'
+    'Članak 3.\n'
+    'Cijena pretplate je cijena odabrane razine i razdoblja (mjesečno ili godišnje) iz cjenika objavljenog u Aplikaciji, kako je istaknuta prije plaćanja.\n'
+    'Pretplata se plaća unaprijed, putem pružatelja usluga plaćanja Stripe. Podatke o kartici obrađuje Stripe; Pružatelj usluga ih ne vidi i ne pohranjuje. Pružatelj usluga za svako plaćanje izdaje račun u skladu s propisima.\n'
+    '\n'
+    'Članak 4.\n'
+    'Pretplata počinje kada plaćanje uspije i obnavlja se automatski za isto razdoblje, dok je Korisnik ne otkaže.\n'
+    'O promjeni cijene Pružatelj usluga obavještava Korisnika najmanje 30 dana prije obnove na koju se promjena odnosi. Korisnik koji ne prihvaća novu cijenu može otkazati pretplatu prije te obnove.\n'
+    '\n'
+    'Članak 5.\n'
+    'Korisnik može otkazati pretplatu u bilo kojem trenutku u Aplikaciji, na stranici Moja članarina, ili porukom na qualitymovementtraining@gmail.com. Otkaz djeluje na kraju plaćenog razdoblja, a do tada Korisnik zadržava pristup sadržajima. Za neiskorišteni dio plaćenog razdoblja novac se ne vraća, osim u slučaju iz članka 6.\n'
+    'Pružatelj usluga može otkazati pretplatu ako Korisnik krši ovaj Ugovor ili Opće uvjete, primjerice ako pristup ili sadržaje dijeli s drugima.\n'
+    '\n'
+    'Članak 6.\n'
+    'Korisnik koji je potrošač ima pravo jednostrano raskinuti Ugovor u roku od 14 dana od dana sklapanja, bez navođenja razloga, jasnom izjavom poslanom na qualitymovementtraining@gmail.com.\n'
+    'Ako je na izričit zahtjev Korisnika pristup sadržajima počeo prije isteka tog roka, Korisnik koji raskine Ugovor plaća razmjerni dio cijene za razdoblje do raskida. Ostatak plaćenog iznosa Pružatelj usluga vraća na isto sredstvo plaćanja najkasnije 14 dana od dana primitka izjave o raskidu.\n'
+    '\n'
+    'Članak 7.\n'
+    'Online treninge Korisnik izvodi bez neposrednog nadzora trenera, na vlastitu odgovornost i u skladu sa svojim mogućnostima. Korisnik sa zdravstvenim tegobama, ozljedom ili u trudnoći prije početka treba se posavjetovati s liječnikom, a vježbanje prekinuti ako osjeti bol ili nelagodu. Odgovornost Pružatelja usluga uređena je Općim uvjetima.\n'
+    '\n'
+    'Članak 8.\n'
+    'Na Ugovor se primjenjuje pravo Republike Hrvatske. Prigovori i sporovi rješavaju se na način propisan Općim uvjetima.\n'
+    'Ugovor se sklapa na hrvatskom jeziku. Korisnik ga prihvaća označavanjem polja prije plaćanja, čime potvrđuje da je pročitao/la i prihvaća ovaj Ugovor i Opće uvjete.'
+)
+PRAVNO_PRIVATNOST = (
+    'OBAVIJEST O ZAŠTITI OSOBNIH PODATAKA\n'
+    'QUALITY MOVEMENT TRAINING d.o.o.\n'
+    '\n'
+    'Primjenjuje se od 6. prosinca 2026.\n'
+    '\n'
+    'Ovdje piše koje tvoje osobne podatke obrađujemo kad koristiš naše usluge i aplikaciju qmtraining.eu, zašto, koliko dugo ih čuvamo i koja su tvoja prava.\n'
+    '\n'
+    '1. Tko je voditelj obrade\n'
+    'QUALITY MOVEMENT TRAINING d.o.o., s poslovnim prostorom na adresi Virovska ulica 1, 10040 Zagreb.\n'
+    'Za sva pitanja i zahtjeve o osobnim podacima piši na qualitymovementtraining@gmail.com.\n'
+    '\n'
+    '2. Koje podatke obrađujemo\n'
+    '– podatke računa: ime i prezime, e-mail adresu, lozinku (spremljenu samo u šifriranom obliku iz kojeg se ne može pročitati), spol, datum rođenja i broj telefona, ako ih uneseš;\n'
+    '– članarinu i uplate: planove, uplate koje trener evidentira, datume dospijeća te kupljene i iskorištene termine;\n'
+    '– rezervacije i treninge: rezervirane i otkazane termine, dolaske i dnevnik treninga (vježbe, serije, opterećenja, osvrti);\n'
+    '– karton: odgovore iz upitnika, uključujući zdravstvena pitanja, ograničenja i bolove koje upišeš, nalaze i dokumente koje priložiš, visinu, tjelesnu masu, dokumente o sastavu tijela i fotografije napretka;\n'
+    '– poruke koje razmjenjuješ s trenerom;\n'
+    '– ako uključiš obavijesti na uređaj, adresu koju za njih stvori tvoj preglednik;\n'
+    '– tehničke podatke, kao što su IP adresa i podaci o zahtjevima, koje koristimo za zaštitu od zlouporabe i u zapisima poslužitelja.\n'
+    '\n'
+    '3. Zašto i na kojoj osnovi\n'
+    '– Račun, rezervacije, članarine, uplate, poruke, karton i dnevnik treninga obrađujemo jer su potrebni za pružanje usluga koje si ugovorio/la (članak 6. stavak 1. točka (b) Opće uredbe o zaštiti podataka).\n'
+    '– Podatke o zdravlju (upitnik, ograničenja, nalazi, sastav tijela, fotografije napretka) obrađujemo samo uz tvoju izričitu privolu (članak 9. stavak 2. točka (a) Opće uredbe), koju daješ u upitniku i kada ih sam/a uneseš. Služe da trener prilagodi trening tvom stanju i izbjegne ozljede. Davanje tih podataka nije obavezno. Privolu možeš povući u bilo kojem trenutku, brisanjem podataka u kartonu ili zahtjevom na e-mail, što ne utječe na zakonitost obrade prije povlačenja.\n'
+    '– Podsjetnike o članarini i terminima šaljemo jer su dio usluge; obavijesti na uređaj samo ako ih uključiš, a možeš ih isključiti u profilu.\n'
+    '– Podatke o uplatama čuvamo i radi računovodstvenih i poreznih obveza (članak 6. stavak 1. točka (c)).\n'
+    '– Zaštitu od zlouporabe, zapise poslužitelja i sigurnosne kopije temeljimo na legitimnom interesu da aplikacija bude sigurna i da se podaci ne izgube (članak 6. stavak 1. točka (f)).\n'
+    'Ne šaljemo promotivne poruke i ne koristimo tvoje podatke za oglašavanje. Fotografije ili snimke treninga za promociju koristimo samo uz tvoju posebnu privolu.\n'
+    'Upitnik automatski predlaže razinu programa, a trener je može promijeniti; to za tebe nema pravnih ni sličnih značajnih učinaka.\n'
+    '\n'
+    '4. Tko vidi tvoje podatke\n'
+    'Tvojim podacima pristupaju treneri koji vode tvoje treninge te osoba koja tehnički održava aplikaciju, i to samo koliko je potrebno za njezin rad. Kada trener radi podrške pregledava aplikaciju onako kako je ti vidiš, to se bilježi.\n'
+    'Za rad aplikacije koristimo ove pružatelje usluga, koji podatke obrađuju po našem nalogu:\n'
+    '– Scaleway SAS, Francuska: poslužitelj, baza podataka i dnevne sigurnosne kopije;\n'
+    '– Cloudflare, Inc.: zaštita i dostava prometa te pohrana datoteka (fotografije i dokumenti);\n'
+    '– Resend: slanje e-pošte (potvrda računa, nova lozinka, podsjetnici);\n'
+    '– Google, Apple, Mozilla ili Microsoft, ovisno o tvom pregledniku: dostava obavijesti na uređaj, ako ih uključiš;\n'
+    '– Stripe: plaćanje putem interneta, kada bude uključeno.\n'
+    'Stranica učitava fontove s poslužitelja tvrtke Google, koja pritom vidi tvoju IP adresu.\n'
+    'Neki od tih pružatelja imaju sjedište u SAD-u. Kad se podaci prenose izvan Europskog gospodarskog prostora, prijenos se temelji na zaštitnim mjerama iz Opće uredbe, kao što su Okvir EU-a i SAD-a za privatnost podataka ili standardne ugovorne klauzule Europske komisije.\n'
+    'Tvoje podatke ne prodajemo i ne dajemo drugima, osim kad nas na to obvezuje zakon.\n'
+    '\n'
+    '5. Koliko dugo čuvamo podatke\n'
+    '– Podatke računa, kartona, treninga i poruka čuvamo dok imaš račun. Nakon zatvaranja računa brišemo ih, osim podataka koje moramo čuvati po zakonu, kao što su podaci o uplatama u rokovima iz računovodstvenih i poreznih propisa, i podataka potrebnih za uspostavu ili obranu pravnih zahtjeva.\n'
+    '– Podatke o zdravlju brišemo i ranije, kada povučeš privolu.\n'
+    '– Redovne sigurnosne kopije baze čuvaju se do 30 dana. Pojedine kopije izrađene prije većih izmjena aplikacije mogu se čuvati dulje, zaštićene i samo radi oporavka podataka.\n'
+    '– IP adrese za zaštitu od zlouporabe čuvaju se samo u radnoj memoriji, najviše 15 minuta, a zapisi poslužitelja samo koliko je potrebno za sigurnost i otklanjanje grešaka.\n'
+    '\n'
+    '6. Tvoja prava\n'
+    'Imaš pravo na pristup svojim podacima, njihov ispravak i brisanje, ograničenje obrade, prenosivost podataka, prigovor na obradu koja se temelji na legitimnom interesu te pravo povući privolu u bilo kojem trenutku.\n'
+    'Većinu podataka možeš sam/a vidjeti i mijenjati u profilu i kartonu. Za sve ostalo piši na qualitymovementtraining@gmail.com; odgovorit ćemo najkasnije u roku od mjesec dana.\n'
+    'Ako smatraš da su ti povrijeđena prava, možeš podnijeti pritužbu Agenciji za zaštitu osobnih podataka (AZOP), Selska cesta 136, 10000 Zagreb, azop.hr.\n'
+    '\n'
+    '7. Kolačići i pohrana u pregledniku\n'
+    'Aplikacija koristi samo nužne kolačiće: kolačić prijave i sigurnosni kolačić koji pamti uređaj na kojem si se već prijavio/la, kako nitko ne bi mogao zaključati tvoj račun. U pregledniku pamti i tvoje postavke, kao što je tamna ili svijetla tema. Ne koristimo kolačiće za analitiku ni oglašavanje, pa za njih ne tražimo privolu.\n'
+    '\n'
+    '8. Maloljetnici\n'
+    'Osobe mlađe od 16 godina mogu koristiti aplikaciju samo uz privolu roditelja odnosno zakonskog zastupnika.\n'
+    '\n'
+    '9. Izmjene\n'
+    'Izmjene ove obavijesti objavljujemo na ovoj stranici, a o bitnim izmjenama obavještavamo te u aplikaciji.'
+)
 CAP_ITEMS = 12   # items per list
 
 # How a text says the size of a group (1.12.2026, the owner: "it should be 8
@@ -661,6 +869,9 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "info.contact.h": Slot("Kontakt", CAP, "Naslov: kontakt"),
     "info.contact.extra": ListSlot((), CAP_ITEMS, CAP, "Kontakt: dodatni tekst"),
     "footer": Slot("© Quality Movement Training, Zagreb", CAP, "Podnožje"),
+    # the legal pages from the landing's foot (6.12.2026)
+    "footer.terms": Slot("Uvjeti korištenja", CAP, "Podnožje: poveznica na uvjete korištenja", required=True),
+    "footer.privacy": Slot("Zaštita osobnih podataka", CAP, "Podnožje: poveznica na zaštitu podataka", required=True),
     # ---- cjenik: a page of its own, for everyone, since the night of
     # 30.11.2026; since 1.12.2026 with every service of the gym owner's price
     # list (cjenik.html), and no button that pays or books (his decision):
@@ -844,12 +1055,15 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                            "Pretplata: dok online plaćanje nije uključeno", required=True),
     "pretplata.ask": Slot("Cijenu ovog plana dogovori s trenerom.", CAP, "Pretplata: plan bez cijene", required=True),
     "pretplata.same": Slot("Ovo je već tvoj plan.", CAP, "Pretplata: plan koji član već ima", required=True),
-    # ---- the two legal texts (pravno.html, 30.11.2026), the owner's own:
-    # none is written until he writes it, each far longer than any other ----
+    # ---- the legal texts (pravno.html, 30.11.2026; "Tekst je u pripremi."
+    # until 6.12.2026, PRAVNO_* above), each far longer than any other; the
+    # privacy notice since 6.12.2026 ----
     "pravno.uvjeti.title": Slot("Uvjeti korištenja", CAP, "Uvjeti korištenja: naslov", required=True),
-    "pravno.uvjeti.text": Slot("Tekst je u pripremi.", CAP_LEGAL, "Uvjeti korištenja: tekst", required=True),
+    "pravno.uvjeti.text": Slot(PRAVNO_UVJETI, CAP_LEGAL, "Uvjeti korištenja: tekst", required=True),
     "pravno.ugovor.title": Slot("Ugovor o pretplati", CAP, "Ugovor o pretplati: naslov", required=True),
-    "pravno.ugovor.text": Slot("Tekst je u pripremi.", CAP_LEGAL, "Ugovor o pretplati: tekst", required=True),
+    "pravno.ugovor.text": Slot(PRAVNO_UGOVOR, CAP_LEGAL, "Ugovor o pretplati: tekst", required=True),
+    "pravno.privatnost.title": Slot("Zaštita osobnih podataka", CAP, "Zaštita osobnih podataka: naslov", required=True),
+    "pravno.privatnost.text": Slot(PRAVNO_PRIVATNOST, CAP_LEGAL, "Zaštita osobnih podataka: tekst", required=True),
     # The plans' names on /moja-clanarina and nowhere else: the headings of
     # its cards, a plan held and a plan to add. Their defaults are
     # PLAN_LABELS, which stay fixed everywhere else, this page's ledger
@@ -917,6 +1131,11 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "upitnik.no": Slot("Ne", CAP, "Upitnik: odgovor Ne"),
     "upitnik.consent": Slot("Pristajem na obradu podataka o zdravlju radi izrade programa treninga.", CAP,
                             "Upitnik: privola"),
+    # under the consent (6.12.2026): where it is said how they are kept
+    "upitnik.privacy_a": Slot("Kako čuvamo podatke o zdravlju, piše u", CAP, "Upitnik: prije poveznice na zaštitu podataka",
+                              required=True),
+    "upitnik.privacy_link": Slot("Obavijesti o zaštiti osobnih podataka", CAP, "Upitnik: poveznica na zaštitu podataka",
+                                 required=True),
     "upitnik.submit": Slot("Spremi upitnik", CAP, "Upitnik: gumb za spremanje"),
     "upitnik.back": Slot("Nazad", CAP, "Upitnik: gumb Nazad"),
     "upitnik.next": Slot("Dalje", CAP, "Upitnik: gumb Dalje"),
@@ -1624,6 +1843,13 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                  required=True),
     "auth.signup.submit": Slot("Otvori račun", CAP, "Registracija: gumb Otvori račun (stranica i prozor)", required=True),
     "auth.signup.have_account": Slot("Već imaš račun?", CAP, "Registracija: Već imaš račun?, prije poveznice"),
+    # under the button (6.12.2026): what opening an account accepts, the two pages linked
+    "auth.signup.legal_a": Slot("Otvaranjem računa prihvaćaš", CAP, "Registracija: prije poveznice na uvjete", required=True),
+    "auth.signup.legal_terms": Slot("Uvjete korištenja", CAP, "Registracija: poveznica na uvjete", required=True),
+    "auth.signup.legal_b": Slot("Kako postupamo s tvojim podacima, piše u", CAP,
+                                "Registracija: prije poveznice na zaštitu podataka", required=True),
+    "auth.signup.legal_privacy": Slot("Obavijesti o zaštiti osobnih podataka", CAP,
+                                      "Registracija: poveznica na zaštitu podataka", required=True),
     "auth.signup.login_link": Slot("Prijavi se", CAP, "Registracija: poveznica Prijavi se", required=True),
     "auth.forgot.title": Slot("Nova lozinka", CAP, "Zaboravljena lozinka: naslov", required=True),
     "auth.forgot.lead": Slot("Upiši email — poslat ćemo ti link za postavljanje nove lozinke.", CAP,
@@ -1807,6 +2033,7 @@ _TEXT_RULES = (
     ("Pretplata (online)", "/pretplata/start", False, (("Pretplata", ("pretplata.",)),)),
     ("Uvjeti i ugovor", "/uvjeti-koristenja", False, (("Uvjeti korištenja", ("pravno.uvjeti.",)),
                                                       ("Ugovor o pretplati", ("pravno.ugovor.",)))),
+    ("Zaštita podataka", "/privatnost", False, (("Zaštita osobnih podataka", ("pravno.privatnost.",)),)),
     ("Prehrana", "/prehrana", False, (("Prehrana", ("prehrana.",)),)),
     ("Upitnik", "/upitnik", True, (("Upitnik", ("upitnik.",)),)),
     ("Poruke treneru", "/poruke", False, (("Poruke", ("poruke.",)),)),

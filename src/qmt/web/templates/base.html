@@ -886,6 +886,7 @@
     .pw-eye svg { width: 18px; height: 18px; display: block; fill: none; stroke: currentColor;
                   stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .auth-note { margin-bottom: 12px; font-size: .85rem; }
+    .auth-legal { margin: 12px 0 0; font-size: .8rem; line-height: 1.5; text-align: center; overflow-wrap: anywhere; }
     .auth .btn { width: 100%; }
 
     /* ===== the chat with the trainer (3.12.2026): a member's bubble at the
@@ -1766,6 +1767,8 @@
           </button></div></div>
       {{ sex_field("as-sex") }}
       <button type="submit" class="btn">{{ c.t("auth.signup.submit") }}</button>
+      {# what opening an account accepts (6.12.2026): the two pages, in a new tab so the form keeps what was typed #}
+      <p class="hint auth-legal">{{ c.t("auth.signup.legal_a") }} <a class="tlink" href="/uvjeti-koristenja" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_terms") }}</a>. {{ c.t("auth.signup.legal_b") }} <a class="tlink" href="/privatnost" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_privacy") }}</a>.</p>
     </form>
     {% endif %}
   </div>

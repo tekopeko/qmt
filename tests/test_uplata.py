@@ -40,7 +40,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text as sa_text
 
 from qmt import auth, config, copy, db, mailer, payments, uplatnica
-from qmt.models import PAKETI, PAY_PLANS, PRICE_KEYS, SLOT_PLANS, SLOTS_MAX, Base, GymCard, PaymentDetails, User
+from qmt.models import PAKETI, PAY_PLANS, PRICE_KEYS, SLOT_PLANS, SLOTS_MAX, Base, GymCard, Membership, PaymentDetails, User
 from qmt.web import app as web
 from qmt.web.app import app
 
@@ -608,17 +608,55 @@ def test_staff_acting_as_a_member_confirm_nothing_for_him(monkeypatch):
     assert started == [] and r.status_code in (303, 409)
 
 
-def test_the_two_legal_pages_are_everyone_s_and_the_owner_s_own_text():
-    """No legal text is written until he writes it."""
+def test_the_three_legal_pages_are_everyone_s_and_editable_in_place():
+    """Since 6.12.2026 (the owner: "can you create something yourself in that
+    style and change what is needed and put it there on the page?") each
+    holds its text, Amir's articles as the app works, for a visitor too, and
+    staff edit it in place; the privacy notice is the third. A member reads
+    its slash forms as his sex; the app's rules it states are config's."""
     make_user("trener@test.local", is_trainer=True)
     visitor, staff = TestClient(app), client_for("trener@test.local")
-    for path, doc, title in (("/uvjeti-koristenja", "pravno.uvjeti", "Uvjeti korištenja"),
-                             ("/ugovor-o-pretplati", "pravno.ugovor", "Ugovor o pretplati")):
+    for path, doc, title, first in (
+            ("/uvjeti-koristenja", "pravno.uvjeti", "Uvjeti korištenja", "OPĆI UVJETI POSLOVANJA I PRAVILA KORIŠTENJA DVORANE"),
+            ("/ugovor-o-pretplati", "pravno.ugovor", "Ugovor o pretplati", "UGOVOR O PRETPLATI NA ONLINE PROGRAME QMOVE"),
+            ("/privatnost", "pravno.privatnost", "Zaštita osobnih podataka", "OBAVIJEST O ZAŠTITI OSOBNIH PODATAKA")):
         html = unescape(visitor.get(path).text)
-        assert f"{title}</span></h1>" in html and "Tekst je u pripremi." in html
+        assert f"{title}</span></h1>" in html and first in html and "u pripremi" not in html, path
+        assert "QUALITY MOVEMENT TRAINING d.o.o." in html and config.STUDIO_EMAIL in html
         assert f'data-copy="{doc}.text"' in staff.get(path).text
-        assert copy.SLOTS[f"{doc}.text"].default == "Tekst je u pripremi."
-        assert copy.SLOTS[f"{doc}.text"].max == copy.CAP_LEGAL >= 40_000
+        assert copy.SLOTS[f"{doc}.text"].max == copy.CAP_LEGAL >= 40_000 > len(copy.SLOTS[f"{doc}.text"].default)
+    terms = copy.SLOTS["pravno.uvjeti.text"].default
+    assert f"najkasnije {config.CANCEL_CUTOFF_HOURS} sata prije početka" in terms
+    assert f"{config.BOOKING_WEEKS} tjedna unaprijed" in terms and f"još {Membership.GRACE_DAYS} dana" in terms
+    assert "IBAN" not in terms and "HR12" not in terms and "OIB" not in terms             # no account, no OIB on a page
+    make_user("ana@test.local")
+    db.update_profile(db.get_user_by_email("ana@test.local").id, "Ana", "Horvat", date(1990, 1, 1), "", sex="f")
+    read = unescape(client_for("ana@test.local").get("/uvjeti-koristenja").text)
+    assert "pročitala i razumjela" in read and "pročitao/la" not in read
+
+
+def test_the_sign_up_the_landing_and_the_consent_link_the_legal_pages(monkeypatch):
+    """What opening an account accepts is said under its button, on the
+    page and in the window, the two pages opening in a new tab (the form
+    keeps what was typed); the landing's foot links both; the
+    questionnaire's health consent links the privacy notice, outside its
+    label (a tap on the link never ticks the box)."""
+    monkeypatch.setattr(config, "signup_mode", lambda: "open")
+    guest = TestClient(app)
+    terms = 'href="/uvjeti-koristenja" target="_blank" rel="noopener"'
+    privacy = 'href="/privatnost" target="_blank" rel="noopener"'
+    for path in ("/signup", "/"):
+        html = unescape(guest.get(path).text)
+        assert terms in html and privacy in html, path
+        assert "Otvaranjem računa prihvaćaš" in html and "Obavijesti o zaštiti osobnih podataka" in html, path
+    foot = unescape(guest.get("/").text).split("<footer>", 1)[1]
+    assert 'href="/uvjeti-koristenja"' in foot and 'href="/privatnost"' in foot
+    ivan = make_user("ivan@test.local")
+    db.update_profile(ivan, "Ivan", "Čović", date(1990, 1, 1), "", sex="m")
+    db.record_payment(ivan, "grupni")                                           # a gym plan fills it
+    upitnik = unescape(client_for("ivan@test.local").get("/upitnik").text)
+    consent = upitnik.split('class="q-consent"', 1)[1]
+    assert privacy in consent and consent.index("</label>") < consent.index(privacy)
 
 
 # ---------- the login window ----------

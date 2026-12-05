@@ -486,6 +486,7 @@
   .socials svg { width: 20px; height: 20px; fill: currentColor; display: block; }
 
   footer { padding: 26px clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size: .84rem; text-align: center; }
+  footer .foot-legal { display: block; margin-top: 8px; }
   /* ---- extra lines (20.10.2026, the owner: "Can we also create a
      functionality to add text cells?"): plain lines of text the editor
      adds with "+ Dodaj tekst" (each with its ✕) under every card's
@@ -967,6 +968,8 @@
 
 <footer>
   <span>{{ c.t("footer") }}</span>
+  {# the legal pages (6.12.2026) #}
+  <span class="foot-legal"><a class="tlink" href="/uvjeti-koristenja">{{ c.t("footer.terms") }}</a> · <a class="tlink" href="/privatnost">{{ c.t("footer.privacy") }}</a></span>
 </footer>
 
 {% endblock %}

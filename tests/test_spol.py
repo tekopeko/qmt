@@ -268,6 +268,12 @@ FORMS = (
      "Koliko si motiviran za promjenu i dosljednost?"),
     ("q10.high", "jako sam motiviran/a", "jako sam motivirana", "jako sam motiviran"),
     ("v1.cucanj.options[0]", "Nikad ga nisam radio/la", "Nikad ga nisam radila", "Nikad ga nisam radio"),
+    # the legal texts (6.12.2026): each at its slash forms' sentences
+    ("pravno.uvjeti.text", None, "da je pročitala i razumjela Opće uvjete", "da je pročitao i razumio Opće uvjete"),
+    ("pravno.ugovor.text", None, "potvrđuje da je pročitala i prihvaća", "potvrđuje da je pročitao i prihvaća"),
+    ("pravno.privatnost.text", None, "usluga koje si ugovorila", "usluga koje si ugovorio"),
+    ("pravno.privatnost.text", None, "uređaj na kojem si se već prijavila", "uređaj na kojem si se već prijavio"),
+    ("pravno.privatnost.text", None, "Većinu podataka možeš sama vidjeti", "Većinu podataka možeš sam vidjeti"),
 )
 # a token that holds a letter, a slash and an ending, as the scan below finds one
 SLASH_TOKEN = re.compile(r"\S*[^\W\d_]/(?:la|na|a)\b\S*", re.I)

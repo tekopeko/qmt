@@ -8,8 +8,9 @@
   .legal .legal-text { margin-top: 16px; line-height: 1.65; overflow-wrap: anywhere; }
 </style>{% endblock %}
 {% block content %}
-{# /uvjeti-koristenja and /ugovor-o-pretplati, for everyone: the confirmation
-   of an online tier links to both. Edited in place, as every text #}
+{# /uvjeti-koristenja, /ugovor-o-pretplati and /privatnost (6.12.2026), for
+   everyone: the confirmation of an online tier links to the first two, the
+   sign-up to the first and the third. Edited in place, as every text #}
 <article class="legal">
   <h1>{{ c.t(doc ~ ".title") }}</h1>
   <div class="legal-text">{{ c.t(doc ~ ".text") }}</div>

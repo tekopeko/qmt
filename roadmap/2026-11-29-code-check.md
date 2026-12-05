@@ -6,7 +6,33 @@ potential code simplifications in the whole repository."
 
 This is the report. STATUS.md says what of it has been fixed and when.
 
-## Where it stands (29.11.2026, evening)
+## Where it stands (6.12.2026, before sign-up opens)
+
+The security review of 5.12.2026 (STATUS, "the security review's fixes") closed in the
+app C4 (the origin check on POSTs), the throttles on verification emails and sign-ups,
+the lockout, the body caps and the enumeration; and on the server A7's firewall and
+Caddy's body limit (`../webhost` `ec407f2`: 80/443 from Cloudflare alone, QMT's
+requests to 100 MB). The legal texts (A9's half) are on the site since 6.12.2026, in
+Amir's style, a lawyer still to read them. The owner's decisions of 6.12.2026:
+
+- **A1, sign-up**: opens to everyone once QMT has its own Resend key, most likely the
+  morning of 7.12.2026 (`SIGNUP_MODE=open` on the box, the owner's word first).
+- **QMT's own Resend key**: the owner makes it (sending only, qmtraining.eu) and puts it
+  in `../webhost/env/qmt.env` himself; then a deploy. Until then QMT shares
+  mojimakrosi's key.
+- **A2, the demo accounts**: stay for now ("Dont delete them, leave them for now").
+- **A3, deleting an account**: not now ("Dont build it yet"); a request by email is
+  done by hand meanwhile (the privacy notice says so).
+- **Later, in the plan** ("These are all good suggestion, lets postpone them for later"):
+  a Cloudflare rate-limit rule on POST /login, /signup and /forgot (and Turnstile);
+  two-step login for the staff accounts; refusing common passwords; karton uploads only
+  for members with a plan (or a storage quota an account); also from the review: the
+  container as a non-root user, unverified accounts cleaned up after some days, the
+  `?error=` / `?ok=` texts from the session instead of the address (C7), a retention
+  rule for the pre-deploy dumps in `/opt/backups` (the privacy notice says such copies
+  are kept longer only to recover data), hosting the fonts ourselves (A9).
+
+## Where it stood (29.11.2026, evening)
 
 Everything marked **batch 1**, **batch 2** or **Build 3 / Build 4** below is done on the
 dev copy and committed; nothing is deployed. The tables keep their original wording.

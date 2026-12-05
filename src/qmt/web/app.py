@@ -615,7 +615,7 @@ _PAGE_KINDS = (
     ("member", r"/moja-clanarina|/poruke(/nit)?"),
     ("shared", r"/|/raspored|/cjenik|/prehrana|/nutricionizam|/profil"),
     ("shared", r"/(login|signup|forgot|reset|auth/verify)"),
-    ("shared", r"/uplata/[^/]+(/podaci|/kod\.png)?|/pretplata/[^/]+|/uvjeti-koristenja|/ugovor-o-pretplati"),
+    ("shared", r"/uplata/[^/]+(/podaci|/kod\.png)?|/pretplata/[^/]+|/uvjeti-koristenja|/ugovor-o-pretplati|/privatnost"),
     ("shared", r"/(slika|media)/[^/]+|/sw\.js|/healthz"),          # no page: the view stays
 )
 
@@ -2154,8 +2154,9 @@ def _legal(request: Request, doc: str):
 
 @app.get("/uvjeti-koristenja", response_class=HTMLResponse)
 def uvjeti_koristenja(request: Request):
-    """"Uvjeti korištenja", for everyone: the owner's own text (30.11.2026,
-    pravno.uvjeti.*), "Tekst je u pripremi." until he writes it."""
+    """"Uvjeti korištenja", for everyone (30.11.2026, pravno.uvjeti.*): since
+    6.12.2026 Amir's Opći uvjeti and gym rules as the app works
+    (copy.PRAVNO_UVJETI), "Tekst je u pripremi." until then."""
     return _legal(request, "pravno.uvjeti")
 
 
@@ -2163,6 +2164,15 @@ def uvjeti_koristenja(request: Request):
 def ugovor_o_pretplati(request: Request):
     """"Ugovor o pretplati", as /uvjeti-koristenja (pravno.ugovor.*)."""
     return _legal(request, "pravno.ugovor")
+
+
+@app.get("/privatnost", response_class=HTMLResponse)
+def privatnost(request: Request):
+    """"Zaštita osobnih podataka", for everyone (6.12.2026, before sign-up
+    opens to anyone; pravno.privatnost.*): what the app keeps, why, with
+    whom, how long, and the member's rights. Linked from the sign-up, the
+    landing's foot and the questionnaire's consent."""
+    return _legal(request, "pravno.privatnost")
 
 
 def _card_by_member() -> RedirectResponse:

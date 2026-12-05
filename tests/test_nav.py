@@ -424,6 +424,7 @@ KINDS = {
     "/slika/{name}": "shared", "/media/{name}": "shared", "/sw.js": "shared", "/healthz": "shared",
     "/uplata/{plan}": "shared", "/uplata/{plan}/podaci": "shared", "/uplata/{plan}/kod.png": "shared",
     "/pretplata/{tier}": "shared", "/uvjeti-koristenja": "shared", "/ugovor-o-pretplati": "shared",
+    "/privatnost": "shared",                                                    # 6.12.2026
     "/clanarine/podaci": "admin",
     "/moja-clanarina": "member", "/cjenik": "shared",
     "/poruke": "member", "/poruke/nit": "member", "/poruke/clanovi": "admin", "/poruke/clan/{member_id}": "admin",

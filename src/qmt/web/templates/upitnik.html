@@ -84,6 +84,7 @@
                color: var(--text); font: 500 .98rem/1.5 var(--font-body); text-transform: none; letter-spacing: 0;
                cursor: pointer; }
   .q-consent > .t { min-width: 0; overflow-wrap: anywhere; }
+  .q-privacy { margin: 10px 0 0; font-size: .85rem; overflow-wrap: anywhere; }
   .q-consent input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; padding: 0; accent-color: var(--accent-fill); }
 
   /* back on the left, forward on the right (the modal's order). Nazad and
@@ -377,6 +378,8 @@
   {# the last screen: the consent (required) and the one submit #}
   <section class="q-step q-final" id="step-end">
     <label class="q-consent"><input type="checkbox" name="consent" value="da" required>{{ c.t("upitnik.consent") }}</label>
+    {# where it is said how they are kept (6.12.2026): outside the label, so the link never ticks the box #}
+    <p class="hint q-privacy">{{ c.t("upitnik.privacy_a") }} <a class="tlink" href="/privatnost" target="_blank" rel="noopener">{{ c.t("upitnik.privacy_link") }}</a>.</p>
     <div class="q-nav">
       <button type="button" class="act act-quiet q-back">{{ c.t("upitnik.back") }}</button>
       <button type="submit" class="btn q-submit">{{ c.t("upitnik.submit") }}</button>

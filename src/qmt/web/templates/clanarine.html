@@ -142,7 +142,9 @@
     .cl-pay .cl-slots { flex: 1 1 100%; }
     .cl-pay .cl-slots input { flex: 1 1 auto; width: auto; }
     .cl-pay button { flex: 1 1 100%; }
-    .cl-quiet { justify-content: flex-start; gap: 8px; margin-top: 8px; }
+    /* 6px apart (8px until 6.12.2026): the cards' 2px edge (both themes since
+       5.12.2026) left the three 1.3px short of one line at 390px */
+    .cl-quiet { justify-content: flex-start; gap: 6px; margin-top: 8px; }
     .cl-add button { flex: 1 1 100%; }
   }
 </style>

@@ -97,7 +97,8 @@ from qmt.web.app import app
 # tier's confirmation, the two legal texts. The online pages that need a programme, the
 # player and the login pages are walked on their own)
 PAGES = ("/", "/moja-clanarina", "/cjenik", "/prehrana", "/upitnik", "/vodic", "/karton", "/dvoranski", "/raspored", "/treninzi",
-         "/profil", "/tekstovi", "/uplata/reformer", "/pretplata/start", "/uvjeti-koristenja", "/ugovor-o-pretplati")
+         "/profil", "/tekstovi", "/uplata/reformer", "/pretplata/start", "/uvjeti-koristenja", "/ugovor-o-pretplati",
+         "/privatnost")
 
 
 @pytest.fixture(autouse=True)
@@ -1637,6 +1638,8 @@ def test_an_emptied_text_stays_empty_and_only_a_number_gets_its_default_back():
         # placeholder are no control's words; since 5.12.2026 nor the
         # automatic reply, whose emptied text sends none)
         "upitnik.spol.title",
+        # 6.12.2026: the links to the legal pages (the sign-up's are NEW's)
+        "footer.terms", "footer.privacy", "upitnik.privacy_a", "upitnik.privacy_link",
         *(k for k in copy.SLOTS if k.startswith("poruke.")
           and k not in ("poruke.lead", "poruke.empty", "poruke.placeholder", "poruke.away"))}
     assert copy.clean("") == "" and copy.clean(" \n\t \n ") == ""             # what an emptied text stores
@@ -2588,8 +2591,9 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     in "Spol" until one is chosen (profil.form.sex_choose, required);
     303 since 5.12.2026, the notifications reminder (app.push.*, its lead
     optional); 304 the same evening, the month's legend for its bars
-    (raspored.month.legend_busy, optional)."""
-    assert len(NEW) == 304
+    (raspored.month.legend_busy, optional); 308 since 6.12.2026, the
+    sign-up's line on the legal pages (auth.signup.legal_*, four, required)."""
+    assert len(NEW) == 308
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key

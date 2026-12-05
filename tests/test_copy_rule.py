@@ -364,7 +364,8 @@ def test_every_plain_slot_is_on_the_texts_page_once():
     assert sorted(placed) == sorted(plain) and len(placed) == len(set(placed))
     assert [page for page, *_ in copy.TEXT_PAGES] == [
         "Početna", "Raspored", "Karton", "Online treninzi", "Trening (izvođenje)", "Trening u dvorani",
-        "Moja članarina", "Cjenik", "Uplata na račun", "Pretplata (online)", "Uvjeti i ugovor", "Prehrana", "Upitnik",
+        "Moja članarina", "Cjenik", "Uplata na račun", "Pretplata (online)", "Uvjeti i ugovor", "Zaštita podataka",
+        "Prehrana", "Upitnik",
         "Poruke treneru", "Vodič", "Profil", "Prijava i registracija", "Aplikacija"]
     # "Trening u dvorani" opens at its tab since 27.11.2026 (build 2 of the
     # dvoranski treninzi: /dvoranski, which staff open for their own trainings)
@@ -372,7 +373,7 @@ def test_every_plain_slot_is_on_the_texts_page_once():
         "Početna": "/", "Raspored": "/raspored", "Karton": "/karton", "Online treninzi": "/treninzi",
         "Trening (izvođenje)": None, "Trening u dvorani": "/dvoranski", "Moja članarina": "/moja-clanarina",
         "Cjenik": "/cjenik", "Uplata na račun": "/uplata/reformer", "Pretplata (online)": "/pretplata/start",
-        "Uvjeti i ugovor": "/uvjeti-koristenja",
+        "Uvjeti i ugovor": "/uvjeti-koristenja", "Zaštita podataka": "/privatnost",
         "Prehrana": "/prehrana", "Upitnik": "/upitnik", "Poruke treneru": "/poruke", "Vodič": "/vodic", "Profil": "/profil",
         "Prijava i registracija": None, "Aplikacija": None}
     assert [page for page, _, lists, _ in copy.TEXT_PAGES if lists] == ["Početna", "Cjenik", "Upitnik", "Vodič"]
@@ -427,8 +428,10 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     Cjenik's "Najpopularnije" went; 298 since 3.12.2026, "Odaberi…" in
     "Spol" until one is chosen (profil.form.sex_choose); 303 since
     5.12.2026, the notifications reminder (app.push.*); 304 the same
-    evening, the month's legend for its bars (raspored.month.legend_busy)."""
-    assert len(BUILD) == 304
+    evening, the month's legend for its bars (raspored.month.legend_busy);
+    308 since 6.12.2026, the sign-up's line on the legal pages
+    (auth.signup.legal_*, four)."""
+    assert len(BUILD) == 308
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

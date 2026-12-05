@@ -172,7 +172,8 @@ def test_the_defaults_are_rows_in_four_parts_with_two_questions_asked_after_the_
     assert {k for k in copy.SLOTS if k.startswith("upitnik.")} == {
         "upitnik.title", "upitnik.intro", "upitnik.yes", "upitnik.no", "upitnik.consent", "upitnik.submit",
         "upitnik.back", "upitnik.next", "upitnik.pain_note", *(f"upitnik.part{n}.h" for n in range(1, 5)),
-        "upitnik.spol.title", "upitnik.spol.lead"}                          # "Spol" before it (3.12.2026)
+        "upitnik.spol.title", "upitnik.spol.lead",                          # "Spol" before it (3.12.2026)
+        "upitnik.privacy_a", "upitnik.privacy_link"}                        # the consent's link (6.12.2026)
     assert question(13).text.startswith("Koliko ti je važna")            # no emoji since 26.10.2026 (the owner)
     assert question(1).option_items[3] == "Rehabilitacija / rješavanje bolova"
     assert [(question(n).text, question(n).parent_id, question(n).condition) for n in (16, 17)] == [
