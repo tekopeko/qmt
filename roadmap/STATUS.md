@@ -1,6 +1,21 @@
-# Where the last session left off — 4.12.2026.
+# Where the last session left off — 5.12.2026.
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
+
+## 5.12.2026 — the chat's second build: the owner's mirror, a member's edit, the working hours, messages to many (Opus 5.5, direct)
+
+The owner: "can you mirror the inbox Amir sees so that I can see it on my owner account as well … at least for this development phase"; "lets allow them to edit the message so that the accidental sends have a remedy"; working hours for the chat, outside which "the message goes through but Amir does not get a push notification and the user gets a reply" (his text); "an option to send a message via a push notification to all registered users … to only a selected group or a manually selected users"; and the message box in "Gledaj kao član", "only so that Amir can fully see how the users see it". His answers: edit until Amir reads it; hours per weekday, no away switch; the reply as he wrote it, "when Amir talks to them its "vi", when app talks to them its "ti"", "Poruka" left out; the sent ones listed apart from the inbox. Migration `a7e2c5f9d318`. The rules: `docs/chat.md`.
+
+1. **The owner reads without marking read**: Amir's count, the member's "Pročitano" and his edit stay until Amir opens it.
+2. **A member edits his day's message until the trainer reads it** (one UPDATE asking `read_at IS NULL`: never an edit after the reading, two connections in the tests); "uređeno"; nobody told.
+3. **Working hours** on Članovi → Poruke → **Postavke** (the studio's until saved). In them every staff device switched on is told of a member's message; outside them nobody, and the member gets the automatic reply (`poruke.away`, emptied: none). Staff switch their own notifications on there (the profile's routes, `_push_script.html`).
+4. **Messages to many** on Poruke → **Obavijesti**: all, a group (the members lists' chips) or chosen members; a copy in each chat, a notification to their devices, "Pošalji meni probno" first; "Poslane obavijesti" lists them apart from the inbox (how many got it, on how many phones, how many read).
+5. **"Gledaj kao član" shows the member's bubble and window**, its box and buttons disabled, nothing read.
+
+- **Found on the way**: `tests/test_raspored_ui.py`'s month asked another month's days for a grace day; on 5.12. none of the three grids had one. It asks the kinds present.
+- **Checked**: the whole suite `1016 passed, 1 failed in 1193.70s` (that test), then the test alone after its fix, passed; the whole audit after a reseed (the seed has a chat now, and the audit a thread, Obavijesti and Postavke), `new findings: 0`; Obavijesti at 390 px, the member's window with an edit and the automatic reply at 390 px dark, Postavke at 360 px.
+- **On prod (5.12.2026, about 12:05 UTC; "Deploy it please")**: commit `1e9ff02`. The database dumped just before (`/opt/backups/qmt-pre-chat2-20261205T120020.sql.gz`, 38 tables, complete); the undo rehearsed on a scratch database (`alembic downgrade a7e2c5f9d318:e8c4a2f6d913 --sql`); `deploy.sh` healthy at the first try; alembic `a7e2c5f9d318`, no traceback. A fingerprint of the accounts, memberships, uplate, bookings, the account, every text, the cards, services, slots and the group's size, and of the two members' messages: the same before and after. `chat_hours` empty (the studio's hours hold). From outside: the new pages and posts send a visitor to log in. Not checked: a logged-in page on production, a notification on a real phone (nobody has them on yet).
+- **Left to the owner**: his test on the live site; what the privacy text says of the messages (the lawyer).
 
 ## 2.–4.12.2026 — the grace week's notification, Spol for all, who is asked what, the chat with the trainer (Opus 5.5, direct)
 
