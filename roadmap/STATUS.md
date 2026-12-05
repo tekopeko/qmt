@@ -2,6 +2,17 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 5.12.2026, the evening — staff write to any member first; the chat's hours in two shifts (Opus 5.5, direct)
+
+The owner: "we should add an option for Amir and myself to always be able to send a message to a user. Now Amir can see the chat only if the user already sent him a message"; "he should have an option to set working time in two shifts like 7-11 and 15-20 for example in a day". Migration `c3f8e1a6b527`. The rules: `docs/chat.md`.
+
+1. **Razgovori's "Nova poruka"**: every member, searchable, a way into his thread; staff write first. The member's notification: "Poruka od trenera", or "Trener ti je odgovorio" after his own message.
+2. **Two shifts a day** (`chat_hours.opens2`, `closes2`): "+ druga smjena"; the second starts when the first ends or later (the CHECK too).
+
+- **Checked**: the whole suite `1025 passed in 1195.23s`; the phone audit `new findings: 0`; Postavke's two rows lined up at 360, 390 and 1280 px, the ✕ 32 px.
+- **On prod (5.12.2026, about 14:29 UTC; the owner: "Why dont you deploy immediately?")**: commit `9b3a884`; dump `/opt/backups/qmt-pre-shift-20261205T142717.sql.gz` (40 tables, complete); the undo rehearsed; healthy at once; alembic `c3f8e1a6b527`, no traceback; the data and the messages identical; the hours staff had saved that day (pon–pet 07:00–21:00) kept.
+- **Next asked**: the exact steps to move the app to qmtraining.eu (given in the chat; memory `qmt-domain-move`).
+
 ## 5.12.2026, the afternoon — a monthly card to switch notifications on, Odjava's landing, the email as the login's name (Opus 5.5, direct)
 
 The owner, after testing the chat live ("The notification is tested and works"): "send a notification to the users just like we notify them to add a phone number and ask them to turn on notifications every month"; "I dont see the "ukljuci obavijesti" option" (in "Gledaj kao član"); "when I press on the email row I get the google password manager suggestions as well"; "when I press "odjava" I would like the app to land on the same page as when I press "prijava"". The rules: `docs/shell.md` (the cards, the login), `docs/booking.md` (push).
