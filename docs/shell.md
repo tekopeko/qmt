@@ -32,7 +32,17 @@ pages, the service worker, or anything that must hold on every screen. The look 
   checked. A login forgets its own failures. An unknown email's password is checked
   against a dummy hash. `/forgot` sends at most 3 reset emails an email and 10 an
   address, then answers the same page and sends none. The address is Cloudflare's
-  `CF-Connecting-IP` when the request carries it.
+  `CF-Connecting-IP` when the request carries it, an IPv6 one by its /64.
+- **Since 5.12.2026** (the security review before sign-up opens to anyone): a
+  verification email (an unverified login's, a sign-up's) at most 2 to one address and
+  10 asked from one address, past them the page as for one sent; 5 sign-ups an address.
+  A login sets **a known device's cookie** (`auth.KNOWN_COOKIE`, signed, half a year,
+  naming the account by a hash): from it the account's count from anywhere counts but
+  never refuses (nobody can lock its owner out), the reset emails' likewise; a password
+  reset forgets the count. **A sign-up with an address that has an account** answers as
+  any (no "Račun već postoji"): its owner gets "Već imaš račun" by email, an unverified
+  one his link again. In production `/forgot` and a sign-up send after the answer.
+  Unverified accounts stand in no staff list.
 - Emailed links are built from `PUBLIC_BASE_URL`, never from the request. `_safe_next`
   keeps every `next` on this site.
 - Guests log in through a modal (`#authDlg`, opened by `data-auth` links); `/login` and
@@ -144,9 +154,18 @@ Routes that only read a form and then touch the database do that part in the thr
 
 Every response (`_SecurityHeaders`, the outermost middleware; `_secure`):
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
-`X-Frame-Options: DENY`, in production `Strict-Transport-Security`; and a logged-in
-account's pages say `Cache-Control: private, no-cache`. A response that set its own keeps
-it.
+`X-Frame-Options: DENY`, `Content-Security-Policy: base-uri 'self'; object-src 'none';
+frame-ancestors 'none'` (5.12.2026), in production `Strict-Transport-Security`; and a
+logged-in account's pages say `Cache-Control: private, no-cache`. A response that set its
+own keeps it. No `/docs`, `/redoc` nor `/openapi.json`.
+
+**The request guard** (`_RequestGuard`, 5.12.2026, inside the headers): a POST (any
+method that changes something) from another site is refused 403 before any route, by
+`Sec-Fetch-Site`, else an `Origin` that is "null" or another host than the request's or
+`PUBLIC_BASE_URL`'s (a request with neither passes: no browser sends a cross-site form
+without them); a body is held to 2 MB, a route that takes a file to its room
+(`UPLOAD_LIMITS`, every such route one of them: a test holds it), counted as it streams,
+413.
 
 ## The PWA
 

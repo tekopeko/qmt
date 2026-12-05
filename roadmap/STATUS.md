@@ -2,6 +2,16 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 5.12.2026, late night — the security review's fixes; the month's days without lines; the dark cards (Opus 5.5, direct)
+
+The owner: "lets run a security scan and everything still necessary before we open the sign up to anyone"; "Please remove "7 termina 7 slobodnih" text from here completely"; of the bench's dark pick "Pomaknuta sjena · 2 px · #2c2c31 · zaobljenost 20 px", "Lets use this for the dark mode styling please". The rules: `docs/shell.md`, `docs/booking.md`.
+
+- **The review** (a read-only agent over every route and guard; each finding checked in the code): no way for a member to reach another's data. Fixed: unlimited verification emails (now 2 an address in 15 min, 10 asked from an address; sign-ups 5 an address); the lockout of an account by 20 wrong passwords from anywhere (a known device's cookie, `auth.KNOWN_COOKIE`, is counted but never refused; a reset forgets the count); IPv6 counted by /64; a POST from another site refused 403 (`_RequestGuard`: Sec-Fetch-Site, else Origin); bodies held to 2 MB, file routes to their room (`UPLOAD_LIMITS`), 413; "Račun već postoji" gone (the owner of an address gets "Već imaš račun" by email); /forgot in production sends after the answer; unverified accounts out of staff's lists and messages to many; no /docs, /openapi.json; a small CSP.
+- **Not done, the owner's** (server or decisions): 80/443 only from Cloudflare and Caddy's trusted proxies and body cap (`../webhost`), QMT's own Resend key, a Cloudflare rate rule, the demo accounts, account deletion, the legal and privacy texts, `SIGNUP_MODE`.
+- **The month**: the busy bar alone. **The dark cards**: the light shape in `--line`'s grey (#2c2c31).
+- **Checked**: the whole suite `1052 passed` (the security batch); after the month and the dark block their files again, `179 passed`; the full audit `new findings: 0`; the dark month at 1280 px looked at.
+- **On prod (5.12.2026, about 22:10 UTC)**: commit `d039e5c`; dump `/opt/backups/qmt-pre-security-20261205T220616.sql.gz` (41 tables); healthy; no traceback; the data and the messages identical; live: /docs 404, the CSP sent, a cross-site POST 403, a 3 MB POST 413, a same-site login answered.
+
 ## 5.12.2026, late — the emails' one layout; a reminder one way; the diary's rows beside its calendar (Opus 5.5, direct)
 
 The owner: "Can we also redesign/make the login and general email nicer? With a QMT logo, a friendly form saying Bok "name", dobrodošao!"; of the reminder emails "I feel like that will be too much spam", then yes to a notification in an email's place, email switches on the card, "Sutra imaš trening" by email off; "the 3 days … seems quite short" (Termini uskoro istječu); "We can put the list of training to the right of the calendar. If it doesnt fit lets at least center the calendar". Migration `e5a9c3d1b746`. The rules: `docs/booking.md` (Reminders, the emails' look), `docs/karton.md` (item 9).
