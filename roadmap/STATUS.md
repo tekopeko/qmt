@@ -2,6 +2,16 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 5.12.2026, the night — the card's design as eight variables; staff control the automatic notifications (Opus 5.5, direct)
+
+The owner, on the border bench (an artifact, "QMT card borders"): "Pomaknuta sjena · 2 px · #a9a9a2 · zaobljenost 20 px · sjena: ne", "We can deploy, we will change later if necessary", "Can we make it in the code so that its simple to replace? In this format as in the artifact?"; and "a section in the "poruke" tab where Amir can turn on/control the automated push notifications … a second one on Sundays". Migration `d6b2f8c4e715`. The rules: the qmt-design skill (cards), `docs/booking.md` (Reminders).
+
+- **The card's look is the theme's `--card-*` block in base.html** (eight lines): light the owner's pick, dark as it was. The day columns of the raspored and Termini and the karton's questionnaire block read them; a feature card is 8px rounder; a state recolours `--card-edge`. The bench page prints such a block for any design, light or dark.
+- **"Automatske obavijesti"** on Poruke → Obavijesti (`push_settings`): the three that were always sent on or off, the membership's days; the Sunday reminder off until switched on, its hour and words, to gym members not yet booked in the coming week, once a Sunday; a test to one's own phone.
+- **Checked**: the whole suite `1034 passed, 1 failed` (tests/test_termini.py: two termini "1 and 1.1 days from now" fell in two weeks on a Saturday evening, made one day's; the file again, 33 passed); the full audit `new findings: 0` (after the title field became two lines, its text had overflowed at 360 px); both themes measured.
+- **On prod (5.12.2026, about 20:50 UTC; "We can deploy")**: commit `47de163`; dump `/opt/backups/qmt-pre-cards2-20261205T204939.sql.gz` (40 tables); the undo rehearsed; healthy; alembic `d6b2f8c4e715`, no traceback; the data and the messages identical; the live stylesheet carries the light block; the settings read their defaults (no row yet).
+- **Next, asked**: the emails redesigned (the logo, "Bok, Ivan!") with a notification replacing an email for a member who has them on, email switches on the card ("Sutra imaš trening" by email off), "Termini uskoro istječu" 7 days before (the owner: "the 3 days … seems quite short"); a security review before sign-up opens to anyone.
+
 ## 5.12.2026, the evening — the diary's month calendar (Opus 5.5, direct)
 
 The owner: "I would like to make it easier to scan and search for a date, should we add a similar monthly view with marks when a training was done? If there is something missing then its a different color". The rules: `docs/karton.md` (item 9).
