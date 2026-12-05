@@ -2,6 +2,18 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 6.12.2026, after midnight — the server takes Cloudflare alone; the legal texts and the privacy notice (Opus 5.5, direct)
+
+The owner, of the review's list: "1) yes" (the firewall), "3) Dont delete them, leave them for now", "4) Dont build it yet", "5) I sent you the documents from Amir which he used earlier, can you create something yourself in that style and change what is needed and put it there on the page?", "6) … most likely tomorrow morning", "7) … lets postpone them for later, lets have it in the plan". The rules: `docs/copy.md` ("The legal texts"), `../webhost/README.md`.
+
+- **The server** (`../webhost` `ec407f2`, local only): 80/443 from Cloudflare's IPv4 ranges alone, in the security group (terraform, applied by target: in place) and in ufw (backups `/etc/ufw/user*.rules.pre-cf-*`); QMT's Caddy site `request_body max_size 100MB` (backup `Caddyfile.pre-bodycap-*`). Checked: the box no longer answers directly; every name through Cloudflare does, the certificates' HTTP path too.
+- **The legal texts** (`copy.PRAVNO_*`): Uvjeti korištenja (Amir's Opći uvjeti and gym rules in his articles, as the app works), Ugovor o pretplati (QMove), and **Zaštita osobnih podataka at `/privatnost`** (new). Linked under the sign-up's button, from the landing's foot and the questionnaire's consent. A lawyer is still to read them.
+- Trenutne članarine on a phone: its three quiet actions 6px apart (the cards' 2px edge had wrapped "Ukloni" at 390 px; the suite caught it).
+- **The plan**: the decisions and the postponed items in `roadmap/2026-11-29-code-check.md` ("Where it stands, 6.12.2026").
+- **Checked**: the whole suite `1051 passed, 2 failed` (the questionnaire's slot list and the quiet actions, fixed; both files again, 115 passed); the full audit `new findings: 0`; the sign-up at 390 px looked at.
+- **On prod (6.12.2026, about 00:05 UTC)**: commit `c3b45c3`; dump `/opt/backups/qmt-pre-legal-20261205T235444.sql.gz` (41 tables); healthy; no traceback; the data and the messages identical; the three pages live with their texts.
+- **Waiting on the owner**: QMT's own Resend key (he puts it in `../webhost/env/qmt.env`), then sign-up opens (`SIGNUP_MODE=open`, his word).
+
 ## 5.12.2026, late night — the security review's fixes; the month's days without lines; the dark cards (Opus 5.5, direct)
 
 The owner: "lets run a security scan and everything still necessary before we open the sign up to anyone"; "Please remove "7 termina 7 slobodnih" text from here completely"; of the bench's dark pick "Pomaknuta sjena · 2 px · #2c2c31 · zaobljenost 20 px", "Lets use this for the dark mode styling please". The rules: `docs/shell.md`, `docs/booking.md`.
