@@ -22,7 +22,7 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `GET`/`POST /clanarine/podaci` | staff | "Podaci za uplatu": the account, the contact, the exact prices |
 | `GET`/`POST /pretplata/{tier}` | member; the POST closed while staff act as him | an online tier's confirmation before its payment |
 | `GET /uvjeti-koristenja`, `GET /ugovor-o-pretplati` | public | the owner's two legal texts (`docs/copy.md`) |
-| `POST /profil/obavijesti`, `…/stanje`, `…/iskljuci`, `…/proba` | member alone (no staff, not while acting) | push notifications in this browser (JSON) |
+| `POST /profil/obavijesti`, `…/stanje`, `…/iskljuci`, `…/proba` | the account logged in, not while acting (staff since 5.12.2026, from Poruke → Postavke) | push notifications in this browser (JSON) |
 | `POST /placanje/{plan}`, `…/promjena`, `POST /placanje/portal`, `POST /stripe/webhook` | member; Stripe | card subscriptions (dormant: no keys) |
 | `GET /korisnici`, `POST /korisnici/{user_id}/trainer` | owner | every account; granting and taking the trainer role |
 | `GET /statistika` | owner | uplate per plan and month, from the ledger |
@@ -398,8 +398,11 @@ switches it on in each browser by itself, on his profile's card "Obavijesti".
 - A device goes when it is switched off, at a logout in that browser (`/logout`'s
   `uredaj`, which base.html's script fills in), **with every device of the account at a
   password reset**, when its push service answers 404 or 410, and with the account.
-- Staff have none. While they act as a member the card is not drawn and its routes
-  refuse: the browser is theirs, so his reminders would reach their phone.
+- Staff have no reminders and their profile no card. Since 5.12.2026 a staff account
+  switches its own on in Poruke → Postavke, for a member's message in the chat's working
+  hours (`docs/chat.md`); messages to many reach the members' devices. While staff act
+  as a member the card is not drawn and its routes refuse: the browser is theirs, so his
+  reminders would reach their phone.
 - An iPhone has push only in the app on its home screen (iOS 16.4 or newer), and the card
   says how to put it there. The suite never posts (`tests/conftest.py`).
 - **WhatsApp** comes after the trial: it needs a Meta business account, a phone number

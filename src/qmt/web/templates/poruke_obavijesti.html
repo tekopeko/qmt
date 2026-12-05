@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% import "_status.html" as st %}
+{% block title %}Obavijesti — QMT{% endblock %}
+{% block head %}
+<style>
+  /* Poruke → Obavijesti (5.12.2026, the owner: "send a message via a push
+     notification to all registered users … The same message they can read
+     in their own chat as well … to only a selected group or a manually
+     selected users. The user groups are the same ones we defined before for
+     the search pills filter"). One card: the text, then whom: the four
+     chips of the lists of members (base.html's .tag-chip; a tap ticks its
+     group, the one the ticked are exactly is aria-current), the search
+     (shown by the script), every member a checkbox row in a box that
+     scrolls past six rows or so (vjezba.html's list of swaps: a row is a
+     label 48px tall, ticked in the accent's tint), and how many are
+     ticked. Its foot: the test to the sender's own phone (a pill) and the
+     send (the card's primary). Under it the ones sent, newest first: when,
+     who, to whom, the text (three lines), how many got it, on how many
+     phones it landed, how many have read it. */
+  .bc { max-width: 760px; }
+  .pnav { margin: 0 0 14px; }
+  .bc-card { padding: 18px 20px 20px; }
+  .bc-card h2, .bc-sent h2 { font-size: 1.05rem; margin: 0 0 6px; }
+  .bc-card .hint { margin: 0 0 14px; }
+  .bc-card textarea { min-height: 110px; resize: vertical; }
+  .bc-to { border: 0; padding: 0; margin: 16px 0 0; min-width: 0; }
+  .bc-to legend { font: 600 .76rem var(--font-body); text-transform: uppercase; letter-spacing: .06em;
+                  color: var(--muted); margin-bottom: 6px; padding: 0; }
+  .bc-chips { margin: 0 0 10px; }
+  .bc-gn { margin-left: 5px; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .bc-chips .tag-chip:is(:hover, [aria-current="true"]) .bc-gn { color: inherit; }
+  .bc-find { margin: 0 0 8px; }
+  .bc-list { list-style: none; margin: 0; max-height: 300px; overflow-y: auto; overscroll-behavior: contain;
+             border: 1.5px solid var(--line); border-radius: var(--r-md); padding: 4px; }
+  .bc-list label { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; padding: 6px 10px;
+                   border-radius: 8px; cursor: pointer; font: 500 .92rem var(--font-body); text-transform: none;
+                   letter-spacing: 0; color: var(--text); }
+  .bc-list label:hover { background: var(--surface-2); }
+  .bc-list label:has(input:checked) { background: var(--accent-dim); }
+  .bc-list input { flex: none; width: 18px; height: 18px; padding: 0; accent-color: var(--accent); }
+  .bc-who { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .bc-plans { color: var(--muted); font-size: .8rem; }
+  .bc-none { padding: 10px; color: var(--muted); }
+  .bc-n { margin: 8px 0 0; color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
+  .bc-do { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; padding-top: 14px;
+           border-top: 1px solid var(--line); }
+  .bc-do .btn { margin-left: auto; }
+  .bc-say { flex: 1 1 100%; order: 3; margin: 0; font-size: .88rem; overflow-wrap: anywhere; }
+  .bc-say:empty { display: none; }
+  .bc-say.bad { color: var(--accent); }
+  .bc-sent { margin-top: 28px; }
+  .bc-items { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+  .bc-item { padding: 14px 18px; }
+  .bc-facts { margin: 0; color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .bc-text { margin: 6px 0; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical;
+             -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+</style>
+{% endblock %}
+{% block content %}
+{% macro members_word(n) %}{{ n }} {{ plural(n, "član", "člana", "članova") }}{% endmacro %}
+<h1>Poruke</h1>
+{% include "_poruke_nav.html" %}
+<div class="bc">
+  {% if form_error %}<div class="alert" role="alert">{{ form_error }}</div>{% endif %}
+  {% if form_ok %}<div class="alert ok" role="status">{{ form_ok }}</div>{% endif %}
+  <form class="card bc-card" method="post" action="/poruke/obavijesti" data-bc
+        data-confirm="Šalješ je: {{ members_word(chosen | length) }}. Poslanu obavijest ne možeš povući."
+        data-confirm-title="Poslati obavijest?" data-confirm-cta="Pošalji">
+    <h2>Nova obavijest</h2>
+    <p class="hint">Stiže u chat svakom odabranom članu, a na mobitel onima koji su uključili obavijesti.</p>
+    <label for="bcText">Poruka</label>
+    <textarea id="bcText" name="tekst" rows="4" maxlength="{{ message_max }}" required placeholder="Napiši obavijest…">{{ tekst }}</textarea>
+    <fieldset class="bc-to">
+      <legend>Kome</legend>
+      <div class="tagbar bc-chips">
+        {%- for g in chips %}
+        <a class="tag-chip" href="/poruke/obavijesti?grupa={{ g.key }}" data-ids="{{ g.ids | join(' ') }}"{% if g.on %} aria-current="true"{% endif %}>{{ g.word }} <span class="bc-gn">{{ g.ids | length }}</span></a>
+        {%- endfor %}
+      </div>
+      <div class="bc-find" hidden><input type="search" aria-label="Traži člana" placeholder="Traži po imenu ili emailu" autocomplete="off"></div>
+      {% if members %}
+      <ul class="bc-list">
+        {%- for m in members %}
+        <li data-find="{{ m.name }} · {{ m.user.email }}"><label><input type="checkbox" name="clan" value="{{ m.user.id }}"{% if m.user.id in chosen %} checked{% endif %}>
+          <span class="bc-who">{{ st.name(m.name, m.status) }}<span class="bc-plans">{{ m.plans or "bez članarine" }}</span></span></label></li>
+        {%- endfor %}
+        <li class="bc-none" hidden>Nitko s tim imenom.</li>
+      </ul>
+      {% else %}
+      <p class="bc-none">Još nema članova.</p>
+      {% endif %}
+      <p class="bc-n" aria-live="polite">Odabrano: <strong data-bc-n>{{ chosen | length }}</strong></p>
+    </fieldset>
+    <div class="bc-do">
+      <button type="submit" class="act" formaction="/poruke/obavijesti/proba" formnovalidate data-bc-proba>Pošalji meni probno</button>
+      <button type="submit" class="btn btn-sm">Pošalji obavijest</button>
+      <p class="bc-say" role="status" aria-live="polite" data-bc-say></p>
+    </div>
+  </form>
+
+  <section class="bc-sent" aria-labelledby="bcSent">
+    <h2 id="bcSent">Poslane obavijesti</h2>
+    {% if sent %}
+    <ul class="bc-items">
+      {%- for x in sent %}{% set b = x.broadcast %}
+      <li class="card bc-item">
+        <p class="bc-facts"><time datetime="{{ b.created_at.isoformat() }}">{{ b.created_at.astimezone(tz).strftime("%-d.%-m. %H:%M") }}</time> · {{ (x.sender.full_name or x.sender.email) if x.sender else "—" }} · {{ b.audience }}</p>
+        <p class="bc-text">{{ b.body }}</p>
+        <p class="bc-facts">{{ members_word(b.recipients) }} · na mobitel: {{ "šalje se…" if b.pushed is none else b.pushed }} · pročitalo: {{ x.read }}</p>
+      </li>
+      {%- endfor %}
+    </ul>
+    {% else %}
+    <p class="hint">Još nijedna.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // The form (5.12.2026): a chip ticks its group, and only it (the group's
+  // members in its data-ids; a tap with a modifier held is the link's own);
+  // the chip whose group is exactly what is ticked is aria-current; the
+  // count, and the confirm's words, follow every tick. The search narrows
+  // the rows by their data-find, folded (qmtFold: "kovac" finds "Kovač"),
+  // and never unticks a row it hides. "Pošalji meni probno" asks with fetch
+  // and says the answer under the buttons, the form left as it is; nothing
+  // ticked or no text stops the send before its confirm. Without the
+  // script the chips are links (the page with that group ticked) and the
+  // test is the form sent to its own address.
+  (function () {
+    var form = document.querySelector("form[data-bc]");
+    if (!form || !window.fetch) return;
+    var boxes = [].slice.call(form.querySelectorAll("input[name=clan]"));
+    var chips = [].slice.call(form.querySelectorAll(".bc-chips a[data-ids]"));
+    var n = form.querySelector("[data-bc-n]"), say = form.querySelector("[data-bc-say]");
+    var text = form.querySelector("textarea[name=tekst]");
+    function word(k) {
+      var t = k % 10, h = k % 100;
+      return k + " " + (t === 1 && h !== 11 ? "član" : t >= 2 && t <= 4 && (h < 12 || h > 14) ? "člana" : "članova");
+    }
+    function ticked() { return boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }); }
+    function sync() {
+      var on = ticked(), key = on.slice().sort().join(" ");
+      n.textContent = on.length;
+      form.dataset.confirm = "Šalješ je: " + word(on.length) + ". Poslanu obavijest ne možeš povući.";
+      chips.forEach(function (a) {
+        var ids = a.dataset.ids ? a.dataset.ids.split(" ") : [];
+        if (ids.length && ids.slice().sort().join(" ") === key) a.setAttribute("aria-current", "true");
+        else a.removeAttribute("aria-current");
+      });
+    }
+    function tell(words, bad) { say.textContent = words || ""; say.classList.toggle("bad", !!bad); }
+    chips.forEach(function (a) {
+      a.addEventListener("click", function (e) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        var ids = a.dataset.ids ? a.dataset.ids.split(" ") : [];
+        boxes.forEach(function (b) { b.checked = ids.indexOf(b.value) >= 0; });
+        tell("");
+        sync();
+      });
+    });
+    boxes.forEach(function (b) { b.addEventListener("change", function () { tell(""); sync(); }); });
+
+    var find = form.querySelector(".bc-find"), none = form.querySelector(".bc-none");
+    if (find && boxes.length) {
+      find.hidden = false;
+      var input = find.querySelector("input"), rows = [].slice.call(form.querySelectorAll(".bc-list li[data-find]"));
+      var words = rows.map(function (li) { return qmtFold(li.dataset.find); });
+      input.addEventListener("input", function () {
+        var asked = qmtFold(input.value).split(/\s+/).filter(Boolean), shown = 0;
+        rows.forEach(function (li, i) {
+          var keep = asked.every(function (w) { return words[i].indexOf(w) >= 0; });
+          li.hidden = !keep;
+          shown += keep ? 1 : 0;
+        });
+        if (none) none.hidden = shown > 0;
+      });
+      input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); input.blur(); } });
+    }
+
+    form.querySelector("[data-bc-proba]").addEventListener("click", function (e) {
+      e.preventDefault();
+      var go = e.currentTarget;
+      if (!text.value.trim()) { tell("Najprije napiši obavijest.", true); text.focus(); return; }
+      go.disabled = true;
+      tell("");
+      fetch("/poruke/obavijesti/proba", {method: "POST", credentials: "same-origin", headers: {"X-Proba": "1"},
+                                         body: new URLSearchParams({tekst: text.value})})
+        .then(function (r) { return r.json(); })
+        .then(function (d) { tell(d.say, !d.ok); })
+        .catch(function () { tell("Slanje nije uspjelo. Provjeri vezu i pokušaj ponovno.", true); })
+        .then(function () { go.disabled = false; });
+    });
+    // before the confirm (heard on the form, the confirm on the document): nothing to send, no question
+    form.addEventListener("submit", function (e) {
+      if (e.submitter && e.submitter.hasAttribute("data-bc-proba")) return;
+      var problem = !text.value.trim() ? "Najprije napiši obavijest." : !ticked().length ? "Odaberi barem jednog člana." : "";
+      if (problem) { e.preventDefault(); e.stopPropagation(); tell(problem, true); }
+    });
+    sync();
+  })();
+</script>
+{% endblock %}

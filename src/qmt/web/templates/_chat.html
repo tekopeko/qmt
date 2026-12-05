@@ -5,7 +5,12 @@
    the side's last message that the other has read it. Two readers: the
    member (`staff` false: his are "Ti", the trainer's the poruke.trainer
    slot, words he edits) and staff (their own each writer's name, the
-   member's his name). The look is base.html's (.chat-*).
+   member's his name). The look is base.html's (.chat-*). Since 5.12.2026
+   its meta says too what a message is beside who wrote it: a message to
+   many (poruke.broadcast), the automatic reply outside the working hours
+   (poruke.auto, no writer: staff read it as its writer), and a member's
+   message he changed (poruke.edited); the words are the member's slots,
+   which staff read as they are.
    Use: {% import "_chat.html" as chat with context %} … {{ chat.thread(messages) }} #}
 {% import "_copy.html" as c with context %}
 {% macro thread(messages, staff=false, member_name="") -%}
@@ -15,8 +20,11 @@
   <li class="chat-row{% if mine %} mine{% endif %}">
     <div class="chat-msg">{{ m.body }}</div>
     <p class="chat-meta">
-      {%- if staff -%}{{ ((m.sender.full_name or m.sender.email) if m.sender else "Trener") if mine else member_name }}
-      {%- else -%}{{ c.t("poruke.me") if mine else c.t("poruke.trainer") }}{%- endif %} · <time datetime="{{ m.created_at.isoformat() }}">{{ m.created_at.astimezone(tz).strftime("%-d.%-m. %H:%M") }}</time>
+      {%- if staff and m.auto -%}{{ c.t("poruke.auto") }}
+      {%- elif staff -%}{{ ((m.sender.full_name or m.sender.email) if m.sender else "Trener") if mine else member_name }}
+      {%- else -%}{{ c.t("poruke.me") if mine else c.t("poruke.trainer") }}{% if m.auto %} · {{ c.t("poruke.auto") }}{% endif %}{%- endif %}
+      {%- if m.broadcast_id %} · {{ c.t("poruke.broadcast") }}{% endif %} · <time datetime="{{ m.created_at.isoformat() }}">{{ m.created_at.astimezone(tz).strftime("%-d.%-m. %H:%M") }}</time>
+      {%- if m.edited_at %} · {{ c.t("poruke.edited") }}{% endif %}
       {%- if mine and m.read_at and last_mine and m.id == last_mine.id %} · {% if staff %}pročitano{% else %}{{ c.t("poruke.read") }}{% endif %}{% endif -%}
     </p>
   </li>

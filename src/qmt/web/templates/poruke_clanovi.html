@@ -18,13 +18,16 @@
   .ib-last { grid-column: 1 / -1; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere;
              display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .ib-row.new .ib-last { color: var(--text); font-weight: 600; }
+  .pnav { margin: 0 0 14px; }
   .ib-new { justify-self: end; padding: 1px 9px; border-radius: 999px; background: var(--accent-fill); color: var(--accent-ink);
             font: 700 .76rem var(--font-body); font-variant-numeric: tabular-nums; }
 </style>
 {% endblock %}
 {% block content %}
 <h1>Poruke</h1>
-<p class="hint">Članovi pišu treneru iz aplikacije, svaki najviše jednu poruku dnevno. Odgovor im stiže u aplikaciju i kao obavijest, ako su je uključili.</p>
+{% include "_poruke_nav.html" %}
+<p class="hint">Članovi pišu treneru iz aplikacije, svaki najviše jednu poruku dnevno, koju mogu urediti dok je ne pročitaš. Odgovor im stiže u aplikaciju i kao obavijest, ako su je uključili.</p>
+{% if is_owner %}<p class="hint">Kao vlasnik čitaš razgovore bez oznake „pročitano”: treneru ostaju nepročitani.</p>{% endif %}
 {% if rows %}
 <ul class="ib">
   {% for r in rows %}

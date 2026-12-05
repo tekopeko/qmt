@@ -1634,9 +1634,11 @@ def test_an_emptied_text_stays_empty_and_only_a_number_gets_its_default_back():
         *(k for k in copy.SLOTS if k.startswith(PAY_PREFIXES) and k not in PAY_OPTIONAL),   # paying's (30.11.2026)
         # 3.12.2026: the step before the questionnaire's title, and the chat's
         # controls and its fixed words (its lead, its empty line and its
-        # placeholder are no control's words)
+        # placeholder are no control's words; since 5.12.2026 nor the
+        # automatic reply, whose emptied text sends none)
         "upitnik.spol.title",
-        *(k for k in copy.SLOTS if k.startswith("poruke.") and k not in ("poruke.lead", "poruke.empty", "poruke.placeholder"))}
+        *(k for k in copy.SLOTS if k.startswith("poruke.")
+          and k not in ("poruke.lead", "poruke.empty", "poruke.placeholder", "poruke.away"))}
     assert copy.clean("") == "" and copy.clean(" \n\t \n ") == ""             # what an emptied text stores
 
     def line(page: str) -> str:                     # Individualno's line, its markup

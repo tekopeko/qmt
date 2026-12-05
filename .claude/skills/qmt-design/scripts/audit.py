@@ -120,6 +120,7 @@ OWNER = ["/", "/raspored", "/raspored?view=month", "/kartoni", "/dvoranski/clano
          "/admin", "/clanarine", "/clanarine/podaci", "/korisnici", "/statistika", "/programi", "/treninzi/vjezbe", "vjezba:Goblet čučanj",
          "dan:1:uredi", "predlozak:uredi", "predlozak:dan", "/profil", "/tekstovi", "/kao", "/kao/zapisi",
          "/poruke/clanovi",                                       # the trainer's inbox (3.12.2026)
+         "nit:1", "/poruke/obavijesti", "/poruke/postavke",       # a thread, messages to many, the hours (5.12.2026)
          "pogled:member", "/", "/raspored", "/karton", "/dvoranski", "/treninzi", "/moja-clanarina", "/cjenik"]
 TEMPLATE_TITLE = "Predložak — kružni trening"          # scripts/seed_demo.py's TEMPLATE
 
@@ -432,6 +433,13 @@ def run(pg, routes, who, theme, width, findings):
             path = pg.evaluate(FIND_EXERCISE, r.split(":", 1)[1])
             if not path:
                 findings["head"].append((key, f"no exercise {r.split(':', 1)[1]!r} on /treninzi/vjezbe (the demo seed?)"))
+                continue
+        elif r.startswith("nit:"):                     # a member's thread for staff: the inbox's first (5.12.2026; the
+            pg.goto(BASE + "/poruke/clanovi")          # owner's walk: his reading marks nothing read)
+            pg.wait_for_load_state("networkidle")
+            path = pg.evaluate("(() => { const a = document.querySelector('a.ib-link'); return a && a.getAttribute('href'); })()")
+            if not path:
+                findings["head"].append((key, "no thread on /poruke/clanovi (the demo seed's chat?)"))
                 continue
         elif r.startswith("gymtpl:"):                  # a gym training's template's editor, by its name on the list
             pg.goto(BASE + "/dvoranski/predlosci")

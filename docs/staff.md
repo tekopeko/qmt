@@ -42,7 +42,9 @@ route, or the status colours.
   else: every route keeps who may open it.
 - **The admin view's bar**: Početna, then three menus: **Članovi** (Kartoni, Trenutne
   članarine, Poruke since 3.12.2026 with the count of the members' unread messages, which
-  Članovi ▾ carries too: `docs/chat.md`; Gledaj kao član, the owner's Korisnici), **Treninzi** (Raspored, Termini,
+  Članovi ▾ carries too, and since 5.12.2026 its three pages, Razgovori, Obavijesti
+  (messages to many) and Postavke (the chat's working hours): `docs/chat.md`; Gledaj kao
+  član, the owner's Korisnici), **Treninzi** (Raspored, Termini,
   Dvoranski treninzi, Online treninzi, Vježbe), **Sadržaj** (Tekstovi, Cjenik, Upitnik, Vodič),
   and the owner's **Statistika**. **The member view's bar** is a member's with every plan
   (staff count as holding every plan and book none).

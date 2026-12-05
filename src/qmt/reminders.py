@@ -211,6 +211,13 @@ def trial() -> dict:
             "url": "/profil", "tag": "proba"}
 
 
+def staff_trial() -> dict:
+    """The same for a staff account (5.12.2026, Poruke → Postavke): what it
+    gets is a member's message in the chat's working hours."""
+    return {"title": "Obavijesti su uključene", "body": "Ovako ćeš dobiti obavijest kad ti član napiše poruku.",
+            "url": "/poruke/clanovi", "tag": "proba"}
+
+
 def _notifications(expiring: list, tomorrow: list, devices: dict[int, list], counts: dict[str, int]) -> None:
     """The same reminders, for the members with a device (the module's
     docstring). Their words are the emails', short; the membership's leads

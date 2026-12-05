@@ -1,0 +1,10 @@
+{# Članovi → Poruke's three pages (5.12.2026, the owner: the working hours
+   and the messages to many "in the same tab"): the conversations, the
+   messages to many, the settings; base.html's chips as links, the page's
+   own aria-current="page". The conversations' chip carries the unread
+   count, as Članovi ▾ does. Staff's own words. #}
+<nav class="tagbar pnav" aria-label="Poruke">
+  <a class="tag-chip" href="/poruke/clanovi"{% if poruke_tab == "razgovori" %} aria-current="page"{% endif %}>Razgovori{% if inbox_unread %} <span class="nav-count">{{ inbox_unread }}</span>{% endif %}</a>
+  <a class="tag-chip" href="/poruke/obavijesti"{% if poruke_tab == "obavijesti" %} aria-current="page"{% endif %}>Obavijesti</a>
+  <a class="tag-chip" href="/poruke/postavke"{% if poruke_tab == "postavke" %} aria-current="page"{% endif %}>Postavke</a>
+</nav>

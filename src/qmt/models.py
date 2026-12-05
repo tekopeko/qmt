@@ -9,13 +9,13 @@ created one-off.
 from __future__ import annotations
 
 import json
-from datetime import date as SADate, datetime, timedelta
+from datetime import date as SADate, datetime, time as SATime, timedelta
 from decimal import Decimal
 from typing import NamedTuple
 
 from sqlalchemy import (
     Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, SmallInteger, String,
-    Table, Text, UniqueConstraint, func, text, text as sql_text,
+    Table, Text, Time, UniqueConstraint, func, text, text as sql_text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -971,7 +971,15 @@ class Message(Base):
     two sends at once never both pass. `read_at`, when the other side
     opened the thread with it: the trainer's inbox counts the member's
     unread, the member's bubble the trainer's. The whole thread goes with
-    the member's account."""
+    the member's account.
+
+    Since 5.12.2026 (the owner): `edited_at`, when the member last changed
+    his message ("allow them to edit the message so that the accidental
+    sends have a remedy": until the trainer has read it, on its day);
+    `auto`, the automatic reply to a message sent outside the chat's
+    working hours (ChatHours; no writer); `broadcast_id`, a copy of a
+    message staff sent to many members at once (Broadcast). The last two
+    are staff's alone, and only a member's message is edited (the CHECKs)."""
 
     __tablename__ = "messages"
 
@@ -983,12 +991,64 @@ class Message(Base):
     day: Mapped[SADate] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sql_text("false"))
+    broadcast_id: Mapped[int | None] = mapped_column(ForeignKey("broadcasts.id", ondelete="CASCADE"), nullable=True)
 
     __table_args__ = (
         Index("ix_messages_member", "member_id", "id"),
         Index("uq_messages_member_day", "member_id", "day", unique=True, postgresql_where=sql_text("NOT from_staff")),
+        Index("ix_messages_broadcast", "broadcast_id", postgresql_where=sql_text("broadcast_id IS NOT NULL")),
         CheckConstraint("char_length(body) BETWEEN 1 AND 1000", name="ck_messages_body"),
+        CheckConstraint("from_staff OR (NOT auto AND broadcast_id IS NULL)", name="ck_messages_staff_kinds"),
+        CheckConstraint("edited_at IS NULL OR NOT from_staff", name="ck_messages_edited"),
     )
+
+
+class Broadcast(Base):
+    """A message staff sent to many members at once (5.12.2026, the owner:
+    "an option to send a message via a push notification to all registered
+    users so that they get a notification message. The same message they
+    can read in their own chat as well … to only a selected group or a
+    manually selected users"). Each member it went to has his copy in his
+    thread (Message.broadcast_id); this row is what staff's list of sent
+    ones reads: who sent it, its text, to whom (`audience`: the group's
+    word when the chosen were exactly one group, else "Odabrani"), to how
+    many (`recipients`), and on how many members' phones a notification
+    landed (`pushed`: NULL until the sending is done)."""
+
+    __tablename__ = "broadcasts"
+    __table_args__ = (CheckConstraint("char_length(body) BETWEEN 1 AND 1000", name="ck_broadcasts_body"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sender_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    body: Mapped[str] = mapped_column(Text)
+    audience: Mapped[str] = mapped_column(String(40))
+    recipients: Mapped[int] = mapped_column(Integer)
+    pushed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ChatHours(Base):
+    """The chat's working hours, a row a weekday (5.12.2026, the owner: "a
+    place where Amir can define what working hours are for the chat.
+    Outside the working hours, if users send a message, the message goes
+    through but Amir does not get a push notification and the user gets a
+    reply"). `weekday` 0 = ponedjeljak … 6 = nedjelja; `opens` and
+    `closes` by the Zagreb clock, the hour from `opens` up to `closes`; a
+    day without them (both NULL) has none. Until staff first save them the
+    table is empty and db.CHAT_HOURS_DEFAULT holds: the studio's own hours."""
+
+    __tablename__ = "chat_hours"
+    __table_args__ = (
+        CheckConstraint("weekday BETWEEN 0 AND 6", name="ck_chat_hours_weekday"),
+        CheckConstraint("(opens IS NULL) = (closes IS NULL) AND (opens IS NULL OR opens < closes)",
+                        name="ck_chat_hours_span"),
+    )
+
+    weekday: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    opens: Mapped[SATime | None] = mapped_column(Time, nullable=True)
+    closes: Mapped[SATime | None] = mapped_column(Time, nullable=True)
 
 
 class ReminderLog(Base):

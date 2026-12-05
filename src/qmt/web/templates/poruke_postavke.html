@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% import "_copy.html" as c with context %}
+{% block title %}Postavke poruka — QMT{% endblock %}
+{% block head %}
+<style>
+  /* Poruke → Postavke (5.12.2026, the owner: "a place where Amir can define
+     what working hours are for the chat. Outside the working hours, if
+     users send a message, the message goes through but Amir does not get a
+     push notification and the user gets a reply"). Three cards: the hours
+     (a row a weekday: its box and name, its "from – until", which wrap
+     under the name where the row is too narrow; a day not ticked dims its
+     times), the automatic reply's text (the poruke.away slot, edited in
+     place in ✎ mode), and this device's notifications (the profile's card,
+     staff's words, the profile's script: _push_script.html). */
+  .pp { max-width: 640px; }
+  .pnav { margin: 0 0 14px; }
+  .pp-card { padding: 18px 20px 20px; margin-bottom: 18px; }
+  .pp-card h2 { font-size: 1.05rem; margin: 0 0 6px; }
+  .pp-card .hint { margin: 0; }
+  .pp-now { margin: 10px 0 0; font-size: .92rem; overflow-wrap: anywhere; }
+  .pp-now strong { color: var(--good); }
+  .pp-now.closed strong { color: var(--muted); }
+  .hours { list-style: none; margin: 12px 0 0; padding: 0; }
+  .hours li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+              min-height: 54px; padding: 7px 0; }
+  .hours li + li { border-top: 1px solid var(--line); }
+  .hours .day { display: flex; align-items: center; gap: 10px; flex: 1 1 130px; min-height: 40px; margin: 0;
+                font: 500 .95rem var(--font-body); text-transform: none; letter-spacing: 0; color: var(--text); cursor: pointer; }
+  .hours .day input { flex: none; width: 18px; height: 18px; padding: 0; accent-color: var(--accent); }
+  .hours .span { display: flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
+  .hours input[type="time"] { width: 7.4em; padding: 8px 10px; font-variant-numeric: tabular-nums; }
+  .hours input[type="time"]:disabled { opacity: .45; }
+  .pp-save { display: flex; justify-content: flex-end; margin-top: 14px; }
+  .pp-away { margin: 12px 0 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2);
+             white-space: pre-line; overflow-wrap: anywhere; }
+  .push h2 { font-size: 1.05rem; margin: 0 0 6px; }
+  .push [data-state="off"] { margin-top: 12px; }
+  .push-on { margin-top: 10px; font-weight: 600; color: var(--good); }
+  .push-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .push-say { margin-top: 10px; font-size: .9rem; overflow-wrap: anywhere; }
+  .push button[disabled] { opacity: .5; cursor: default; }
+</style>
+{% endblock %}
+{% block content %}
+<h1>Poruke</h1>
+{% include "_poruke_nav.html" %}
+<div class="pp">
+  {% if form_error %}<div class="alert" role="alert">{{ form_error }}</div>{% endif %}
+  <form class="card pp-card" method="post" action="/poruke/postavke" data-hours>
+    <h2>Radno vrijeme chata</h2>
+    <p class="hint">U radnom vremenu za svaku novu poruku stiže obavijest na uređaje na kojima je uključena. Izvan njega poruka stiže bez obavijesti, a član odmah dobiva automatski odgovor.</p>
+    {% if open_now %}
+    <p class="pp-now"><strong>Sada je radno vrijeme.</strong></p>
+    {% else %}
+    <p class="pp-now closed"><strong>Sada je izvan radnog vremena.</strong></p>
+    {% endif %}
+    <ul class="hours">
+      {%- for h in hours %}
+      <li>
+        <label class="day"><input type="checkbox" name="dan" value="{{ h.day }}"{% if h.on %} checked{% endif %}> {{ h.name }}</label>
+        <span class="span">
+          <input type="time" name="od{{ h.day }}" value="{{ h.opens }}" step="300" aria-label="{{ h.name }}: od">
+          –
+          <input type="time" name="do{{ h.day }}" value="{{ h.closes }}" step="300" aria-label="{{ h.name }}: do">
+        </span>
+      </li>
+      {%- endfor %}
+    </ul>
+    <div class="pp-save"><button type="submit" class="btn btn-sm">Spremi radno vrijeme</button></div>
+  </form>
+
+  <section class="card pp-card" aria-labelledby="ppAway">
+    <h2 id="ppAway">Automatski odgovor</h2>
+    <p class="hint">Član ga dobiva u chatu čim pošalje poruku izvan radnog vremena. Mijenjaš ga u načinu „✎ Uredi tekstove”; obrisan tekst znači da odgovora nema.</p>
+    {{ c.opt("poruke.away", "p", ' class="pp-away"') }}
+  </section>
+
+  <section class="card pp-card push" id="push" aria-labelledby="pushTitle" data-key="{{ push_key }}" hidden>
+    <h2 id="pushTitle">Obavijesti o novim porukama</h2>
+    <p class="hint">Na ovom uređaju, kad član pošalje poruku u radnom vremenu. Svaki uređaj uključuješ posebno.</p>
+    <div data-state="off" hidden><button type="button" class="btn btn-sm" data-do="on">Uključi obavijesti</button></div>
+    <div data-state="on" hidden>
+      <p class="push-on">✓ Uključene na ovom uređaju</p>
+      <div class="push-do">
+        <button type="button" class="act" data-do="test">Pošalji probnu</button>
+        <button type="button" class="act act-quiet" data-do="off">Isključi</button>
+      </div>
+    </div>
+    <p class="push-say" data-state="blocked" hidden>Obavijesti su za ovu aplikaciju blokirane. Dopusti ih u postavkama uređaja ili preglednika.</p>
+    <p class="push-say" data-state="ios" hidden>Na iPhoneu obavijesti rade samo u aplikaciji na početnom zaslonu: u Safariju dodirni Dijeli → Dodaj na početni zaslon, otvori je odande i uključi ih ovdje.</p>
+    <p class="push-say" data-state="none" hidden>Ovaj preglednik ne podržava obavijesti.</p>
+    <div role="status">
+      <p class="push-say" data-say="sent" hidden>Probna obavijest je poslana.</p>
+      <p class="push-say" data-say="wait" hidden>Pričekaj nekoliko sekundi pa pokušaj ponovno.</p>
+      <p class="push-say" data-say="failed" hidden>Nije uspjelo. Provjeri vezu i pokušaj ponovno.</p>
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // a day not ticked dims its times (their values kept, sent and ignored)
+  (function () {
+    [].forEach.call(document.querySelectorAll("form[data-hours] .hours li"), function (li) {
+      var box = li.querySelector("input[type=checkbox]"), times = li.querySelectorAll("input[type=time]");
+      function fit() { [].forEach.call(times, function (t) { t.disabled = !box.checked; t.required = box.checked; }); }
+      box.addEventListener("change", fit);
+      fit();
+    });
+  })();
+</script>
+{% include "_push_script.html" %}
+{% endblock %}

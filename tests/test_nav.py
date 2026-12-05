@@ -427,6 +427,7 @@ KINDS = {
     "/clanarine/podaci": "admin",
     "/moja-clanarina": "member", "/cjenik": "shared",
     "/poruke": "member", "/poruke/nit": "member", "/poruke/clanovi": "admin", "/poruke/clan/{member_id}": "admin",
+    "/poruke/obavijesti": "admin", "/poruke/postavke": "admin",                 # 5.12.2026
     "/karton": "member", "/karton/clan": "member", "/karton/termin/{session_id}/trening": "member",
     "/karton/trening/{training_id}": "member", "/karton/trening/{training_id}/osvrt": "member",
     "/dvoranski": "member", "/dvoranski/termin/{session_id}": "member", "/dvoranski/trening/{training_id}": "member",

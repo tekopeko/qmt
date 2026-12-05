@@ -4,11 +4,13 @@
 {% block title %}Poruke · {{ member.full_name or member.email }} — QMT{% endblock %}
 {% block content %}
 {# One member's thread for staff (3.12.2026): his messages read as it
-   opens, the reply's box (no limit), his karton a tap away. #}
+   opens (not by the owner's opening, 5.12.2026: a line says so), the
+   reply's box (no limit), his karton a tap away. #}
 <nav class="crumbs" aria-label="Putanja"><a href="/poruke/clanovi">Poruke</a><span class="sep">/</span><span class="here">{{ member.full_name or member.email }}</span></nav>
 <div class="chat-page">
   <h1>{{ st.name(member.full_name or member.email, status) }}</h1>
   <p class="hint">{{ member.email }} · <a class="tlink" href="/karton/{{ member.id }}">Karton →</a></p>
+  {% if owner_reads %}<p class="hint">Kao vlasnik čitaš bez oznake „pročitano”: treneru poruke ostaju nepročitane, a član ih i dalje može urediti.</p>{% endif %}
   <div class="card chat-card">
     <div class="chat-thread" data-chat-thread>
       {%- if messages %}{{ chat.thread(messages, staff=true, member_name=member.full_name or member.email) }}

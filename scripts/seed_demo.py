@@ -770,6 +770,37 @@ def seed_passes() -> None:
     print(f"  Ivan: {len(PASSES)} odrađena prolaska kroz „{day.label}” ({p.title}), nijedan u tijeku")
 
 
+def seed_chat() -> None:
+    """The chat with the trainer (3.12.2026; its second build 5.12.2026),
+    for the audit to measure its pages: ana's conversation of yesterday,
+    answered and read; a message the trainer sent to every member; ivan's
+    of today, still his to edit, with the automatic reply after it (as if
+    sent outside the working hours); the hours the studio's (none saved)."""
+    from datetime import datetime, time as dtime, timedelta
+    from sqlalchemy import delete
+    from qmt import config, copy
+    from qmt.models import Broadcast, ChatHours, Message
+    trainer = db.get_user_by_email(TRAINER[0]).id
+    ivan, ana = db.get_user_by_email("ivan@qmt.local").id, db.get_user_by_email("ana@qmt.local").id
+    yesterday = config.today() - timedelta(days=1)
+    at = lambda hh, mm: datetime.combine(yesterday, dtime(hh, mm), tzinfo=config.TZ)
+    with db.session_scope() as s:
+        s.execute(delete(Message))
+        s.execute(delete(Broadcast))
+        s.execute(delete(ChatHours))
+        s.add(Message(member_id=ana, sender_id=ana, from_staff=False, day=yesterday, created_at=at(9, 12), read_at=at(10, 2),
+                      body="Bok! Mogu li u četvrtak doći na trening sa sestrom? Ona još nije članica."))
+        s.add(Message(member_id=ana, sender_id=trainer, from_staff=True, day=yesterday, created_at=at(10, 5), read_at=at(12, 40),
+                      body="Bok Ana, naravno. Neka se prije toga registrira u aplikaciji, a termin rezervirajte zajedno."))
+        members = list(s.scalars(select(User.id).where(~User.is_trainer)))
+    sent, _ = db.send_broadcast(trainer, "Ovaj petak radimo do 18:00 zbog radova u zgradi. Hvala na razumijevanju!",
+                                members, "Svi")
+    db.set_broadcast_pushed(sent.id, 0)          # nobody's phone in the demo (the app's own send counts them)
+    db.send_member_message(ivan, "Imam pitanje o programu za koljeno: mogu li umjesto iskoraka raditi step-up na nižoj kutiji?",
+                           away=copy.SLOTS["poruke.away"].default)
+    print("  Ana: razgovor od jučer; obavijest svima; Ivan: današnja poruka s automatskim odgovorom")
+
+
 if __name__ == "__main__":
     main()
     print("bookings:")
@@ -793,3 +824,5 @@ if __name__ == "__main__":
     seed_price_items()
     print("podaci za uplatu:")
     seed_payment_details()
+    print("poruke:")
+    seed_chat()

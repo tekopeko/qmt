@@ -293,9 +293,11 @@ def test_one_member_never_touches_another_s_device_and_a_browser_is_one_member_s
     assert i.post("/profil/obavijesti/stanje", data={"endpoint": address()}).json()["on"] is False
 
 
-def test_staff_have_none_and_cannot_switch_a_member_s_on_for_themselves():
+def test_staff_have_no_card_on_their_profile_and_cannot_switch_a_member_s_on_for_themselves():
     """While staff act as a member, the browser is theirs: his reminders
-    would come to their phone."""
+    would come to their phone. Since 5.12.2026 a staff account switches its
+    own on (Poruke → Postavke, the same routes: a member's message in the
+    chat's working hours, tests/test_poruke.py); its profile draws no card."""
     make_user("trener@test.local", is_trainer=True)
     uid = make_user("ivan@test.local")
     c = client_for("trener@test.local")
@@ -303,7 +305,7 @@ def test_staff_have_none_and_cannot_switch_a_member_s_on_for_themselves():
     paths = ("", "/stanje", "/iskljuci", "/proba")
     for path in paths:
         assert TestClient(app).post(f"/profil/obavijesti{path}", data=browser()).status_code == 401
-        assert c.post(f"/profil/obavijesti{path}", data=browser()).status_code == 403
+    assert c.post("/profil/obavijesti/stanje", data={"endpoint": address()}).json() == {"ok": True, "on": False}
     assert c.post(f"/kao/{uid}", follow_redirects=False).status_code == 303
     page = c.get("/profil")
     assert page.status_code == 200 and 'id="push"' not in page.text

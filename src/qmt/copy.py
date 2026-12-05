@@ -890,6 +890,18 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "poruke.me": Slot("Ti", CAP, "Poruke: uz članovu poruku", required=True),
     "poruke.trainer": Slot("Trener", CAP, "Poruke: uz trenerov odgovor", required=True),
     "poruke.read": Slot("Pročitano", CAP, "Poruke: trener je pročitao", required=True),
+    # 5.12.2026: the member's edit of today's message until the trainer
+    # reads it, the automatic reply outside the chat's working hours (the
+    # owner's words, the trainer's voice: "vi"; an emptied text sends
+    # none), and a message the trainer sent to many
+    "poruke.edit": Slot("Uredi poruku", CAP, "Poruke: gumb Uredi poruku", required=True),
+    "poruke.save": Slot("Spremi", CAP, "Poruke: gumb Spremi (uređena poruka)", required=True),
+    "poruke.edited": Slot("uređeno", CAP, "Poruke: uz uređenu poruku", required=True),
+    "poruke.away": Slot("Čestitamo, otključali ste nagradu: 10 čučnjeva jer ste poslali poruku van radnog vremena.\n"
+                        "Javimo se u najkraćem mogućem roku.", CAP,
+                        "Poruke: automatski odgovor izvan radnog vremena"),
+    "poruke.auto": Slot("automatska poruka", CAP, "Poruke: uz automatski odgovor", required=True),
+    "poruke.broadcast": Slot("obavijest", CAP, "Poruke: uz obavijest poslanu više članova", required=True),
     # the step before the questionnaire for one never asked "Spol"
     # (3.12.2026, upitnik_spol.html): its answers are SEXES', the third
     # profil.form.sex_none

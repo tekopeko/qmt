@@ -96,6 +96,8 @@ MEMBER_TEMPLATES = (
     # before the questionnaire) and the chat with the trainer (its window,
     # its page, the thread they share with staff's)
     "_sex_field.html", "upitnik_spol.html", "_chat.html", "_chat_panel.html", "poruke.html",
+    # 5.12.2026: the profile's "Obavijesti" script, shared with staff's card (no text of its own)
+    "_push_script.html",
 )
 # The templates only staff reach: they stay as they are (the owner was told so).
 # Since 27.11.2026 (build 3 of the dvoranski treninzi) Amir's templates' list
@@ -110,6 +112,8 @@ STAFF_TEMPLATES = (
     "tekstovi.html", "kao.html", "kao_zapisi.html", "dvoranski_predlosci.html", "dvoranski_predlozak.html",
     "kartoni.html", "dvoranski_clanovi.html", "uplata_podaci.html",
     "poruke_clanovi.html", "poruke_clan.html",   # the trainer's inbox and a thread (3.12.2026)
+    # Poruke's other two pages, messages to many and the hours, and the chips between the three (5.12.2026)
+    "poruke_obavijesti.html", "poruke_postavke.html", "_poruke_nav.html",
     "_places.html",                          # a termin's places, in Termini's forms (1.12.2026)
 )
 
@@ -153,6 +157,11 @@ ALLOWED: dict[str, set[str]] = {
         # a thread's words for staff alone, the same macro drawing it for them
         # (the member's are slots: poruke.me, .trainer, .read)
         "pročitano",
+    },
+    "_chat_panel.html": {
+        # (5.12.2026) the line under the member's window while staff act as
+        # him, staff's own words, which a member never reads
+        "Pregled: poruke piše član sam, ovdje ih samo vidiš.",
     },
     "cjenik.html": {
         # the editor's own controls (edit mode only)
@@ -320,8 +329,9 @@ def test_a_member_facing_template_prints_no_literal_text_but_the_allowed():
     # Cjenik's own lines, and the karton's razina sentence in two halves, the
     # second for a member with programmes; 155 since 3.12.2026: Članovi ▾'s
     # Poruke, the questionnaire editor's "Kome" and a thread's "pročitano"
-    # for staff): a long list means texts were left out
-    assert sum(len(v) for v in ALLOWED.values()) <= 155
+    # for staff; 156 since 5.12.2026: the line under the chat's window
+    # while staff act as the member): a long list means texts were left out
+    assert sum(len(v) for v in ALLOWED.values()) <= 156
 
 
 def test_the_scan_sees_a_new_literal_and_strips_what_is_code():

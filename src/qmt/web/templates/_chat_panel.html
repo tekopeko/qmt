@@ -2,9 +2,15 @@
    writes in. The bubble's window fetches it (GET /poruke/nit) and the
    page /poruke prints it; one shape. With today's one message sent, the
    box is a line that says so (the owner: "a limit of one message per
-   day"); while staff act as him, neither (his messages are his own). The
-   form posts to /poruke: the window's script sends it with fetch and
-   draws this again, the page reloads. #}
+   day"), and since 5.12.2026, while the trainer has not read it, "Uredi
+   poruku" opens it in a box of its own (the owner: "lets allow them to
+   edit the message so that the accidental sends have a remedy"): a
+   details, so it opens without a script. Every form posts where its
+   action says (/poruke, /poruke/uredi): the window's script sends it with
+   fetch and draws this again, the page reloads.
+   While staff act as him (since 5.12.2026, the owner: "so that Amir can
+   fully see how the users see it on their page") the same, its fields and
+   buttons disabled, and a line under it says why: his messages are his. #}
 {% import "_copy.html" as c with context %}
 {% import "_chat.html" as chat with context %}
 <div class="chat-thread" data-chat-thread>
@@ -14,10 +20,21 @@
 {% if can_write %}
 <form class="chat-form" method="post" action="/poruke" data-chat-form>
   {% set ph = copy_text("poruke.placeholder", copy_texts) %}
-  <textarea id="chatText" name="tekst" aria-label="Poruka treneru" rows="3" maxlength="{{ message_max }}" required{% if ph %} placeholder="{{ ph }}"{% endif %}></textarea>
+  <textarea id="chatText" name="tekst" aria-label="Poruka treneru" rows="3" maxlength="{{ message_max }}" required{% if ph %} placeholder="{{ ph }}"{% endif %}{% if acting %} disabled{% endif %}></textarea>
   <div class="chat-send"><p class="chat-say" role="status" aria-live="polite"></p>
-    <button type="submit" class="btn btn-sm">{{ c.t("poruke.send") }}</button></div>
+    <button type="submit" class="btn btn-sm"{% if acting %} disabled{% endif %}>{{ c.t("poruke.send") }}</button></div>
 </form>
-{% elif not acting %}
+{% else %}
 <p class="hint chat-limit">{{ c.t("poruke.limit") }}</p>
+{% if editable %}
+<details class="chat-edit">
+  <summary class="act">{{ c.t("poruke.edit") }}</summary>
+  <form class="chat-form" method="post" action="/poruke/uredi" data-chat-form>
+    <textarea id="chatEdit" name="tekst" aria-label="Poruka treneru" rows="3" maxlength="{{ message_max }}" required{% if acting %} disabled{% endif %}>{{ editable.body }}</textarea>
+    <div class="chat-send"><p class="chat-say" role="status" aria-live="polite"></p>
+      <button type="submit" class="btn btn-sm"{% if acting %} disabled{% endif %}>{{ c.t("poruke.save") }}</button></div>
+  </form>
+</details>
 {% endif %}
+{% endif %}
+{% if acting %}<p class="hint chat-note">Pregled: poruke piše član sam, ovdje ih samo vidiš.</p>{% endif %}

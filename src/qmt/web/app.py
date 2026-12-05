@@ -499,7 +499,7 @@ _PAGE_KINDS = (
     ("admin", r"/treninzi/[0-9]+(/dan/[0-9]+)?/uredi"),           # the programme's and a day's editors
     ("admin", r"/karton/[0-9]+"),                                  # the read-only karton
     ("member", r"/(karton|dvoranski|treninzi)(/.*)?"),
-    ("admin", r"/poruke/(clanovi|clan/[0-9]+)"),                   # the trainer's inbox and a thread
+    ("admin", r"/poruke/(clanovi|clan/[0-9]+|obavijesti|postavke)"),  # the trainer's inbox, a thread, to many, the hours
     ("member", r"/moja-clanarina|/poruke(/nit)?"),
     ("shared", r"/|/raspored|/cjenik|/prehrana|/nutricionizam|/profil"),
     ("shared", r"/(login|signup|forgot|reset|auth/verify)"),
@@ -661,7 +661,8 @@ def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **ext
             "feedback_prompt": _pop_feedback_prompt(request, user),
             # the chat (3.12.2026): a member's unread replies (his bubble's
             # dot), and for the admin bar the members' unread messages
-            "chat_unread": db.member_unread(user.id) if member and acting is None else 0,
+            # (5.12.2026: while staff act as him too, as he sees it)
+            "chat_unread": db.member_unread(user.id) if member else 0,
             "inbox_unread": db.staff_unread() if view == "admin" else 0,
             "is_owner": _is_owner(user), **extra}
 
@@ -3315,13 +3316,16 @@ def profil_page(request: Request):
 # matched to the member logged in.
 
 def _push_member(request: Request):
-    """(the member, None), or (None, the refusal): nobody logged in, a staff
-    account, or staff acting as a member, whose own phone would then get
-    the member's notifications."""
+    """(the account, None), or (None, the refusal): nobody logged in, or
+    staff acting as a member, whose own phone would then get the member's
+    notifications. Since 5.12.2026 a staff account switches its own on too
+    (Poruke → Postavke: a member's message in the chat's working hours;
+    the owner: "Can I also test the notification myself"); its profile
+    still draws no card, staff have no reminders."""
     user = current_user(request)
     if user is None:
         return None, _private(JSONResponse({"ok": False}, status_code=401))
-    if _actor(request) or _is_staff(user):
+    if _actor(request):
         return None, _private(JSONResponse({"ok": False}, status_code=403))
     return user, None
 
@@ -3371,7 +3375,8 @@ def push_trial(request: Request, endpoint: str = Form("")):
     device = db.claim_push_test(user.id, endpoint)
     if device is None:
         return _private(JSONResponse({"ok": False, "on": True}, status_code=429))
-    sent = reminders.notify([device], reminders.trial(), reminders.TTL_TEST)
+    message = reminders.staff_trial() if _is_staff(user) else reminders.trial()
+    sent = reminders.notify([device], message, reminders.TTL_TEST)
     return _private(JSONResponse({"ok": sent, "on": db.has_push_device(user.id, endpoint)}))
 
 
@@ -3975,12 +3980,17 @@ def _chat_member(request: Request):
 def _chat_view(request: Request, user) -> dict:
     """What a member's thread shows: its messages, opened now (the trainer's
     are read once he sees them, but never while staff act as him: he has
-    not), and whether he may write (today's one not sent, and not staff in
-    his account: his messages are his own)."""
+    not), whether he may write (today's one not sent), and his message of
+    today while he may still change it (5.12.2026: until the trainer reads
+    it). While staff act as him (since 5.12.2026, the owner: "so that Amir
+    can fully see how the users see it on their page") the same, its box
+    and buttons dimmed: his messages are his own (`acting`)."""
     acting = _actor(request) is not None
     if not acting:
         db.mark_read(user.id, by_staff=False)
-    return {"messages": db.thread(user.id), "can_write": not acting and not db.sent_today(user.id),
+    sent = db.sent_today(user.id)
+    return {"messages": db.thread(user.id), "can_write": not sent,
+            "editable": db.editable_message(user.id) if sent else None,
             "acting": acting, "message_max": db.MESSAGE_MAX, "tz": config.TZ}
 
 
@@ -4005,30 +4015,95 @@ def poruke_nit(request: Request):
                                                _ctx(request, user, **_chat_view(request, user))))
 
 
+ACTING_WRITES = "Poruku treneru piše član sam."
+
+
+def _chat_answer(request: Request, error: str | None, ok: str):
+    """How a member's send or edit went: JSON to the bubble's window
+    (X-Chat: 1), else a redirect back to /poruke saying it."""
+    from urllib.parse import quote
+
+    if request.headers.get("x-chat") == "1":
+        return _private(JSONResponse({"ok": error is None, "error": error}, status_code=400 if error else 200))
+    return RedirectResponse("/poruke?" + ("error=" + quote(error) if error else "ok=" + quote(ok)), status_code=303)
+
+
 @app.post("/poruke")
-def poruke_posalji(request: Request, tekst: str = Form("")):
+def poruke_posalji(request: Request, background: BackgroundTasks, tekst: str = Form("")):
     """A member's message: one a day (db.send_member_message). The bubble's
     window sends it with fetch (X-Chat: 1) and is answered JSON; the page's
     form, a redirect back to it saying how it went. Refused while staff act
-    as him."""
-    from urllib.parse import quote
+    as him.
 
+    The chat's working hours (5.12.2026, the owner): in them, staff's
+    devices are told (after the answer: a slow push service holds nobody
+    up); outside them the message goes in all the same, nobody is told,
+    and the member has the automatic reply (the poruke.away slot, as he
+    reads it) in his thread at once."""
     user, answer = _chat_member(request)
     if answer:
         return answer
     error = None
     if _actor(request):
-        error = "Poruku treneru piše član sam."
+        error = ACTING_WRITES
+    else:
+        open_now = db.chat_open()
+        away = None
+        if not open_now:
+            away = grammar.gendered(_with_group(db.copy_texts().get("poruke.away", copy.SLOTS["poruke.away"].default),
+                                                request), _rod(user))
+        try:
+            message = db.send_member_message(user.id, tekst, away=away)
+        except ValueError as e:
+            error = grammar.gendered(str(e), _rod(user))
+        else:
+            if open_now:
+                background.add_task(_tell_staff, user.id, user.full_name or user.email, message.body)
+    return _chat_answer(request, error, "Poruka je poslana.")
+
+
+@app.post("/poruke/uredi")
+def poruke_uredi(request: Request, tekst: str = Form("")):
+    """The member changes today's message (5.12.2026, db.edit_member_message:
+    until the trainer reads it). Nobody is told of an edit. Refused while
+    staff act as him."""
+    user, answer = _chat_member(request)
+    if answer:
+        return answer
+    error = None
+    if _actor(request):
+        error = ACTING_WRITES
     else:
         try:
-            db.send_member_message(user.id, tekst)
+            db.edit_member_message(user.id, tekst)
         except ValueError as e:
-            error = grammar.gendered(str(e), user.sex)
-    if request.headers.get("x-chat") == "1":
-        return _private(JSONResponse({"ok": error is None, "error": error}, status_code=400 if error else 200))
-    return RedirectResponse("/poruke?" + ("error=" + quote(error) if error else "ok=" + quote("Poruka je poslana.")),
-                            status_code=303)
+            error = grammar.gendered(str(e), _rod(user))
+    return _chat_answer(request, error, "Poruka je uređena.")
 
+
+def _short(text: str, most: int = 140) -> str:
+    """A notification's body: the text on one line, at most `most` characters."""
+    body = " ".join(copy.clean(text).split())
+    return body[:most] + ("…" if len(body) > most else "")
+
+
+def _tell_staff(member_id: int, name: str, text: str) -> None:
+    """A member's message, in the chat's working hours, to every staff
+    device switched on (db.staff_push_devices): who wrote and its first
+    words, opening his thread. A failure is a log line."""
+    devices = db.staff_push_devices()
+    if not devices:
+        return
+    try:
+        reminders.notify(devices, {"title": f"Nova poruka: {name}"[:120], "body": _short(text),
+                                   "url": f"/poruke/clan/{member_id}", "tag": f"poruka-{member_id}"},
+                         reminders.TTL_MEMBERSHIP)
+    except Exception as e:                               # noqa: BLE001 — a notification never fails the send
+        print(f"[push] {type(e).__name__}")
+
+
+# ---- staff's side: Članovi → Poruke, its three pages (Razgovori, Obavijesti,
+# Postavke; since 5.12.2026 the last two, the owner: "in the same tab") ----
 
 @app.get("/poruke/clanovi", response_class=HTMLResponse)
 def poruke_clanovi(request: Request):
@@ -4040,24 +4115,31 @@ def poruke_clanovi(request: Request):
     rows = db.inbox()
     statuses = db.member_statuses(r.member.id for r in rows)
     return templates.TemplateResponse(request, "poruke_clanovi.html", _ctx(
-        request, user, rows=rows, tz=config.TZ, status_of={r.member.id: _status_of(r.member, statuses) for r in rows}))
+        request, user, rows=rows, tz=config.TZ, status_of={r.member.id: _status_of(r.member, statuses) for r in rows},
+        poruke_tab="razgovori"))
 
 
 @app.get("/poruke/clan/{member_id}", response_class=HTMLResponse)
 def poruke_clan(request: Request, member_id: int):
     """One member's thread for staff, his messages read as it opens, and
-    the reply's box. A member who is no member (staff, or none): 404."""
+    the reply's box. A member who is no member (staff, or none): 404.
+    The owner reads without marking them read (5.12.2026, his: "can you
+    mirror the inbox Amir sees … at least for this development phase"):
+    the trainer's count, the member's "Pročitano" and his edit stay as
+    they were until the trainer opens it."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
     member = db.get_user(member_id)
     if member is None or _is_staff(member):
         raise HTTPException(status_code=404)
-    db.mark_read(member_id, by_staff=True)
+    owner = _is_owner(user)
+    if not owner:
+        db.mark_read(member_id, by_staff=True)
     statuses = db.member_statuses([member_id])
     return templates.TemplateResponse(request, "poruke_clan.html", _ctx(
         request, user, member=member, messages=db.thread(member_id), tz=config.TZ, message_max=db.MESSAGE_MAX,
-        status=_status_of(member, statuses)))
+        status=_status_of(member, statuses), owner_reads=owner, poruke_tab="razgovori"))
 
 
 @app.post("/poruke/clan/{member_id}")
@@ -4087,12 +4169,216 @@ def _tell_member(member_id: int, text: str) -> None:
     devices = db.push_devices_of(member_id)
     if not devices:
         return
-    body = " ".join(copy.clean(text).split())
     try:
-        reminders.notify(devices, {"title": "Trener ti je odgovorio", "body": body[:140] + ("…" if len(body) > 140 else ""),
+        reminders.notify(devices, {"title": "Trener ti je odgovorio", "body": _short(text),
                                    "url": "/poruke", "tag": "poruka"}, reminders.TTL_MEMBERSHIP)
     except Exception as e:                               # noqa: BLE001 — a notification never fails the reply
         print(f"[push] {type(e).__name__}")
+
+
+# --- messages to many (5.12.2026) ---
+#
+# The owner: "Amir (and me for now) should have an option to send a message
+# via a push notification to all registered users so that they get a
+# notification message. The same message they can read in their own chat as
+# well. He should also have an option to send a push notification message to
+# only a selected group or a manually selected users. The user groups are the
+# same ones we defined before for the search pills filter." One form: a
+# chip ticks its group (MEMBER_GROUPS, _member_groups' rule), a name is
+# ticked or unticked by hand, a confirm says how many; "Pošalji meni probno"
+# shows the notification on the sender's own devices first. Each member gets
+# his copy in his thread and, where he switched them on, a notification;
+# staff's list of sent ones says on how many phones it landed and how many
+# have read it. The inbox lists none of it (db.inbox).
+
+BROADCAST_TITLE = "Poruka od trenera"      # a notification's title, a reminder's kind of words (code)
+
+
+def _broadcast_page(request: Request, user, tekst: str = "", chosen: set[int] | None = None,
+                    error: str | None = None, ok: str | None = None):
+    """Obavijesti: the form (its members, the chips with their counts and
+    members, those ticked: `chosen`, else the `?grupa=` chip's, else none),
+    and the list of sent ones."""
+    members = _kao_members()
+    chips = [{"key": key, "word": word,
+              "ids": [m["user"].id for m in members if key == "svi" or key in m["groups"]]} for key, word in MEMBER_GROUPS]
+    if chosen is None:
+        asked = request.query_params.get("grupa", "")
+        chosen = next((set(c["ids"]) for c in chips if c["key"] == asked), set())
+    for chip in chips:
+        chip["on"] = bool(chip["ids"]) and set(chip["ids"]) == chosen
+    return templates.TemplateResponse(request, "poruke_obavijesti.html", _ctx(
+        request, user, members=members, chips=chips, chosen=chosen, tekst=tekst, sent=db.sent_broadcasts(),
+        tz=config.TZ, message_max=db.MESSAGE_MAX, poruke_tab="obavijesti", form_error=error, form_ok=ok))
+
+
+def _audience(chosen: set[int], members: list[dict]) -> str:
+    """The sent one's "to whom": the group's word when the chosen are
+    exactly one group (Svi first), else "Odabrani"."""
+    for key, word in MEMBER_GROUPS:
+        group = {m["user"].id for m in members if key == "svi" or key in m["groups"]}
+        if group and chosen == group:
+            return word
+    return "Odabrani"
+
+
+def _ids(values: list[str]) -> set[int]:
+    return {int(v) for v in values if v.isdigit()}
+
+
+@app.get("/poruke/obavijesti", response_class=HTMLResponse)
+def poruke_obavijesti(request: Request):
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    return _broadcast_page(request, user)
+
+
+@app.post("/poruke/obavijesti")
+def poruke_obavijest(request: Request, background: BackgroundTasks, tekst: str = Form(""),
+                     clan: list[str] = Form([])):
+    """Send it (db.send_broadcast), then, after the answer, the
+    notifications (_push_broadcast). A refusal draws the form again as it
+    was filled."""
+    from urllib.parse import quote
+
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    members = _kao_members()
+    chosen = {m["user"].id for m in members} & _ids(clan)
+    try:
+        sent, found = db.send_broadcast(user.id, tekst, chosen, _audience(chosen, members))
+    except ValueError as e:
+        return _broadcast_page(request, user, tekst, _ids(clan), error=str(e))
+    background.add_task(_push_broadcast, sent.id, found, sent.body)
+    n = len(found)
+    return RedirectResponse("/poruke/obavijesti?ok=" + quote(
+        f"Obavijest je poslana: {n} {plural(n, 'član', 'člana', 'članova')}."), status_code=303)
+
+
+def _broadcast_message(text: str, tag: str) -> dict:
+    return {"title": BROADCAST_TITLE, "body": _short(text), "url": "/poruke", "tag": tag}
+
+
+def _push_broadcast(broadcast_id: int, member_ids: list[int], text: str) -> None:
+    """Its notification to each member's devices, then on how many members'
+    phones it landed (db.set_broadcast_pushed). One member's failure is a
+    log line and stops nobody else's."""
+    devices = db.push_devices()
+    message = _broadcast_message(text, f"obavijest-{broadcast_id}")
+    landed = 0
+    for uid in member_ids:
+        if uid not in devices:
+            continue
+        try:
+            landed += bool(reminders.notify(devices[uid], message, reminders.TTL_MEMBERSHIP))
+        except Exception as e:                           # noqa: BLE001 — one member never stops the rest
+            print(f"[push] {type(e).__name__}")
+    db.set_broadcast_pushed(broadcast_id, landed)
+
+
+NO_OWN_DEVICE = "Na tvom računu obavijesti nisu uključene: uključi ih pod Postavke, na ovom uređaju."
+
+
+@app.post("/poruke/obavijesti/proba")
+def poruke_obavijest_proba(request: Request, tekst: str = Form(""), clan: list[str] = Form([])):
+    """"Pošalji meni probno": the notification as members would get it, to
+    the sender's own devices alone; nothing stored. The form's script asks
+    with fetch (X-Proba: 1, JSON); without it the form is drawn again as
+    filled, saying how it went."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    error = ok = None
+    try:
+        text = db.message_text(tekst)
+    except ValueError as e:
+        error = str(e)
+    else:
+        devices = db.push_devices_of(user.id)
+        if not devices:
+            error = NO_OWN_DEVICE
+        elif reminders.notify(devices, _broadcast_message(text, "obavijest-proba"), reminders.TTL_TEST):
+            ok = "Probna obavijest je poslana na tvoje uređaje."
+        else:
+            error = "Slanje nije uspjelo. Pokušaj ponovno."
+    if request.headers.get("x-proba") == "1":
+        return _private(JSONResponse({"ok": error is None, "say": error or ok}))
+    return _broadcast_page(request, user, tekst, _ids(clan), error=error, ok=ok)
+
+
+# --- the chat's working hours and staff's notifications (5.12.2026) ---
+
+def _hours_rows(hours: dict[int, tuple]) -> list[dict]:
+    """Postavke's seven rows: each day's name, whether it has hours, and
+    its "from" and "until" as the time fields take them ("07:00")."""
+    def hm(t) -> str:
+        return t.strftime("%H:%M") if hasattr(t, "strftime") else (t or "")
+
+    return [{"day": d, "name": DAY_WEEKDAYS[d], "on": d in hours,
+             "opens": hm(hours[d][0]) if d in hours else "", "closes": hm(hours[d][1]) if d in hours else ""}
+            for d in range(7)]
+
+
+def _settings_page(request: Request, user, rows: list[dict] | None = None, error: str | None = None):
+    hours = db.chat_hours()
+    return templates.TemplateResponse(request, "poruke_postavke.html", _ctx(
+        request, user, hours=rows or _hours_rows(hours), open_now=db.chat_open(), push_key=db.push_keys().public,
+        poruke_tab="postavke", form_error=error))
+
+
+@app.get("/poruke/postavke", response_class=HTMLResponse)
+def poruke_postavke(request: Request):
+    """Postavke: the chat's working hours (the owner: "a place where Amir
+    can define what working hours are for the chat"), the automatic reply's
+    text (the slot, edited in place), and this device's notifications of a
+    member's message (the profile's card and script, staff's words)."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    return _settings_page(request, user)
+
+
+@app.post("/poruke/postavke")
+async def poruke_postavke_spremi(request: Request):
+    """The hours as posted: `dan` each day ticked, `od<d>` and `do<d>` its
+    times ("HH:MM"). A day ticked without both, or whose end is not after
+    its start, refuses the whole form, drawn again as typed. The form is
+    read here, on the event loop (its fields are named by the day), the
+    rest in the thread pool (_save_hours), as the profile's save."""
+    form = await request.form()
+    return await run_in_threadpool(_save_hours, request, form)
+
+
+def _save_hours(request: Request, form):
+    """POST /poruke/postavke after its form is read."""
+    from urllib.parse import quote
+
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    ticked = _ids(form.getlist("dan"))
+    rows = [{"day": d, "name": DAY_WEEKDAYS[d], "on": d in ticked, "opens": str(form.get(f"od{d}", ""))[:5],
+             "closes": str(form.get(f"do{d}", ""))[:5]} for d in range(7)]
+    hours, error = {}, None
+    for row in rows:
+        if not row["on"]:
+            continue
+        try:
+            hours[row["day"]] = (datetime.strptime(row["opens"], "%H:%M").time(),
+                                 datetime.strptime(row["closes"], "%H:%M").time())
+        except ValueError:
+            error = db.NO_HOURS.format(day=row["name"].capitalize())
+            break
+    if error is None:
+        try:
+            db.set_chat_hours(hours)
+        except ValueError as e:
+            error = str(e)
+    if error:
+        return _settings_page(request, user, rows, error)
+    return RedirectResponse("/poruke/postavke?ok=" + quote("Radno vrijeme je spremljeno."), status_code=303)
 
 
 @app.post("/upitnik/odgodi")

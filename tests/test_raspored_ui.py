@@ -487,9 +487,15 @@ def test_phone_switches_to_the_month_and_back(server):
             for what, seen in (("month", days), ("week", chips)):
                 # (a month's own days and another month's, the lighter: the
                 # night of 30.11.2026)
+                # Another month's days hold the kinds the date gives them
+                # (5.12.2026: the grace week, 8.–15.12., fell on no other
+                # month's day of the three grids): each kind there one
+                # colour of its own, the kinds absent asked of no one.
                 for of in ("", "other ") if what == "month" else ("",):
                     by = {k: {d["bg"] for d in seen if d["kind"] == of + k} for k in ("covered", "grace", "")}
-                    if not all(len(v) == 1 for v in by.values()) or len(set().union(*by.values())) != 3:
+                    if of:
+                        by = {k: v for k, v in by.items() if v}
+                    if not all(len(v) == 1 for v in by.values()) or len(set().union(*by.values())) != (len(by) if of else 3):
                         problems.append(f"[390px {theme} {what} {of}] paid, due and plain days are not three colours: {by}")
                 if what == "month" and {d["bg"] for d in seen if d["kind"] == "covered"} & {
                         d["bg"] for d in seen if d["kind"] == "other covered"}:

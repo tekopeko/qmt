@@ -31,7 +31,7 @@ from .models import (FEELING_LABELS, GROUP_KIND, GROUP_MAX, GROUP_MIN, GROUP_SIZ
                      ActingLog, Announcement,
                      Base, Booking,
                      Exercise, GYM_BLOCK_KINDS, GymCard, GymSettings, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
-                     GymTrainingItem, LimitationFile, Membership, Message,
+                     GymTrainingItem, LimitationFile, Membership, Message, Broadcast, ChatHours,
                      OnboardingResponse,
                      Pack, Payment, PaymentDetails, PlanExtension, Program, ProgramDay, PRICE_KEYS,
                      PRICE_SECTIONS, PriceItem, PushDevice, PushKeys,
@@ -1760,9 +1760,19 @@ def release_reminder(user_id: int, kind: str, ref: str) -> None:
 
 MESSAGE_MAX = 1000             # a message's characters, after copy.clean (the CHECK holds it too)
 CHAT_SHOWN = 200               # a thread's newest messages, on its page and in the bubble's window
+BROADCASTS_SHOWN = 30          # staff's list of the messages they sent to many, the newest
 NO_MESSAGE = "Poruka je prazna."
 LONG_MESSAGE = f"Najviše {MESSAGE_MAX} znakova."
 ONE_A_DAY = "Danas si već poslao/la poruku treneru — sljedeću možeš poslati sutra."
+NOT_TODAY = "Danas nisi poslao/la poruku treneru, pa nemaš što urediti."
+READ_ALREADY = "Trener je poruku već pročitao, pa je više ne možeš urediti."
+NO_RECIPIENTS = "Odaberi barem jednog člana."
+NO_HOURS = "{day}: upiši od kada i do kada."       # {day}: the weekday's name, capitalised
+BAD_HOURS = "{day}: kraj mora biti nakon početka."
+
+# the chat's working hours until staff first save their own (5.12.2026): the
+# studio's (pon, sri, čet, pet 07:00–20:00), weekday → (from, until)
+CHAT_HOURS_DEFAULT = {d: (dtime(7), dtime(20)) for d in (0, 2, 3, 4)}
 
 
 class Inbox(NamedTuple):
@@ -1771,6 +1781,14 @@ class Inbox(NamedTuple):
     member: User
     last: Message
     unread: int
+
+
+class Sent(NamedTuple):
+    """One message staff sent to many, on their list: the row, who sent it
+    (None: an account gone), how many members have opened it."""
+    broadcast: Broadcast
+    sender: User | None
+    read: int
 
 
 def _message_text(body: str) -> str:
@@ -1784,13 +1802,22 @@ def _message_text(body: str) -> str:
     return cleaned
 
 
-def send_member_message(member_id: int, body: str) -> Message:
+message_text = _message_text     # app: a test notification's text, checked as a message's
+
+
+def send_member_message(member_id: int, body: str, away: str | None = None) -> Message:
     """A member's message to the trainer: one a Zagreb day (the owner: "a
     limit of one message per day"), held by the partial unique index on
     (member_id, day), so two sends at once never both pass, and no lock is
     taken. ValueError: empty, too long, or the day's one sent already
-    (ONE_A_DAY)."""
+    (ONE_A_DAY).
+
+    `away` (5.12.2026): the automatic reply when it is sent outside the
+    chat's working hours (app: chat_open, the text the poruke.away slot),
+    added after it in the same transaction, no writer's (Message.auto); a
+    message refused gets none, and an empty text means no reply."""
     text = _message_text(body)
+    reply = copy.clean(away or "")[:MESSAGE_MAX]
     with session_scope() as s:
         row = s.execute(pg_insert(Message).values(
             member_id=member_id, sender_id=member_id, from_staff=False, body=text, day=config.today())
@@ -1798,7 +1825,39 @@ def send_member_message(member_id: int, body: str) -> Message:
             .returning(Message.id)).first()
         if row is None:
             raise ValueError(ONE_A_DAY)
+        if reply:
+            s.add(Message(member_id=member_id, sender_id=None, from_staff=True, auto=True, body=reply,
+                          day=config.today()))
         return s.get(Message, row.id)
+
+
+def edit_member_message(member_id: int, body: str) -> Message:
+    """The member changes his message of today (5.12.2026, the owner: "lets
+    allow them to edit the message so that the accidental sends have a
+    remedy"): until the trainer has read it, and on its day (the next day
+    he may send another). One statement and the row's lock alone: the
+    trainer's reading (mark_read) takes the same row, so the one after
+    waits and reads it anew: an edit after the reading changes nothing
+    (READ_ALREADY), a reading after the edit has read the edited text.
+    ValueError: empty, too long, none sent today (NOT_TODAY), read."""
+    text = _message_text(body)
+    with session_scope() as s:
+        row = s.execute(sa_update(Message).where(
+            Message.member_id == member_id, ~Message.from_staff, Message.day == config.today(),
+            Message.read_at.is_(None)).values(body=text, edited_at=func.now()).returning(Message.id)).first()
+        if row is None:
+            sent = s.scalar(select(func.count()).select_from(Message).where(
+                Message.member_id == member_id, ~Message.from_staff, Message.day == config.today()))
+            raise ValueError(READ_ALREADY if sent else NOT_TODAY)
+        return s.get(Message, row.id)
+
+
+def editable_message(member_id: int) -> Message | None:
+    """The member's message of today while he may still change it (not
+    read by the trainer), else None: his window's "Uredi poruku"."""
+    with session_scope() as s:
+        return s.scalar(select(Message).where(Message.member_id == member_id, ~Message.from_staff,
+                                              Message.day == config.today(), Message.read_at.is_(None)))
 
 
 def send_staff_message(staff_id: int, member_id: int, body: str) -> Message:
@@ -1817,6 +1876,14 @@ def send_staff_message(staff_id: int, member_id: int, body: str) -> Message:
 
 def _is_owner_email(email: str) -> bool:
     return bool(config.OWNER_EMAIL) and email.strip().lower() == config.OWNER_EMAIL
+
+
+def _staff_clause():
+    """An account that is staff (app._is_staff's rule in SQL): a trainer,
+    or the owner by his email."""
+    if not config.OWNER_EMAIL:
+        return User.is_trainer
+    return or_(User.is_trainer, func.lower(func.trim(User.email)) == config.OWNER_EMAIL)
 
 
 def sent_today(member_id: int) -> bool:
@@ -1864,10 +1931,15 @@ def staff_unread() -> int:
 
 def inbox() -> list[Inbox]:
     """Every thread, the one with the newest message first: in two
-    statements, whatever the number of members."""
+    statements, whatever the number of members. A thread is its
+    conversation (5.12.2026): the copies of messages sent to many and the
+    automatic replies neither list it nor make its newest line, so a
+    message to every member does not lift every thread over the ones a
+    member wrote in (staff's list of sent ones has them)."""
     with session_scope() as s:
         newest = (select(func.max(Message.id).label("id"), Message.member_id,
                          func.count().filter(~Message.from_staff & Message.read_at.is_(None)).label("unread"))
+                  .where(Message.broadcast_id.is_(None), ~Message.auto)
                   .group_by(Message.member_id).subquery())
         rows = s.execute(select(Message, newest.c.unread).join(newest, newest.c.id == Message.id)
                          .order_by(Message.id.desc())).all()
@@ -1876,9 +1948,105 @@ def inbox() -> list[Inbox]:
 
 
 def push_devices_of(user_id: int) -> list[PushDevice]:
-    """One member's devices (a reply's notification goes to them)."""
+    """One account's devices (a reply's notification goes to the member's,
+    a message's to many test to its sender's)."""
     with session_scope() as s:
         return list(s.scalars(select(PushDevice).where(PushDevice.user_id == user_id).order_by(PushDevice.id)))
+
+
+def staff_push_devices() -> list[PushDevice]:
+    """Every staff account's devices (5.12.2026): a member's message in the
+    chat's working hours is told to them, whoever switched them on (the
+    trainer, the owner)."""
+    with session_scope() as s:
+        return list(s.scalars(select(PushDevice).join(User, User.id == PushDevice.user_id)
+                              .where(_staff_clause()).order_by(PushDevice.id)))
+
+
+# --- the chat's working hours (5.12.2026; models.ChatHours) ---
+
+def chat_hours() -> dict[int, tuple[dtime, dtime]]:
+    """The working hours, weekday → (from, until), the days with none left
+    out; CHAT_HOURS_DEFAULT until staff first save theirs."""
+    with session_scope() as s:
+        rows = list(s.scalars(select(ChatHours)))
+    if not rows:
+        return dict(CHAT_HOURS_DEFAULT)
+    return {r.weekday: (r.opens, r.closes) for r in rows if r.opens is not None}
+
+
+def chat_open(now: datetime | None = None) -> bool:
+    """Is it the chat's working hours now (by the Zagreb clock; `now` the
+    moment, a test's)? From the day's "from" up to, not at, its "until"."""
+    now = (now or datetime.now(config.TZ)).astimezone(config.TZ)
+    span = chat_hours().get(now.weekday())
+    return span is not None and span[0] <= now.time().replace(tzinfo=None) < span[1]
+
+
+def set_chat_hours(hours: dict[int, tuple[dtime, dtime]]) -> None:
+    """Staff's working hours: every weekday written, those not in `hours`
+    without any. One statement that inserts or updates the seven rows, so
+    two saves at once leave one of them whole, and no lock is taken.
+    ValueError: a weekday outside 0–6, an "until" not after its "from"."""
+    from .models import WEEKDAYS
+
+    for day, (opens, closes) in hours.items():
+        if day not in range(7):
+            raise ValueError(f"no weekday {day}")
+        if not opens < closes:
+            raise ValueError(BAD_HOURS.format(day=WEEKDAYS[day].capitalize()))
+    rows = [{"weekday": d, "opens": hours[d][0] if d in hours else None,
+             "closes": hours[d][1] if d in hours else None} for d in range(7)]
+    with session_scope() as s:
+        ins = pg_insert(ChatHours).values(rows)
+        s.execute(ins.on_conflict_do_update(index_elements=["weekday"],
+                                            set_={"opens": ins.excluded.opens, "closes": ins.excluded.closes}))
+
+
+# --- messages to many (5.12.2026; models.Broadcast) ---
+
+def send_broadcast(sender_id: int, body: str, member_ids, audience: str) -> tuple[Broadcast, list[int]]:
+    """A staff member's message to many members at once (the owner: "send a
+    message via a push notification to all registered users … The same
+    message they can read in their own chat as well"): the row, and a copy
+    in the thread of each member among `member_ids` (an account that is
+    staff, or none, is passed over: a member's thread is a member's), in
+    one transaction. (the row, the members it went to.) ValueError: empty,
+    too long, none of them a member (NO_RECIPIENTS)."""
+    text = _message_text(body)
+    with session_scope() as s:
+        found = sorted(s.scalars(select(User.id).where(User.id.in_({int(i) for i in member_ids}),
+                                                       ~_staff_clause())))
+        if not found:
+            raise ValueError(NO_RECIPIENTS)
+        b = Broadcast(sender_id=sender_id, body=text, audience=audience[:40], recipients=len(found))
+        s.add(b)
+        s.flush()
+        today = config.today()
+        s.add_all(Message(member_id=m, sender_id=sender_id, from_staff=True, body=text, day=today, broadcast_id=b.id)
+                  for m in found)
+        s.flush()
+        s.expunge(b)
+        return b, found
+
+
+def set_broadcast_pushed(broadcast_id: int, members: int) -> None:
+    """On how many members' phones its notification landed, once sent."""
+    with session_scope() as s:
+        s.execute(sa_update(Broadcast).where(Broadcast.id == broadcast_id).values(pushed=members))
+
+
+def sent_broadcasts(limit: int = BROADCASTS_SHOWN) -> list[Sent]:
+    """Staff's list of the messages they sent to many, the newest first,
+    each with its sender and how many members have opened it: three
+    statements, whatever their number."""
+    with session_scope() as s:
+        rows = list(s.scalars(select(Broadcast).order_by(Broadcast.id.desc()).limit(limit)))
+        ids = [b.id for b in rows]
+        read = dict(s.execute(select(Message.broadcast_id, func.count()).where(
+            Message.broadcast_id.in_(ids), Message.read_at.is_not(None)).group_by(Message.broadcast_id)).all()) if ids else {}
+        senders = {u.id: u for u in s.scalars(select(User).where(User.id.in_({b.sender_id for b in rows if b.sender_id})))}
+        return [Sent(b, senders.get(b.sender_id), read.get(b.id, 0)) for b in rows]
 
 
 # ---------- push notifications (30.11.2026; qmt/push.py sends them) ----------
