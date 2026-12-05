@@ -17,7 +17,7 @@ the bubble while staff act as a member.
 | `GET /poruke/nit` | a member | the window's insides (`_chat_panel.html`), fetched as it opens |
 | `POST /poruke` | a member, not while staff act as him | his message; `X-Chat: 1` (the window) is answered JSON, the page's form a redirect |
 | `POST /poruke/uredi` | a member, not while staff act as him | today's message changed, until the trainer reads it; answered as `POST /poruke` |
-| `GET /poruke/clanovi` | staff | Razgovori, the inbox: every conversation, the newest first, each its unread count |
+| `GET /poruke/clanovi` | staff | Razgovori, the inbox: every conversation, the newest first, each its unread count; "Nova poruka", every member a way into his thread |
 | `GET`/`POST /poruke/clan/{member_id}` | staff | one thread, read as it opens (not by the owner); a reply (no limit); 404 for staff or nobody |
 | `GET`/`POST /poruke/obavijesti` | staff | Obavijesti: a message to many (the form) and the ones sent |
 | `POST /poruke/obavijesti/proba` | staff | that message as a notification to the sender's own devices; `X-Proba: 1` is JSON |
@@ -51,8 +51,16 @@ the bubble while staff act as a member.
   staff's side "pročitano".
 - **The working hours** (`chat_hours`, a row a weekday, its "from" and "until" or none;
   Postavke): until staff first save them, `db.CHAT_HOURS_DEFAULT`, the studio's (pon,
-  sri, čet, pet 07:00–20:00). Open from a day's "from" up to, not at, its "until", by the
-  Zagreb clock (`db.chat_open`). A save writes all seven rows in one upsert (no lock).
+  sri, čet, pet 07:00–20:00). **Up to two shifts a day** (that evening, the owner: "two
+  shifts like 7-11 and 15-20"; `opens2`, `closes2`, migration `c3f8e1a6b527`), the second
+  starting when the first ends or later (the CHECK too); "+ druga smjena" shows its
+  fields. Open in a shift from its "from" up to, not at, its "until", by the Zagreb clock
+  (`db.chat_open`). A save writes all seven rows in one upsert (no lock).
+- **Staff write to any member, any time** (that evening, the owner: "Amir … should be able
+  to send a message to anyone at any time"): Razgovori's "Nova poruka" lists every member,
+  searchable, each a way into his thread, where staff write first. The member's
+  notification says "Trener ti je odgovorio" after his own message, else "Poruka od
+  trenera".
 - **In the hours** a member's message is a notification to **every staff device switched
   on** (`db.staff_push_devices`: the trainer's, the owner's; "Nova poruka: <name>", his
   first words, opening the thread). **Outside them** it goes in all the same, nobody is
@@ -95,7 +103,7 @@ the bubble while staff act as a member.
 ## Data, code, tests
 
 `models.Message` (migrations `e8c4a2f6d913`, `a7e2c5f9d318`: `edited_at`, `auto`,
-`broadcast_id`), `models.Broadcast`, `models.ChatHours`; `db.py`: the section "the chat
+`broadcast_id`), `models.Broadcast`, `models.ChatHours` (`c3f8e1a6b527`: the second shift); `db.py`: the section "the chat
 with the trainer"; `app.py`: the section of the same name; templates `_chat.html` (a
 thread, both sides), `_chat_panel.html`, `poruke.html`, `poruke_clanovi.html`,
 `poruke_clan.html`, `poruke_obavijesti.html`, `poruke_postavke.html`, `_poruke_nav.html`,

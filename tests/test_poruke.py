@@ -404,21 +404,28 @@ def test_the_working_hours_say_when_the_chat_is_open(monkeypatch):
     def at(day: int, hour: int, minute: int = 0) -> datetime:          # day 0 = a Monday
         return datetime(2026, 12, 7 + day, hour, minute, tzinfo=config.TZ)
 
-    assert db.chat_hours() == {0: (dtime(7), dtime(20)), 2: (dtime(7), dtime(20)), 3: (dtime(7), dtime(20)),
-                               4: (dtime(7), dtime(20))}
+    assert db.chat_hours() == {d: [(dtime(7), dtime(20))] for d in (0, 2, 3, 4)}
     assert [CHAT_OPEN(at(0, 6, 59)), CHAT_OPEN(at(0, 7)), CHAT_OPEN(at(0, 19, 59)), CHAT_OPEN(at(0, 20))] == \
         [False, True, True, False]
     assert not CHAT_OPEN(at(1, 12)) and not CHAT_OPEN(at(5, 12)) and CHAT_OPEN(at(4, 12))
     utc = datetime(2026, 12, 7, 5, 59, tzinfo=timezone.utc)                    # 06:59 in Zagreb, then 07:00
     assert not CHAT_OPEN(utc) and CHAT_OPEN(utc + timedelta(minutes=1))
-    db.set_chat_hours({1: (dtime(9), dtime(12)), 5: (dtime(8, 30), dtime(10))})
-    assert db.chat_hours() == {1: (dtime(9), dtime(12)), 5: (dtime(8, 30), dtime(10))}
+    db.set_chat_hours({1: [(dtime(9), dtime(12))], 5: [(dtime(8, 30), dtime(10))]})
+    assert db.chat_hours() == {1: [(dtime(9), dtime(12))], 5: [(dtime(8, 30), dtime(10))]}
     assert not CHAT_OPEN(at(0, 12)) and CHAT_OPEN(at(1, 11, 59)) and CHAT_OPEN(at(5, 8, 30))
     with pytest.raises(ValueError, match="kraj mora biti nakon početka"):
-        db.set_chat_hours({2: (dtime(10), dtime(10))})
+        db.set_chat_hours({2: [(dtime(10), dtime(10))]})
     with pytest.raises(ValueError, match="^Srijeda: kraj"):
-        db.set_chat_hours({2: (dtime(11), dtime(10))})
-    assert db.chat_hours() == {1: (dtime(9), dtime(12)), 5: (dtime(8, 30), dtime(10))}
+        db.set_chat_hours({2: [(dtime(11), dtime(10))]})
+    assert db.chat_hours() == {1: [(dtime(9), dtime(12))], 5: [(dtime(8, 30), dtime(10))]}
+    # two shifts (the owner: "like 7-11 and 15-20"): open in either, closed between them
+    db.set_chat_hours({0: [(dtime(7), dtime(11)), (dtime(15), dtime(20))]})
+    assert db.chat_hours() == {0: [(dtime(7), dtime(11)), (dtime(15), dtime(20))]}
+    assert [CHAT_OPEN(at(0, h, m)) for h, m in ((6, 59), (7, 0), (10, 59), (11, 0), (14, 59), (15, 0), (19, 59), (20, 0))] == \
+        [False, True, True, False, False, True, True, False]
+    with pytest.raises(ValueError, match="^Ponedjeljak: druga smjena počinje kad prva završi ili kasnije."):
+        db.set_chat_hours({0: [(dtime(7), dtime(11)), (dtime(10), dtime(20))]})
+    db.set_chat_hours({0: [(dtime(7), dtime(11)), (dtime(11), dtime(12))]})            # back to back: one may follow the other
     db.set_chat_hours({})
     assert db.chat_hours() == {} and not any(CHAT_OPEN(at(d, 12)) for d in range(7))
 
@@ -440,12 +447,22 @@ def test_staff_set_the_hours_on_postavke():
     r = t.post("/poruke/postavke", data={"dan": ["1", "6"], "od1": "08:00", "do1": "16:30", "od6": "10:00",
                                           "do6": "12:00", "od3": "07:00", "do3": "20:00"}, follow_redirects=False)
     assert said(r) == "/poruke/postavke?ok=Radno vrijeme je spremljeno."
-    assert db.chat_hours() == {1: (dtime(8), dtime(16, 30)), 6: (dtime(10), dtime(12))}
+    assert db.chat_hours() == {1: [(dtime(8), dtime(16, 30))], 6: [(dtime(10), dtime(12))]}
     r = t.post("/poruke/postavke", data={"dan": ["2"], "od2": "09:00", "do2": ""})
     assert r.status_code == 200 and "Srijeda: upiši od kada i do kada." in r.text and 'name="od2" value="09:00"' in r.text
     r = t.post("/poruke/postavke", data={"dan": ["2"], "od2": "15:00", "do2": "09:00"})
     assert "Srijeda: kraj mora biti nakon početka." in r.text
-    assert db.chat_hours() == {1: (dtime(8), dtime(16, 30)), 6: (dtime(10), dtime(12))}
+    r = t.post("/poruke/postavke", data={"dan": ["2"], "od2": "07:00", "do2": "11:00", "od2_2": "15:00", "do2_2": ""})
+    assert "Srijeda: za drugu smjenu upiši od kada i do kada." in r.text and 'name="od2_2" value="15:00"' in r.text
+    r = t.post("/poruke/postavke", data={"dan": ["2"], "od2": "07:00", "do2": "11:00", "od2_2": "10:00", "do2_2": "20:00"})
+    assert "Srijeda: druga smjena počinje kad prva završi ili kasnije." in r.text
+    assert db.chat_hours() == {1: [(dtime(8), dtime(16, 30))], 6: [(dtime(10), dtime(12))]}
+    r = t.post("/poruke/postavke", data={"dan": ["2"], "od2": "07:00", "do2": "11:00", "od2_2": "15:00", "do2_2": "20:00"},
+               follow_redirects=False)
+    assert said(r) == "/poruke/postavke?ok=Radno vrijeme je spremljeno."
+    assert db.chat_hours() == {2: [(dtime(7), dtime(11)), (dtime(15), dtime(20))]}
+    page = t.get("/poruke/postavke").text
+    assert 'name="od2_2" value="15:00"' in page and 'name="do2_2" value="20:00"' in page and 'name="od2_0" value=""' in page
     ci = client_for("ivan@test.local")
     assert ci.get("/poruke/postavke").status_code == 403 and ci.post("/poruke/postavke", data={}).status_code == 403
 
@@ -619,6 +636,58 @@ def test_the_sent_list_reads_the_same_statements_for_many():
         assert len(db.sent_broadcasts()) == 7 and len(seen) == few
     finally:
         event.remove(db.engine, "before_cursor_execute", counted)
+
+
+def test_staff_write_to_any_member_first_and_the_title_says_which_it_is(monkeypatch):
+    """The owner: "Amir … should be able to send a message to anyone at any
+    time": Razgovori's "Nova poruka" lists every member (none of staff),
+    each a way into his thread, written or not; staff write first there.
+    The member's notification: "Poruka od trenera" for a message he did
+    not answer to, "Trener ti je odgovorio" for one after his own."""
+    titles = []
+    monkeypatch.setattr("qmt.reminders.notify", lambda devices, message, ttl: titles.append(message["title"]) or True)
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    amir = make_user("studio@test.local", is_trainer=True)
+    make_user("trener@test.local")
+    db.add_push_device(ivan, "https://fcm.googleapis.com/fcm/send/ivan", *_keys())
+    t = client_for("studio@test.local")
+    page = t.get("/poruke/clanovi").text
+    assert re.findall(r'<li data-find="[^"]*"><a href="/poruke/clan/([0-9]+)">', page) == [str(ana), str(ivan)]
+    assert "Još nema poruka." in page                                           # the inbox itself: no thread yet
+    assert "Možeš mu pisati prvi" in t.get(f"/poruke/clan/{ivan}").text
+    t.post(f"/poruke/clan/{ivan}", data={"tekst": "Bok Ivane, kako koljeno?"})
+    db.send_member_message(ivan, "Bolje, hvala!")
+    t.post(f"/poruke/clan/{ivan}", data={"tekst": "Super."})
+    t.post(f"/poruke/clan/{ivan}", data={"tekst": "Vidimo se u srijedu."})
+    db.send_broadcast(amir, "Svima", [ivan], "Svi")
+    t.post(f"/poruke/clan/{ivan}", data={"tekst": "I ponesi uteg."})
+    assert titles == ["Poruka od trenera", "Trener ti je odgovorio", "Poruka od trenera", "Poruka od trenera"]
+    assert [r.member.id for r in db.inbox()] == [ivan]
+
+
+def test_the_third_migration_a_second_shift_and_back():
+    path = ROOT / "alembic" / "versions" / "c3f8e1a6b527_chat_hours_second_shift.py"
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mig = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig)
+    assert mig.down_revision == "a7e2c5f9d318"
+    with db.engine.connect() as conn:
+        with conn.begin() as tx:
+            def run(step):
+                with Operations.context(MigrationContext.configure(conn)):
+                    step()
+
+            run(mig.downgrade)
+            cols = conn.execute(sa_text("SELECT column_name FROM information_schema.columns WHERE table_name = 'chat_hours'")).scalars().all()
+            assert "opens2" not in cols
+            run(mig.upgrade)
+            add = "INSERT INTO chat_hours VALUES (:d, CAST(:o AS time), CAST(:c AS time), CAST(:o2 AS time), CAST(:c2 AS time))"
+            conn.execute(sa_text(add), {"d": 0, "o": "07:00", "c": "11:00", "o2": "15:00", "c2": "20:00"})
+            for o, c, o2, c2 in (("07:00", "11:00", "10:00", "20:00"), ("07:00", "11:00", "15:00", None),
+                                 (None, None, "15:00", "20:00"), ("07:00", "11:00", "16:00", "15:00")):
+                with pytest.raises(IntegrityError, match="ck_chat_hours_second"), conn.begin_nested():
+                    conn.execute(sa_text(add), {"d": 1, "o": o, "c": c, "o2": o2, "c2": c2})
+            tx.rollback()
 
 
 def test_the_second_migration_and_back():
@@ -815,10 +884,27 @@ def test_staff_pages_fit_and_a_chip_ticks_its_group(server, width):
         pg.goto(server + "/poruke/postavke")
         assert pg.evaluate(wide) == 0
         assert pg.locator("input[name=od1]").is_disabled() and not pg.locator("input[name=od0]").is_disabled()
+        first = pg.locator(".hours li").first
+        assert first.locator("[data-second]").is_hidden() and first.locator("[data-add]").is_visible()
+        first.locator("[data-add]").click()                                          # a second shift
+        assert first.locator("input[name=od2_0]").is_visible() and pg.evaluate("document.activeElement.name") == "od2_0"
+        pg.fill("input[name=od2_0]", "15:00")
+        pg.fill("input[name=do2_0]", "20:00")
+        assert pg.evaluate(wide) == 0
+        first.locator("[data-drop]").click()
+        assert first.locator("[data-second]").is_hidden() and pg.locator("input[name=od2_0]").input_value() == ""
         pg.click(".hours li:first-child .day")
-        assert pg.locator("input[name=od0]").is_disabled()
+        assert pg.locator("input[name=od0]").is_disabled() and first.locator("[data-add]").is_hidden()
         pg.goto(server + "/poruke/clanovi")
         assert pg.evaluate(wide) == 0
+        pg.click("details.nw > summary")                                            # "Nova poruka"
+        pg.wait_for_function("document.activeElement && document.activeElement.type === 'search'")
+        assert pg.locator(".nw-list li[data-find]:visible").count() == 3 and pg.evaluate(wide) == 0
+        pg.keyboard.type("sara")
+        assert pg.locator(".nw-list li[data-find]:visible").count() == 1
+        pg.keyboard.press("Enter")
+        pg.wait_for_url("**/poruke/clan/*")
+        assert "Možeš mu pisati prvi" in pg.locator(".chat-card").inner_text() and pg.evaluate(wide) == 0
         browser.close()
     assert errors == []
     with db.session_scope() as s:

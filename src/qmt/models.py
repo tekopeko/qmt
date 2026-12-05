@@ -1036,19 +1036,27 @@ class ChatHours(Base):
     through but Amir does not get a push notification and the user gets a
     reply"). `weekday` 0 = ponedjeljak … 6 = nedjelja; `opens` and
     `closes` by the Zagreb clock, the hour from `opens` up to `closes`; a
-    day without them (both NULL) has none. Until staff first save them the
-    table is empty and db.CHAT_HOURS_DEFAULT holds: the studio's own hours."""
+    day without them (both NULL) has none. Since the same evening a second
+    shift, `opens2` to `closes2` (the owner: "set working time in two
+    shifts like 7-11 and 15-20"), only after the first has ended. Until
+    staff first save them the table is empty and db.CHAT_HOURS_DEFAULT
+    holds: the studio's own hours."""
 
     __tablename__ = "chat_hours"
     __table_args__ = (
         CheckConstraint("weekday BETWEEN 0 AND 6", name="ck_chat_hours_weekday"),
         CheckConstraint("(opens IS NULL) = (closes IS NULL) AND (opens IS NULL OR opens < closes)",
                         name="ck_chat_hours_span"),
+        CheckConstraint("(opens2 IS NULL) = (closes2 IS NULL) AND "
+                        "(opens2 IS NULL OR (opens IS NOT NULL AND closes <= opens2 AND opens2 < closes2))",
+                        name="ck_chat_hours_second"),
     )
 
     weekday: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
     opens: Mapped[SATime | None] = mapped_column(Time, nullable=True)
     closes: Mapped[SATime | None] = mapped_column(Time, nullable=True)
+    opens2: Mapped[SATime | None] = mapped_column(Time, nullable=True)
+    closes2: Mapped[SATime | None] = mapped_column(Time, nullable=True)
 
 
 class ReminderLog(Base):

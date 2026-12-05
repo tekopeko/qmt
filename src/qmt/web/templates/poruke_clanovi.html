@@ -19,6 +19,24 @@
              display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .ib-row.new .ib-last { color: var(--text); font-weight: 600; }
   .pnav { margin: 0 0 14px; }
+  /* "Nova poruka" (5.12.2026, the owner: "Amir … should be able to send a
+     message to anyone at any time"): a details whose summary is the page's
+     one button; open, every member a row that leads to his thread (where
+     staff write first), in a box that scrolls past six rows or so, the
+     search shown by the script (Obavijesti's list of members, as links) */
+  .nw { max-width: 760px; margin: 0 0 16px; }
+  .nw > summary { list-style: none; width: fit-content; cursor: pointer; }
+  .nw > summary::-webkit-details-marker { display: none; }
+  .nw-box { margin-top: 10px; padding: 12px; }
+  .nw-find { margin: 0 0 8px; }
+  .nw-list { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow-y: auto; overscroll-behavior: contain; }
+  .nw-list a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px;
+               padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; }
+  .nw-list a:hover { background: var(--surface-2); }
+  .nw-who { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; font-weight: 600; }
+  .nw-plans { color: var(--muted); font-size: .8rem; font-weight: 400; }
+  .nw-go { color: var(--muted); flex: none; }
+  .nw-none { padding: 10px; color: var(--muted); }
   .ib-new { justify-self: end; padding: 1px 9px; border-radius: 999px; background: var(--accent-fill); color: var(--accent-ink);
             font: 700 .76rem var(--font-body); font-variant-numeric: tabular-nums; }
 </style>
@@ -26,6 +44,20 @@
 {% block content %}
 <h1>Poruke</h1>
 {% include "_poruke_nav.html" %}
+{% if members %}
+<details class="nw">
+  <summary class="btn btn-sm">Nova poruka</summary>
+  <div class="card nw-box">
+    <div class="nw-find" hidden><input type="search" aria-label="Traži člana" placeholder="Traži po imenu ili emailu" autocomplete="off"></div>
+    <ul class="nw-list">
+      {%- for m in members %}
+      <li data-find="{{ m.name }} · {{ m.user.email }}"><a href="/poruke/clan/{{ m.user.id }}"><span class="nw-who">{{ st.name(m.name, m.status) }}<span class="nw-plans">{{ m.plans or "bez članarine" }}</span></span><span class="nw-go" aria-hidden="true">→</span></a></li>
+      {%- endfor %}
+      <li class="nw-none" hidden>Nitko s tim imenom.</li>
+    </ul>
+  </div>
+</details>
+{% endif %}
 <p class="hint">Članovi pišu treneru iz aplikacije, svaki najviše jednu poruku dnevno, koju mogu urediti dok je ne pročitaš. Odgovor im stiže u aplikaciju i kao obavijest, ako su je uključili.</p>
 {% if is_owner %}<p class="hint">Kao vlasnik čitaš razgovore bez oznake „pročitano”: treneru ostaju nepročitani.</p>{% endif %}
 {% if rows %}
@@ -43,4 +75,36 @@
 {% else %}
 <p class="hint">Još nema poruka.</p>
 {% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+  // "Nova poruka" open: the search (shown here) takes the focus and narrows
+  // the members by their data-find, folded (qmtFold); Enter opens the one
+  // left alone, else lets the keyboard go
+  (function () {
+    var box = document.querySelector("details.nw");
+    if (!box) return;
+    var find = box.querySelector(".nw-find"), input = find.querySelector("input"), none = box.querySelector(".nw-none");
+    var rows = [].slice.call(box.querySelectorAll("li[data-find]"));
+    var words = rows.map(function (li) { return qmtFold(li.dataset.find); });
+    find.hidden = false;
+    box.addEventListener("toggle", function () { if (box.open) input.focus(); });
+    input.addEventListener("input", function () {
+      var asked = qmtFold(input.value).split(/\s+/).filter(Boolean), shown = 0;
+      rows.forEach(function (li, i) {
+        var keep = asked.every(function (w) { return words[i].indexOf(w) >= 0; });
+        li.hidden = !keep;
+        shown += keep ? 1 : 0;
+      });
+      none.hidden = shown > 0;
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      var left = rows.filter(function (li) { return !li.hidden; });
+      if (left.length === 1) location.href = left[0].querySelector("a").href;
+      else input.blur();
+    });
+  })();
+</script>
 {% endblock %}

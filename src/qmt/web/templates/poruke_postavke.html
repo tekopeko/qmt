@@ -30,6 +30,15 @@
   .hours .span { display: flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
   .hours input[type="time"] { width: 7.4em; padding: 8px 10px; font-variant-numeric: tabular-nums; }
   .hours input[type="time"]:disabled { opacity: .45; }
+  /* a day's shifts (the second since that evening, the owner: "two shifts
+     like 7-11 and 15-20"): one under the other at the row's right; the
+     second shown by the script only when it has times or "+ druga smjena"
+     is pressed (without it, always), its ✕ empties it */
+  .hours .shifts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+  /* the ✕'s room kept on the first shift's row too (an empty slot), so the
+     two rows are one width and their times line up, measured at 360 px */
+  .hours .x2, .hours .x2-slot { width: 36px; flex: none; }
+  .hours .x2 { height: 32px; padding: 0; justify-content: center; }
   .pp-save { display: flex; justify-content: flex-end; margin-top: 14px; }
   .pp-away { margin: 12px 0 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2);
              white-space: pre-line; overflow-wrap: anywhere; }
@@ -58,11 +67,21 @@
       {%- for h in hours %}
       <li>
         <label class="day"><input type="checkbox" name="dan" value="{{ h.day }}"{% if h.on %} checked{% endif %}> {{ h.name }}</label>
-        <span class="span">
-          <input type="time" name="od{{ h.day }}" value="{{ h.opens }}" step="300" aria-label="{{ h.name }}: od">
-          –
-          <input type="time" name="do{{ h.day }}" value="{{ h.closes }}" step="300" aria-label="{{ h.name }}: do">
-        </span>
+        <div class="shifts">
+          <span class="span">
+            <input type="time" name="od{{ h.day }}" value="{{ h.opens }}" step="300" aria-label="{{ h.name }}: od">
+            –
+            <input type="time" name="do{{ h.day }}" value="{{ h.closes }}" step="300" aria-label="{{ h.name }}: do">
+            <span class="x2-slot" aria-hidden="true"></span>
+          </span>
+          <span class="span" data-second>
+            <input type="time" name="od2_{{ h.day }}" value="{{ h.opens2 }}" step="300" aria-label="{{ h.name }}, druga smjena: od">
+            –
+            <input type="time" name="do2_{{ h.day }}" value="{{ h.closes2 }}" step="300" aria-label="{{ h.name }}, druga smjena: do">
+            <button type="button" class="act act-quiet x2" data-drop hidden aria-label="Ukloni drugu smjenu">✕</button>
+          </span>
+          <button type="button" class="act act-quiet" data-add hidden>+ druga smjena</button>
+        </div>
       </li>
       {%- endfor %}
     </ul>
@@ -99,12 +118,30 @@
 {% endblock %}
 {% block scripts %}
 <script>
-  // a day not ticked dims its times (their values kept, sent and ignored)
+  // a day not ticked dims its times (their values kept, not sent, the day
+  // closed); its second shift shows when it has times, else "+ druga
+  // smjena" (a ticked day's) shows it; its ✕ empties and hides it
   (function () {
     [].forEach.call(document.querySelectorAll("form[data-hours] .hours li"), function (li) {
-      var box = li.querySelector("input[type=checkbox]"), times = li.querySelectorAll("input[type=time]");
-      function fit() { [].forEach.call(times, function (t) { t.disabled = !box.checked; t.required = box.checked; }); }
+      var box = li.querySelector("input[type=checkbox]"), second = li.querySelector("[data-second]");
+      var add = li.querySelector("[data-add]"), drop = li.querySelector("[data-drop]");
+      var first = li.querySelectorAll(".span:not([data-second]) input"), two = second.querySelectorAll("input");
+      var open = [].some.call(two, function (t) { return t.value; });
+      function fit() {
+        [].forEach.call(first, function (t) { t.disabled = !box.checked; t.required = box.checked; });
+        [].forEach.call(two, function (t) { t.disabled = !box.checked; t.required = box.checked && open; });
+        second.hidden = !open;
+        drop.hidden = !open;
+        add.hidden = open || !box.checked;
+      }
       box.addEventListener("change", fit);
+      add.addEventListener("click", function () { open = true; fit(); two[0].focus(); });
+      drop.addEventListener("click", function () {
+        open = false;
+        [].forEach.call(two, function (t) { t.value = ""; });
+        fit();
+        add.focus();
+      });
       fit();
     });
   })();

@@ -4129,9 +4129,12 @@ def poruke_clanovi(request: Request):
         return redirect
     rows = db.inbox()
     statuses = db.member_statuses(r.member.id for r in rows)
+    # "Nova poruka" (5.12.2026, the owner: "Amir … should be able to send a
+    # message to anyone at any time"): every member, each a way into his
+    # thread, where staff write first (_kao_members: its one read)
     return templates.TemplateResponse(request, "poruke_clanovi.html", _ctx(
         request, user, rows=rows, tz=config.TZ, status_of={r.member.id: _status_of(r.member, statuses) for r in rows},
-        poruke_tab="razgovori"))
+        members=_kao_members(), poruke_tab="razgovori"))
 
 
 @app.get("/poruke/clan/{member_id}", response_class=HTMLResponse)
@@ -4179,13 +4182,17 @@ def poruke_odgovor(request: Request, member_id: int, background: BackgroundTasks
 
 
 def _tell_member(member_id: int, text: str) -> None:
-    """A reply's notification to the member's devices (none switched on:
-    nothing); a failure is a log line, never an error page."""
+    """A staff message's notification to the member's devices (none
+    switched on: nothing); a failure is a log line, never an error page.
+    "Trener ti je odgovorio" when the member wrote last before it (a
+    reply), else "Poruka od trenera" (5.12.2026: staff write first too)."""
     devices = db.push_devices_of(member_id)
     if not devices:
         return
+    talk = [m for m in db.thread(member_id) if not m.auto and m.broadcast_id is None]
+    title = "Trener ti je odgovorio" if len(talk) > 1 and not talk[-2].from_staff else "Poruka od trenera"
     try:
-        reminders.notify(devices, {"title": "Trener ti je odgovorio", "body": _short(text),
+        reminders.notify(devices, {"title": title, "body": _short(text),
                                    "url": "/poruke", "tag": "poruka"}, reminders.TTL_MEMBERSHIP)
     except Exception as e:                               # noqa: BLE001 — a notification never fails the reply
         print(f"[push] {type(e).__name__}")
@@ -4325,15 +4332,16 @@ def poruke_obavijest_proba(request: Request, tekst: str = Form(""), clan: list[s
 
 # --- the chat's working hours and staff's notifications (5.12.2026) ---
 
-def _hours_rows(hours: dict[int, tuple]) -> list[dict]:
+def _hours_rows(hours: dict[int, list]) -> list[dict]:
     """Postavke's seven rows: each day's name, whether it has hours, and
-    its "from" and "until" as the time fields take them ("07:00")."""
-    def hm(t) -> str:
-        return t.strftime("%H:%M") if hasattr(t, "strftime") else (t or "")
+    its shifts' "from" and "until" as the time fields take them ("07:00"),
+    the second's empty for a day with one."""
+    def hm(spans: list, n: int, i: int) -> str:
+        return spans[n][i].strftime("%H:%M") if len(spans) > n else ""
 
     return [{"day": d, "name": DAY_WEEKDAYS[d], "on": d in hours,
-             "opens": hm(hours[d][0]) if d in hours else "", "closes": hm(hours[d][1]) if d in hours else ""}
-            for d in range(7)]
+             "opens": hm(hours.get(d, []), 0, 0), "closes": hm(hours.get(d, []), 0, 1),
+             "opens2": hm(hours.get(d, []), 1, 0), "closes2": hm(hours.get(d, []), 1, 1)} for d in range(7)]
 
 
 def _settings_page(request: Request, user, rows: list[dict] | None = None, error: str | None = None):
@@ -4358,8 +4366,11 @@ def poruke_postavke(request: Request):
 @app.post("/poruke/postavke")
 async def poruke_postavke_spremi(request: Request):
     """The hours as posted: `dan` each day ticked, `od<d>` and `do<d>` its
-    times ("HH:MM"). A day ticked without both, or whose end is not after
-    its start, refuses the whole form, drawn again as typed. The form is
+    times ("HH:MM"), `od2_<d>` and `do2_<d>` its second shift's (both
+    empty: none). A day ticked without its first shift's two, with one of
+    the second's alone, an end not after its start, or a second shift that
+    starts before the first ends, refuses the whole form, drawn again as
+    typed. The form is
     read here, on the event loop (its fields are named by the day), the
     rest in the thread pool (_save_hours), as the profile's save."""
     form = await request.form()
@@ -4375,17 +4386,29 @@ def _save_hours(request: Request, form):
         return redirect
     ticked = _ids(form.getlist("dan"))
     rows = [{"day": d, "name": DAY_WEEKDAYS[d], "on": d in ticked, "opens": str(form.get(f"od{d}", ""))[:5],
-             "closes": str(form.get(f"do{d}", ""))[:5]} for d in range(7)]
+             "closes": str(form.get(f"do{d}", ""))[:5], "opens2": str(form.get(f"od2_{d}", ""))[:5],
+             "closes2": str(form.get(f"do2_{d}", ""))[:5]} for d in range(7)]
+
+    def hm(text: str):
+        return datetime.strptime(text, "%H:%M").time()
+
     hours, error = {}, None
     for row in rows:
         if not row["on"]:
             continue
+        day = row["name"].capitalize()
         try:
-            hours[row["day"]] = (datetime.strptime(row["opens"], "%H:%M").time(),
-                                 datetime.strptime(row["closes"], "%H:%M").time())
+            spans = [(hm(row["opens"]), hm(row["closes"]))]
         except ValueError:
-            error = db.NO_HOURS.format(day=row["name"].capitalize())
+            error = db.NO_HOURS.format(day=day)
             break
+        if row["opens2"] or row["closes2"]:
+            try:
+                spans.append((hm(row["opens2"]), hm(row["closes2"])))
+            except ValueError:
+                error = db.NO_SECOND.format(day=day)
+                break
+        hours[row["day"]] = spans
     if error is None:
         try:
             db.set_chat_hours(hours)

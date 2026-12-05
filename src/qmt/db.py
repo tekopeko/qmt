@@ -1768,11 +1768,14 @@ NOT_TODAY = "Danas nisi poslao/la poruku treneru, pa nemaš što urediti."
 READ_ALREADY = "Trener je poruku već pročitao, pa je više ne možeš urediti."
 NO_RECIPIENTS = "Odaberi barem jednog člana."
 NO_HOURS = "{day}: upiši od kada i do kada."       # {day}: the weekday's name, capitalised
+NO_SECOND = "{day}: za drugu smjenu upiši od kada i do kada."
 BAD_HOURS = "{day}: kraj mora biti nakon početka."
+SECOND_AFTER = "{day}: druga smjena počinje kad prva završi ili kasnije."
 
 # the chat's working hours until staff first save their own (5.12.2026): the
-# studio's (pon, sri, čet, pet 07:00–20:00), weekday → (from, until)
-CHAT_HOURS_DEFAULT = {d: (dtime(7), dtime(20)) for d in (0, 2, 3, 4)}
+# studio's (pon, sri, čet, pet 07:00–20:00), weekday → its shifts, each
+# (from, until); since that evening up to two a day
+CHAT_HOURS_DEFAULT = {d: [(dtime(7), dtime(20))] for d in (0, 2, 3, 4)}
 
 
 class Inbox(NamedTuple):
@@ -1965,42 +1968,61 @@ def staff_push_devices() -> list[PushDevice]:
 
 # --- the chat's working hours (5.12.2026; models.ChatHours) ---
 
-def chat_hours() -> dict[int, tuple[dtime, dtime]]:
-    """The working hours, weekday → (from, until), the days with none left
-    out; CHAT_HOURS_DEFAULT until staff first save theirs."""
+def chat_hours() -> dict[int, list[tuple[dtime, dtime]]]:
+    """The working hours, weekday → its shifts in their order, each (from,
+    until), the days with none left out; CHAT_HOURS_DEFAULT until staff
+    first save theirs."""
     with session_scope() as s:
         rows = list(s.scalars(select(ChatHours)))
     if not rows:
-        return dict(CHAT_HOURS_DEFAULT)
-    return {r.weekday: (r.opens, r.closes) for r in rows if r.opens is not None}
+        return {d: list(spans) for d, spans in CHAT_HOURS_DEFAULT.items()}
+    found = {}
+    for r in rows:
+        spans = [(o, c) for o, c in ((r.opens, r.closes), (r.opens2, r.closes2)) if o is not None]
+        if spans:
+            found[r.weekday] = spans
+    return found
 
 
 def chat_open(now: datetime | None = None) -> bool:
     """Is it the chat's working hours now (by the Zagreb clock; `now` the
-    moment, a test's)? From the day's "from" up to, not at, its "until"."""
+    moment, a test's)? In a shift of the day: from its "from" up to, not
+    at, its "until"."""
     now = (now or datetime.now(config.TZ)).astimezone(config.TZ)
-    span = chat_hours().get(now.weekday())
-    return span is not None and span[0] <= now.time().replace(tzinfo=None) < span[1]
+    at = now.time().replace(tzinfo=None)
+    return any(opens <= at < closes for opens, closes in chat_hours().get(now.weekday(), []))
 
 
-def set_chat_hours(hours: dict[int, tuple[dtime, dtime]]) -> None:
+def set_chat_hours(hours: dict[int, list[tuple[dtime, dtime]]]) -> None:
     """Staff's working hours: every weekday written, those not in `hours`
-    without any. One statement that inserts or updates the seven rows, so
-    two saves at once leave one of them whole, and no lock is taken.
-    ValueError: a weekday outside 0–6, an "until" not after its "from"."""
+    (or with no shift) without any. One statement that inserts or updates
+    the seven rows, so two saves at once leave one of them whole, and no
+    lock is taken. ValueError: a weekday outside 0–6, more than two shifts,
+    an "until" not after its "from", a second shift that starts before the
+    first has ended (the CHECKs hold the same)."""
     from .models import WEEKDAYS
 
-    for day, (opens, closes) in hours.items():
-        if day not in range(7):
-            raise ValueError(f"no weekday {day}")
-        if not opens < closes:
-            raise ValueError(BAD_HOURS.format(day=WEEKDAYS[day].capitalize()))
-    rows = [{"weekday": d, "opens": hours[d][0] if d in hours else None,
-             "closes": hours[d][1] if d in hours else None} for d in range(7)]
+    for day, spans in hours.items():
+        if day not in range(7) or len(spans) > 2:
+            raise ValueError(f"no weekday {day} or too many shifts")
+        name = WEEKDAYS[day].capitalize()
+        for opens, closes in spans:
+            if not opens < closes:
+                raise ValueError(BAD_HOURS.format(day=name))
+        if len(spans) == 2 and spans[1][0] < spans[0][1]:
+            raise ValueError(SECOND_AFTER.format(day=name))
+
+    def at(day: int, n: int, i: int):
+        spans = hours.get(day, [])
+        return spans[n][i] if len(spans) > n else None
+
+    rows = [{"weekday": d, "opens": at(d, 0, 0), "closes": at(d, 0, 1), "opens2": at(d, 1, 0), "closes2": at(d, 1, 1)}
+            for d in range(7)]
     with session_scope() as s:
         ins = pg_insert(ChatHours).values(rows)
-        s.execute(ins.on_conflict_do_update(index_elements=["weekday"],
-                                            set_={"opens": ins.excluded.opens, "closes": ins.excluded.closes}))
+        s.execute(ins.on_conflict_do_update(index_elements=["weekday"], set_={
+            "opens": ins.excluded.opens, "closes": ins.excluded.closes,
+            "opens2": ins.excluded.opens2, "closes2": ins.excluded.closes2}))
 
 
 # --- messages to many (5.12.2026; models.Broadcast) ---
