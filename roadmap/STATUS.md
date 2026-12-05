@@ -2,6 +2,14 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 5.12.2026, the evening — the raspored opens on the month; each day a busy bar (Opus 5.5, direct)
+
+The owner: "on raspored the monthly view like this is the default view opened"; of its empty days ("it looks kind of empty on these numbers"), of the options shown, "Busy bar" and the real termini for members without a plan (not a demo). The rules: `docs/booking.md` ("A day's busy bar").
+
+- `/raspored` opens the month; the week when one is asked. A day's bar is the share of its places taken; from 861 px "N termina" / "N slobodnih" (staff "N prijava"); a member's own plans' termini, all with none, none past his window; never a canceled one. `db.materialize_weeks`: the window's termini in one statement.
+- **Checked**: the whole suite `1024 passed, 3 failed` (tests that opened `/raspored` for the week, pointed at `?view=week`, then passed); the full audit found 108 contrast findings (the muted lines on a tint, 4.15:1), fixed (`--text` there), then `new findings: 0`; the raspored's UI tests again after it, passed.
+- **On prod (5.12.2026, about 17:20 UTC)**: commit `e79aee5`, no migration; dump `/opt/backups/qmt-pre-month-20261205T171856.sql.gz` (40 tables); healthy; no traceback; the data identical; this month's load read in the container: 20 days with termini.
+
 ## 5.12.2026, the evening — QMT moves to qmtraining.eu (Opus 5.5, direct)
 
 The owner: "you need to tell me exactly how to switch the domain from the one we currently use to the godaddy domain Amir uses for the qmt app", then "Lets do all 4 steps now". His part (with a browser agent): a Cloudflare zone `qmtraining.eu` in his account (Free; A `@` and `www` to the box, Proxied; the Shopify records gone; Canva's TXT kept), GoDaddy's name servers replaced by Cloudflare's (`kyree`, `millie`; the domain stays Amir's at GoDaddy), the domain in Resend (eu-west-1; DKIM, two sending CNAMEs, DMARC `p=none`). Mine, in four steps:
