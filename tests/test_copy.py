@@ -2127,6 +2127,9 @@ KARTON_OPTIONAL = {
     "karton.history.unknown",
     "karton.maxes.empty", "karton.termini.canceled", "karton.termini.empty", "karton.diary.lead", "karton.diary.online",
     "karton.diary.outside", "karton.diary.absent_chip", "karton.diary.canceled", "karton.diary.empty",
+    # the diary's month calendar (5.12.2026): its legend's words and its empty month's line
+    "karton.diary.cal_done", "karton.diary.cal_todo", "karton.diary.cal_absent", "karton.diary.cal_next",
+    "karton.diary.cal_none",
     "karton.staff.own_lead", "karton.staff.review", "karton.staff.old",
     "karton.staff.upitnik_none", "karton.staff.limits_flag", "karton.staff.maxes_empty", "karton.staff.diary_lead",
     "karton.staff.own_diary_lead", "karton.staff.diary_empty", "karton.staff.own_diary_empty",
@@ -2289,8 +2292,10 @@ def test_every_karton_text_is_a_slot_with_the_words_the_page_printed():
     promijenio u tjelesna kompozicija"). 115 since 1.12.2026: what the
     questionnaire is for with a gym plan alone (karton.upitnik.none_gym);
     its kicker is "Upitnik" since then ("Online trening — upitnik" before:
-    the gym's members fill it too)."""
-    assert len(KARTON) == 115 and KARTON == [k for k in copy.SLOTS if k.startswith("karton.")]
+    the gym's members fill it too). 121 since 5.12.2026: the diary's month
+    calendar (karton.diary.cal_*: its legend's four words, "Cijeli mjesec",
+    its empty month's line)."""
+    assert len(KARTON) == 121 and KARTON == [k for k in copy.SLOTS if k.startswith("karton.")]
     for gone in ("karton.outside.add", "karton.outside.title", "karton.outside.create", "karton.outside.cancel",
                  "karton.termini.gym_before", "karton.termini.gym_after"):         # the tab's since 27.11.2026
         assert gone not in copy.SLOTS, gone
@@ -2304,7 +2309,7 @@ def test_every_karton_text_is_a_slot_with_the_words_the_page_printed():
         assert slot.label.startswith("Karton") and slot.label.count(":") == 1, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in KARTON_OPTIONAL), key
-    assert len(KARTON_OPTIONAL) == 40 and KARTON_OPTIONAL <= set(KARTON)
+    assert len(KARTON_OPTIONAL) == 45 and KARTON_OPTIONAL <= set(KARTON)   # 45 since 5.12.2026: the calendar's five
     for key, label in (("karton.head.title", "Karton: naslov"), ("karton.weight.add", "Karton · masa: gumb Upiši"),
                        ("karton.osvrt.effort", "Karton · osvrt: polje Napor")):
         assert copy.SLOTS[key].label == label, key

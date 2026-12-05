@@ -68,7 +68,16 @@ termini span both. Its cards, in order:
    (`db.gone_key`). An id the karton does not hold: "Ta vježba nije u ovom kartonu.".
 8. **"Nadolazeći termini"** (a member's own and the read-only karton; a staff account
    books none).
-9. **"Dnevnik treninga"** (`app._diary_rows`), newest first:
+9. **"Dnevnik treninga"** (`app._diary_rows`), newest first, under **its month calendar**
+   (5.12.2026, the owner: "make it easier to scan and search for a date … a similar monthly
+   view with marks when a training was done? If there is something missing then its a
+   different color"): `#dcal`, drawn by its script from `app._diary_marks` (each day: green
+   a training written, red one owed, amber "Nisam bio/la", a dot a termin ahead; a day of
+   several the owed first), opening on this month or the month of the row the address
+   names; the rows under it are the month's (`data-day`), a tap on a marked day that day's
+   alone, "Cijeli mjesec" the month again; its arrows from the earliest month with a row
+   to this month or the latest termin ahead. Without a script, no calendar and every row.
+   The trainer's view of a karton has it too. The rows:
    - a termin's **gym training** that holds anything: its title, day and time, napor and
      osjećaj, its comment, "3 vježbe" and "Serije" folded block by block
      (`GymTraining.lines`), and "Otvori trening" while he may write it;

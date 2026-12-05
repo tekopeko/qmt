@@ -3573,6 +3573,49 @@ def _diary_rows(subject_id: int) -> list[dict]:
     return rows
 
 
+# a day's marks on the diary's calendar, the one shown when a day holds
+# several: what asks to be done first, then what was done
+DIARY_RANK = {"todo": 3, "done": 2, "absent": 1, "next": 0}
+
+
+def _diary_marks(diary: list[dict], upcoming) -> dict[str, str]:
+    """The diary's month calendar (5.12.2026, the owner: "should we add a
+    similar monthly view with marks when a training was done? If there is
+    something missing then its a different color to when the training was
+    completed and the training log was filled in"): ISO day → its mark.
+    "done", a training written (a gym training that holds anything, an old
+    osvrt, a finished online pass); "todo", one owed (a termin past with
+    nothing written, a training outside a termin that holds nothing);
+    "absent", "Nisam bio/la"; "next", a termin of his still ahead. A
+    canceled termin marks nothing; a day of several shows DIARY_RANK's
+    first. The rows are _diary_rows' (each its kind as the template draws
+    it), the termini db.my_upcoming's."""
+    marks: dict[str, str] = {}
+
+    def put(day: date, mark: str) -> None:
+        key = day.isoformat()
+        if DIARY_RANK[mark] > DIARY_RANK.get(marks.get(key, ""), -1):
+            marks[key] = mark
+
+    for row in diary:
+        log, s, g = row.get("log"), row.get("session"), row.get("gym")
+        if row.get("workout"):
+            mark = "done"
+        elif g is not None and (g.holds_anything or s is None):
+            mark = "done" if g.holds_anything else "todo"
+        elif log is not None:
+            mark = "absent" if log.absent else "done"
+        elif s is not None and not s.canceled:
+            mark = "todo"
+        else:
+            continue
+        put(row["at"].date(), mark)
+    for s in upcoming:
+        if not s.canceled:
+            put(s.starts_at.astimezone(config.TZ).date(), "next")
+    return marks
+
+
 # The weight card's history (23.11.2026): the newest twelve in the list,
 # the rest under "prikaži sve" (the member's); the trainer's view folds the
 # whole of a longer one under "Povijest".
@@ -3703,6 +3746,9 @@ def _render_karton(request: Request, viewer, subject, own: bool):
         u_rows=u_rows, u_chips=u_chips, u_score=u_score, pain_ask=upitnik.PAIN_ASK, pain_where=pain_where,
         pain_note=texts.get("upitnik.pain_note", copy.SLOTS["upitnik.pain_note"].default),
         diary=diary,
+        # the diary's month calendar (5.12.2026): each day's mark, and the
+        # months' names its script titles a month with
+        diary_marks=_diary_marks(diary, upcoming), month_names=[m.capitalize() for m in MONTHS],
         # the termini he still owes his training stand out in the diary
         pending_ids={x.id for x in pending},
         feelings=FEELING_LABELS,

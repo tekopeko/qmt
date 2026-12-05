@@ -463,6 +463,45 @@
   .k-texts dl > div { padding:8px 0; border-top:1px solid var(--line); }
   .k-texts dt { font-size:.82rem; color:var(--muted); overflow-wrap:anywhere; }
   .k-texts dd { margin:2px 0 0; font-size:.92rem; overflow-wrap:anywhere; }
+  /* ===== the diary's month calendar (5.12.2026): a card above the diary's
+     rows, as wide as a phone's at most; its month between two round arrows,
+     the weekdays, the days (38px, a marked one a button: green tint a
+     training written, the accent's tint one owed, amber "Nisam bio/la", a
+     muted dot a termin ahead; today ringed thin, the day shown ringed
+     bold), its legend under a rule. Each state keeps its tint when hovered
+     (base.html's button:hover would fill it red). ===== */
+  .dcal { max-width:460px; padding:12px 12px 10px; margin:0 0 14px; }
+  .dcal-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+  .dcal-title { font-weight:700; font-variant-numeric:tabular-nums; }
+  .dcal-arrow { width:36px; height:36px; padding:0; border-radius:50%; border:1px solid var(--line); background:var(--surface);
+                color:var(--text); display:grid; place-items:center; box-shadow:none; }
+  .dcal-arrow:hover { background:var(--surface-2); color:var(--text); transform:none; }
+  .dcal-arrow:disabled { opacity:.35; cursor:default; background:var(--surface); }
+  .dcal-arrow svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .dcal-wd, .dcal-grid { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:4px; }
+  .dcal-wd { margin-bottom:4px; }
+  .dcal-wd span { text-align:center; font:600 .7rem var(--font-body); letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+  .dcal-day { position:relative; height:38px; display:flex; align-items:center; justify-content:center; padding:0; border:0;
+              border-radius:var(--r-md); background:none; color:var(--text); box-shadow:none;
+              font:600 .9rem var(--font-body); font-variant-numeric:tabular-nums; }
+  button.dcal-day { cursor:pointer; }
+  button.dcal-day:hover { transform:none; box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--text) 35%, transparent); }
+  .dc-done, .dc-done:hover { background:color-mix(in srgb, var(--good) 22%, transparent); color:var(--text); }
+  .dc-todo, .dc-todo:hover { background:color-mix(in srgb, var(--accent) 24%, transparent); color:var(--text); }
+  .dc-absent, .dc-absent:hover { background:color-mix(in srgb, var(--warn) 26%, transparent); color:var(--text); }
+  .dcal-day.dc-next::after { content:""; position:absolute; bottom:5px; left:50%; width:5px; height:5px; margin-left:-2.5px;
+                             border-radius:50%; background:var(--muted); }
+  .dcal-day.is-today { box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--text) 55%, transparent); }
+  .dcal-day[aria-pressed="true"], .dcal-day[aria-pressed="true"]:hover { box-shadow:inset 0 0 0 2px var(--text); }
+  .dcal-legend { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:10px; padding-top:8px; border-top:1px solid var(--line);
+                 font-size:.8rem; }
+  .dcal-legend > span { display:inline-flex; align-items:center; gap:6px; }
+  .dcal-legend .sw { flex:none; width:14px; height:14px; border-radius:4px; }
+  .dcal-legend .sw.dc-next { background:none; position:relative; }
+  .dcal-legend .sw.dc-next::after { content:""; position:absolute; top:4.5px; left:4.5px; width:5px; height:5px; border-radius:50%;
+                                    background:var(--muted); }
+  .dcal-all { margin:-4px 0 12px; }
+  .dcal-none { margin:0 0 12px; }
 </style>
 {% endblock %}
 
@@ -973,6 +1012,35 @@
     {% if can_edit_copy or copy_text(lead, copy_texts) %}
     <p class="hint" style="margin-bottom:12px;">{{ c.t(lead) }}</p>
     {% endif %}
+    {# the month calendar (5.12.2026, the owner: "I would like to make it
+       easier to scan and search for a date, should we add a similar monthly
+       view with marks when a training was done? If there is something
+       missing then its a different color"): drawn hidden, filled and shown
+       by its script (below) from each day's mark (app._diary_marks: done
+       green, owed red, "Nisam bio/la" amber, a termin ahead a dot), the
+       month it shows the rows' under it; a tap on a marked day shows that
+       day's alone, "Cijeli mjesec" the month again. Without a script, no
+       calendar: the whole diary, as before. #}
+    {% if diary or upcoming %}
+    <div class="card dcal" id="dcal" hidden data-marks="{{ diary_marks | tojson | forceescape }}"
+         data-months="{{ month_names | tojson | forceescape }}" data-today="{{ today.isoformat() }}">
+      <div class="dcal-head">
+        <button type="button" class="dcal-arrow" data-step="-1" aria-label="Prošli mjesec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <span class="dcal-title" aria-live="polite"></span>
+        <button type="button" class="dcal-arrow" data-step="1" aria-label="Idući mjesec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+      <div class="dcal-wd" aria-hidden="true">{% for wd in weekdays_short %}<span>{{ wd }}</span>{% endfor %}</div>
+      <div class="dcal-grid"></div>
+      <div class="dcal-legend hint">
+        {%- for key, mark in (("karton.diary.cal_done", "done"), ("karton.diary.cal_todo", "todo"), ("karton.diary.cal_absent", "absent"), ("karton.diary.cal_next", "next")) %}
+        {%- if can_edit_copy or copy_text(key, copy_texts) %}
+        <span data-mark="{{ mark }}"><span class="sw dc-{{ mark }}" aria-hidden="true"></span>{{ c.t(key) }}</span>
+        {%- endif %}{% endfor %}
+      </div>
+    </div>
+    <p class="dcal-all" hidden><button type="button" class="act act-quiet" data-all>{{ c.t("karton.diary.cal_all") }}</button></p>
+    {% if can_edit_copy or copy_text("karton.diary.cal_none", copy_texts) %}<p class="hint dcal-none" hidden>{{ c.t("karton.diary.cal_none") }}</p>{% endif %}
+    {% endif %}
     {# a training done outside a termin (23.11.2026, Amir: "da si on može sam
        upisati koji trening je radio") is made on the tab "Dvoranski treninzi"
        since 27.11.2026 (build 2 of the dvoranski treninzi; "+ Dodaj trening
@@ -995,7 +1063,7 @@
        osvrt, its sets under "Serije" (the trainer's until 23.11.2026, the
        client's too since: Amir, "u kartonu može ući u povijest svojih
        treninga"); nothing here edits or deletes it #}
-    <div class="log-entry online" id="pass-{{ w.id }}">
+    <div class="log-entry online" id="pass-{{ w.id }}" data-day="{{ row.at.date().isoformat() }}">
       {% if k_online %}<div class="le-kicker">{{ c.t("karton.diary.online") }}</div>{% endif %}
       <div class="le-head">
         <span class="when">{{ weekdays_short[row.at.weekday()] }} {{ row.at.strftime("%-d.%-m.%Y.") }}</span>
@@ -1019,7 +1087,7 @@
        what was given and what was done (GymTraining.lines); "Otvori
        trening" while the viewer may write it (his window, staff acting as
        him at any time), never on the trainer's view #}
-    <div class="log-entry gym" id="gt-{{ g.id }}">
+    <div class="log-entry gym" id="gt-{{ g.id }}" data-day="{{ row.at.date().isoformat() }}">
       {% if g.title %}<div class="le-kicker">{{ g.title }}</div>
       {% elif k_outside %}<div class="le-kicker">{{ c.t("karton.diary.outside") }}</div>{% endif %}
       <div class="le-head">
@@ -1043,7 +1111,7 @@
        too): a kicker says so where a termin row says its title. Its
        exercises (23.11.2026), how many and their sets folded, under the
        comment. #}
-    <div class="log-entry" id="log-{{ log.id }}">
+    <div class="log-entry" id="log-{{ log.id }}" data-day="{{ row.at.date().isoformat() }}">
       <div class="le-read">
         {% if not s and k_outside %}<div class="le-kicker">{{ c.t("karton.diary.outside") }}</div>{% endif %}
         <div class="le-head">
@@ -1117,7 +1185,7 @@
 
     {% elif log and log.absent %}
     {# the client said they weren't there — still a record, just not a training #}
-    <div class="log-entry is-absent" id="log-{{ log.id }}">
+    <div class="log-entry is-absent" id="log-{{ log.id }}" data-day="{{ row.at.date().isoformat() }}">
       <div class="le-head">
         <span class="when">{{ weekdays_short[row.at.weekday()] }} {{ row.at.strftime("%-d.%-m.%Y.") }}</span>
         {% if s %}<span class="what">{{ s.title }} · {{ s.starts_at.astimezone(tz).strftime("%H:%M") }}</span>{% endif %}
@@ -1134,7 +1202,7 @@
 
     {% elif s and s.canceled %}
     {# the trainer called the whole termin off — nothing to write up #}
-    <div class="log-entry is-absent">
+    <div class="log-entry is-absent" data-day="{{ row.at.date().isoformat() }}">
       <div class="le-head">
         <span class="when">{{ weekdays_short[row.at.weekday()] }} {{ row.at.strftime("%-d.%-m.%Y.") }}</span>
         <span class="what" style="text-decoration:line-through;">{{ s.title }} · {{ s.starts_at.astimezone(tz).strftime("%H:%M") }}</span>
@@ -1150,7 +1218,7 @@
        nije upisan." (staff acting as him may still write it); the
        trainer's view the state alone #}
     {% set fresh = s.id in pending_ids %}
-    <div class="log-entry {% if fresh %}fresh{% endif %}" id="s-{{ s.id }}">
+    <div class="log-entry {% if fresh %}fresh{% endif %}" id="s-{{ s.id }}" data-day="{{ row.at.date().isoformat() }}">
       <div class="le-head">
         <span class="when">{{ weekdays_short[row.at.weekday()] }} {{ row.at.strftime("%-d.%-m.%Y.") }}</span>
         <span class="what">{{ s.title }} · {{ s.starts_at.astimezone(tz).strftime("%H:%M") }}</span>
@@ -1242,5 +1310,81 @@
     qmtCombobox({rows: rows, value: value}, {form: value.form});
   })();
 
+</script>
+<script>
+  // The diary's month calendar (5.12.2026; its markup's comment says what
+  // it shows). It opens on this month, or on the month of the row the
+  // address names (#s-…, #log-…, #gt-…, #pass-…), and walks from the
+  // earliest month with a mark or a row to this month or the latest termin
+  // ahead. The rows under it are the month's (each its data-day); a tap on
+  // a marked day the day's alone (again: the month), "Cijeli mjesec" the
+  // month again. A day's cell names its day and its mark for a screen
+  // reader (the legend's words).
+  (function () {
+    var cal = document.getElementById("dcal");
+    if (!cal || !window.JSON) return;
+    var marks = JSON.parse(cal.dataset.marks), months = JSON.parse(cal.dataset.months), today = cal.dataset.today;
+    var rows = [].slice.call(document.querySelectorAll(".log-entry[data-day]"));
+    var grid = cal.querySelector(".dcal-grid"), title = cal.querySelector(".dcal-title");
+    var allBox = document.querySelector(".dcal-all"), none = document.querySelector(".dcal-none");
+    var words = {};
+    [].forEach.call(cal.querySelectorAll(".dcal-legend [data-mark]"), function (x) { words[x.dataset.mark] = x.textContent.trim(); });
+    var keys = Object.keys(marks).concat(rows.map(function (r) { return r.dataset.day; })).sort();
+    var now = today.slice(0, 7);
+    var first = keys.length && keys[0].slice(0, 7) < now ? keys[0].slice(0, 7) : now;
+    var last = keys.length && keys[keys.length - 1].slice(0, 7) > now ? keys[keys.length - 1].slice(0, 7) : now;
+    var shown = now, picked = null;
+    var target = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (target && target.dataset && target.dataset.day) shown = target.dataset.day.slice(0, 7);
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    function step(key, n) {
+      var y = +key.slice(0, 4), m = +key.slice(5, 7) - 1 + n;
+      y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+      return y + "-" + pad(m + 1);
+    }
+    function filter() {
+      var n = 0;
+      rows.forEach(function (r) {
+        var keep = picked ? r.dataset.day === picked : r.dataset.day.slice(0, 7) === shown;
+        r.hidden = !keep;
+        n += keep ? 1 : 0;
+      });
+      if (none) none.hidden = n > 0;
+      if (allBox) allBox.hidden = !picked;
+    }
+    function draw() {
+      var y = +shown.slice(0, 4), m = +shown.slice(5, 7);
+      title.textContent = months[m - 1] + " " + y + ".";
+      cal.querySelector('[data-step="-1"]').disabled = shown <= first;
+      cal.querySelector('[data-step="1"]').disabled = shown >= last;
+      grid.textContent = "";
+      var lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7, days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      for (var i = 0; i < lead; i++) grid.appendChild(document.createElement("span"));
+      for (var d = 1; d <= days; d++) {
+        var iso = shown + "-" + pad(d), mark = marks[iso], tap = mark && mark !== "next";
+        var cell = document.createElement(tap ? "button" : "span");
+        cell.className = "dcal-day" + (mark ? " dc-" + mark : "") + (iso === today ? " is-today" : "");
+        cell.textContent = d;
+        if (tap) {
+          cell.type = "button";
+          cell.dataset.day = iso;
+          cell.setAttribute("aria-pressed", iso === picked ? "true" : "false");
+          cell.setAttribute("aria-label", d + ". " + title.textContent + (words[mark] ? ", " + words[mark] : ""));
+        }
+        grid.appendChild(cell);
+      }
+      filter();
+    }
+    cal.addEventListener("click", function (e) {
+      var arrow = e.target.closest("[data-step]");
+      if (arrow) { shown = step(shown, +arrow.dataset.step); picked = null; draw(); return; }
+      var day = e.target.closest("button[data-day]");
+      if (day) { picked = picked === day.dataset.day ? null : day.dataset.day; draw(); }
+    });
+    if (allBox) allBox.querySelector("[data-all]").addEventListener("click", function () { picked = null; draw(); });
+    cal.hidden = false;
+    draw();
+    if (target && target.dataset && target.dataset.day) target.scrollIntoView();
+  })();
 </script>
 {% endblock %}

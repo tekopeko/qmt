@@ -1078,6 +1078,14 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "karton.diary.sets": Slot("Serije", CAP, "Karton · dnevnik: Serije", required=True),
     "karton.diary.empty": Slot("Još nema odrađenih termina —", CAP, "Karton · dnevnik: prazan dnevnik, prije poveznice"),
     "karton.diary.empty_link": Slot("rezerviraj prvi", CAP, "Karton · dnevnik: poveznica na raspored", required=True),
+    # the diary's month calendar (5.12.2026): its legend's four marks, the
+    # way back from a day to its month, the line of a month without any
+    "karton.diary.cal_done": Slot("trening upisan", CAP, "Karton · dnevnik, kalendar: upisan trening"),
+    "karton.diary.cal_todo": Slot("čeka upis", CAP, "Karton · dnevnik, kalendar: trening čeka upis"),
+    "karton.diary.cal_absent": Slot("nisam bio/la", CAP, "Karton · dnevnik, kalendar: izostanak"),
+    "karton.diary.cal_next": Slot("rezerviran termin", CAP, "Karton · dnevnik, kalendar: termin koji dolazi"),
+    "karton.diary.cal_all": Slot("Cijeli mjesec", CAP, "Karton · dnevnik, kalendar: gumb Cijeli mjesec", required=True),
+    "karton.diary.cal_none": Slot("U ovom mjesecu nema upisa.", CAP, "Karton · dnevnik, kalendar: mjesec bez upisa"),
     # an old training outside a termin's date (a TrainingLog row's edit
     # form); the form that made a new one ("+ Dodaj trening izvan termina",
     # its heading, "Dodaj trening", "Odustani") went to the tab on

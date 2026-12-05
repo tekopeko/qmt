@@ -244,6 +244,7 @@ FORMS = (
     ("vodic.9.text", None, "Ako nisi sigurna gdje pripadaš", "Ako nisi siguran gdje pripadaš"),
     ("karton.diary.lead", None, "ili označi da nisi bila.", "ili označi da nisi bio."),
     ("karton.diary.absent_chip", "Nisam bio/la", "Nisam bila", "Nisam bio"),
+    ("karton.diary.cal_absent", "nisam bio/la", "nisam bila", "nisam bio"),            # the diary's calendar (5.12.2026)
     ("karton.diary.absent", "Nisam bio/la", "Nisam bila", "Nisam bio"),
     ("karton.confirm.absent_title", "Nisi bio/la na terminu?", "Nisi bila na terminu?", "Nisi bio na terminu?"),
     ("karton.confirm.absent_cta", "Da, nisam bio/la", "Da, nisam bila", "Da, nisam bio"),

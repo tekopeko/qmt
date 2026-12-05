@@ -397,6 +397,96 @@ def finish(uid: int, sid: int) -> int:
     return tid
 
 
+def termin_on(uid: int, day: date, hour: int = 10, canceled: bool = False) -> int:
+    """A termin of `day` at `hour` (Zagreb) the user is booked into, booked
+    directly (book() refuses a past one); canceled if asked."""
+    sid = db.add_oneoff_session("Grupni trening", datetime(day.year, day.month, day.day, hour, tzinfo=config.TZ),
+                                60, 8, None)
+    with db.session_scope() as s:
+        s.add(Booking(user_id=uid, session_id=sid))
+    if canceled:
+        db.set_session_canceled(sid, True)
+    return sid
+
+
+def marks_of(page: str) -> dict[str, str]:
+    from html import unescape
+    return json.loads(unescape(re.search(r'<div class="card dcal" id="dcal" hidden data-marks="([^"]*)"', page).group(1)))
+
+
+def test_the_diary_calendar_marks_each_day_and_each_row_says_its_day():
+    """5.12.2026, the owner: "should we add a similar monthly view with
+    marks when a training was done? If there is something missing then its
+    a different color to when the training was completed and the training
+    log was filled in". Each day's mark (app._diary_marks): a past termin
+    with nothing written "todo", one whose training is finished or an old
+    osvrt "done", "Nisam bio/la" "absent", a termin ahead "next"; a day of
+    a written and an owed one shows the owed; a canceled termin marks
+    nothing. Every diary row carries its day (the script's filter); the
+    trainer's view of the karton has the calendar too; a member with no row
+    and no termin none."""
+    today = config.today()
+    days = {n: today - timedelta(days=n) for n in (3, 5, 7, 9, 11)}
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    termin_on(ivan, days[3])
+    finish(ivan, termin_on(ivan, days[5], 9))
+    termin_on(ivan, days[5], 18)                                         # the same day, owed
+    db.mark_session_absent(ivan, termin_on(ivan, days[7]))
+    legacy_osvrt(ivan, termin_on(ivan, days[9]), 6, None, "Dobro.")
+    termin_on(ivan, days[11], canceled=True)
+    ahead = today + timedelta(days=2)
+    db.book(ivan, db.add_oneoff_session("Grupni trening", datetime(ahead.year, ahead.month, ahead.day, 18,
+                                                                    tzinfo=config.TZ), 60, 8, None))
+    want = {days[3].isoformat(): "todo", days[5].isoformat(): "todo", days[7].isoformat(): "absent",
+            days[9].isoformat(): "done", ahead.isoformat(): "next"}
+    page = client_for("ivan@test.local").get("/karton").text
+    assert marks_of(page) == want
+    rows = re.findall(r'<div class="log-entry[^"]*"[^>]*data-day="([0-9-]+)"', page)
+    assert sorted(rows) == sorted(d.isoformat() for d in (days[3], days[5], days[5], days[7], days[9], days[11]))
+    assert "Cijeli mjesec" in page and "trening upisan" in page and "čeka upis" in page
+    make_user("trener@test.local", is_trainer=True, plans=())
+    assert marks_of(client_for("trener@test.local").get(f"/karton/{ivan}").text) == want
+    make_user("ana@test.local", plans=())
+    assert 'id="dcal"' not in client_for("ana@test.local").get("/karton").text
+
+
+def test_the_diary_calendar_in_a_browser(server):
+    """At 390px: the calendar opens on this month with the month's rows
+    under it, its arrows walk back to the earliest month with a row and no
+    further than this month; a tap on a marked day shows its rows alone and
+    "Cijeli mjesec" the month again; an address naming a row opens its
+    month; nothing wider than the screen, no script error."""
+    from playwright.sync_api import sync_playwright
+
+    today = config.today()
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    back = (today.replace(day=1) - timedelta(days=40)).replace(day=10)     # two months ago or so
+    old = termin_on(ivan, back)
+    recent = termin_on(ivan, today - timedelta(days=1) if today.day > 1 else today, 6)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx, pg, errors = _phone(browser, server, "ivan@test.local")
+        pg.goto(server + "/karton"); pg.wait_for_load_state("networkidle")
+        shown = lambda: pg.evaluate("[...document.querySelectorAll('.log-entry[data-day]')].filter(r => !r.hidden).map(r => r.dataset.day)")
+        assert pg.locator("#dcal").is_visible() and pg.evaluate(OVERFLOW) <= 0
+        title = pg.locator(".dcal-title").inner_text()
+        assert title.endswith(f"{today.year}.") and all(d[:7] == today.isoformat()[:7] for d in shown())
+        assert pg.locator('[data-step="1"]').is_disabled()
+        while not pg.locator('[data-step="-1"]').is_disabled():
+            pg.click('[data-step="-1"]')
+        assert shown() == [back.isoformat()]
+        pg.click(f'.dcal-grid button[data-day="{back.isoformat()}"]')
+        assert shown() == [back.isoformat()] and pg.locator(".dcal-all").is_visible()
+        pg.click(".dcal-all [data-all]")
+        assert pg.locator(".dcal-all").is_hidden()
+        pg.goto(server + "/profil")                                      # a new load, not a jump within the page
+        pg.goto(server + f"/karton#s-{old}"); pg.wait_for_load_state("networkidle")
+        assert shown() == [back.isoformat()]
+        assert pg.evaluate(OVERFLOW) <= 0 and errors == []
+        browser.close()
+    assert recent
+
+
 def test_a_finished_termin_is_owed_its_training():
     """A booked termin that ended, inside its training's window, is owed
     (db.pending_feedback): its diary row says "Trening još nije upisan."
