@@ -179,6 +179,9 @@ ALLOWED: dict[str, set[str]] = {
         "— još", "Paket od", "treninga je popunjen, ostatak nije rezerviran.", "h prije termina", "h prije termina.",
         "unaprijed.", "mjesta",
         "do",                                # "2 do 5.12., 8 do 30.12.": bought termini and their last day
+        # (5.12.2026) a month day's lines from 861px, their word by the count:
+        # its termini, the ones still open (staff: the bookings)
+        "termin", "termina", "slobodan", "slobodna", "slobodnih", "prijave", "prijava",
         # a staff account's member view (28.11.2026): its line in the booking
         # gate's place, staff's own chrome, which a member never reads
         "Admin račun ne rezervira termine.",
@@ -336,8 +339,9 @@ def test_a_member_facing_template_prints_no_literal_text_but_the_allowed():
     # Poruke, the questionnaire editor's "Kome" and a thread's "pročitano"
     # for staff; 156 since 5.12.2026: the line under the chat's window
     # while staff act as the member; 157 the same day, the line under the
-    # profile's "Obavijesti" while they do): a long list means texts were left out
-    assert sum(len(v) for v in ALLOWED.values()) <= 157
+    # profile's "Obavijesti" while they do; 164 the same evening, the month
+    # view's day lines' seven counted words): a long list means texts were left out
+    assert sum(len(v) for v in ALLOWED.values()) <= 164
 
 
 def test_the_scan_sees_a_new_literal_and_strips_what_is_code():
@@ -425,8 +429,9 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     that asks for the questionnaire came (raspored.upitnik.*, four) and
     Cjenik's "Najpopularnije" went; 298 since 3.12.2026, "Odaberi…" in
     "Spol" until one is chosen (profil.form.sex_choose); 303 since
-    5.12.2026, the notifications reminder (app.push.*)."""
-    assert len(BUILD) == 303
+    5.12.2026, the notifications reminder (app.push.*); 304 the same
+    evening, the month's legend for its bars (raspored.month.legend_busy)."""
+    assert len(BUILD) == 304
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

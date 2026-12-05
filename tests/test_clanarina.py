@@ -365,7 +365,7 @@ def test_every_way_to_the_prices_leads_to_cjenik_and_to_his_own_plans_here():
         assert gone not in page, gone
     # with none running, a lapsed plan's too, the booking gate's one line
     set_membership(uid, "grupni", next_payment=config.today() - timedelta(days=30))
-    page = ivan.get("/raspored").text
+    page = ivan.get("/raspored?view=week").text                          # the week's line (the month opens /raspored)
     assert '<p class="hint gate-line"><span class="t">Nemaš aktivnu članarinu — bez nje rezervacija nije moguća.</span> ' in page
     # the lapsed plan is the tab's to show (the avatar menu's head says his
     # status to a screen reader alone since 28.11.2026, _status.html's unseen label)
@@ -375,7 +375,7 @@ def test_every_way_to_the_prices_leads_to_cjenik_and_to_his_own_plans_here():
     # (since 1.12.2026 the timetable's lead to the gym's cards, whose buttons
     # open the payment windows: Cjenik sells nothing; the alert's still to
     # the plan's price there, as its words say)
-    assert '<a class="btn btn-sm" href="/#dvorana"><span class="t">Odaberi plan →</span></a>' in ana.get("/raspored").text
+    assert '<a class="btn btn-sm" href="/#dvorana"><span class="t">Odaberi plan →</span></a>' in ana.get("/raspored?view=week").text
     assert '<a class="act" href="/#dvorana"><span class="t">Odaberi plan →</span></a>' in ana.get("/raspored?view=month").text
     sid = db.add_oneoff_session("Grupni trening", datetime.now(config.TZ) + timedelta(days=1), 60, 8, None)
     loc = ana.post(f"/book/{sid}", data={"week": ""}, follow_redirects=False).headers["location"]

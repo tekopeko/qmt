@@ -433,7 +433,7 @@ def test_phone_switches_to_the_month_and_back(server):
         # 390px, dark: the round trip
         ctx, pg, errs = phone(390)
         where = "[390px]"
-        go(pg, "/raspored")
+        go(pg, "/raspored?view=week")   # 5.12.2026: the month opens /raspored
         st = pg.evaluate(VIEW)
         if not st["switch"] or st["pressed"] != ["Tjedni prikaz"] or st["words"] or st["links"] != {
                 "week": f"/raspored{week_of(today)}", "month": f"/raspored?view=month&month={this_month}"}:
@@ -526,7 +526,7 @@ def test_phone_switches_to_the_month_and_back(server):
         pg.goto(server + "/login")
         pg.fill("main input[name=email]", "ivan@test.local"); pg.fill("main input[name=password]", "lozinka123")
         pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
-        go(pg, "/raspored")
+        go(pg, "/raspored?view=week")   # 5.12.2026: the month opens /raspored
         st = pg.evaluate(VIEW)
         if not st["switch"] or not st["grid"] or st["pressed"] != ["Tjedni prikaz"]:
             problems.append(f"[1280px] the desktop's week: {st}")
@@ -631,7 +631,7 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
                 pg.wait_for_load_state("networkidle"); pg.evaluate("document.fonts.ready")
                 return pg.evaluate(HEAD)
 
-            h = look("/raspored")
+            h = look("/raspored?view=week")
             check(not h["overflow"] and h["range"] is None and h["buttons"] is None, f"{where} the desktop's head: {h}")
             check(bool(h["views"]) and abs(h["views"]["y"] - h["title"]["y"]) <= 4 and h["views"]["l"] > h["title"]["r"]
                   and abs(h["views"]["r"] - h["last"]["r"]) <= 1 and h["views"]["text"] == "", f"{where} the icons: {h['views']}")
@@ -672,7 +672,7 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
             pg.fill("main input[name=email]", email); pg.fill("main input[name=password]", "lozinka123")
             pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
             seen = {}
-            for view, path in (("week", "/raspored"), ("month", "/raspored?view=month")):
+            for view, path in (("week", "/raspored?view=week"), ("month", "/raspored?view=month")):
                 pg.goto(server + path); pg.wait_for_load_state("networkidle")
                 h = seen[view] = pg.evaluate(HEAD)
                 check(h["range"] is None and h["buttons"] is None and h["views"] is not None and h["prev"] is not None

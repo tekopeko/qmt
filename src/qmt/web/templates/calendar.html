@@ -348,7 +348,9 @@
     .month { max-width: 820px; padding: 18px 18px 16px; }
     .month .mhead, .month .mweek { gap: 8px; }
     .month .mweek + .mweek { margin-top: 8px; }
-    .month .mday { height: 72px; font-size: 1.1rem; }
+    .month .mday { height: 96px; font-size: 1.1rem; gap: 4px; }
+    .month .mbar { width: 56%; max-width: 64px; height: 5px; }
+    .month .mline { display: block; }
     .month .mhead span { font-size: .8rem; }
     .month .mhead { margin-bottom: 10px; }
   }
@@ -361,6 +363,26 @@
           gap: 2px; border-radius: var(--r-md); color: var(--text); text-decoration: none;
           font: 700 .95rem var(--font-body); line-height: 1.1; font-variant-numeric: tabular-nums; }
   .mday .dot { width: 6px; height: 6px; border-radius: 50%; }
+  /* each day's termini (5.12.2026, the owner: "it looks kind of empty on
+     these numbers"; his choice, "Busy bar"): a thin bar under the number
+     that fills as the day's places are taken (a track alone: termini, all
+     free; no bar: none that day, or past a member's booking window), in
+     the text's ink, quiet on every tint; a past day's and another month's
+     bar fainter. From 861px two lines under it: how many termini, and how many
+     still open (staff: the bookings). The --line-free track keeps a day
+     with termini apart from one without. */
+  .mbar { flex: none; width: 60%; max-width: 32px; height: 4px; border-radius: 999px; overflow: hidden;
+          background: color-mix(in srgb, var(--text) 20%, transparent); }
+  .mbar > span { display: block; height: 100%; border-radius: inherit;
+                 background: color-mix(in srgb, var(--text) 62%, transparent); }
+  .mday.past .mbar, .mday.other .mbar { opacity: .55; }
+  .mline { display: none; color: var(--muted); font: 500 .7rem/1.25 var(--font-body); white-space: nowrap; }
+  /* on a tint the lines are --text, as the numbers are: the muted grey
+     falls under AA there (4.15:1 on the light theme's green, measured) */
+  .mday.covered .mline, .mday.grace .mline { color: var(--text); }
+  .month-legend .sw.sw-busy { width: 20px; height: 5px; border-radius: 999px;
+                              background: linear-gradient(90deg, color-mix(in srgb, var(--text) 62%, transparent) 60%,
+                                                          color-mix(in srgb, var(--text) 20%, transparent) 60%); }
   .mday.other { color: var(--muted); font-weight: 400; }
   /* the numbers on a tint are --text: 18% reads as a colour and they stay
      far over AA (12% until 30.11.2026, for past days' muted numbers) */
@@ -510,8 +532,10 @@
 {% endif %}
 
 {% if view == "month" %}
-{# the month overview (?view=month): the page is the month, under a
-   member's next-termin card. A day's link opens its week on that day. #}
+{# the month overview (?view=month; since 5.12.2026 the page's first view):
+   the page is the month, under a member's next-termin card. A day's link
+   opens its week on that day. A day with termini carries its bar and,
+   from 861px, its two lines (_month_load). #}
 <nav class="span-nav" aria-label="Mjesec">
   {{ span_arrow("/raspored?view=month&month=" ~ prev_month, "Prošli mjesec", ARROW_LEFT) }}
   <span class="span">{{ month_label }}</span>
@@ -524,17 +548,23 @@
   <div class="mweek">
     {% for d in wk %}
     {%- set tint = d.covered %}{% set dot = d.in_month and d.has_mine %}
-    <a class="mday{% if not d.in_month %} other{% endif %}{% if d.is_today %} today{% endif %}{% if tint %} {{ tints[tint][0] }}{% endif %}{% if dot %} mine{% endif %}"
+    <a class="mday{% if not d.in_month %} other{% endif %}{% if d.past %} past{% endif %}{% if d.is_today %} today{% endif %}{% if tint %} {{ tints[tint][0] }}{% endif %}{% if dot %} mine{% endif %}"
        href="/raspored?week={{ d.week }}&day={{ d.date.isoformat() }}"{% if d.is_today %} aria-current="date"{% endif %}
-       aria-label="{{ weekdays_short[d.date.weekday()] }} {{ d.date.strftime('%-d.%-m.') }}{% if d.is_today %}, danas{% endif %}{% if tint %}, {{ tints[tint][1] }}{% endif %}{% if dot %}, rezervacija{% endif %}">{{ d.date.day }}<span class="dot"></span></a>
+       aria-label="{{ weekdays_short[d.date.weekday()] }} {{ d.date.strftime('%-d.%-m.') }}{% if d.is_today %}, danas{% endif %}{% if tint %}, {{ tints[tint][1] }}{% endif %}{% if dot %}, rezervacija{% endif %}{% if d.n %}, popunjeno {{ d.busy }} %{% endif %}">{{ d.date.day }}
+      {%- if d.n %}<span class="mbar" aria-hidden="true"><span style="width:{{ d.busy }}%"></span></span>
+      <span class="mline" aria-hidden="true">{{ d.n }} {% if d.n % 10 == 1 and d.n % 100 != 11 %}termin{% else %}termina{% endif %}</span>
+      {%- if can_edit_copy %}<span class="mline" aria-hidden="true">{{ d.taken }} {% if d.taken % 10 in (2, 3, 4) and d.taken % 100 not in (12, 13, 14) %}prijave{% else %}prijava{% endif %}</span>
+      {%- elif not d.past %}<span class="mline" aria-hidden="true">{{ d.free }} {% if d.free % 10 == 1 and d.free % 100 != 11 %}slobodan{% elif d.free % 10 in (2, 3, 4) and d.free % 100 not in (12, 13, 14) %}slobodna{% else %}slobodnih{% endif %}</span>{% endif %}
+      {%- endif %}<span class="dot"></span></a>
     {%- endfor %}
   </div>
   {% endfor %}
   {# a legend's word emptied: its swatch goes with it (none left, no
      legend); staff's month has no tint and no dot, so today's alone #}
-  {% set legend = (("raspored.month.legend_today", "sw-today"),) if can_edit_copy else
+  {% set legend = (("raspored.month.legend_busy", "sw-busy"), ("raspored.month.legend_today", "sw-today")) if can_edit_copy else
                   (("raspored.month.legend_covered", "sw-covered"), ("raspored.month.legend_grace", "sw-grace"),
-                   ("raspored.month.legend_mine", "sw-mine"), ("raspored.month.legend_today", "sw-today")) %}
+                   ("raspored.month.legend_mine", "sw-mine"), ("raspored.month.legend_busy", "sw-busy"),
+                   ("raspored.month.legend_today", "sw-today")) %}
   {% set said = namespace(any=false) %}{% for key, _ in legend %}{% if copy_on(key) %}{% set said.any = true %}{% endif %}{% endfor %}
   {% if said.any %}
   <div class="month-legend hint">

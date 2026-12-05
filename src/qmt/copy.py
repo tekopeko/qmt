@@ -1183,6 +1183,8 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "raspored.month.legend_grace": Slot("uplata dospijeva", CAP, "Raspored · mjesec: legenda, uplata dospijeva"),
     "raspored.month.legend_mine": Slot("tvoja rezervacija", CAP, "Raspored · mjesec: legenda, tvoja rezervacija"),
     "raspored.month.legend_today": Slot("danas", CAP, "Raspored · mjesec: legenda, danas"),
+    # (5.12.2026) the bar under a day's number: how full its termini are
+    "raspored.month.legend_busy": Slot("popunjenost termina", CAP, "Raspored · mjesec: legenda, popunjenost"),
     "raspored.plan.until": Slot("Članarina vrijedi do", CAP,
                                 "Raspored · članarina: Članarina vrijedi do, prije datuma (mjesec i tjedan)"),
     "raspored.month.none": Slot("Nemaš aktivnu članarinu za treninge u dvorani.", CAP, "Raspored · mjesec: bez članarine"),

@@ -2135,25 +2135,75 @@ def _month_start(value: str | None, today: date) -> date:
     return first.replace(day=1)
 
 
-def _month_overview(plans, first: date, today: date, booked: set[date]) -> dict:
+def _month_grid(first: date) -> tuple[date, date]:
+    """The month view's first and last day: the Monday on or before the 1st,
+    the Sunday on or after the last day."""
+    stop = add_month(first) - timedelta(days=1)
+    return _monday_of(first), stop + timedelta(days=6 - stop.weekday())
+
+
+def _month_load(user, staff: bool, plans, first: date, today: date, now: datetime) -> dict[date, dict]:
+    """Each day's termini for the month view's bar (5.12.2026, the owner:
+    "it looks kind of empty on these numbers"; his choice: "Busy bar"):
+    {day: {"n": termini, "free": those still open to a booking (not begun,
+    not closed, a place left), "booked":
+    the places taken, "places": the places there are}}, the canceled left
+    out. The termini a viewer's week shows: a member's of his own gym plans
+    (and any he holds), all of them with none (the studio's, as his week);
+    a member's none past the booking window, as his week's (they exist only
+    in it: db.materialize_weeks makes the window's at once). Staff: all."""
+    start, stop = _month_grid(first)
+    if not staff:
+        stop = min(stop, db.booking_window(today)[1])
+    if stop < start:
+        return {}
+    db.materialize_weeks([start + timedelta(days=7 * w) for w in range((stop - start).days // 7 + 1)])
+    rows = db.sessions_between(datetime(start.year, start.month, start.day, tzinfo=config.TZ),
+                               datetime(stop.year, stop.month, stop.day, tzinfo=config.TZ) + timedelta(days=1), now)
+    rows = [r for r in rows if not r["session"].canceled]
+    own = set(_running(plans, today)) & set(SESSION_KINDS)
+    if own and not staff:
+        mine = db.user_booking_ids(user.id, [r["session"].id for r in rows])
+        rows = [r for r in rows if r["session"].kind in own or r["session"].id in mine]
+    load: dict[date, dict] = {}
+    for r in rows:
+        d = r["session"].starts_at.astimezone(config.TZ).date()
+        day = load.setdefault(d, {"n": 0, "free": 0, "booked": 0, "places": 0})
+        day["n"] += 1
+        day["booked"] += r["booked"]
+        day["places"] += r["places"] or 0
+        day["free"] += (r["session"].starts_at > now and not r["closed"]
+                        and r["booked"] < (r["places"] or 0))
+    return load
+
+
+def _month_overview(plans, first: date, today: date, booked: set[date], load: dict[date, dict] | None = None) -> dict:
     """The month view (phones): Monday-first weeks of seven days, from the
     Monday on or before the 1st to the Sunday on or after the last day. Each
     day carries what its cell says (a member's tint from `plans`, his
     membership rows: models.covered_days, green for paid, amber for the
     grace week; the dot of a booking of his; today's ring) and the week a
     tap on it opens. Staff (30.11.2026, no rows) hold no plan and book
-    nothing: their month is the days alone, today's ringed."""
-    nxt = add_month(first)
-    start, stop = _monday_of(first), nxt - timedelta(days=1)
-    stop += timedelta(days=6 - stop.weekday())                  # that week's Sunday
+    nothing: their month is the days alone, today's ringed. Since 5.12.2026
+    each day's termini too (`load`, _month_load): how many, how many still
+    open, the places taken and the share of the day's places they are (its
+    bar, 0–100), and whether the day is past."""
+    start, stop = _month_grid(first)
     covered = covered_days(plans, start, stop, today, db.paid_spans(plans, start))
+    load = load or {}
     weeks = []
     for w in range((stop - start).days // 7 + 1):
         monday = start + timedelta(days=7 * w)
-        weeks.append([{"date": d, "in_month": d.month == first.month, "is_today": d == today,
-                       "covered": covered.get(d, ""), "has_mine": d in booked,
-                       "week": monday.isoformat()}
-                      for d in (monday + timedelta(days=i) for i in range(7))])
+        days = []
+        for d in (monday + timedelta(days=i) for i in range(7)):
+            got = load.get(d)
+            days.append({"date": d, "in_month": d.month == first.month, "is_today": d == today,
+                         "covered": covered.get(d, ""), "has_mine": d in booked, "week": monday.isoformat(),
+                         "past": d < today, "n": got["n"] if got else 0, "free": got["free"] if got else 0,
+                         "taken": got["booked"] if got else 0,
+                         "busy": (min(100, round(100 * got["booked"] / got["places"])) if got and got["places"] else 0)})
+        weeks.append(days)
+    nxt = add_month(first)
     return {"month": first, "month_label": f"{MONTHS[first.month - 1].capitalize()} {first.year}.",
             "prev_month": sub_month(first).isoformat()[:7], "next_month": nxt.isoformat()[:7],
             "month_weeks": weeks}
@@ -2225,8 +2275,12 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
     plans = _member_plans(request, user)              # _ctx's read too (29.11.2026): one a page
     beyond_window, period_until = False, None
     # ?view=month: the month overview (the phone's month icon) in the week
-    # grid's place, for staff too since 30.11.2026
-    month_view = view == "month"
+    # grid's place, for staff too since 30.11.2026. Since 5.12.2026 the page
+    # opens on it (the owner: "on raspored the monthly view like this is the
+    # default view opened"): the week when one is asked for (?view=week, a
+    # week, a day, or what a booking comes back with)
+    asked_week = any(x is not None for x in (week, day, series, booked, skipped, paket, termini))
+    month_view = view == "month" or (view != "week" and not asked_week)
     if month_view:
         shown_month = _month_start(month, today)
         # no grid, strip or sheet to fill: the week is only where "Tjedan"
@@ -2395,7 +2449,8 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
     overview = {}
     if month_view:
         overview = _month_overview([] if staff else plans, shown_month, today,
-                                   set() if staff else {d["date"] for d in mine_days})
+                                   set() if staff else {d["date"] for d in mine_days},
+                                   _month_load(user, staff, plans, shown_month, today, now))
         # "Članarina vrijedi do …": the furthest dospijeće of an active plan that books termini
         overview["valid_until"] = max((m.dospijece for m in plans if m.plan in SESSION_KINDS
                                        and m.is_active(today) and not m.per_slot), default=None)

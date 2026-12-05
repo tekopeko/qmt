@@ -647,7 +647,7 @@ def test_the_booking_gate_counts_only_the_plans_that_book_termini():
                                ("sara@test.local", (), True), ("luka@test.local", ("individualni",), False),
                                ("marko@test.local", ("online", "grupni"), False)):
         make_user(email, plans=plans)
-        assert (gate in client_for(email).get("/raspored").text) is told, plans
+        assert (gate in client_for(email).get("/raspored?view=week").text) is told, plans     # the week's line
 
 
 # ---------- template editing (the trainer reshapes the schedule at will) ----------
@@ -902,7 +902,7 @@ def test_the_plans_page_is_reachable_without_hunting_for_it():
     the way to where a plan is chosen: the gym's cards on the front page."""
     make_user("ana@test.local", plans=())
     ca = client_for("ana@test.local")
-    page = ca.get("/raspored").text
+    page = ca.get("/raspored?view=week").text
     assert '<a href="/moja-clanarina" class="">Moja članarina</a>' in page   # the nav tab
     assert ('<p class="hint gate-line"><span class="t">Nemaš aktivnu članarinu — bez nje rezervacija nije moguća.</span> '
             '<a class="btn btn-sm" href="/#dvorana"><span class="t">Odaberi plan →</span></a></p>') in page
@@ -911,7 +911,7 @@ def test_the_plans_page_is_reachable_without_hunting_for_it():
     assert 'href="/moja-clanarina' not in TestClient(app).get("/").text   # never for a guest: members only
 
     make_user("ivan@test.local")                                  # grupni, running
-    page = client_for("ivan@test.local").get("/raspored").text
+    page = client_for("ivan@test.local").get("/raspored?view=week").text
     assert '<a href="/moja-clanarina" class="">Moja članarina</a>' in page
     for gone in ("<h2>Moja članarina", "Grupni trening · aktivna", 'class="mlines"', "Moja članarina →",
                  'class="hint gate-line"', "Odaberi plan →</span></a>"):
@@ -922,10 +922,10 @@ def test_the_plans_page_is_reachable_without_hunting_for_it():
     # the admin view's has none), and the account menu has no item for it
     make_user("trener@test.local", is_trainer=True, plans=())
     t = client_for("trener@test.local")
-    page = t.get("/raspored").text                               # the admin view: the rosters' week
+    page = t.get("/raspored?view=week").text                     # the admin view: the rosters' week
     assert 'href="/moja-clanarina"' not in page.split("</header>")[0] and 'class="hint gate-line"' not in page
     t.post("/pogled", data={"view": "member"})
-    page = t.get("/raspored").text                               # the member view
+    page = t.get("/raspored?view=week").text                     # the member view
     assert '<a href="/moja-clanarina" class="">Moja članarina</a>' in page and "<span>Moja članarina</span>" not in page
     assert '<a class="btn btn-sm" href="/#dvorana">' not in page   # no booking gate for him: his own line in its place
     assert page.count('class="hint gate-line"') == 1 and '<p class="hint gate-line">Admin račun ne rezervira termine.</p>' in page
@@ -2152,7 +2152,7 @@ def test_next_termin_card_shows_the_soonest_booking_to_clients_only():
         i = page.index(NEXT)
         return page[i:page.index("</section>", i)]
 
-    page = c.get("/raspored").text                          # right under the week's head, above the days
+    page = c.get("/raspored?view=week").text                # right under the week's head, above the days
     assert page.index('<div class="week-head">') < page.index(NEXT) < page.index("data-selected=")
     nt = card(page)
     assert "Tvoj sljedeći termin" in nt and "Grupni trening" in nt and "Individualni" not in nt
@@ -2204,6 +2204,84 @@ def _days(a: date, b: date) -> set[date]:
 
 def _attrs(tag: str) -> dict:
     return dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
+
+
+def _day_cell(page: str, d: date) -> str:
+    """The month grid's cell of day `d`, its <a> to its </a>."""
+    i = page.index(f"&day={d.isoformat()}")
+    start = page.rindex('<a class="mday', 0, i)
+    return page[start:page.index("</a>", i)]
+
+
+def test_the_month_opens_the_page_and_its_days_carry_a_busy_bar_and_counts():
+    """5.12.2026, the owner: "on raspored the monthly view like this is the
+    default view opened" and, of its empty days, his choice "Busy bar":
+    /raspored opens on the month (the week when a week, a day or ?view=week
+    is asked); a day with termini carries a bar the share of its places
+    taken, and lines (shown from 861px) of how many termini and how many
+    still open, a past day none of the second; staff read the bookings. A
+    member sees the termini of his own gym plans (and any he holds), one
+    with none sees them all, as their week; a canceled termin counts
+    nowhere; a day without one has no bar."""
+    today = config.today()
+    day = today + timedelta(days=2)
+    month = f"?view=month&month={day:%Y-%m}"
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    make_user("sara@test.local", plans=())
+    make_user("trener@test.local", is_trainer=True)
+    db.set_group_size(8, None)
+    group = db.add_oneoff_session("Grupni trening", _at(day, 9), 60, None, None)
+    db.add_oneoff_session("Reformer", _at(day, 10), 60, 1, None, kind="reformer")
+    gone = db.add_oneoff_session("Grupni trening", _at(day, 11), 60, None, None)
+    db.set_session_canceled(gone, True)
+    db.book(ivan, group)
+    db.book(make_user("ana@test.local", plans=("grupni",)), group)
+    ci = client_for("ivan@test.local")
+    assert MONTH in ci.get("/raspored").text and MONTH not in ci.get(f"/raspored?week={today}").text
+    assert MONTH not in ci.get("/raspored?view=week").text and MONTH not in ci.get(f"/raspored?day={today}").text
+    cell = _day_cell(ci.get("/raspored" + month).text, day)
+    assert 'style="width:25%"' in cell and re.findall(r'class="mline"[^>]*>([^<]*)<', cell) == ["1 termin", "1 slobodan"]
+    assert "mine" in cell and cell.split('aria-label="', 1)[1].split('"', 1)[0].endswith(", popunjeno 25 %")
+    cell = _day_cell(client_for("sara@test.local").get("/raspored" + month).text, day)
+    assert 'style="width:22%"' in cell and re.findall(r'class="mline"[^>]*>([^<]*)<', cell) == ["2 termina", "2 slobodna"]
+    cell = _day_cell(client_for("trener@test.local").get("/raspored" + month).text, day)
+    assert re.findall(r'class="mline"[^>]*>([^<]*)<', cell) == ["2 termina", "2 prijave"]
+    empty = day + timedelta(days=1)                                   # no termin that day
+    assert 'class="mbar"' not in _day_cell(ci.get(f"/raspored?view=month&month={empty:%Y-%m}").text, empty)
+
+
+def test_the_month_makes_the_window_s_termini_in_one_statement_as_the_week_would():
+    """db.materialize_weeks: every active template's termin in each week of
+    the booking window among the Mondays given (none outside it), the same
+    rows the week's view makes, again nothing new, in one INSERT."""
+    from sqlalchemy import event, func, select
+
+    with db.session_scope() as s:
+        s.add(SessionTemplate(title="Grupni", weekday=0, start_min=18 * 60))
+        s.add(SessionTemplate(title="Reformer", kind="reformer", weekday=3, start_min=9 * 60, capacity=1))
+    first, last = db.booking_window(config.today())
+    mondays = [first + timedelta(days=7 * w) for w in range(-1, config.BOOKING_WEEKS + 2)]
+    seen = []
+    listener = lambda *args: seen.append(args[2])
+    event.listen(db.engine, "before_cursor_execute", listener)
+    try:
+        db.materialize_weeks(mondays)
+    finally:
+        event.remove(db.engine, "before_cursor_execute", listener)
+    assert sum(sql.lstrip().upper().startswith("INSERT") for sql in seen) == 1
+
+    def count():
+        with db.session_scope() as s:
+            return s.scalar(select(func.count()).select_from(TrainingSession))
+
+    assert count() == 2 * config.BOOKING_WEEKS
+    with db.session_scope() as s:
+        starts = sorted(s.scalars(select(TrainingSession.starts_at)))
+    assert first <= starts[0].astimezone(config.TZ).date() and starts[-1].astimezone(config.TZ).date() <= last
+    for w in range(config.BOOKING_WEEKS):
+        db.materialize_week(first + timedelta(days=7 * w))
+    db.materialize_weeks(mondays)
+    assert count() == 2 * config.BOOKING_WEEKS
 
 
 def _month_cells(page: str) -> list[dict]:
@@ -2310,12 +2388,14 @@ def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_t
             d, cls = x["day"], x["classes"]
             inside = d.month == first.month
             assert x["href"] == f"/raspored?week={d - timedelta(days=d.weekday())}&day={d}", x
-            assert ("other" in cls) != inside and "past" not in cls, x   # a past day reads as any of its month
+            # a past day's number reads as any of its month; since 5.12.2026
+            # "past" fades only its bar and lines (calendar.html)
+            assert ("other" in cls) != inside and ("past" in cls) == (d < today), x
             assert ("today" in cls) == (d == today) == (x.get("aria-current") == "date"), x
             assert ("covered" in cls) == (d in paid), x                  # another month's too (the night of 30.11.2026)
             assert ("grace" in cls) == (d in grace), x
             assert ("mine" in cls) == (inside and d in booked), x
-            assert x["aria-label"] == (f"{WEEKDAYS_SHORT[d.weekday()]} {d:%-d.%-m.}"
+            assert re.sub(r", popunjeno [0-9]+ %$", "", x["aria-label"]) == (f"{WEEKDAYS_SHORT[d.weekday()]} {d:%-d.%-m.}"
                                        + (", danas" if d == today else "")
                                        + (", članarina aktivna" if "covered" in cls else "")
                                        + (", uplata dospijeva" if "grace" in cls else "")
@@ -2427,7 +2507,8 @@ def test_the_two_views_are_icons_for_clients_and_staff_alike():
     tr = client_for("trener@test.local")
     for view in ("admin", "member"):
         tr.post("/pogled", data={"view": view})
-        page = tr.get("/raspored").text
+        assert MONTH in tr.get("/raspored").text, view                     # 5.12.2026: the month opens it
+        page = tr.get("/raspored?view=week").text
         assert _switch(page)["week"][1] == "true" and MONTH not in page and 'data-selected="' in page, view
         assert _span(page, "Tjedan")[3] == f"/raspored?week={monday + timedelta(days=7)}", view
         assert _span(tr.get(f"/raspored?week={last_monday}").text, "Tjedan")[3] == \
@@ -2439,7 +2520,7 @@ def test_the_two_views_are_icons_for_clients_and_staff_alike():
         assert len(cells) % 7 == 0 and len(cells) >= 28 and 'data-selected="' not in page, view
         assert not [x for x in cells if {"covered", "grace", "mine"} & set(x["classes"])], view
         strip = [set(_attrs(tag)["class"].split()) for tag in re.findall(r'<button type="button" data-day="[^>]*>',
-                                                                        tr.get("/raspored").text)]
+                                                                        tr.get("/raspored?view=week").text)]
         assert strip and not [s for s in strip if s & {"covered", "grace"}], view
         assert [x["day"] for x in cells if "today" in x["classes"]] == [today], view
         assert all(x["href"] == f"/raspored?week={x['day'] - timedelta(days=x['day'].weekday())}&day={x['day']}" for x in cells)

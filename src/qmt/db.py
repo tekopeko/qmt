@@ -1074,6 +1074,34 @@ def materialize_week(monday) -> None:
             _materialize(s, t, monday + timedelta(days=t.weekday))
 
 
+def materialize_weeks(mondays) -> None:
+    """materialize_week for several weeks at once (5.12.2026: the month view,
+    since that day the raspored's first page, the owner: "on raspored the
+    monthly view like this is the default view opened"): the window's
+    weeks among `mondays`, every active template's session in each, in ONE
+    INSERT … ON CONFLICT DO NOTHING (a week's view is one statement a
+    template; a month's would be four or five times that, on every open).
+    Its rows go in by (template, start), the order the week's single
+    inserts keep, so a week view and a month view at once wait on each
+    other, never deadlock."""
+    this_monday, last_day = booking_window(config.today())
+    weeks = sorted({m for m in mondays if this_monday <= m <= last_day - timedelta(days=6)})
+    if not weeks:
+        return
+    with session_scope() as s:
+        templates = s.scalars(select(SessionTemplate).where(SessionTemplate.active)
+                              .order_by(SessionTemplate.id)).all()
+        rows = []
+        for t in templates:
+            for monday in weeks:
+                day = monday + timedelta(days=t.weekday)
+                rows.append({"template_id": t.id, "title": t.title, "kind": t.kind, "duration_min": t.duration_min,
+                             "capacity": t.capacity, "starts_at": datetime(day.year, day.month, day.day, t.start_min // 60,
+                                                                          t.start_min % 60, tzinfo=config.TZ)})
+        if rows:
+            s.execute(pg_insert(TrainingSession).values(rows).on_conflict_do_nothing(constraint="uq_session_template_start"))
+
+
 def sessions_between(start: datetime, end: datetime, now: datetime | None = None) -> list[dict]:
     """Sessions in [start, end) with booking counts and how many each takes
     (`places`: its own, or the group's size, read in the same statement),

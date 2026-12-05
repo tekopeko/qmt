@@ -140,7 +140,18 @@ they came to be is in `roadmap/STATUS.md` and git.
   ("30.11. – 6.12.2026."), in the same place in both views. No "danas": the tab leads to
   it. **The month** (`?view=month&month=YYYY-MM`, for staff too; bigger from 861 px): a
   tap on a day opens its week on that day; its own days are in full ink, other months'
-  muted.
+  muted. **Since 5.12.2026 the month opens `/raspored`** (the owner: "on raspored the
+  monthly view like this is the default view opened"); the week when one is asked for
+  (`?view=week`, `?week=`, `?day=`, or what a booking comes back with).
+- **A day's busy bar** (5.12.2026, the owner's choice "Busy bar"; `app._month_load`): a
+  thin bar under a day's number that fills with the share of its places taken; a track
+  alone, termini all free; none, no termin that day. The termini counted are the ones the
+  viewer's week shows (a member's own gym plans' and any he holds, all of them with none,
+  every one for staff), never a canceled one, and for a member none past the booking
+  window. From 861 px two lines under it: "N termina" and "N slobodnih" (a termin still
+  ahead with a place left; none said on a past day) or, for staff, "N prijava". A past
+  day's bar and lines are fainter. The month makes the window's termini with
+  `db.materialize_weeks`, one statement for its weeks.
 - **The plan's colours**, in the month (other months' days too, lighter), on the phone's
   strip and on the desktop's column heads (today keeps its red): green on each day a gym
   plan of his has paid for, amber where only a grace week covers it

@@ -2483,7 +2483,7 @@ NEW_OPTIONAL = {
     "prehrana.hint_bold", "prehrana.hint_b",
     "raspored.series.booked", "raspored.report.nothing", "raspored.next.kicker", "raspored.next.canceled",
     "raspored.next.cutoff", "raspored.month.legend_covered", "raspored.month.legend_grace", "raspored.month.legend_mine",
-    "raspored.month.legend_today", "raspored.plan.until", "raspored.month.none", "raspored.week.beyond",
+    "raspored.month.legend_today", "raspored.month.legend_busy", "raspored.plan.until", "raspored.month.none", "raspored.week.beyond",
     "raspored.week.empty", *(k for k in copy.SLOTS if k.startswith("raspored.state.")), "raspored.termin.need",
     "raspored.day.none", "raspored.gate.none", "raspored.gate.renew", "raspored.sheet.late", "raspored.sheet.booked",
     "raspored.sheet.free",
@@ -2582,15 +2582,16 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     optional) less Cjenik's "Najpopularnije"; 298 since 3.12.2026, "Odaberi…"
     in "Spol" until one is chosen (profil.form.sex_choose, required);
     303 since 5.12.2026, the notifications reminder (app.push.*, its lead
-    optional)."""
-    assert len(NEW) == 303
+    optional); 304 the same evening, the month's legend for its bars
+    (raspored.month.legend_busy, optional)."""
+    assert len(NEW) == 304
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 130
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 131
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),
