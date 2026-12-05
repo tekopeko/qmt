@@ -1767,18 +1767,23 @@ def bookings_on(day: date) -> list[tuple[User, TrainingSession]]:
 
 PUSH_SETTINGS_DEFAULT = SimpleNamespace(
     expiring_on=True, expiring_days=3, grace_on=True, termin_on=True,
+    # 5.12.2026: each reminder's email, the termini's own reminder (models.PushSettings)
+    expiring_email_on=True, slots_on=True, slots_email_on=True, slots_days=7, termin_email_on=False,
     sunday_on=False, sunday_hour=18, sunday_title="Rezerviraj termine za idući tjedan",
     sunday_body="Raspored za idući tjedan je otvoren. Rezerviraj svoje termine dok ima mjesta.",
     sunday_skip_booked=True)
 PUSH_TITLE_MAX, PUSH_BODY_MAX = 80, 200
 SUNDAY_HOURS = range(8, 21)          # by the Zagreb clock: the reminders' quiet hours (21–08) excluded
+EXPIRING_DAYS, SLOTS_DAYS = range(1, 8), range(3, 15)
 NO_PUSH_WORDS = "Upiši naslov i tekst nedjeljnog podsjetnika."
 LONG_PUSH_WORDS = f"Naslov najviše {PUSH_TITLE_MAX} znakova, tekst najviše {PUSH_BODY_MAX}."
 
 
 def push_settings() -> SimpleNamespace:
     """The automatic notifications as staff set them, else PUSH_SETTINGS_DEFAULT
-    (the three that were always sent on, 3 days before; the Sunday one off)."""
+    (the three that were always sent on, 3 days before; the Sunday one off;
+    the emails of the membership and of the termini on, tomorrow's termin's
+    off; the termini 7 days before)."""
     with session_scope() as s:
         row = s.get(PushSettings, 1)
         if row is None:
@@ -1789,7 +1794,8 @@ def push_settings() -> SimpleNamespace:
 def set_push_settings(values: dict, staff_id: int | None) -> None:
     """Staff's save of every setting at once (Poruke → Obavijesti): an upsert
     of the one row, so two saves at once leave one whole; no lock.
-    ValueError with the sentence: days outside 1–7, an hour outside
+    ValueError with the sentence: days outside EXPIRING_DAYS (the
+    membership's) or SLOTS_DAYS (the termini's), an hour outside
     SUNDAY_HOURS, the Sunday words empty or too long."""
     v = {k: values.get(k, getattr(PUSH_SETTINGS_DEFAULT, k)) for k in vars(PUSH_SETTINGS_DEFAULT)}
     v["sunday_title"] = " ".join(str(v["sunday_title"]).split())
@@ -1798,8 +1804,10 @@ def set_push_settings(values: dict, staff_id: int | None) -> None:
         raise ValueError(NO_PUSH_WORDS)
     if len(v["sunday_title"]) > PUSH_TITLE_MAX or len(v["sunday_body"]) > PUSH_BODY_MAX:
         raise ValueError(LONG_PUSH_WORDS)
-    if int(v["expiring_days"]) not in range(1, 8):
+    if int(v["expiring_days"]) not in EXPIRING_DAYS:
         raise ValueError("Broj dana mora biti od 1 do 7.")
+    if int(v["slots_days"]) not in SLOTS_DAYS:
+        raise ValueError("Broj dana za termine mora biti od 3 do 14.")
     if int(v["sunday_hour"]) not in SUNDAY_HOURS:
         raise ValueError("Sat mora biti od 8 do 20.")
     row = {**v, "id": 1, "updated_by": staff_id}

@@ -714,9 +714,11 @@ def test_the_karton_reads_its_members_form_for_staff_too():
 
 def test_the_reset_email_reads_as_the_accounts_sex(monkeypatch):
     """The password-reset email's "tražio/la" as the account's sex (none:
-    as it is); the verification email stays as it is."""
+    as it is), its greeting the first name. Since 5.12.2026 the
+    verification email, a welcome, reads as the sex chosen at sign-up too
+    ("Bok "name", dobrodošao!"), none as written."""
     sent = []
-    monkeypatch.setattr(mailer, "_send", lambda to, subject, html: sent.append((to, subject, html)) or True)
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, html, text=None: sent.append((to, subject, html)) or True)
     for email, sex in (("ana@test.local", "f"), ("ivan@test.local", "m"), ("sara@test.local", None)):
         make_user(email, sex=sex)
         assert TestClient(app).post("/forgot", data={"email": email}).status_code == 200
@@ -724,14 +726,22 @@ def test_the_reset_email_reads_as_the_accounts_sex(monkeypatch):
     assert "Ako nisi ti tražila promjenu, ignoriraj poruku" in by["ana@test.local"]
     assert "Ako nisi ti tražio promjenu, ignoriraj poruku" in by["ivan@test.local"]
     assert "Ako nisi ti tražio/la promjenu, ignoriraj poruku" in by["sara@test.local"]
-    # that word alone: the rest of the email, its link's token aside, as it was
-    same = {to: re.sub(r"token=[^\"]+", "token=…", html) for to, html in by.items()}
+    assert "Bok, ana!" in by["ana@test.local"] and "Bok, ivan!" in by["ivan@test.local"]
+    # that word alone: the rest of the email, its link's token and the name aside, as it was
+    same = {to: re.sub(r"Bok, \w+!", "Bok!", re.sub(r"token=[^\"]+", "token=…", html)) for to, html in by.items()}
     assert same["sara@test.local"].count("tražio/la") == 1
     assert same["sara@test.local"].replace("tražio/la", "tražila") == same["ana@test.local"]
     assert same["sara@test.local"].replace("tražio/la", "tražio") == same["ivan@test.local"]
     sent.clear()
-    mailer.send_verification_email("ana@test.local", "http://x/verify")
-    assert "Ako se nisi ti\n        registrirao/la, slobodno ignoriraj" in sent[0][2]
+    for name, sex in (("Ana Horvat", "f"), ("Ivan", "m"), (None, None), ("<b>Sara</b>", "x")):
+        mailer.send_verification_email("x@test.local", "http://x/verify", name, sex)
+    (s1, ana), (s2, ivan), (s3, nobody), (s4, sara) = [(subject, html) for _, subject, html in sent]
+    assert "Bok, Ana!" in ana and "Dobrodošla u QMT" in ana and "Ako se nisi ti registrirala, slobodno ignoriraj" in ana
+    assert s1 == "Dobrodošla u QMT — potvrdi email" and s2 == "Dobrodošao u QMT — potvrdi email"
+    assert "Bok, Ivan!" in ivan and "Dobrodošao u QMT" in ivan and "ti registrirao, slobodno" in ivan
+    assert "Bok!" in nobody and "Dobrodošao/la u QMT" in nobody and "ti registrirao/la, slobodno" in nobody
+    assert "Bok, &lt;b&gt;Sara&lt;/b&gt;!" in sara and "<b>Sara" not in sara and "Dobrodošao/la" in sara
+    assert all('href="http://x/verify"' in html for html in (ana, ivan, nobody, sara))
 
 
 # ---------- the editor keeps the stored text ----------

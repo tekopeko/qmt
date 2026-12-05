@@ -88,12 +88,20 @@ def test_every_colour_used_as_text_is_readable_in_both_themes():
 
 def test_an_email_and_the_offline_page_hold_the_same_red():
     """Neither can read a CSS variable, so each has --accent-fill as a hex:
-    a new red is changed in these two as well."""
-    red = LIGHT["accent-fill"]
-    mailer = (ROOT / "mailer.py").read_text(encoding="utf-8")
+    a new red is changed in these two as well. Since 5.12.2026 the email is
+    the app's light look (mailer._page), so each of its colours is a light
+    token's value, the card's edge included, and it writes no other hex."""
+    from qmt import mailer as m
+
+    assert m.RED == LIGHT["accent-fill"]
+    assert (m.RED_TEXT, m.INK, m.MUTED) == (LIGHT["accent"], LIGHT["text"], LIGHT["muted"])
+    assert (m.GROUND, m.CARD, m.INSET, m.LINE) == (LIGHT["bg"], LIGHT["surface"], LIGHT["surface-2"], LIGHT["line"])
+    assert m.EDGE == LIGHT["card-line"]
+    source = (ROOT / "mailer.py").read_text(encoding="utf-8")
+    named = {m.RED, m.RED_TEXT, m.INK, m.MUTED, m.GROUND, m.CARD, m.INSET, m.LINE, m.EDGE}
+    assert set(re.findall(r"#[0-9a-f]{6}\b", source)) - {"#ffffff"} <= named
     offline = (ROOT / "web" / "static" / "sw.js").read_text(encoding="utf-8")
-    assert re.findall(r"background:(#[0-9a-f]{6})", mailer) == [red]
-    assert re.findall(r"button\{[^}]*?background:(#[0-9a-f]{6})", offline) == [red]
+    assert re.findall(r"button\{[^}]*?background:(#[0-9a-f]{6})", offline) == [LIGHT["accent-fill"]]
 
 
 def test_no_page_has_a_colour_of_its_own():

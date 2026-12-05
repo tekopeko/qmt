@@ -77,7 +77,10 @@ termini span both. Its cards, in order:
    names; the rows under it are the month's (`data-day`), a tap on a marked day that day's
    alone, "Cijeli mjesec" the month again; its arrows from the earliest month with a row
    to this month or the latest termin ahead. Without a script, no calendar and every row.
-   The trainer's view of a karton has it too. The rows:
+   From 1000px the rows stand right of it, narrower under it, the calendar centred (the
+   owner: "We can put the list of training to the right of the calendar. If it doesnt
+   fit lets at least center the calendar"). The trainer's view of a karton has it too.
+   The rows:
    - a termin's **gym training** that holds anything: its title, day and time, napor and
      osjećaj, its comment, "3 vježbe" and "Serije" folded block by block
      (`GymTraining.lines`), and "Otvori trening" while he may write it;

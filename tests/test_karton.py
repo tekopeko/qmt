@@ -455,7 +455,10 @@ def test_the_diary_calendar_in_a_browser(server):
     under it, its arrows walk back to the earliest month with a row and no
     further than this month; a tap on a marked day shows its rows alone and
     "Cijeli mjesec" the month again; an address naming a row opens its
-    month; nothing wider than the screen, no script error."""
+    month; nothing wider than the screen, no script error. From 1000px
+    the rows stand right of the calendar (the owner, 5.12.2026: "We can put
+    the list of training to the right of the calendar"), narrower under it,
+    the calendar centred."""
     from playwright.sync_api import sync_playwright
 
     today = config.today()
@@ -483,6 +486,18 @@ def test_the_diary_calendar_in_a_browser(server):
         pg.goto(server + f"/karton#s-{old}"); pg.wait_for_load_state("networkidle")
         assert shown() == [back.isoformat()]
         assert pg.evaluate(OVERFLOW) <= 0 and errors == []
+        for width, beside in ((1280, True), (800, False)):
+            pg.set_viewport_size({"width": width, "height": 900})
+            pg.goto(server + "/karton"); pg.wait_for_load_state("networkidle")
+            box = lambda sel: pg.locator(sel).bounding_box()                 # noqa: E731
+            cal, rows, lay = box("#dcal"), box(".dlay-rows"), box(".dlay")
+            if beside:
+                assert rows["x"] >= cal["x"] + cal["width"] + 20 and abs(rows["y"] - cal["y"]) <= 1, (cal, rows)
+            else:
+                assert rows["y"] >= cal["y"] + cal["height"], (cal, rows)
+                assert abs((cal["x"] - lay["x"]) - (lay["x"] + lay["width"] - cal["x"] - cal["width"])) <= 1, (cal, lay)
+            assert pg.evaluate(OVERFLOW) <= 0, width
+        assert errors == []
         browser.close()
     assert recent
 

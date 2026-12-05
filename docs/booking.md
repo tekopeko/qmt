@@ -376,10 +376,14 @@ draft.
 
 They are **emails**, and since 30.11.2026 **push notifications** too (the last part of
 this section). `mailer.py` is the only file that talks to Resend, `push.py` the only one
-that posts to a push service; `reminders.py` decides. Two kinds: "Sutra imaš trening" (one mail a member, listing tomorrow's
-booked termini) and the membership's "dospijeva" (`REMINDER_DAYS_BEFORE`, 3, days before
-dospijeće; as many before the last day of unused bought termini, "Termini uskoro istječu",
-once a date, so one staff move on is reminded of anew). Each is claimed in the `reminders` table before it is sent, so restarts and
+that posts to a push service; `reminders.py` decides. Three kinds: "Sutra imaš trening" (one a member, listing tomorrow's
+booked termini), the membership's "Članarina uskoro ističe" (staff's days before the
+dospijeće, 3 by default) and "Termini uskoro istječu" (since 5.12.2026 its own: unused
+bought termini, staff's days before their last day, 7 by default; once a date, so one
+staff move on is reminded of anew). **One way a reminder** (5.12.2026, the owner: "I
+feel like that will be too much spam"): a member with a device gets its notification
+while that is on and no email of it; every other member its email while that is on.
+Each is claimed in the `reminders` table before it is sent, so restarts and
 two processes never send one twice; a failed send (a refusal, a timeout, a network error)
 releases its claim. The app's loop runs a pass every hour (`TICK_SECONDS`), and
 `reminders.run_once(now, force)` decides by the Zagreb clock: nothing from 21:00 to 08:00,
@@ -388,7 +392,15 @@ tomorrow gets none). `scripts/send_reminders.py` forces a pass whatever the hour
 an email notifies the owner, once (`send_new_user_notice`); a failed send never blocks a
 verification.
 
-**Push** (the owner: "Push now, WhatsApp later", the emails keep going out). A member
+**The emails' look** (5.12.2026, the owner: "With a QMT logo, a friendly form saying Bok
+"name", dobrodošao!"): one layout, `mailer._page`: the logo over a white card in the app's
+light look (its colours the light tokens' values, `tests/test_colours.py`), a kicker, the
+heading, "Bok, Ivan!" by the first name (`User.name`; "Bok!" without one), the text, one
+button, a note under a rule, the studio's line; a plain-text copy beside it. Its slash
+forms as the reader's sex (`grammar.gendered`): the sign-up's welcome ("Dobrodošao/la u
+QMT") as the sex chosen at sign-up. Every value someone typed is escaped.
+
+**Push** (the owner: "Push now, WhatsApp later"). A member
 switches it on in each browser by itself, on his profile's card "Obavijesti", or since
 5.12.2026 from the reminder card on his pages (`#pushCard`, a month between asks:
 `docs/shell.md`). No browser lets a web app ask at its installation: the question comes
@@ -402,10 +414,12 @@ disabled.
   still books, and the way to its payment window. Plans by the month only.
 - **Staff switch them** (5.12.2026, the owner: "a section in the "poruke" tab where Amir can
   turn on/control the automated push notifications"; `db.push_settings`, one row, Poruke →
-  Obavijesti → "Automatske obavijesti"): "Članarina uskoro ističe" on or off and its days
-  before the dospijeće (1–7, its email keeps `REMINDER_DAYS_BEFORE`), "Članarina je
-  istekla" and "Sutra imaš trening" on or off. Defaults: on, 3 days. The emails are not
-  these settings'.
+  Obavijesti → "Automatske obavijesti"): each reminder's notification and email on or off
+  (two checkboxes a row, since the same evening; migration `e5a9c3d1b746`), "Članarina
+  uskoro ističe" its days before the dospijeće (1–7, both ways), "Termini uskoro
+  istječu" its days before their last day (3–14), "Članarina je istekla" a notification
+  alone. Defaults: every notification on but the Sunday one; the emails of the membership
+  and of the termini on, "Sutra imaš trening" by email off; 3 and 7 days.
 - **The Sunday reminder** (the owner: "a second one on Sundays as a reminder to everyone
   to remember to book their training time slots"; `reminders._sunday`): off until staff
   switch it on; on a Sunday from staff's hour (8–20) their title and text, opening
@@ -413,10 +427,12 @@ disabled.
   not staff, not the online plan alone), but, by default, one with a termin booked in the
   coming week already (`db.booked_between`); once a Sunday (`p:nedjelja`, the coming
   Monday). "Pošalji meni probno" sends the words as typed to the sender's own devices.
-- The same two reminders, at the same hours. **Each way claims its own** (`termin` the
-  email, `p:termin` the notification, `p:clanarina` likewise), so neither's failure, nor
-  a switch made after the email went, changes the other. They go without email
-  configured. No device took one: its claim is released.
+- The same reminders, at the same hours, **one way a member**. Each way has its claim
+  (`termin` the email, `p:termin` the notification, `p:clanarina` likewise), and the one
+  that went claims the other's too: a member who switches notifications on or off after
+  one went is not told again. They go without email configured. No device took one: its
+  claim is released and the next pass tries again; a device its service no longer knows
+  is forgotten, so the next pass emails him.
 - **The server posts only to the browser makers' push services** (`push.HOSTS`), over
   https, with no port, asked when an address is stored and again before every send, and
   follows no redirect: the address comes from anyone logged in. No log line names one.
@@ -451,8 +467,8 @@ continue the old one. The routes are closed while staff act as a member.
 
 ## Knobs (env vars, `config.py`, DEPLOY.md)
 
-`CANCEL_CUTOFF_HOURS` (4), `CLOSE_EMPTY_HOURS` (4), `BOOKING_WEEKS` (4),
-`REMINDER_DAYS_BEFORE` (3). Because the cutoff and the closing are both 4 h, a test that
+`CANCEL_CUTOFF_HOURS` (4), `CLOSE_EMPTY_HOURS` (4), `BOOKING_WEEKS` (4). The reminders'
+days are staff's since 5.12.2026 (`REMINDER_DAYS_BEFORE` went). Because the cutoff and the closing are both 4 h, a test that
 needs a booking inside the cutoff makes the booking row directly.
 
 ## Data and code

@@ -48,19 +48,22 @@
   .bc-say { flex: 1 1 100%; order: 3; margin: 0; font-size: .88rem; overflow-wrap: anywhere; }
   .bc-say:empty { display: none; }
   .bc-say.bad { color: var(--accent); }
-  /* the automatic notifications (5.12.2026): a card of rows, each a switch
-     (a checkbox in a row-wide label, 48px) and what it sends and when; the
-     membership's its days, the Sunday one its hour, its words and whom it
-     passes over, its test and the card's save at its foot */
+  /* the automatic notifications (5.12.2026): a card of rows, each what it
+     sends and when (the membership's and the termini's their days, the
+     Sunday one its hour, its words and whom it passes over) and its ways:
+     a notification, an email, each a checkbox in a pill-high label (since
+     the same evening: a member with notifications on gets no email of it);
+     its test and the card's save at its foot */
   .au { margin-top: 18px; }
-  .au-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
+  .au-row { padding: 12px 0; border-top: 1px solid var(--line); }
   .au-row:first-of-type { border-top: 0; }
-  .au-row > input { flex: none; width: 20px; height: 20px; margin-top: 2px; padding: 0; accent-color: var(--accent); }
-  .au-text { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .au-text > label, .au-name { margin: 0; font: 700 .95rem var(--font-body); text-transform: none; letter-spacing: 0; color: var(--text); cursor: pointer; }
+  .au-text { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .au-name { margin: 0; font: 700 .95rem var(--font-body); color: var(--text); }
   .au-text .hint { margin: 0; font-size: .86rem; }
   .au-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: .9rem; color: var(--muted); }
   .au-inline select { width: auto; padding: 6px 10px; }
+  .au-ways { display: flex; flex-wrap: wrap; gap: 2px 22px; }
+  .au-ways .au-check { min-height: 36px; }
   .au-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 8px; }
   .au-fields input, .au-fields textarea { min-width: 0; width: 100%; }
   .au-fields textarea { min-height: 70px; resize: vertical; }
@@ -123,25 +126,34 @@
   {% set a = auto %}
   <form class="card bc-card au" id="automatske" method="post" action="/poruke/automatske" data-auto>
     <h2>Automatske obavijesti</h2>
-    <p class="hint">Stižu samo članovima koji su uključili obavijesti. Email podsjetnici stižu kao i dosad.</p>
+    <p class="hint">Član koji je uključio obavijesti dobiva obavijest, ostali email. Nitko ne dobiva oboje.</p>
     {% if auto_say %}<div class="alert{% if auto_say[0] %} ok{% endif %}" role="{{ 'status' if auto_say[0] else 'alert' }}">{{ auto_say[1] }}</div>{% endif %}
-    <div class="au-row"><input type="checkbox" id="auExp" name="expiring_on" value="1"{% if a.expiring_on %} checked{% endif %}>
-      <div class="au-text"><label for="auExp">Članarina uskoro ističe</label>
-        <span class="au-inline">Dana prije isteka: <select name="expiring_days" aria-label="Koliko dana prije isteka">
+    {%- macro ways(push, email=None) %}
+      <div class="au-ways">
+        <label class="au-check"><input type="checkbox" name="{{ push }}" value="1"{% if auto[push] %} checked{% endif %}> Obavijest</label>
+        {%- if email %}
+        <label class="au-check"><input type="checkbox" name="{{ email }}" value="1"{% if auto[email] %} checked{% endif %}> Email</label>
+        {%- endif %}
+      </div>
+    {%- endmacro %}
+    <div class="au-row"><div class="au-text"><span class="au-name">Članarina uskoro ističe</span>
+        <span class="au-inline">Dana prije isteka: <select name="expiring_days" aria-label="Koliko dana prije isteka članarine">
           {%- for n in expiring_days %}<option value="{{ n }}"{% if n == a.expiring_days %} selected{% endif %}>{{ n }}</option>{% endfor %}
-        </select> · od 9:00</span></div></div>
-    <div class="au-row"><input type="checkbox" id="auGrace" name="grace_on" value="1"{% if a.grace_on %} checked{% endif %}>
-      <div class="au-text"><label for="auGrace">Članarina je istekla</label>
-        <p class="hint">Prvi dan tjedna počeka: do kada još može trenirati i gdje platiti.</p></div></div>
-    <div class="au-row"><input type="checkbox" id="auTerm" name="termin_on" value="1"{% if a.termin_on %} checked{% endif %}>
-      <div class="au-text"><label for="auTerm">Sutra imaš trening</label>
-        <p class="hint">Dan prije rezerviranog termina, od 17:00.</p></div></div>
-    <div class="au-row"><input type="checkbox" id="auSun" name="sunday_on" value="1"{% if a.sunday_on %} checked{% endif %}>
-      <div class="au-text"><label for="auSun">Nedjeljni podsjetnik za rezervaciju</label>
+        </select> · od 9:00</span>{{ ways("expiring_on", "expiring_email_on") }}</div></div>
+    <div class="au-row"><div class="au-text"><span class="au-name">Termini uskoro istječu</span>
+        <span class="au-inline">Dana prije zadnjeg dana: <select name="slots_days" aria-label="Koliko dana prije isteka termina">
+          {%- for n in slots_days %}<option value="{{ n }}"{% if n == a.slots_days %} selected{% endif %}>{{ n }}</option>{% endfor %}
+        </select> · od 9:00</span>
+        <p class="hint">Kupljeni termini koji još nisu iskorišteni.</p>{{ ways("slots_on", "slots_email_on") }}</div></div>
+    <div class="au-row"><div class="au-text"><span class="au-name">Članarina je istekla</span>
+        <p class="hint">Prvi dan tjedna počeka: do kada još može trenirati i gdje platiti.</p>{{ ways("grace_on") }}</div></div>
+    <div class="au-row"><div class="au-text"><span class="au-name">Sutra imaš trening</span>
+        <p class="hint">Dan prije rezerviranog termina, od 17:00.</p>{{ ways("termin_on", "termin_email_on") }}</div></div>
+    <div class="au-row"><div class="au-text"><span class="au-name">Nedjeljni podsjetnik za rezervaciju</span>
         <span class="au-inline">Nedjeljom u <select name="sunday_hour" aria-label="Sat nedjeljnog podsjetnika">
           {%- for h in sunday_hours %}<option value="{{ h }}"{% if h == a.sunday_hour %} selected{% endif %}>{{ h }}:00</option>{% endfor %}
         </select></span>
-        <p class="hint">Članovima s članarinom za dvoranu: da rezerviraju termine za idući tjedan.</p>
+        <p class="hint">Članovima s članarinom za dvoranu: da rezerviraju termine za idući tjedan.</p>{{ ways("sunday_on") }}
         <div class="au-fields">
           <div><label for="auTitle">Naslov</label><textarea id="auTitle" class="au-title" name="sunday_title" rows="2" maxlength="{{ push_title_max }}" required>{{ a.sunday_title }}</textarea></div>
           <div><label for="auBody">Tekst</label><textarea id="auBody" name="sunday_body" maxlength="{{ push_body_max }}" required>{{ a.sunday_body }}</textarea></div>

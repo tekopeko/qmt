@@ -4,12 +4,14 @@ switched them on in their profile.
 
 Two kinds, one idempotent pass:
 
-- **članarina**: dospijeće falls within REMINDER_DAYS_BEFORE days → one mail per
-  plan per cycle (the ref carries the cycle's next_payment date, so the next
-  paid month naturally re-arms the reminder).
-  Of a plan held by termini (30.11.2026: each uplata's last a month) the
-  same for the unused ones, as many days before their last day, once a date:
-  one that staff move on is a new date. None unused, none.
+- **članarina**: dospijeće falls within staff's days (3 by default) → one
+  reminder per plan per cycle (the ref carries the cycle's next_payment
+  date, so the next paid month naturally re-arms the reminder).
+- **termini** (a reminder of its own since 5.12.2026, claimed as the
+  membership's): of a plan held by termini (30.11.2026: each uplata's last
+  a month) the unused ones, staff's days before their last day (7 by
+  default), once a date: one that staff move on is a new date. None
+  unused, none.
 - **poček** (3.12.2026, a notification alone, no email): on the day a plan
   by the month runs out (its next_payment), that the grace week has begun
   and until when it still books (the owner: "a push notification on the
@@ -23,25 +25,29 @@ Two kinds, one idempotent pass:
   gym plan running, but one who has a termin booked in it already (staff's
   choice), once a Sunday (its ref the coming Monday).
 
-Since 5.12.2026 staff switch the notifications on and off on Poruke →
-Obavijesti (db.push_settings; the owner: "a section in the "poruke" tab
-where Amir can turn on/control the automated push notifications"): each of
-the three above on or off, the membership's its own days before the
-dospijeće, the Sunday one off until switched on. The emails are not these
-settings': they go as before (REMINDER_DAYS_BEFORE).
+Since 5.12.2026 staff switch them on and off on Poruke → Obavijesti
+(db.push_settings; the owner: "a section in the "poruke" tab where Amir can
+turn on/control the automated push notifications"): each reminder's
+notification and, the same evening, its email (the owner: "I feel like that
+will be too much spam"), the membership's and the termini's days, the
+Sunday one off until switched on, tomorrow's termin email off.
 
 Claim-then-send against the `reminders` unique constraint makes any schedule
 safe: hourly ticks, restarts, or two processes racing all collapse into one
 email. A failed send releases its claim and the next run retries.
 
-The notifications come at the emails' hours and beside them (the owner: the
-emails keep going out): each reminder is claimed for each way on its own
-('termin' the email, 'p:termin' the notification), so one that failed, or a
-member who switches them on after the email went, changes nothing about the
-other, and they go without email configured too. A notification is sent to
-every device of the member's and counts once any has taken it; none, and its
-claim is released. They come after the emails of a pass, one's failure
-stopping nothing.
+One way a reminder (5.12.2026, the owner's yes to "a member with
+notifications on gets only the notification"): a member with a device gets
+the notification of a reminder whose notification is on, and no email of
+it; every other member its email, while that is on. Each way has its claim
+('termin' the email, 'p:termin' the notification), and the one that went
+claims the other's too: a member who switches notifications on or off
+after one went is not told again the other way. A notification that no
+device took hands its claim back, and a device its push service no longer
+knows is forgotten, so the next pass emails him instead. A notification is
+sent to every device of the member's and counts once any has taken it.
+The notifications go without email configured too; one member's failure
+stops nothing.
 
 When (29.11.2026, the owner's decision): by the Zagreb clock, from QUIET_FROM
 (21:00) to QUIET_UNTIL (08:00) nothing is sent at all; the membership
@@ -88,29 +94,35 @@ class Due(NamedTuple):
     push: dict
 
 
-def _due(days: int | None = None) -> list[Due]:
-    """The plans whose dospijeće is near (within `days`, REMINDER_DAYS_BEFORE
-    by default: the emails'; the notifications' are staff's, 5.12.2026), then
-    the bought termini whose last day is. Each ref is told apart from the
-    other kind's: a plan is held one way at a time, but its reminders are
-    kept; a cycle's ref is the same whatever the days, so a change of them
-    never sends one twice."""
-    days = config.REMINDER_DAYS_BEFORE if days is None else days
+def _memberships(days: int) -> list[Due]:
+    """The plans whose dospijeće is within `days` (staff's, 5.12.2026). A
+    cycle's ref is the same whatever the days, so a change of them never
+    sends one twice."""
     found = []
     for user, m in db.memberships_expiring(days):
         label = PLAN_LABELS.get(m.plan, m.plan)
         found.append(Due(
             user.id, f"{m.plan}:{m.next_payment.isoformat()}",
             lambda user=user, m=m, label=label: mailer.send_membership_reminder(
-                user.email, label, m.dospijece, plan=m.plan, next_payment=m.next_payment),
+                user.email, label, m.dospijece, plan=m.plan, next_payment=m.next_payment, name=user.name,
+                sex=user.sex),
             {"title": "Članarina uskoro ističe", "body": f"{label}: vrijedi do {m.dospijece:%-d.%-m.%Y.}",
              "url": f"/uplata/{m.plan}" if m.plan in PAY_PLANS else "/moja-clanarina",
              "tag": f"clanarina-{m.plan}"}))
+    return found
+
+
+def _slots(days: int) -> list[Due]:
+    """The bought termini whose last day is within `days` (staff's, 7 by
+    default). Their ref is told apart from the membership's (the same
+    claims): a plan is held one way at a time, but its reminders are kept."""
+    found = []
     for user, m, until, n in db.slots_expiring(days):
         label = PLAN_LABELS.get(m.plan, m.plan)
         found.append(Due(
             user.id, f"{m.plan}:termini:{until.isoformat()}",
-            lambda user=user, label=label, n=n, until=until: mailer.send_slots_reminder(user.email, label, n, until),
+            lambda user=user, label=label, n=n, until=until: mailer.send_slots_reminder(
+                user.email, label, n, until, name=user.name, sex=user.sex),
             {"title": "Termini uskoro istječu",
              "body": f"{label}: još {n} {plural(n, 'termin', 'termina', 'termina')}, do {until:%-d.%-m.%Y.}",
              "url": "/raspored", "tag": f"termini-{m.plan}"}))
@@ -132,15 +144,17 @@ def _grace(today) -> list[tuple[int, str, dict]]:
 
 
 def run_once(now: datetime | None = None, force: bool = False) -> dict[str, int]:
-    """One reminder pass; returns counts for logs/tests ("push": how many
-    notifications). No emails without email configured (claiming with a
-    dead mailer would eat every reminder and send none), no notifications
-    with nobody's device. By
-    the Zagreb clock (`now`, the moment it is now by default; a test gives
-    one): nothing from QUIET_FROM to QUIET_UNTIL, the membership reminders
-    (the grace week's notification among them) from MEMBERSHIP_FROM, tomorrow's termini (tomorrow of `now`'s day) from
-    TERMIN_FROM. `force` (scripts/send_reminders.py) sends both whatever
-    the hour."""
+    """One reminder pass; returns counts for logs/tests ("clanarina" the
+    emails of the membership and of the termini, "termin" tomorrow's,
+    "push" the notifications). No emails without email configured
+    (claiming with a dead mailer would eat every reminder and send none),
+    no notifications with nobody's device; each kind as staff set it
+    (db.push_settings), one way a member. By the Zagreb clock (`now`, the
+    moment it is now by default; a test gives one): nothing from QUIET_FROM
+    to QUIET_UNTIL, the membership's and the termini's reminders (the grace
+    week's notification among them) from MEMBERSHIP_FROM, tomorrow's
+    termini (tomorrow of `now`'s day) from TERMIN_FROM. `force`
+    (scripts/send_reminders.py) sends them whatever the hour."""
     counts = {"clanarina": 0, "termin": 0, "push": 0, "failed": 0}
     now = (now or datetime.now(config.TZ)).astimezone(config.TZ)
     if not force and (now.hour >= QUIET_FROM or now.hour < QUIET_UNTIL):
@@ -148,23 +162,24 @@ def run_once(now: datetime | None = None, force: bool = False) -> dict[str, int]
     mail, devices = config.email_enabled(), db.push_devices()
     if not mail and not devices:
         return counts
-    expiring = _due() if force or now.hour >= MEMBERSHIP_FROM else []
-    tomorrow = (db.bookings_on(now.date() + timedelta(days=1)) if force or now.hour >= TERMIN_FROM else [])
-    if mail:
-        _emails(expiring, tomorrow, counts)
-    if devices:
-        cfg = db.push_settings()
-        soon = []
-        if cfg.expiring_on and (force or now.hour >= MEMBERSHIP_FROM):
-            soon = expiring if cfg.expiring_days == config.REMINDER_DAYS_BEFORE else _due(cfg.expiring_days)
-        _notifications(soon, tomorrow if cfg.termin_on else [], devices, counts)
-        if cfg.grace_on and (force or now.hour >= MEMBERSHIP_FROM):
+    cfg = db.push_settings()
+    ways = lambda push_on, email_on: (push_on and bool(devices), email_on and mail)   # noqa: E731
+    if force or now.hour >= MEMBERSHIP_FROM:
+        for find, days, (push_on, email_on) in (
+                (_memberships, cfg.expiring_days, ways(cfg.expiring_on, cfg.expiring_email_on)),
+                (_slots, cfg.slots_days, ways(cfg.slots_on, cfg.slots_email_on))):
+            if push_on or email_on:
+                _reminders(find(days), push_on, email_on, devices, counts)
+        if cfg.grace_on and devices:
             for uid, ref, message in _grace(now.date()):
                 refs = _claim(uid, "p:pocek", [ref], devices)
                 if refs:
                     _deliver(uid, "p:pocek", refs, devices[uid], message, TTL_MEMBERSHIP, counts)
-        if cfg.sunday_on and now.weekday() == 6 and (force or now.hour >= cfg.sunday_hour):
-            _sunday(now, cfg, devices, counts)
+    push_on, email_on = ways(cfg.termin_on, cfg.termin_email_on)
+    if (force or now.hour >= TERMIN_FROM) and (push_on or email_on):
+        _termini(db.bookings_on(now.date() + timedelta(days=1)), push_on, email_on, devices, counts)
+    if cfg.sunday_on and devices and now.weekday() == 6 and (force or now.hour >= cfg.sunday_hour):
+        _sunday(now, cfg, devices, counts)
     return counts
 
 
@@ -199,36 +214,59 @@ def _when(session) -> str:
     return f"{WEEKDAYS_SHORT[at.weekday()]} {at:%-d.%-m. %H:%M}"
 
 
-def _by_user(tomorrow: list) -> dict[int, tuple[str, list]]:
-    """Tomorrow's bookings, each member's: his email and his termini."""
-    found: dict[int, tuple[str, list]] = {}
+def _by_user(tomorrow: list) -> dict[int, tuple]:
+    """Tomorrow's bookings, each member's: the member and his termini."""
+    found: dict[int, tuple] = {}
     for user, sess in tomorrow:
-        found.setdefault(user.id, (user.email, []))[1].append(sess)
+        found.setdefault(user.id, (user, []))[1].append(sess)
     return found
 
 
-def _emails(expiring: list, tomorrow: list, counts: dict[str, int]) -> None:
-    # --- članarina: a plan's dospijeće, bought termini's last day ---
-    for due in expiring:
-        if not db.claim_reminder(due.user_id, "clanarina", due.ref):
-            continue
-        if due.email():
-            counts["clanarina"] += 1
-        else:
-            db.release_reminder(due.user_id, "clanarina", due.ref)
-            counts["failed"] += 1
+def _reminders(dues: list[Due], push_on: bool, email_on: bool, devices: dict[int, list],
+               counts: dict[str, int]) -> None:
+    """The membership's or the termini's reminders, each one way (the
+    module's docstring): its notification to a member with a device while
+    it is on, else its email while that is on."""
+    for due in dues:
+        if push_on and due.user_id in devices:
+            refs = _claim(due.user_id, "p:clanarina", [due.ref], devices)
+            if refs:
+                _deliver(due.user_id, "p:clanarina", refs, devices[due.user_id], due.push, TTL_MEMBERSHIP, counts,
+                         also="clanarina")
+        elif email_on and db.claim_reminder(due.user_id, "clanarina", due.ref):
+            if due.email():
+                counts["clanarina"] += 1
+                db.claim_reminder(due.user_id, "p:clanarina", due.ref)
+            else:
+                db.release_reminder(due.user_id, "clanarina", due.ref)
+                counts["failed"] += 1
 
-    # --- termin: tomorrow's booked sessions, one mail per client ---
-    for uid, (email, sessions) in _by_user(tomorrow).items():
-        claimed = [s for s in sessions if db.claim_reminder(uid, "termin", str(s.id))]
-        if not claimed:
-            continue
-        if mailer.send_termin_reminder(email, [(s.title, _when(s)) for s in claimed]):
-            counts["termin"] += 1
-        else:
-            for s in claimed:
-                db.release_reminder(uid, "termin", str(s.id))
-            counts["failed"] += 1
+
+def _termini(tomorrow: list, push_on: bool, email_on: bool, devices: dict[int, list], counts: dict[str, int]) -> None:
+    """Tomorrow's booked termini, one reminder a member listing them, one
+    way as _reminders (each termin claimed on its own, so one booked after
+    a pass is told by the next)."""
+    for uid, (user, sessions) in _by_user(tomorrow).items():
+        if push_on and uid in devices:
+            refs = _claim(uid, "p:termin", [str(s.id) for s in sessions], devices)
+            if refs:
+                lines = [f"{s.title[:60]}, {_when(s)}" for s in sessions if str(s.id) in refs]
+                _deliver(uid, "p:termin", refs, devices[uid], {
+                    "title": "Sutra imaš trening", "body": "\n".join(lines[:8]), "url": "/raspored",
+                    "tag": "termin"}, TTL_TERMIN, counts, also="termin")
+        elif email_on:
+            claimed = [s for s in sessions if db.claim_reminder(uid, "termin", str(s.id))]
+            if not claimed:
+                continue
+            if mailer.send_termin_reminder(user.email, [(s.title, _when(s)) for s in claimed], name=user.name,
+                                           sex=user.sex):
+                counts["termin"] += 1
+                for s in claimed:
+                    db.claim_reminder(uid, "p:termin", str(s.id))
+            else:
+                for s in claimed:
+                    db.release_reminder(uid, "termin", str(s.id))
+                counts["failed"] += 1
 
 
 # how long a notification may wait for a phone that is off: until after
@@ -265,23 +303,6 @@ def staff_trial() -> dict:
             "url": "/poruke/clanovi", "tag": "proba"}
 
 
-def _notifications(expiring: list, tomorrow: list, devices: dict[int, list], counts: dict[str, int]) -> None:
-    """The same reminders, for the members with a device (the module's
-    docstring). Their words are the emails', short; the membership's leads
-    where its email does."""
-    for due in expiring:
-        refs = _claim(due.user_id, "p:clanarina", [due.ref], devices)
-        if refs:
-            _deliver(due.user_id, "p:clanarina", refs, devices[due.user_id], due.push, TTL_MEMBERSHIP, counts)
-    for uid, (_, sessions) in _by_user(tomorrow).items():
-        refs = _claim(uid, "p:termin", [str(s.id) for s in sessions], devices)
-        if refs:
-            lines = [f"{s.title[:60]}, {_when(s)}" for s in sessions if str(s.id) in refs]
-            _deliver(uid, "p:termin", refs, devices[uid], {
-                "title": "Sutra imaš trening", "body": "\n".join(lines[:8]), "url": "/raspored",
-                "tag": "termin"}, TTL_TERMIN, counts)
-
-
 def _claim(uid: int, kind: str, refs: list[str], devices: dict[int, list]) -> list[str]:
     """The refs this pass may notify `uid` of: none without a device (his
     claims stay free for when he has one)."""
@@ -289,14 +310,17 @@ def _claim(uid: int, kind: str, refs: list[str], devices: dict[int, list]) -> li
 
 
 def _deliver(uid: int, kind: str, refs: list[str], devices: list, message: dict, ttl: int,
-             counts: dict[str, int]) -> None:
-    """Notify of the claimed `refs`; when no device took it, hand them back."""
+             counts: dict[str, int], also: str | None = None) -> None:
+    """Notify of the claimed `refs`; when no device took it, hand them back.
+    Taken, the email's claims too (`also`, its kind): the reminder went."""
     try:
         taken = notify(devices, message, ttl)
     except Exception as e:                               # noqa: BLE001 — one member never stops the rest
         print(f"[push] {type(e).__name__}")
         taken = False
-    if not taken:
-        for ref in refs:
+    for ref in refs:
+        if not taken:
             db.release_reminder(uid, kind, ref)
+        elif also:
+            db.claim_reminder(uid, also, ref)
     counts["push" if taken else "failed"] += 1

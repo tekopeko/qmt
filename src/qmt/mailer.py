@@ -2,30 +2,54 @@
 
 Every sender returns False when no API key is configured, so callers fall back
 to showing the link on-page (dev only — app.py refuses that path in prod).
+
+Since 5.12.2026 every email is one layout (_page; the owner: "Can we also
+redesign/make the login and general email nicer? With a QMT logo, a friendly
+form saying Bok "name", dobrodošao!"): the logo over a white card in the
+app's light look, a kicker and a heading, "Bok, Ivan!" by the reader's first
+name ("Bok!" without one), the text, one button, a note under a rule, the
+studio's line under the card. Tables and inline styles, as mail clients
+need, and a plain-text copy beside it (_text). A reader's name and every
+other value someone typed are escaped: they land in a mail client as HTML.
 """
 
 from __future__ import annotations
 
+import html as _html
+import re
+
 from . import config, grammar
 
+# the email's colours: none can read a CSS variable, so the tokens' values
+# (base.html's light theme; tests/test_colours.py holds RED to --accent-fill)
+RED = "#c8403a"           # the button's fill: --accent-fill
+RED_TEXT = "#c13934"      # the kicker: --accent
+INK, MUTED = "#1c1c1e", "#6b6b70"
+GROUND, CARD, INSET, LINE, EDGE = "#f7f7f5", "#ffffff", "#efefec", "#e5e5e1", "#a9a9a2"
+FONT = "Inter,Arial,Helvetica,sans-serif"
 
-def _send(to: str, subject: str, html: str) -> bool:
+
+def _send(to: str, subject: str, html: str, text: str | None = None) -> bool:
     """One email through Resend; True when it took it. A timeout or a
     network error is a failed send too (29.11.2026: it raised, a 500 on
     /forgot, /signup and an unverified login, and in the reminders a claim
     kept and the pass stopped), so every caller's failure path runs.
     A reply goes to the studio's inbox (5.12.2026, the move to
-    qmtraining.eu: the sending domain has no inbox of its own)."""
+    qmtraining.eu: the sending domain has no inbox of its own). `text`, the
+    plain copy (_text of the same parts), goes beside the HTML when given."""
     if not config.email_enabled():
         return False
     import httpx
 
+    payload = {"from": config.EMAIL_FROM, "to": [to], "subject": subject, "html": html,
+               "reply_to": config.EMAIL_REPLY_TO}
+    if text:
+        payload["text"] = text
     try:
         r = httpx.post(
             "https://api.resend.com/emails",
             headers={"Authorization": f"Bearer {config.RESEND_API_KEY}"},
-            json={"from": config.EMAIL_FROM, "to": [to], "subject": subject, "html": html,
-                  "reply_to": config.EMAIL_REPLY_TO},
+            json=payload,
             timeout=15,
         )
     except httpx.HTTPError as e:
@@ -34,38 +58,116 @@ def _send(to: str, subject: str, html: str) -> bool:
     return r.status_code in (200, 201)
 
 
+def _first(name: str | None) -> str | None:
+    """A reader's first name as typed (no case of it: "Bok, Ivan!"), or None."""
+    parts = (name or "").split()
+    return parts[0] if parts else None
+
+
+def _p(text: str) -> str:
+    """A paragraph of the email's text (its HTML as given: callers escape).
+    The text between line breaks, as every text of _page: a slash form is a
+    word between spaces (grammar.gendered), the first of a paragraph too."""
+    return f'<p style="margin:0 0 12px;font:16px/1.6 {FONT};color:{INK}">\n{text}\n</p>'
+
+
 def _button(url: str, label: str) -> str:
-    # an email reads no CSS variable: base.html's --accent-fill as a hex
-    return (f'<a href="{url}" style="display:inline-block;background:#c8403a;color:#fff;'
-            f'padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:600">{label}</a>')
+    """The email's one button: the app's pill in its red, a table so every
+    client draws it."""
+    return (f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0 6px"><tr>'
+            f'<td style="border-radius:999px;background:{RED}">'
+            f'<a href="{url}" style="display:inline-block;padding:14px 28px;border-radius:999px;background:{RED};'
+            f'color:#ffffff;font:700 16px/1.2 {FONT};text-decoration:none">{label}</a></td></tr></table>')
 
 
-def send_verification_email(to: str, link: str) -> bool:
-    return _send(to, "Potvrdi svoj QMT račun", f"""
-      <div style="font-family:sans-serif;max-width:480px">
-        <h2>Quality Movement Training</h2>
-        <p>Bok! Potvrdi da je ovo tvoja adresa i račun je spreman:</p>
-        <p>{_button(link, "Potvrdi email")}</p>
-        <p style="color:#777;font-size:13px">Link vrijedi 24 sata. Ako se nisi ti
-        registrirao/la, slobodno ignoriraj ovu poruku.</p>
-      </div>""")
+def _page(*, kicker: str, heading: str, name: str | None, body: str, link: tuple[str, str] | None = None,
+          note: str = "", preheader: str = "") -> str:
+    """The one layout (the module's docstring): `body` paragraphs (_p),
+    `link` (its address, its label) the button, `note` the small print."""
+    first = _first(name)
+    hello = f"Bok, {_html.escape(first)}!" if first else "Bok!"
+    base = config.PUBLIC_BASE_URL
+    cta = _button(*link) if link else ""
+    small = (f'<p style="margin:18px 0 0;padding-top:16px;border-top:1px solid {LINE};font:14px/1.55 {FONT};'
+             f'color:{MUTED}">\n{note}\n</p>') if note else ""
+    return f"""<!doctype html><html lang="hr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light only"><title>
+{_html.escape(heading)}
+</title></head>
+<body style="margin:0;padding:0;background-color:{GROUND}">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">
+{preheader}
+</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:{GROUND}"><tr><td align="center" style="padding:28px 14px 34px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+<tr><td align="center" style="padding:0 0 18px"><a href="{base}"><img src="{base}/static/logo.png" width="68" height="68" alt="QMT"
+ style="display:block;border:0;border-radius:50%;background-color:{CARD}"></a></td></tr>
+<tr><td style="background-color:{CARD};border:2px solid {EDGE};border-radius:20px;box-shadow:4px 4px 0 {EDGE};padding:30px 28px 28px">
+<p style="margin:0 0 6px;font:700 12px/1.4 {FONT};letter-spacing:.12em;text-transform:uppercase;color:{RED_TEXT}">{kicker}</p>
+<h1 style="margin:0 0 18px;font:italic 700 26px/1.15 'PT Sans',Arial,sans-serif;text-transform:uppercase;color:{INK}">
+{heading}
+</h1>
+<p style="margin:0 0 12px;font:700 17px/1.5 {FONT};color:{INK}">{hello}</p>
+{body}{cta}{small}
+</td></tr>
+<tr><td align="center" style="padding:20px 12px 0;font:12px/1.7 {FONT};color:{MUTED}">
+Quality Movement Training · Virovska ulica 1, 10040 Zagreb<br>
+Pitanje? Samo odgovori na ovaj email. · <a href="{base}" style="color:{MUTED}">{base.split("//", 1)[-1]}</a></td></tr>
+</table></td></tr></table></body></html>"""
+
+
+def _plain(html: str) -> str:
+    """HTML as plain text: a paragraph a block, a table row a line, the tags
+    gone, the entities read, the spaces of a line one."""
+    text = re.sub(r"</tr>", "\n", re.sub(r"</p>", "\n\n", html))
+    text = _html.unescape(re.sub(r"<[^>]+>", "", text)).replace("\xa0", " ")
+    lines = "\n".join(" ".join(line.split()) for line in text.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", lines).strip()
+
+
+def _text(*, heading: str, name: str | None, body: str, link: tuple[str, str] | None = None, note: str = "") -> str:
+    """The same email as plain text (_plain)."""
+    plain = _plain
+    first = _first(name)
+    parts = [heading.upper(), "", f"Bok, {first}!" if first else "Bok!", "", plain(body)]
+    if link:
+        parts += ["", f"{link[1]}: {link[0]}"]
+    if note:
+        parts += ["", plain(note)]
+    parts += ["", "—", "Quality Movement Training · Virovska ulica 1, 10040 Zagreb",
+              "Pitanje? Samo odgovori na ovaj email."]
+    return "\n".join(parts)
+
+
+def _mail(to: str, subject: str, sex: str | None = None, **parts) -> bool:
+    """Send `parts` (_page's) as the layout and its plain copy, the slash
+    forms read as the reader's sex (grammar.gendered; None: as written)."""
+    text_parts = {k: v for k, v in parts.items() if k in ("heading", "name", "body", "link", "note")}
+    return _send(to, grammar.gendered(subject, sex), grammar.gendered(_page(**parts), sex),
+                 grammar.gendered(_text(**text_parts), sex))
+
+
+def send_verification_email(to: str, link: str, name: str | None = None, sex: str | None = None) -> bool:
+    """The sign-up's confirmation, a welcome (5.12.2026: "Bok "name",
+    dobrodošao!"): its words as the sex chosen at sign-up reads them."""
+    return _mail(to, "Dobrodošao/la u QMT — potvrdi email", sex, kicker="Dobrodošlica", heading="Dobrodošao/la u QMT",
+                 name=name, preheader="Još samo jedan korak: potvrdi email.",
+                 body=_p("Drago nam je što si s nama! Još samo jedan korak: potvrdi da je ovo tvoja email adresa "
+                         "i račun je spreman.")
+                 + _p("Nakon toga možeš rezervirati termine, voditi svoj karton i pisati treneru."),
+                 link=(link, "Potvrdi email"),
+                 note="Link vrijedi 24 sata. Ako se nisi ti registrirao/la, slobodno ignoriraj ovu poruku.")
 
 
 def send_new_user_notice(owner_email: str, new_email: str, full_name: str | None) -> bool:
     """Tell the owner a new user just VERIFIED (mojimakrosi's pattern — sign-up
     alone can be a bot row that never opens its inbox)."""
-    import html as _html
-
     # Escaped: name and email are attacker-controlled and land in the owner's
     # mail client as HTML.
     who = _html.escape(f"{full_name} <{new_email}>" if full_name else new_email)
-    return _send(owner_email, "Novi korisnik — QMT", f"""
-      <div style="font-family:sans-serif;max-width:480px">
-        <h2>Quality Movement Training</h2>
-        <p>Novi korisnik je potvrdio račun:</p>
-        <p style="font-size:16px;font-weight:700">{who}</p>
-        <p style="color:#777;font-size:13px">Članarinu mu dodijeli na stranici Članarine.</p>
-      </div>""")
+    return _mail(owner_email, "Novi korisnik — QMT", kicker="Novi član", heading="Novi korisnik", name=None,
+                 body=_p("Novi korisnik je potvrdio račun:") + _p(f"<strong>{who}</strong>"),
+                 note="Članarinu mu dodijeli na stranici Članarine.")
 
 
 def send_account_changed(owner_email: str, who: str, before: str, now: str) -> bool:
@@ -73,34 +175,28 @@ def send_account_changed(owner_email: str, who: str, before: str, now: str) -> b
     whoever gets into a staff account could send their money to himself, and
     nobody would see it on the page. Never the whole IBAN in an email: its
     last four digits."""
-    import html as _html
-
     last = lambda iban: f"…{iban[-4:]}" if iban else "nema"                # noqa: E731
-    return _send(owner_email, "Promijenjen je račun za uplate — QMT", f"""
-      <div style="font-family:sans-serif;max-width:480px">
-        <h2>Quality Movement Training</h2>
-        <p>Račun na koji članovi uplaćuju je promijenjen: <strong>{last(before)}</strong> → <strong>{last(now)}</strong>.</p>
-        <p>Promijenio/la: <strong>{_html.escape(who)}</strong></p>
-        <p style="color:#777;font-size:13px">Ako ovo nije dogovoreno, provjeri podatke za uplatu odmah
-        i promijeni lozinku tog računa.</p>
-      </div>""")
+    return _mail(owner_email, "Promijenjen je račun za uplate — QMT", kicker="Sigurnost", heading="Promijenjen račun",
+                 name=None,
+                 body=_p(f"Račun na koji članovi uplaćuju je promijenjen: <strong>{last(before)}</strong> → "
+                         f"<strong>{last(now)}</strong>.")
+                 + _p(f"Promijenio/la: <strong>{_html.escape(who)}</strong>"),
+                 note="Ako ovo nije dogovoreno, provjeri podatke za uplatu odmah i promijeni lozinku tog računa.")
 
 
-def send_password_reset_email(to: str, link: str, sex: str | None = None) -> bool:
+def send_password_reset_email(to: str, link: str, sex: str | None = None, name: str | None = None) -> bool:
     """The reset link. Its "tražio/la" as the account's sex reads it (27.11.2026,
-    grammar.gendered: User.sex, None for not said, the text as it was); the
-    verification email stays as it is, its reader has said nothing yet."""
-    return _send(to, "Nova lozinka za QMT", grammar.gendered(f"""
-      <div style="font-family:sans-serif;max-width:480px">
-        <h2>Quality Movement Training</h2>
-        <p>Zatražena je promjena lozinke za tvoj račun:</p>
-        <p>{_button(link, "Postavi novu lozinku")}</p>
-        <p style="color:#777;font-size:13px">Link vrijedi 1 sat i može se iskoristiti
-        jednom. Ako nisi ti tražio/la promjenu, ignoriraj poruku — lozinka ostaje ista.</p>
-      </div>""", sex))
+    grammar.gendered: User.sex, None for not said, the text as it was)."""
+    return _mail(to, "Nova lozinka za QMT", sex, kicker="Tvoj račun", heading="Nova lozinka", name=name,
+                 preheader="Link za novu lozinku vrijedi 1 sat.",
+                 body=_p("Zatražena je promjena lozinke za tvoj QMT račun. Novu postavljaš jednim klikom:"),
+                 link=(link, "Postavi novu lozinku"),
+                 note="Link vrijedi 1 sat i može se iskoristiti jednom. Ako nisi ti tražio/la promjenu, ignoriraj "
+                      "poruku — lozinka ostaje ista.")
 
 
-def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, next_payment) -> bool:
+def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, next_payment,
+                             name: str | None = None, sex: str | None = None) -> bool:
     """Dospijeće is close: say when, and what stops working after it. Since
     29.11.2026 what stops is the plan's (`plan`, its key): a plan that books
     termini (models.SESSION_KINDS) its bookings, the online plan the online
@@ -120,51 +216,44 @@ def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, 
         stops = " — nakon toga pristup online treninzima prestaje"
     else:
         stops = ""
-    return _send(to, f"Članarina uskoro ističe — {plan_label}", f"""
-      <div style="font-family:sans-serif;max-width:480px">
-        <h2>Quality Movement Training</h2>
-        <p>Tvoja članarina <strong>{plan_label}</strong> vrijedi do
-        <strong>{when}</strong>{stops}.</p>
-        <p>{_button(config.PUBLIC_BASE_URL + where, "Podaci za uplatu" if paid else "Moja članarina")}</p>
-        <p style="color:#777;font-size:13px">Uplata {"na račun " if paid else ""}produžuje
-        članarinu za mjesec dana od datuma sljedeće uplate
-        ({next_payment.strftime("%-d.%-m.%Y.")}).</p>
-      </div>""")
+    label = _html.escape(plan_label)
+    return _mail(to, f"Članarina uskoro ističe — {plan_label}", sex, kicker="Članarina", heading="Članarina uskoro ističe",
+                 name=name, preheader=f"{label} vrijedi do {when}",
+                 body=_p(f"Tvoja članarina <strong>{label}</strong> vrijedi do <strong>{when}</strong>{stops}."),
+                 link=(config.PUBLIC_BASE_URL + where, "Podaci za uplatu" if paid else "Moja članarina"),
+                 note=f"Uplata {'na račun ' if paid else ''}produžuje članarinu za mjesec dana od datuma sljedeće "
+                      f"uplate ({next_payment.strftime('%-d.%-m.%Y.')}).")
 
 
-def send_slots_reminder(to: str, plan_label: str, n: int, until) -> bool:
+def send_slots_reminder(to: str, plan_label: str, n: int, until, name: str | None = None, sex: str | None = None) -> bool:
     """Bought termini end unused soon (30.11.2026: each uplata's last a
     month): how many, of which plan, their last day."""
     from .models import plural
 
     what = f"{n} {plural(n, 'termin', 'termina', 'termina')}"
-    return _send(to, f"Termini uskoro istječu — {plan_label}", f"""
-      <div style="font-family:sans-serif;max-width:480px">
-        <h2>Quality Movement Training</h2>
-        <p>Neiskorišteno: <strong>{what}</strong> ({plan_label}), do <strong>{until:%-d.%-m.%Y.}</strong>
-        Nakon tog dana ih više ne možeš rezervirati.</p>
-        <p>{_button(config.PUBLIC_BASE_URL + "/raspored", "Otvori raspored")}</p>
-        <p style="color:#777;font-size:13px">Ne stigneš ih iskoristiti? Javi se treneru prije tog dana.</p>
-      </div>""")
+    return _mail(to, f"Termini uskoro istječu — {plan_label}", sex, kicker="Termini", heading="Termini uskoro istječu",
+                 name=name, preheader=f"{what} do {until:%-d.%-m.}",
+                 body=_p(f"Neiskorišteno: <strong>{what}</strong> ({_html.escape(plan_label)}), do "
+                         f"<strong>{until:%-d.%-m.%Y.}</strong> Nakon tog dana ih više ne možeš rezervirati."),
+                 link=(config.PUBLIC_BASE_URL + "/raspored", "Otvori raspored"),
+                 note="Ne stigneš ih iskoristiti? Javi se treneru prije tog dana.")
 
 
-def send_termin_reminder(to: str, termini: list[tuple[str, str]]) -> bool:
+def send_termin_reminder(to: str, termini: list[tuple[str, str]], name: str | None = None,
+                         sex: str | None = None) -> bool:
     """Day-before nudge: (title, "pon 8.9. 18:00") pairs, one mail per client.
     The title escaped (29.11.2026): the trainer's text, "Pilates & <core>",
     lands in the member's mail client as HTML."""
-    import html as _html
-
     rows = "".join(
-        f'<tr><td style="padding:4px 14px 4px 0;font-weight:700;white-space:nowrap">{when}</td>'
-        f"<td style=\"padding:4px 0\">{_html.escape(title)}</td></tr>"
+        f'<tr><td style="padding:10px 14px;background-color:{INSET};border-radius:12px;font:16px/1.4 {FONT};color:{INK}">'
+        f'<strong>{when}</strong>&nbsp;&nbsp;{_html.escape(title)}</td></tr>'
+        f'<tr><td style="height:6px;line-height:6px;font-size:0">&nbsp;</td></tr>'
         for title, when in termini)
-    plural = "termin" if len(termini) == 1 else "termine"
-    return _send(to, "Podsjetnik — sutra imaš trening", f"""
-      <div style="font-family:sans-serif;max-width:480px">
-        <h2>Quality Movement Training</h2>
-        <p>Sutra imaš rezerviran {plural}:</p>
-        <table style="border-collapse:collapse;font-size:15px">{rows}</table>
-        <p style="margin-top:14px">{_button(config.PUBLIC_BASE_URL + "/raspored", "Otvori raspored")}</p>
-        <p style="color:#777;font-size:13px">Ne stigneš? Otkaži u rasporedu
-        najkasnije {config.CANCEL_CUTOFF_HOURS} h prije termina.</p>
-      </div>""")
+    word = "rezerviran termin" if len(termini) == 1 else "rezervirane termine"
+    first_when, first_title = termini[0][1], termini[0][0]
+    return _mail(to, "Podsjetnik — sutra imaš trening", sex, kicker="Podsjetnik", heading="Sutra imaš trening",
+                 name=name, preheader=f"{first_when}: {_html.escape(first_title)}",
+                 body=_p(f"Sutra imaš {word}:")
+                 + f'<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:separate;margin:4px 0 0">{rows}</table>',
+                 link=(config.PUBLIC_BASE_URL + "/raspored", "Otvori raspored"),
+                 note=f"Ne stigneš? Otkaži u rasporedu najkasnije {config.CANCEL_CUTOFF_HOURS} h prije termina.")

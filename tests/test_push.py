@@ -36,7 +36,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text as sa_text
+from sqlalchemy import func, inspect as sa_inspect, select, text as sa_text
 
 from qmt import auth, config, db, mailer, push, reminders
 from qmt.models import Base, PushDevice, PushKeys, ReminderLog, User
@@ -129,7 +129,7 @@ def service(monkeypatch):
 def mails(monkeypatch):
     sent: list[tuple] = []
     monkeypatch.setattr(config, "email_enabled", lambda: True)
-    monkeypatch.setattr(mailer, "_send", lambda to, subject, html: sent.append((to, subject)) or True)
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, html, text=None: sent.append((to, subject)) or True)
     return sent
 
 
@@ -424,15 +424,19 @@ def due_soon(uid: int, plan: str) -> None:
         m.next_payment = config.today() - timedelta(days=Membership.GRACE_DAYS - 2)
 
 
-def test_the_two_reminders_come_at_the_emails_hours_once_and_beside_the_emails(service, mails):
+def test_the_two_reminders_come_at_their_hours_once_and_in_place_of_the_emails(service, mails):
+    """5.12.2026 (the owner's yes to "a member with notifications on gets
+    only the notification"): ivan, with two devices, is notified and not
+    mailed; ana, with none, mailed (tomorrow's termin email switched on)."""
     ivan, ana = make_user("ivan@test.local", plans=("grupni",)), make_user("ana@test.local", plans=("grupni",))
     for n in (1, 2):
         db.add_push_device(ivan, address(n), UA_PUBLIC, SECRET)          # two devices; ana has none
     booked_tomorrow(ivan, 9); booked_tomorrow(ivan, 18, "Trening <b>&"); booked_tomorrow(ana, 9)
     due_soon(ivan, "grupni")
+    settings(termin_email_on=True)
     for hour in (3, 7, 21, 23):
         assert not any(reminders.run_once(at(hour)).values())            # nothing at night
-    assert reminders.run_once(at(10)) == {"clanarina": 1, "termin": 0, "push": 1, "failed": 0}
+    assert reminders.run_once(at(10)) == {"clanarina": 0, "termin": 0, "push": 1, "failed": 0}
     due = {m.plan: m for m in db.memberships_for(ivan)}["grupni"].dospijece
     assert [url for url, *_ in service["posts"]] == [address(1), address(2)]
     for _, message, headers in service["posts"]:
@@ -440,27 +444,35 @@ def test_the_two_reminders_come_at_the_emails_hours_once_and_beside_the_emails(s
                            "url": "/uplata/grupni", "tag": "clanarina-grupni"}
         assert headers["TTL"] == str(reminders.TTL_MEMBERSHIP)
     service["posts"].clear()
-    assert reminders.run_once(at(17)) == {"clanarina": 0, "termin": 2, "push": 1, "failed": 0}
+    assert reminders.run_once(at(17)) == {"clanarina": 0, "termin": 1, "push": 1, "failed": 0}
     day = config.today() + timedelta(days=1)
     from qmt.models import WEEKDAYS_SHORT
     when = f"{WEEKDAYS_SHORT[day.weekday()]} {day:%-d.%-m.}"
     message = service["posts"][0][1]
     assert message == {"title": "Sutra imaš trening", "url": "/raspored", "tag": "termin",
                        "body": f"Grupni trening, {when} 09:00\nTrening <b>&, {when} 18:00"}     # plain text: no HTML
-    assert len(service["posts"]) == 2 and len(mails) == 3
+    assert len(service["posts"]) == 2 and [to for to, _ in mails] == ["ana@test.local"]
     service["posts"].clear()
     for hour in (17, 18, 20):
         assert not any(reminders.run_once(at(hour)).values())
-    assert service["posts"] == [] and len(mails) == 3
+    assert service["posts"] == [] and len(mails) == 1
 
 
-def test_notifications_go_without_email_and_emails_without_notifications(service, monkeypatch, mails):
-    """Each way claims its own: one's failure, or coming later, changes
-    nothing about the other."""
+def test_a_reminder_goes_one_way_and_a_device_that_fails_gets_it_again_or_its_email(service, monkeypatch, mails):
+    """Told by email, a member who switches notifications on after it is
+    not told again; a later booking is his notification alone. One that no
+    device took is tried again by the next pass (without email configured
+    too); a device its service no longer knows is forgotten, and the next
+    pass mails him."""
     ivan = make_user("ivan@test.local", plans=("grupni",))
+    settings(termin_email_on=True)
     booked_tomorrow(ivan, 9)
     assert reminders.run_once(at(17)) == {"clanarina": 0, "termin": 1, "push": 0, "failed": 0}
     db.add_push_device(ivan, address(), UA_PUBLIC, SECRET)               # switched on after the email
+    assert not any(reminders.run_once(at(18)).values()) and service["posts"] == []
+    with db.session_scope() as s:
+        assert sorted(s.scalars(select(ReminderLog.kind))) == ["p:termin", "termin"]
+    booked_tomorrow(ivan, 11)                                            # a later booking: its own reminder
     service["answers"][address()] = 503
     assert reminders.run_once(at(18)) == {"clanarina": 0, "termin": 0, "push": 0, "failed": 1}
     service["answers"][address()] = RuntimeError("no network")
@@ -468,12 +480,33 @@ def test_notifications_go_without_email_and_emails_without_notifications(service
     monkeypatch.setattr(config, "email_enabled", lambda: False)
     service["answers"].clear()                                           # back: tried again
     assert reminders.run_once(at(19)) == {"clanarina": 0, "termin": 0, "push": 1, "failed": 0}
-    assert not any(reminders.run_once(at(20)).values()) and len(mails) == 1
-    with db.session_scope() as s:
-        assert sorted(s.scalars(select(ReminderLog.kind))) == ["p:termin", "termin"]
-    booked_tomorrow(ivan, 11)                                            # a later booking: its own reminder
-    assert reminders.run_once(at(20))["push"] == 1
     assert service["posts"][-1][1]["body"].count("\n") == 0 and "11:00" in service["posts"][-1][1]["body"]
+    assert not any(reminders.run_once(at(20)).values()) and len(mails) == 1
+    monkeypatch.setattr(config, "email_enabled", lambda: True)
+    booked_tomorrow(ivan, 12)
+    service["answers"][address()] = 410                                  # the phone's browser forgot it
+    assert reminders.run_once(at(20)) == {"clanarina": 0, "termin": 0, "push": 0, "failed": 1}
+    assert db.push_devices() == {}
+    assert reminders.run_once(at(20)) == {"clanarina": 0, "termin": 1, "push": 0, "failed": 0}
+    assert len(mails) == 2
+
+
+def test_each_email_goes_only_while_it_is_on_and_never_to_a_member_notified(service, mails):
+    """Staff's switches (5.12.2026): every way off, nothing goes nor is
+    claimed; the emails on, the notifications too, ivan with a device is
+    notified of both his reminders, ana without one mailed both."""
+    ivan, ana = make_user("ivan@test.local", plans=("grupni",)), make_user("ana@test.local", plans=("grupni",))
+    db.add_push_device(ivan, address(1), UA_PUBLIC, SECRET)
+    for uid in (ivan, ana):
+        booked_tomorrow(uid, 9)
+        due_soon(uid, "grupni")
+    settings(expiring_on=False, expiring_email_on=False, termin_on=False, termin_email_on=False)
+    assert not any(reminders.run_once(at(18)).values())
+    with db.session_scope() as s:
+        assert s.scalar(select(func.count()).select_from(ReminderLog)) == 0
+    settings(termin_email_on=True)
+    assert reminders.run_once(at(18)) == {"clanarina": 1, "termin": 1, "push": 2, "failed": 0}
+    assert {to for to, _ in mails} == {"ana@test.local"} and {url for url, *_ in service["posts"]} == {address(1)}
 
 
 def test_a_device_that_is_gone_is_forgotten_and_the_rest_still_get_it(service, mails):
@@ -483,7 +516,7 @@ def test_a_device_that_is_gone_is_forgotten_and_the_rest_still_get_it(service, m
     for uid in (ivan, ana):
         booked_tomorrow(uid, 9)
     service["answers"] = {address(1): 410, address(3): 404}
-    assert reminders.run_once(at(17)) == {"clanarina": 0, "termin": 2, "push": 1, "failed": 1}
+    assert reminders.run_once(at(17)) == {"clanarina": 0, "termin": 0, "push": 1, "failed": 1}
     assert {u: [d.endpoint for d in ds] for u, ds in db.push_devices().items()} == {ivan: [address(2)]}
     db.add_push_device(ana, address(4), UA_PUBLIC, SECRET)               # on anew that evening: still reminded
     assert reminders.run_once(at(18))["push"] == 1 and service["posts"][-1][0] == address(4)
@@ -984,16 +1017,24 @@ def test_staff_set_the_automatic_notifications_on_obavijesti():
     page = t.get("/poruke/obavijesti").text
     assert 'id="automatske"' in page and 'name="expiring_on" value="1" checked' in page
     assert 'name="sunday_on" value="1">' in page and '<option value="3" selected>3</option>' in page
+    # 5.12.2026: each reminder's email beside its notification, the termini's own row
+    for on in ("expiring_email_on", "slots_on", "slots_email_on"):
+        assert f'name="{on}" value="1" checked' in page
+    assert 'name="termin_email_on" value="1">' in page and '<option value="7" selected>7</option>' in page
     r = t.post("/poruke/automatske", data={"expiring_on": "1", "expiring_days": "5", "termin_on": "1", "sunday_on": "1",
                                             "sunday_hour": "19", "sunday_title": " Rezerviraj  termine ",
-                                            "sunday_body": "Novi tjedan je otvoren."}, follow_redirects=False)
+                                            "sunday_body": "Novi tjedan je otvoren.", "slots_days": "10",
+                                            "termin_email_on": "1"}, follow_redirects=False)
     assert unquote(r.headers["location"]) == "/poruke/obavijesti?ok=Automatske obavijesti su spremljene.#automatske"
     cfg = db.push_settings()
     assert (cfg.expiring_on, cfg.expiring_days, cfg.grace_on, cfg.termin_on, cfg.sunday_on, cfg.sunday_hour,
             cfg.sunday_title, cfg.sunday_body, cfg.sunday_skip_booked) == \
         (True, 5, False, True, True, 19, "Rezerviraj termine", "Novi tjedan je otvoren.", False)
+    assert (cfg.expiring_email_on, cfg.slots_on, cfg.slots_email_on, cfg.slots_days, cfg.termin_email_on) == \
+        (False, False, False, 10, True)
     for bad, said in (({"sunday_title": ""}, db.NO_PUSH_WORDS), ({"sunday_hour": "22"}, "Sat mora biti od 8 do 20."),
                       ({"expiring_days": "9"}, "Broj dana mora biti od 1 do 7."),
+                      ({"slots_days": "2"}, "Broj dana za termine mora biti od 3 do 14."),
                       ({"sunday_body": "x" * 201}, db.LONG_PUSH_WORDS)):
         r = t.post("/poruke/automatske", data={"sunday_hour": "18", "expiring_days": "3", "sunday_title": "Naslov",
                                                 "sunday_body": "Tekst", **bad})
@@ -1005,8 +1046,9 @@ def test_staff_set_the_automatic_notifications_on_obavijesti():
 
 def test_each_automatic_notification_goes_only_while_it_is_on(service, mails):
     """Switched off, the membership's and tomorrow's termin's notifications
-    are not sent (their emails are, as before) nor claimed: switched on
-    again they go; the grace week's the same."""
+    are not sent: their emails go in their place, while those are on (the
+    termin's here switched on), and the reminder has gone; switched on
+    again, a new one goes as a notification; the grace week's the same."""
     from qmt.models import Membership
 
     ivan = make_user("ivan@test.local", plans=("grupni",))
@@ -1017,25 +1059,31 @@ def test_each_automatic_notification_goes_only_while_it_is_on(service, mails):
     due_soon(ivan, "grupni")
     with db.session_scope() as s:
         s.scalar(select(Membership).where(Membership.user_id == luka)).next_payment = config.today()
-    settings(expiring_on=False, termin_on=False, grace_on=False)
+    settings(expiring_on=False, termin_on=False, grace_on=False, termin_email_on=True)
     assert reminders.run_once(at(18)) == {"clanarina": 1, "termin": 1, "push": 0, "failed": 0}
     assert service["posts"] == []
     settings()
-    assert reminders.run_once(at(19)) == {"clanarina": 0, "termin": 0, "push": 3, "failed": 0}
-    assert sorted(tags(service)) == [(address(1), "clanarina-grupni"), (address(1), "termin"), (address(2), "pocek-grupni")]
+    booked_tomorrow(ivan, 11)
+    assert reminders.run_once(at(19)) == {"clanarina": 0, "termin": 0, "push": 2, "failed": 0}
+    assert sorted(tags(service)) == [(address(1), "termin"), (address(2), "pocek-grupni")]
+    [termin] = [m["body"] for _, m, _ in service["posts"] if m["tag"] == "termin"]
+    assert "11:00" in termin and "09:00" not in termin
 
 
-def test_the_membership_notification_takes_staff_s_days(service, mails):
-    """Its dospijeće in two days: with staff's 1 day before, none yet (the
-    email's own 3 days stand); with 2, it goes, once."""
+def test_the_membership_reminder_takes_staff_s_days_both_ways(service, mails):
+    """Its dospijeće in two days: with staff's 1 day before, neither ivan's
+    notification nor ana's email yet; with 2, both go, once."""
     ivan = make_user("ivan@test.local", plans=("grupni",))
+    ana = make_user("ana@test.local", plans=("grupni",))
     db.add_push_device(ivan, address(1), UA_PUBLIC, SECRET)
     due_soon(ivan, "grupni")
+    due_soon(ana, "grupni")
     settings(expiring_days=1)
-    assert reminders.run_once(at(10)) == {"clanarina": 1, "termin": 0, "push": 0, "failed": 0}
+    assert not any(reminders.run_once(at(10)).values())
     settings(expiring_days=2)
-    assert reminders.run_once(at(11))["push"] == 1 and reminders.run_once(at(12))["push"] == 0
-    assert tags(service) == [(address(1), "clanarina-grupni")]
+    assert reminders.run_once(at(11)) == {"clanarina": 1, "termin": 0, "push": 1, "failed": 0}
+    assert not any(reminders.run_once(at(12)).values())
+    assert tags(service) == [(address(1), "clanarina-grupni")] and [to for to, _ in mails] == ["ana@test.local"]
 
 
 def test_the_sunday_reminder_goes_to_gym_members_once_a_sunday(service):
@@ -1114,4 +1162,39 @@ def test_the_push_settings_migration_and_back():
                 with pytest.raises(Exception, match=name), conn.begin_nested():
                     conn.execute(sa_text("DELETE FROM push_settings"))
                     conn.execute(sa_text(add), values)
+            tx.rollback()
+
+
+def test_the_reminder_emails_migration_and_back():
+    """e5a9c3d1b746 (5.12.2026): a row staff saved before it gets the
+    agreed defaults (the membership's email on, the termini's reminder on
+    both ways and 7 days, tomorrow's termin email off), the termini's days
+    3–14; the schema is the models'; downgrade drops the columns."""
+    from alembic.autogenerate import compare_metadata
+
+    path = pathlib.Path(__file__).resolve().parent.parent / "alembic" / "versions" / "e5a9c3d1b746_reminder_emails.py"
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mig = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig)
+    assert mig.down_revision == "d6b2f8c4e715"
+    with db.engine.connect() as conn:
+        with conn.begin() as tx:
+            def run(step):
+                with Operations.context(MigrationContext.configure(conn)):
+                    step()
+
+            run(mig.downgrade)
+            assert "slots_days" not in {c["name"] for c in sa_inspect(conn).get_columns("push_settings")}
+            conn.execute(sa_text("INSERT INTO push_settings (id, expiring_on, expiring_days, grace_on, termin_on, sunday_on, "
+                                 "sunday_hour, sunday_title, sunday_body, sunday_skip_booked) "
+                                 "VALUES (1, false, 5, true, true, false, 18, 'a', 'b', true)"))
+            run(mig.upgrade)
+            assert conn.execute(sa_text("SELECT expiring_on, expiring_days, expiring_email_on, slots_on, slots_email_on, "
+                                        "slots_days, termin_email_on FROM push_settings")).one() == \
+                (False, 5, True, True, True, 7, False)
+            diffs = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+            assert [d for d in diffs if "push_settings" in repr(d)] == []
+            for days in (2, 15):
+                with pytest.raises(Exception, match="ck_push_settings_slots_days"), conn.begin_nested():
+                    conn.execute(sa_text("UPDATE push_settings SET slots_days = :d"), {"d": days})
             tx.rollback()

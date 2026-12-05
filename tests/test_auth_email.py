@@ -145,7 +145,7 @@ def test_forgot_does_not_reveal_whether_account_exists(monkeypatch):
     the dev page's own link is the dev server's, never production's)."""
     from qmt import mailer
 
-    monkeypatch.setattr(mailer, "send_password_reset_email", lambda to, link, sex=None: True)
+    monkeypatch.setattr(mailer, "send_password_reset_email", lambda to, link, sex=None, name=None: True)
     c = TestClient(app)
     signup(c)
     assert db.get_user_by_email("ivan@test.local") is not None
@@ -398,7 +398,7 @@ def test_forgot_sends_three_emails_for_one_email_and_ten_from_one_address_then_s
     from qmt import mailer
 
     sent = []
-    monkeypatch.setattr(mailer, "send_password_reset_email", lambda to, link, sex=None: sent.append(to) or True)
+    monkeypatch.setattr(mailer, "send_password_reset_email", lambda to, link, sex=None, name=None: sent.append(to) or True)
     member("ivan@test.local")
     c = TestClient(app)
     pages = [c.post("/forgot", data={"email": "ivan@test.local"}) for _ in range(4)]

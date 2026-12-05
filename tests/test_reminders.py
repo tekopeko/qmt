@@ -2,7 +2,10 @@
 Since 29.11.2026 by the Zagreb clock (reminders.run_once's `now`, given here):
 nothing from 21:00 to 08:00, the membership mails from 09:00, tomorrow's
 termini from 17:00; the passes below that test who is mailed run at 18:00
-today (evening), when both kinds go."""
+today (evening), when both kinds go. Since 5.12.2026 tomorrow's termin email
+is staff's to switch on (off by default; db.push_settings): the outbox below
+switches it on, the members here have no device (a member with one gets the
+notification in its place: test_push.py)."""
 
 from __future__ import annotations
 
@@ -28,21 +31,25 @@ def clean_db():
 
 @pytest.fixture
 def outbox(monkeypatch):
-    """Email capture: enabled mailer whose sends can be told to fail."""
+    """Email capture: enabled mailer whose sends can be told to fail; the
+    termin email switched on."""
     sent = {"clanarina": [], "termin": [], "fail": False}
     monkeypatch.setattr(config, "email_enabled", lambda: True)
+    db.set_push_settings({**vars(db.PUSH_SETTINGS_DEFAULT), "termin_email_on": True}, None)
 
-    def fake_membership(to, plan_label, dospijece, *, plan, next_payment):
+    def fake_membership(to, plan_label, dospijece, *, plan, next_payment, name=None, sex=None):
         if sent["fail"]:
             return False
         sent["clanarina"].append((to, plan_label, dospijece))
         sent.setdefault("clanarina_plan", []).append((plan, next_payment))
+        sent.setdefault("names", []).append((name, sex))
         return True
 
-    def fake_termin(to, termini):
+    def fake_termin(to, termini, name=None, sex=None):
         if sent["fail"]:
             return False
         sent["termin"].append((to, termini))
+        sent.setdefault("names", []).append((name, sex))
         return True
 
     monkeypatch.setattr(reminders.mailer, "send_membership_reminder", fake_membership)
@@ -87,6 +94,7 @@ def test_membership_reminder_once_per_cycle(outbox):
 
     assert reminders.run_once(evening())["clanarina"] == 1
     assert outbox["clanarina"][0][0] == "ivan@test.local"
+    assert outbox["names"] == [("ivan", None)]                       # his first name for "Bok, …!" (5.12.2026)
     assert reminders.run_once(evening())["clanarina"] == 0          # same cycle: silent
 
     # a new uplata starts a new cycle — when IT nears dospijeće, remind again
@@ -94,6 +102,37 @@ def test_membership_reminder_once_per_cycle(outbox):
     with db.session_scope() as s:
         m = s.query(Membership).filter_by(user_id=ivan, plan="grupni").one()
         m.next_payment = config.today() - timedelta(days=Membership.GRACE_DAYS - 1)
+    assert reminders.run_once(evening())["clanarina"] == 1
+
+
+def test_tomorrows_termin_email_is_off_until_staff_switch_it_on(outbox):
+    """5.12.2026 (the owner: "I feel like that will be too much spam"):
+    with staff's settings as they come, "Sutra imaš trening" goes by email
+    to nobody, nor is it claimed; the membership's email goes."""
+    ivan = make_user("ivan@test.local")
+    expiring_membership(ivan)
+    sid = session_tomorrow()
+    with db.session_scope() as s:
+        s.add(Booking(user_id=ivan, session_id=sid))
+        s.query(db.PushSettings).delete()
+    assert db.push_settings().termin_email_on is False
+    assert reminders.run_once(evening()) == {"clanarina": 1, "termin": 0, "push": 0, "failed": 0}
+    db.set_push_settings({**vars(db.PUSH_SETTINGS_DEFAULT), "termin_email_on": True}, None)
+    assert reminders.run_once(evening()) == {"clanarina": 0, "termin": 1, "push": 0, "failed": 0}
+
+
+def test_each_email_goes_only_while_staff_have_it_on_and_its_days_are_staff_s(outbox):
+    """The membership's email off: none, nothing claimed; on again it goes.
+    Its days are the notification's (staff's, 3 by default): due in 2
+    days, with 1 none yet."""
+    ivan = make_user("ivan@test.local")
+    expiring_membership(ivan)
+    off = {**vars(db.PUSH_SETTINGS_DEFAULT), "expiring_email_on": False, "termin_email_on": True}
+    db.set_push_settings(off, None)
+    assert reminders.run_once(evening())["clanarina"] == 0
+    db.set_push_settings({**off, "expiring_email_on": True, "expiring_days": 1}, None)
+    assert reminders.run_once(evening())["clanarina"] == 0
+    db.set_push_settings({**off, "expiring_email_on": True, "expiring_days": 2}, None)
     assert reminders.run_once(evening())["clanarina"] == 1
 
 
@@ -197,14 +236,14 @@ def test_the_membership_mail_says_what_stops_and_counts_from_the_next_payment(mo
     words as they were."""
     from qmt import mailer
     html = []
-    monkeypatch.setattr(mailer, "_send", lambda to, subject, body: html.append((subject, " ".join(body.split()))) or True)
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, body, text=None: html.append((subject, " ".join(body.split()))) or True)
     due, nxt = date(2026, 12, 8), date(2026, 12, 1)
     for plan, label in (("grupni", "Grupni trening"), ("online", "Online trening"), ("prehrana", "Prehrana")):
         assert mailer.send_membership_reminder("ivan@test.local", label, due, plan=plan, next_payment=nxt)
     (s1, grupni), (s2, online), (s3, prehrana) = html
     assert (s1, s2, s3) == ("Članarina uskoro ističe — Grupni trening", "Članarina uskoro ističe — Online trening",
                             "Članarina uskoro ističe — Prehrana")
-    said = "<p>Tvoja članarina <strong>{}</strong> vrijedi do <strong>8.12.2026.</strong>{}</p>"
+    said = "> Tvoja članarina <strong>{}</strong> vrijedi do <strong>8.12.2026.</strong>{} </p>"
     assert said.format("Grupni trening", " — nakon toga rezervacije za taj tip termina više ne prolaze.") in grupni
     assert said.format("Online trening", " — nakon toga pristup online treninzima prestaje.") in online
     assert said.format("Prehrana", ".") in prehrana and "nakon toga" not in prehrana
@@ -235,9 +274,32 @@ def test_the_termin_reminder_escapes_its_title(monkeypatch):
     makes no tag."""
     from qmt import mailer
     sent = []
-    monkeypatch.setattr(mailer, "_send", lambda to, subject, html: sent.append(html) or True)
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, html, text=None: sent.append((html, text)) or True)
     assert mailer.send_termin_reminder("ivan@test.local", [("Pilates & <core>", "pon 8.9. 18:00")])
-    assert "Pilates &amp; &lt;core&gt;" in sent[0] and "<core>" not in sent[0]
+    (html, text), = sent
+    assert "Pilates &amp; &lt;core&gt;" in html and "<core>" not in html
+    assert "\npon 8.9. 18:00 Pilates & <core>\n" in text                    # the plain copy: as typed
+
+
+def test_every_email_is_one_layout_with_a_plain_copy(monkeypatch):
+    """5.12.2026 (the owner: "With a QMT logo, a friendly form saying Bok
+    "name""): the logo, the kicker, the greeting by the first name, one
+    button, the studio's line; a plain-text copy of the same words beside
+    it, its link written out; the reply goes to the studio."""
+    import httpx
+
+    from qmt import mailer
+    monkeypatch.setattr(config, "email_enabled", lambda: True)
+    posted = []
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: posted.append(kw["json"]) or httpx.Response(200))
+    assert mailer.send_slots_reminder("ivan@test.local", "Reformer", 2, date(2026, 12, 9), name="Ivan Horvat", sex="m")
+    (mail,) = posted
+    html, text = mail["html"], mail["text"]
+    assert f'src="{config.PUBLIC_BASE_URL}/static/logo.png"' in html and ">Termini<" in html
+    assert "Bok, Ivan!" in html and f'href="{config.PUBLIC_BASE_URL}/raspored"' in html and ">Otvori raspored<" in html
+    assert "Virovska ulica 1, 10040 Zagreb" in html and mail["reply_to"] == config.EMAIL_REPLY_TO
+    assert text.startswith("TERMINI USKORO ISTJEČU\n\nBok, Ivan!\n\nNeiskorišteno: 2 termina (Reformer), do 9.12.2026.")
+    assert f"Otvori raspored: {config.PUBLIC_BASE_URL}/raspored" in text and "<" not in text
 
 
 # ---------- the hours (29.11.2026, the owner's decision) ----------

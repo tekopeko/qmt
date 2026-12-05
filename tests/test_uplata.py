@@ -344,7 +344,7 @@ def form_of(**changes) -> dict[str, str]:
 @pytest.fixture
 def mails(monkeypatch):
     sent: list[tuple] = []
-    monkeypatch.setattr(mailer, "_send", lambda to, subject, html: sent.append((to, subject, html)) or True)
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, html, text=None: sent.append((to, subject, html)) or True)
     return sent
 
 

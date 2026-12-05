@@ -626,39 +626,42 @@ def test_two_extensions_and_a_booking_at_once_lose_nothing():
 # ---------- the reminder ----------
 
 def test_unused_termini_are_reminded_of_before_they_end_once_a_date(monkeypatch):
-    """As every plan before it ends (REMINDER_DAYS_BEFORE, 3), by email and
-    by a notification: how many and until when, once; nothing for one with
-    none unused or ended already; moved on by staff, the new date is a new
-    reminder."""
+    """Staff's days before their last day (7 by default since 5.12.2026,
+    the owner: "the 3 days … seems quite short since there wont be enough
+    time to even use them up"), one way a member: a notification to one
+    with a device, an email to one without; how many and until when, once;
+    nothing for one with none unused or ended already, nor yet for one
+    further off; moved on by staff, the new date is a new reminder."""
     uid, spent, gone, far = (make_user(f"{n}@test.local") for n in ("ivan", "ana", "gone", "far"))
     today = config.today()
     for who in (uid, spent, gone, far):
         db.record_payment(who, "reformer", slots=2)
-    set_packs(uid, (2, -28, 3)); set_packs(spent, (2, -28, 3)); set_packs(gone, (2, -28, -1)); set_packs(far, (2, -20, 4))
+    set_packs(uid, (2, -28, 3)); set_packs(spent, (2, -28, 3)); set_packs(gone, (2, -28, -1)); set_packs(far, (2, -20, 9))
     for k in (1, 2):
         db.book(spent, termin(k))
     end = today + timedelta(days=3)
-    assert [(u.id, m.plan, day, n) for u, m, day, n in db.slots_expiring(3)] == [(uid, "reformer", end, 2)]
+    assert db.push_settings().slots_days == 7
+    assert [(u.id, m.plan, day, n) for u, m, day, n in db.slots_expiring(7)] == [(uid, "reformer", end, 2)]
 
     db.add_push_device(uid, "https://fcm.googleapis.com/x", "p", "s")
     mails, notes = [], []
     monkeypatch.setattr(config, "email_enabled", lambda: True)
-    monkeypatch.setattr(mailer, "_send", lambda to, subject, html: mails.append((to, subject, " ".join(html.split()))) or True)
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, html, text=None: mails.append((to, subject, " ".join(html.split()))) or True)
     monkeypatch.setattr(push, "send", lambda device, message, *a: notes.append(message) or "sent")
     noon = datetime.now(config.TZ).replace(hour=12, minute=0)
-    assert reminders.run_once(noon) == {"clanarina": 1, "termin": 0, "push": 1, "failed": 0}
+    assert reminders.run_once(noon) == {"clanarina": 0, "termin": 0, "push": 1, "failed": 0}
+    assert mails == [] and notes == [{"title": "Termini uskoro istječu", "body": f"Reformer: još 2 termina, do {end:{D}}",
+                                      "url": "/raspored", "tag": "termini-reformer"}]
+    assert not any(reminders.run_once(noon).values())
+    db.drop_push_device(uid, "https://fcm.googleapis.com/x")
+    db.extend_membership(uid, "reformer", 1)                            # a new date, and no device now: an email
+    assert reminders.run_once(noon) == {"clanarina": 1, "termin": 0, "push": 0, "failed": 0}
     (to, subject, html), = mails
     assert (to, subject) == ("ivan@test.local", "Termini uskoro istječu — Reformer")
-    assert f"<strong>2 termina</strong> (Reformer), do <strong>{end:{D}}</strong>" in html and "/raspored" in html
-    assert "Javi se treneru prije tog dana." in html
-    assert notes == [{"title": "Termini uskoro istječu", "body": f"Reformer: još 2 termina, do {end:{D}}",
-                      "url": "/raspored", "tag": "termini-reformer"}]
-    assert not any(reminders.run_once(noon).values())
-    db.extend_membership(uid, "reformer", 1)
-    assert not any(reminders.run_once(noon).values())                  # four days: not yet
-    monkeypatch.setattr(config, "today", lambda: today + timedelta(days=1))
-    db.drop_push_device(uid, "https://fcm.googleapis.com/x")
-    assert reminders.run_once(noon)["clanarina"] == 2 and mails[-2][0] == "ivan@test.local"      # and far's
+    assert f"<strong>2 termina</strong> (Reformer), do <strong>{end + timedelta(days=1):{D}}</strong>" in html
+    assert "/raspored" in html and "Javi se treneru prije tog dana." in html
+    monkeypatch.setattr(config, "today", lambda: today + timedelta(days=3))
+    assert reminders.run_once(noon)["clanarina"] == 1 and mails[-1][0] == "far@test.local"     # six days: his
     for plan in SLOT_PLANS:
         assert len(f"{plan}:termini:2026-12-30") <= db.ReminderLog.__table__.c.ref.type.length
 

@@ -425,7 +425,7 @@
                                          text-align:center; }
   main :is(.act, .btn, .btn-sm, .redo, summary) > span.t { min-width:0; }
   details.sets > summary { max-width:100%; overflow-wrap:anywhere; }
-  main label, .le-edit p, .k-sec > .hint { overflow-wrap:anywhere; }
+  main label, .le-edit p, .k-sec > .hint, .dlay-rows > .hint { overflow-wrap:anywhere; }
   /* An emptied text (a lead, a hint, a kicker, a chip, an empty line: none
      of them is required) is nothing for a member, nor its box: the template
      prints its element only around a text. The editor keeps each as an
@@ -437,7 +437,7 @@
      with no body line leaves the title its header's gap. */
   body:not(.editing) main > h1 + .hint:has(> .ed:empty):not(:has(.k-body)),
   body:not(.editing) :is(.upitnik .eyebrow, .upitnik .hint, .u-old, .u-flag, .kc-empty, .ph-rule, .kc-hint, .mx-hint,
-                         .mx-empty, .termini .empty, .cal-row strong, .k-sec > .hint, .le-kicker, .chip,
+                         .mx-empty, .termini .empty, .cal-row strong, .k-sec > .hint, .dlay-rows > .hint, .le-kicker, .chip,
                          .ms-hint):not(:has(> a)):has(> .ed:empty),
   body:not(.editing) .u-head:has(> .eyebrow > .ed:empty):not(:has(> .redo)),
   body:not(.editing) .u-flags:has(> .review > .ed:empty):not(:has(> .pain)),
@@ -471,7 +471,16 @@
      muted dot a termin ahead; today ringed thin, the day shown ringed
      bold), its legend under a rule. Each state keeps its tint when hovered
      (base.html's button:hover would fill it red). ===== */
-  .dcal { max-width:460px; padding:12px 12px 10px; margin:0 0 14px; }
+  .dcal { max-width:460px; padding:12px 12px 10px; margin:0 auto 14px; }
+  /* on a wide screen the calendar left, the month's rows right of it (the
+     owner, 5.12.2026: "We can put the list of training to the right of the
+     calendar. If it doesnt fit lets at least center the calendar"): from
+     1000px, once its script has drawn it (.has-cal: without one the rows
+     alone, the whole width); narrower, the calendar centred over them */
+  @media (min-width: 1000px) {
+    .dlay.has-cal { display:grid; grid-template-columns:minmax(0, 420px) minmax(0, 1fr); gap:0 26px; align-items:start; }
+    .dlay.has-cal .dcal { margin:0; }
+  }
   .dcal-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
   .dcal-title { font-weight:700; font-variant-numeric:tabular-nums; }
   .dcal-arrow { width:36px; height:36px; padding:0; border-radius:50%; border:1px solid var(--line); background:var(--surface);
@@ -1022,6 +1031,7 @@
        month it shows the rows' under it; a tap on a marked day shows that
        day's alone, "Cijeli mjesec" the month again. Without a script, no
        calendar: the whole diary, as before. #}
+    <div class="dlay">
     {% if diary or upcoming %}
     <div class="card dcal" id="dcal" hidden data-marks="{{ diary_marks | tojson | forceescape }}"
          data-months="{{ month_names | tojson | forceescape }}" data-today="{{ today.isoformat() }}">
@@ -1039,6 +1049,9 @@
         {%- endif %}{% endfor %}
       </div>
     </div>
+    {% endif %}
+    <div class="dlay-rows">
+    {% if diary or upcoming %}
     <p class="dcal-all" hidden><button type="button" class="act act-quiet" data-all>{{ c.t("karton.diary.cal_all") }}</button></p>
     {% if can_edit_copy or copy_text("karton.diary.cal_none", copy_texts) %}<p class="hint dcal-none" hidden>{{ c.t("karton.diary.cal_none") }}</p>{% endif %}
     {% endif %}
@@ -1244,6 +1257,8 @@
     {% elif own %}<p class="hint">{{ c.t("karton.diary.empty") }} <a class="tlink" href="/raspored">{{ c.t("karton.diary.empty_link") }}</a>.</p>
     {% elif can_edit_copy or copy_text("karton.staff.diary_empty", copy_texts) %}<p class="hint">{{ c.t("karton.staff.diary_empty") }}</p>{% endif %}
     {% endfor %}
+    </div>
+    </div>
   </div>
 
 {% if staff_own %}
@@ -1384,6 +1399,7 @@
     });
     if (allBox) allBox.querySelector("[data-all]").addEventListener("click", function () { picked = null; draw(); });
     cal.hidden = false;
+    cal.parentNode.classList.add("has-cal");           // the rows beside it on a wide screen
     draw();
     if (target && target.dataset && target.dataset.day) target.scrollIntoView();
   })();

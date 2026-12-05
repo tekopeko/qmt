@@ -263,7 +263,7 @@ def test_cancel_deadline_is_four_hours_before_the_termin(monkeypatch):
         assert db.cancel_deadline(sess) == sess.starts_at - timedelta(hours=4)
         assert db.cancel_deadline(sess).tzinfo is not None
     sent = []
-    monkeypatch.setattr(mailer, "_send", lambda to, subject, html: sent.append(html) or True)
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, html, text=None: sent.append(html) or True)
     assert mailer.send_termin_reminder("ivan@test.local", [("Grupni trening", "pon 8.9. 18:00")])
     assert "najkasnije 4 h prije termina." in " ".join(sent[0].split())
 

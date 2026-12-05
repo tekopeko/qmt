@@ -1293,14 +1293,23 @@ class PushSettings(Base):
     db.PUSH_SETTINGS_DEFAULT holds. Each of the three that were always sent
     (reminders.py) on or off, the first its days before the dospijeće; the
     Sunday reminder (off until switched on) its hour, its words, and whether
-    a member with a termin in the coming week is passed over. The emails
-    are not these: they go as before."""
+    a member with a termin in the coming week is passed over.
+
+    Since 5.12.2026 (migration e5a9c3d1b746; the owner of the reminder
+    emails: "I feel like that will be too much spam") each reminder's email
+    is switched here too (`*_email_on`), and a member with a device gets the
+    notification in its place; bought termini that run out unused are a
+    reminder of their own (`slots_*`, before 5.12.2026 the membership's),
+    7 days before their last day by default (the owner: "the 3 days … seems
+    quite short since there wont be enough time to even use them up"); the
+    membership's days are its email's as well."""
 
     __tablename__ = "push_settings"
     __table_args__ = (
         CheckConstraint("id = 1", name="ck_push_settings_one"),
         CheckConstraint("expiring_days BETWEEN 1 AND 7", name="ck_push_settings_days"),
         CheckConstraint("sunday_hour BETWEEN 8 AND 20", name="ck_push_settings_hour"),
+        CheckConstraint("slots_days BETWEEN 3 AND 14", name="ck_push_settings_slots_days"),
         CheckConstraint("char_length(sunday_title) BETWEEN 1 AND 80 AND char_length(sunday_body) BETWEEN 1 AND 200",
                         name="ck_push_settings_words"),
     )
@@ -1310,6 +1319,11 @@ class PushSettings(Base):
     expiring_days: Mapped[int] = mapped_column(SmallInteger)
     grace_on: Mapped[bool] = mapped_column(Boolean)
     termin_on: Mapped[bool] = mapped_column(Boolean)
+    expiring_email_on: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    slots_on: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    slots_email_on: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    slots_days: Mapped[int] = mapped_column(SmallInteger, server_default=text("7"))
+    termin_email_on: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     sunday_on: Mapped[bool] = mapped_column(Boolean)
     sunday_hour: Mapped[int] = mapped_column(SmallInteger)
     sunday_title: Mapped[str] = mapped_column(String(80))

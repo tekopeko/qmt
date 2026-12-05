@@ -137,9 +137,6 @@ MEDIA_DIR = PROJECT_ROOT / "data" / "uploads"
 # images and videos, which went with them.
 VIDEO_MAX_MB = int(os.environ.get("VIDEO_MAX_MB", "95"))
 
-# How many days before dospijeće the članarina reminder goes out.
-REMINDER_DAYS_BEFORE = int(os.environ.get("REMINDER_DAYS_BEFORE", "3"))
-
 # Cloudflare R2 (S3-compatible) media storage. All four set => uploads go to
 # the bucket and /media redirects to presigned URLs; any missing => local disk
 # (data/uploads — fine in dev; a container keeps nothing across a deploy, so

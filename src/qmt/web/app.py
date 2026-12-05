@@ -719,7 +719,7 @@ def login(request: Request, email: str = Form(...), password: str = Form(...),
     auth.THROTTLE.drop(limits, attempt)              # the right password: no failure
     if not u.email_verified:
         # correct password but unproven inbox: re-issue the link instead of a dead end
-        return _send_verification(request, u.email)
+        return _send_verification(request, u.email, u.name, u.sex)
     auth.THROTTLE.forget(auth.login_pair(email, addr))
     # a new login is a new identity: whatever view as a member the session
     # held (26.11.2026) ends with the old one
@@ -792,14 +792,15 @@ def signup(request: Request, name: str = Form(""), email: str = Form(...),
         # check-then-insert race: two simultaneous signups for the same email —
         # the unique constraint wins, the loser gets the same message as above.
         return RedirectResponse("/signup?error=Račun+već+postoji+—+prijavi+se.", status_code=303)
-    return _send_verification(request, email)
+    return _send_verification(request, email, name.strip() or None, chosen)
 
 
-def _send_verification(request: Request, email: str):
+def _send_verification(request: Request, email: str, name: str | None = None, sex: str | None = None):
     """Email the verify link, or in dev show it on-page. Never on-page in prod —
-    there the link would be world-readable."""
+    there the link would be world-readable. The email greets the member by
+    his first name and says its welcome as his sex reads it (5.12.2026)."""
     link = f"{config.PUBLIC_BASE_URL}/auth/verify?token={auth.make_verify_token(email)}"
-    sent = mailer.send_verification_email(email, link)
+    sent = mailer.send_verification_email(email, link, name, sex)
     if not sent and config.IS_PROD:
         # /login, not /signup: an unverified member logging in lands here too,
         # and with registration closed the signup page would only confuse them
@@ -2662,7 +2663,8 @@ def forgot(request: Request, email: str = Form(...)):
     if auth.THROTTLE.take(auth.reset_limits(u.email, _client_addr(request))) is None:
         return page()                                    # as for one sent: nothing says it was not
     link = f"{config.PUBLIC_BASE_URL}/reset?token={auth.make_reset_token(u.email, u.password_hash)}"
-    sent = mailer.send_password_reset_email(u.email, link, u.sex)     # its slash form as the account's (27.11.2026)
+    # its slash form as the account's (27.11.2026), its greeting his first name (5.12.2026)
+    sent = mailer.send_password_reset_email(u.email, link, u.sex, u.name)
     if not sent and config.IS_PROD:
         return RedirectResponse("/forgot?error=Slanje+emaila+nije+uspjelo.", status_code=303)
     return page(None if sent else link)
@@ -4336,7 +4338,8 @@ def _broadcast_page(request: Request, user, tekst: str = "", chosen: set[int] | 
         # the automatic notifications (5.12.2026): as saved, or as typed
         # when a save or a test was refused; its own line (ok, sentence)
         auto=auto or db.push_settings(), auto_say=auto_say, sunday_hours=db.SUNDAY_HOURS,
-        expiring_days=range(1, 8), push_title_max=db.PUSH_TITLE_MAX, push_body_max=db.PUSH_BODY_MAX))
+        expiring_days=db.EXPIRING_DAYS, slots_days=db.SLOTS_DAYS, push_title_max=db.PUSH_TITLE_MAX,
+        push_body_max=db.PUSH_BODY_MAX))
 
 
 def _audience(chosen: set[int], members: list[dict]) -> str:
@@ -4441,9 +4444,12 @@ def poruke_obavijest_proba(request: Request, tekst: str = Form(""), clan: list[s
 # on/control the automated push notifications. He needs one going to users
 # for which the subscription is running out and a second one on Sundays as a
 # reminder to everyone to remember to book their training time slots." A
-# card on Obavijesti (db.push_settings; reminders.py sends them).
+# card on Obavijesti (db.push_settings; reminders.py sends them). Since the
+# same evening each reminder's email is switched on it too, beside its
+# notification, and the termini that run out are a row of their own.
 
-AUTO_FLAGS = ("expiring_on", "grace_on", "termin_on", "sunday_on", "sunday_skip_booked")
+AUTO_FLAGS = ("expiring_on", "expiring_email_on", "slots_on", "slots_email_on", "grace_on", "termin_on",
+              "termin_email_on", "sunday_on", "sunday_skip_booked")
 
 
 def _auto_form(form):
@@ -4457,7 +4463,8 @@ def _auto_form(form):
         except ValueError:
             return -1
     return SimpleNamespace(**{k: form.get(k) == "1" for k in AUTO_FLAGS},
-                           expiring_days=num("expiring_days", 3), sunday_hour=num("sunday_hour", 18),
+                           expiring_days=num("expiring_days", 3), slots_days=num("slots_days", 7),
+                           sunday_hour=num("sunday_hour", 18),
                            sunday_title=str(form.get("sunday_title", ""))[:200],
                            sunday_body=str(form.get("sunday_body", ""))[:600])
 
