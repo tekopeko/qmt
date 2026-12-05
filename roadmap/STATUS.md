@@ -2,6 +2,15 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 5.12.2026, the evening — the diary's month calendar (Opus 5.5, direct)
+
+The owner: "I would like to make it easier to scan and search for a date, should we add a similar monthly view with marks when a training was done? If there is something missing then its a different color". The rules: `docs/karton.md` (item 9).
+
+- Over the Dnevnik treninga a month calendar (`#dcal`, its script, `app._diary_marks`): green written, red owed, amber "Nisam bio/la", a dot a termin ahead; the rows under it the month's, a tapped day's alone, "Cijeli mjesec" back. The trainer's view has it too.
+- **Checked**: the whole suite `1027 passed, 2 failed` (two counts of the karton's texts and the slash forms' list, updated, then passed); the full audit `new findings: 0`.
+- **On prod (5.12.2026, about 17:55 UTC)**: commit `6fca150`; dump `/opt/backups/qmt-pre-dcal-20261205T175359.sql.gz` (40 tables); healthy; no traceback; the data identical; every member's marks read in the container (six members: 26 days owed, 1 written, 1 ahead).
+- **Waiting on the owner**: the light theme's card border (three greys shown as an image; "Dont deploy this before checking with the color with me by showing me images").
+
 ## 5.12.2026, the evening — the raspored opens on the month; each day a busy bar (Opus 5.5, direct)
 
 The owner: "on raspored the monthly view like this is the default view opened"; of its empty days ("it looks kind of empty on these numbers"), of the options shown, "Busy bar" and the real termini for members without a plan (not a demo). The rules: `docs/booking.md` ("A day's busy bar").
