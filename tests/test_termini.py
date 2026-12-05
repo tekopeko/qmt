@@ -764,7 +764,12 @@ def test_the_raspored_says_what_is_left_and_until_when():
     db.record_payment(uid, "individualni", slots=4)
     end = f"{add_month(today):%-d.%-m.}"
     c = client_for("ivan@test.local")
-    sid, other = termin(1), termin(1.1)
+    # two termini of one day (5.12.2026: "1 and 1.1 days from now" fell in two
+    # weeks on a Saturday evening, the second off the page): 10:00 and 11:00
+    # two days on, always in one week and inside the window
+    d2 = today + timedelta(days=2)
+    sid, other = (db.add_oneoff_session("REFORMER", datetime(d2.year, d2.month, d2.day, h, tzinfo=config.TZ), 60, 1,
+                                        None, kind="reformer") for h in (10, 11))
     with db.session_scope() as s:
         day = s.get(TrainingSession, sid).starts_at.astimezone(config.TZ).date()
     week = f"/raspored?week={day}&day={day}"

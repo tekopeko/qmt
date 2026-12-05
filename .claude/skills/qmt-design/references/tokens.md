@@ -1,6 +1,6 @@
 # QMT design tokens (generated from base.html — do not edit by hand)
 
-_Regenerated 2026-12-01 by scripts/extract_tokens.py_
+_Regenerated 2026-12-05 by scripts/extract_tokens.py_
 
 | token | light | dark | note |
 |---|---|---|---|
@@ -33,6 +33,14 @@ _Regenerated 2026-12-01 by scripts/extract_tokens.py_
 | `--admin-ink` | `#ffffff` | `#ffffff` | text ON the admin's fill |
 | `--shadow` | `0 1px 2px rgba(20, 20, 22, .05), 0 8px 24px rgba(20, 20, 22, .06)` | `0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35)` |  |
 | `--shadow-btn` | `0 2px 10px rgba(200, 64, 58, .18)` | `0 2px 10px rgba(200, 64, 58, .20)` |  |
+| `--card-bg` | `var(--surface)` | `var(--surface)` | the card's ground |
+| `--card-radius` | `20px` | `20px` | its corners |
+| `--card-line` | `#a9a9a2` | `var(--line)` | its edge's colour |
+| `--card-edge-w` | `2px` | `1px` | the edge's thickness, every side |
+| `--card-edge-top-w` | `2px` | `1px` | …the top's, which may be thicker |
+| `--card-edge-style` | `solid` | `solid` | solid, dashed or double |
+| `--card-ring` | `4px 4px 0` | `0 0 0` | a shadow in the edge's colour: "4px 4px 0" offset, "inset 0 0 0 2px" a ring, "0 0 0" none |
+| `--card-soft` | `0 0 #0000` | `var(--shadow)` | a soft shadow besides: var(--shadow), or "0 0 #0000" none |
 
 ## Fonts
 

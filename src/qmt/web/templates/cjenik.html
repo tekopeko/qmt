@@ -33,7 +33,7 @@
      under the name, so the prices of a row stand level while the names take
      the same lines. */
   .plan { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
-          border-radius: var(--r-xl); position: relative; scroll-margin-top: 90px; }
+          border-radius: calc(var(--card-radius) + 8px); position: relative; scroll-margin-top: 90px; }   /* a feature card: 8px rounder than the theme's */
   .plan-h { font: 700 italic 1.2rem var(--font-display); text-transform: uppercase;
             letter-spacing: .01em; overflow-wrap: anywhere; text-wrap: balance; }
   /* the amount and what it is for are the owner's text: a long word breaks
@@ -56,7 +56,7 @@
      12px). Grupni comes first in its group, so the card is always in the
      first row; its three prices make it as tall as two rows of the others,
      so it takes two, or the cards beside it would be half empty. */
-  .plan.featured { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .plan.featured { --card-edge: color-mix(in srgb, var(--accent) 45%, var(--card-line)); }
   .plan.featured .plan-h { padding-right: 128px; }
   @media (min-width: 700px) {
     .plan-grid:has(> .featured) { margin-top: 38px; }
@@ -65,7 +65,7 @@
   }
   /* a plan of his that runs: the card's green edge (/moja-clanarina's) and
      the words, at its foot, so the prices of a row stay level */
-  .plan.mine { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+  .plan.mine { --card-edge: color-mix(in srgb, var(--good) 45%, var(--card-line)); }
   .plan-mine { margin-top: auto; padding-top: 6px; font-weight: 700; font-size: .9rem; color: var(--good);
                overflow-wrap: anywhere; }
   .cj-notes { margin-top: 30px; max-width: 1000px; }

@@ -80,6 +80,24 @@
       --admin-ink: #ffffff;                                /* text ON the admin's fill */
       --shadow: 0 1px 2px rgba(20, 20, 22, .05), 0 8px 24px rgba(20, 20, 22, .06);
       --shadow-btn: 0 2px 10px rgba(200, 64, 58, .18);
+      /* ===== THE CARD'S DESIGN, light theme: this block alone (5.12.2026,
+         the owner: "Can we make it in the code so that its simple to
+         replace? In this format as in the artifact?"). The bench page "QMT
+         card borders" (an artifact of the owner's) prints a block of these
+         eight lines for any design it shows: paste it over this one, nothing
+         else changes. Every .card reads them (base.html's .card rule);
+         a card in a state (a plan he holds, the featured one) recolours
+         --card-edge, so its line and its hard shadow take it together.
+         The owner's pick of 5.12.2026: "Pomaknuta sjena · 2 px · #a9a9a2 ·
+         zaobljenost 20 px · sjena: ne". ===== */
+      --card-bg: var(--surface);          /* the card's ground */
+      --card-radius: 20px;                /* its corners */
+      --card-line: #a9a9a2;               /* its edge's colour */
+      --card-edge-w: 2px;                 /* the edge's thickness, every side */
+      --card-edge-top-w: 2px;             /* …the top's, which may be thicker */
+      --card-edge-style: solid;           /* solid, dashed or double */
+      --card-ring: 4px 4px 0;             /* a shadow in the edge's colour: "4px 4px 0" offset, "inset 0 0 0 2px" a ring, "0 0 0" none */
+      --card-soft: 0 0 #0000;             /* a soft shadow besides: var(--shadow), or "0 0 #0000" none */
     }
     [data-theme="dark"] {
       --bg: #101012;
@@ -115,6 +133,16 @@
       --admin-fill: #6d71af;
       --admin-ink: #ffffff;
       --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
+      /* THE CARD'S DESIGN, dark theme: as it always was (a hairline and the
+         soft shadow); the light theme's block says what each line does */
+      --card-bg: var(--surface);
+      --card-radius: 20px;
+      --card-line: var(--line);
+      --card-edge-w: 1px;
+      --card-edge-top-w: 1px;
+      --card-edge-style: solid;
+      --card-ring: 0 0 0;
+      --card-soft: var(--shadow);
       --shadow-btn: 0 2px 10px rgba(200, 64, 58, .20);
     }
     /* Compat aliases — older templates use the original token names. */
@@ -599,9 +627,16 @@
             color: var(--muted); display: block; margin-bottom: 5px; }
     .field { margin-bottom: 14px; }
 
+    /* a card (5.12.2026): everything of its look is the theme's --card-*
+       block (the light theme's says what each does); its edge's colour is
+       --card-edge, the theme's --card-line unless a card says otherwise (a
+       plan he holds: green, the featured one: red), so its line and its
+       hard shadow take it together */
     .card {
-      background: var(--surface); border: 1px solid var(--line);
-      border-radius: var(--r-lg); box-shadow: var(--shadow);
+      --card-edge: var(--card-line);
+      background: var(--card-bg); border: var(--card-edge-w) var(--card-edge-style) var(--card-edge);
+      border-top-width: var(--card-edge-top-w); border-radius: var(--card-radius);
+      box-shadow: var(--card-ring) var(--card-edge), var(--card-soft);
     }
     /* "Najpopularnije" on the plan most people take: /cjenik's and the
        landing's offer cards. Sits in the top-right corner of a

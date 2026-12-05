@@ -18,6 +18,17 @@ Two kinds, one idempotent pass:
 - **termin**: booked, live sessions happening TOMORROW → one mail per client per
   day listing them (each session is claimed individually, so a booking made
   after today's run still gets picked up by tomorrow morning's).
+- **nedjelja** (5.12.2026, a notification alone): on Sundays from the hour
+  staff set, "book your termini for the coming week" to every member with a
+  gym plan running, but one who has a termin booked in it already (staff's
+  choice), once a Sunday (its ref the coming Monday).
+
+Since 5.12.2026 staff switch the notifications on and off on Poruke →
+Obavijesti (db.push_settings; the owner: "a section in the "poruke" tab
+where Amir can turn on/control the automated push notifications"): each of
+the three above on or off, the membership's its own days before the
+dospijeće, the Sunday one off until switched on. The emails are not these
+settings': they go as before (REMINDER_DAYS_BEFORE).
 
 Claim-then-send against the `reminders` unique constraint makes any schedule
 safe: hourly ticks, restarts, or two processes racing all collapse into one
@@ -77,12 +88,16 @@ class Due(NamedTuple):
     push: dict
 
 
-def _due() -> list[Due]:
-    """The plans whose dospijeće is near, then the bought termini whose last
-    day is. Each ref is told apart from the other kind's: a plan is held one
-    way at a time, but its reminders are kept."""
+def _due(days: int | None = None) -> list[Due]:
+    """The plans whose dospijeće is near (within `days`, REMINDER_DAYS_BEFORE
+    by default: the emails'; the notifications' are staff's, 5.12.2026), then
+    the bought termini whose last day is. Each ref is told apart from the
+    other kind's: a plan is held one way at a time, but its reminders are
+    kept; a cycle's ref is the same whatever the days, so a change of them
+    never sends one twice."""
+    days = config.REMINDER_DAYS_BEFORE if days is None else days
     found = []
-    for user, m in db.memberships_expiring(config.REMINDER_DAYS_BEFORE):
+    for user, m in db.memberships_expiring(days):
         label = PLAN_LABELS.get(m.plan, m.plan)
         found.append(Due(
             user.id, f"{m.plan}:{m.next_payment.isoformat()}",
@@ -91,7 +106,7 @@ def _due() -> list[Due]:
             {"title": "Članarina uskoro ističe", "body": f"{label}: vrijedi do {m.dospijece:%-d.%-m.%Y.}",
              "url": f"/uplata/{m.plan}" if m.plan in PAY_PLANS else "/moja-clanarina",
              "tag": f"clanarina-{m.plan}"}))
-    for user, m, until, n in db.slots_expiring(config.REMINDER_DAYS_BEFORE):
+    for user, m, until, n in db.slots_expiring(days):
         label = PLAN_LABELS.get(m.plan, m.plan)
         found.append(Due(
             user.id, f"{m.plan}:termini:{until.isoformat()}",
@@ -138,13 +153,44 @@ def run_once(now: datetime | None = None, force: bool = False) -> dict[str, int]
     if mail:
         _emails(expiring, tomorrow, counts)
     if devices:
-        _notifications(expiring, tomorrow, devices, counts)
-        if force or now.hour >= MEMBERSHIP_FROM:
+        cfg = db.push_settings()
+        soon = []
+        if cfg.expiring_on and (force or now.hour >= MEMBERSHIP_FROM):
+            soon = expiring if cfg.expiring_days == config.REMINDER_DAYS_BEFORE else _due(cfg.expiring_days)
+        _notifications(soon, tomorrow if cfg.termin_on else [], devices, counts)
+        if cfg.grace_on and (force or now.hour >= MEMBERSHIP_FROM):
             for uid, ref, message in _grace(now.date()):
                 refs = _claim(uid, "p:pocek", [ref], devices)
                 if refs:
                     _deliver(uid, "p:pocek", refs, devices[uid], message, TTL_MEMBERSHIP, counts)
+        if cfg.sunday_on and now.weekday() == 6 and (force or now.hour >= cfg.sunday_hour):
+            _sunday(now, cfg, devices, counts)
     return counts
+
+
+def sunday_message(title: str, body: str) -> dict:
+    """The Sunday reminder as a notification: staff's words, opening the
+    raspored (its month: the week to book)."""
+    return {"title": title, "body": body, "url": "/raspored", "tag": "nedjelja"}
+
+
+def _sunday(now: datetime, cfg, devices: dict[int, list], counts: dict[str, int]) -> None:
+    """The Sunday reminder (5.12.2026, the owner: "a second one on Sundays as
+    a reminder to everyone to remember to book their training time
+    slots"): to every member with a device and a gym plan running
+    (db.gym_members: no staff, no online plan alone: they book nothing),
+    but, as staff choose, one with a termin booked in the coming week
+    already; once a Sunday (ref: the coming Monday)."""
+    monday = now.date() + timedelta(days=1)
+    members = db.gym_members(devices)
+    skip = db.booked_between(members, monday, monday + timedelta(days=6)) if cfg.sunday_skip_booked else set()
+    message = sunday_message(cfg.sunday_title, cfg.sunday_body)
+    for uid in members:
+        if uid in skip:
+            continue
+        refs = _claim(uid, "p:nedjelja", [monday.isoformat()], devices)
+        if refs:
+            _deliver(uid, "p:nedjelja", refs, devices[uid], message, TTL_SUNDAY, counts)
 
 
 def _when(session) -> str:
@@ -188,6 +234,7 @@ def _emails(expiring: list, tomorrow: list, counts: dict[str, int]) -> None:
 # how long a notification may wait for a phone that is off: until after
 # tomorrow's first termini, a day, a minute
 TTL_TERMIN, TTL_MEMBERSHIP, TTL_TEST = 14 * 3600, 24 * 3600, 60
+TTL_SUNDAY = 12 * 3600       # the Sunday reminder: that evening and the next morning
 
 
 def _subject() -> str:

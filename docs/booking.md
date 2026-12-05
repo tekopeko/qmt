@@ -400,6 +400,19 @@ disabled.
   email, on a plan's `next_payment` day (the grace week's first, amber day), from 09:00,
   once per plan per cycle (`p:pocek`, `db.memberships_entering_grace`): until when it
   still books, and the way to its payment window. Plans by the month only.
+- **Staff switch them** (5.12.2026, the owner: "a section in the "poruke" tab where Amir can
+  turn on/control the automated push notifications"; `db.push_settings`, one row, Poruke →
+  Obavijesti → "Automatske obavijesti"): "Članarina uskoro ističe" on or off and its days
+  before the dospijeće (1–7, its email keeps `REMINDER_DAYS_BEFORE`), "Članarina je
+  istekla" and "Sutra imaš trening" on or off. Defaults: on, 3 days. The emails are not
+  these settings'.
+- **The Sunday reminder** (the owner: "a second one on Sundays as a reminder to everyone
+  to remember to book their training time slots"; `reminders._sunday`): off until staff
+  switch it on; on a Sunday from staff's hour (8–20) their title and text, opening
+  `/raspored`, to every member with a device and a gym plan running (`db.gym_members`:
+  not staff, not the online plan alone), but, by default, one with a termin booked in the
+  coming week already (`db.booked_between`); once a Sunday (`p:nedjelja`, the coming
+  Monday). "Pošalji meni probno" sends the words as typed to the sender's own devices.
 - The same two reminders, at the same hours. **Each way claims its own** (`termin` the
   email, `p:termin` the notification, `p:clanarina` likewise), so neither's failure, nor
   a switch made after the email went, changes the other. They go without email

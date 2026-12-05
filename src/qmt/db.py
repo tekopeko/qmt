@@ -31,7 +31,7 @@ from .models import (FEELING_LABELS, GROUP_KIND, GROUP_MAX, GROUP_MIN, GROUP_SIZ
                      ActingLog, Announcement,
                      Base, Booking,
                      Exercise, GYM_BLOCK_KINDS, GymCard, GymSettings, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
-                     GymTrainingItem, LimitationFile, Membership, Message, Broadcast, ChatHours,
+                     GymTrainingItem, LimitationFile, Membership, Message, Broadcast, ChatHours, PushSettings,
                      OnboardingResponse,
                      Pack, Payment, PaymentDetails, PlanExtension, Program, ProgramDay, PRICE_KEYS,
                      PRICE_SECTIONS, PriceItem, PushDevice, PushKeys,
@@ -1761,6 +1761,82 @@ def bookings_on(day: date) -> list[tuple[User, TrainingSession]]:
                    ~TrainingSession.canceled, User.email_verified)
             .order_by(User.id, TrainingSession.starts_at)).all()
         return [(u, sess) for u, sess in rows]
+
+
+# ---------- the automatic notifications' settings (5.12.2026; models.PushSettings) ----------
+
+PUSH_SETTINGS_DEFAULT = SimpleNamespace(
+    expiring_on=True, expiring_days=3, grace_on=True, termin_on=True,
+    sunday_on=False, sunday_hour=18, sunday_title="Rezerviraj termine za idući tjedan",
+    sunday_body="Raspored za idući tjedan je otvoren. Rezerviraj svoje termine dok ima mjesta.",
+    sunday_skip_booked=True)
+PUSH_TITLE_MAX, PUSH_BODY_MAX = 80, 200
+SUNDAY_HOURS = range(8, 21)          # by the Zagreb clock: the reminders' quiet hours (21–08) excluded
+NO_PUSH_WORDS = "Upiši naslov i tekst nedjeljnog podsjetnika."
+LONG_PUSH_WORDS = f"Naslov najviše {PUSH_TITLE_MAX} znakova, tekst najviše {PUSH_BODY_MAX}."
+
+
+def push_settings() -> SimpleNamespace:
+    """The automatic notifications as staff set them, else PUSH_SETTINGS_DEFAULT
+    (the three that were always sent on, 3 days before; the Sunday one off)."""
+    with session_scope() as s:
+        row = s.get(PushSettings, 1)
+        if row is None:
+            return SimpleNamespace(**vars(PUSH_SETTINGS_DEFAULT))
+        return SimpleNamespace(**{k: getattr(row, k) for k in vars(PUSH_SETTINGS_DEFAULT)})
+
+
+def set_push_settings(values: dict, staff_id: int | None) -> None:
+    """Staff's save of every setting at once (Poruke → Obavijesti): an upsert
+    of the one row, so two saves at once leave one whole; no lock.
+    ValueError with the sentence: days outside 1–7, an hour outside
+    SUNDAY_HOURS, the Sunday words empty or too long."""
+    v = {k: values.get(k, getattr(PUSH_SETTINGS_DEFAULT, k)) for k in vars(PUSH_SETTINGS_DEFAULT)}
+    v["sunday_title"] = " ".join(str(v["sunday_title"]).split())
+    v["sunday_body"] = copy.clean(str(v["sunday_body"]))
+    if not v["sunday_title"] or not v["sunday_body"]:
+        raise ValueError(NO_PUSH_WORDS)
+    if len(v["sunday_title"]) > PUSH_TITLE_MAX or len(v["sunday_body"]) > PUSH_BODY_MAX:
+        raise ValueError(LONG_PUSH_WORDS)
+    if int(v["expiring_days"]) not in range(1, 8):
+        raise ValueError("Broj dana mora biti od 1 do 7.")
+    if int(v["sunday_hour"]) not in SUNDAY_HOURS:
+        raise ValueError("Sat mora biti od 8 do 20.")
+    row = {**v, "id": 1, "updated_by": staff_id}
+    with session_scope() as s:
+        ins = pg_insert(PushSettings).values(row)
+        s.execute(ins.on_conflict_do_update(index_elements=["id"], set_={
+            k: getattr(ins.excluded, k) for k in (*vars(PUSH_SETTINGS_DEFAULT), "updated_by")} | {"updated_at": func.now()}))
+
+
+def gym_members(user_ids) -> list[int]:
+    """Of `user_ids`, the members (no staff account) with a gym plan running
+    today (one of SESSION_KINDS, Membership.is_active): the Sunday
+    reminder's readers. Two statements, whatever their number."""
+    ids = set(user_ids)
+    if not ids:
+        return []
+    today = config.today()
+    with session_scope() as s:
+        members = set(s.scalars(select(User.id).where(User.id.in_(ids), ~_staff_clause())))
+        rows = list(s.scalars(select(Membership).where(Membership.user_id.in_(members),
+                                                       Membership.plan.in_(SESSION_KINDS))))
+        fill_slots(s, rows)
+        return sorted({m.user_id for m in rows if m.is_active(today)})
+
+
+def booked_between(user_ids, first: date, last: date) -> set[int]:
+    """Of `user_ids`, those booked into a live termin from `first` to `last`
+    (Zagreb days, both included)."""
+    ids = set(user_ids)
+    if not ids:
+        return set()
+    start = datetime.combine(first, datetime.min.time(), tzinfo=config.TZ)
+    end = datetime.combine(last + timedelta(days=1), datetime.min.time(), tzinfo=config.TZ)
+    with session_scope() as s:
+        return set(s.scalars(select(Booking.user_id).join(TrainingSession, TrainingSession.id == Booking.session_id)
+                             .where(Booking.user_id.in_(ids), TrainingSession.starts_at >= start,
+                                    TrainingSession.starts_at < end, ~TrainingSession.canceled)))
 
 
 def claim_reminder(user_id: int, kind: str, ref: str) -> bool:

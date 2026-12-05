@@ -269,9 +269,9 @@
      (#dvorana, .gym-grid). ---- */
   .offer-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
   .offer { position: relative; padding: 30px 28px 26px; display: flex; flex-direction: column;
-           border-radius: var(--r-xl); }
-  .offer.featured { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
-  .offer.mine { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+           border-radius: calc(var(--card-radius) + 8px); }   /* a feature card: 8px rounder than the theme's */
+  .offer.featured { --card-edge: color-mix(in srgb, var(--accent) 45%, var(--card-line)); }
+  .offer.mine { --card-edge: color-mix(in srgb, var(--good) 45%, var(--card-line)); }
   /* Taller, not shifted: the negative margin grows the card past the row on both
      edges and the extra padding gives the 16px back, so its text still starts
      and ends on the same lines as its neighbours'. */
@@ -460,7 +460,7 @@
   .gal-item:hover img { transform: scale(1.04); }
 
   /* info: one contained card, three columns inside */
-  .info-card { padding: clamp(24px, 4vw, 40px); border-radius: var(--r-xl); }
+  .info-card { padding: clamp(24px, 4vw, 40px); border-radius: calc(var(--card-radius) + 8px); }
   .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 30px; }
   .info h3 { font-size: .95rem; margin-bottom: 12px; }
   .info table { border-collapse: collapse; font-size: .92rem; }

@@ -19,7 +19,8 @@ the bubble while staff act as a member.
 | `POST /poruke/uredi` | a member, not while staff act as him | today's message changed, until the trainer reads it; answered as `POST /poruke` |
 | `GET /poruke/clanovi` | staff | Razgovori, the inbox: every conversation, the newest first, each its unread count; "Nova poruka", every member a way into his thread |
 | `GET`/`POST /poruke/clan/{member_id}` | staff | one thread, read as it opens (not by the owner); a reply (no limit); 404 for staff or nobody |
-| `GET`/`POST /poruke/obavijesti` | staff | Obavijesti: a message to many (the form) and the ones sent |
+| `GET`/`POST /poruke/obavijesti` | staff | Obavijesti: a message to many (the form), the automatic notifications' card (5.12.2026, `docs/booking.md`) and the ones sent |
+| `POST /poruke/automatske`, `…/proba` | staff | the automatic notifications' settings; the Sunday reminder as typed to the sender's own devices |
 | `POST /poruke/obavijesti/proba` | staff | that message as a notification to the sender's own devices; `X-Proba: 1` is JSON |
 | `GET`/`POST /poruke/postavke` | staff | Postavke: the working hours, the automatic reply's text, this device's notifications |
 

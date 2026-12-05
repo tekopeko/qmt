@@ -1283,6 +1283,43 @@ class GymSettings(Base):
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
+class PushSettings(Base):
+    """The automatic notifications as staff set them (5.12.2026, the owner:
+    "Can we have a section in the "poruke" tab where Amir can turn on/control
+    the automated push notifications. He needs one going to users for which
+    the subscription is running out and a second one on Sundays as a
+    reminder to everyone to remember to book their training time slots").
+    One row (id 1), made by the first save; until then
+    db.PUSH_SETTINGS_DEFAULT holds. Each of the three that were always sent
+    (reminders.py) on or off, the first its days before the dospijeće; the
+    Sunday reminder (off until switched on) its hour, its words, and whether
+    a member with a termin in the coming week is passed over. The emails
+    are not these: they go as before."""
+
+    __tablename__ = "push_settings"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_push_settings_one"),
+        CheckConstraint("expiring_days BETWEEN 1 AND 7", name="ck_push_settings_days"),
+        CheckConstraint("sunday_hour BETWEEN 8 AND 20", name="ck_push_settings_hour"),
+        CheckConstraint("char_length(sunday_title) BETWEEN 1 AND 80 AND char_length(sunday_body) BETWEEN 1 AND 200",
+                        name="ck_push_settings_words"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    expiring_on: Mapped[bool] = mapped_column(Boolean)
+    expiring_days: Mapped[int] = mapped_column(SmallInteger)
+    grace_on: Mapped[bool] = mapped_column(Boolean)
+    termin_on: Mapped[bool] = mapped_column(Boolean)
+    sunday_on: Mapped[bool] = mapped_column(Boolean)
+    sunday_hour: Mapped[int] = mapped_column(SmallInteger)
+    sunday_title: Mapped[str] = mapped_column(String(80))
+    sunday_body: Mapped[str] = mapped_column(Text)
+    sunday_skip_booked: Mapped[bool] = mapped_column(Boolean)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
 class ActingLog(Base):
     """The record of staff acting as a member (26.11.2026, "Gledaj kao
     člana"; the owner: "Only a record for me"): one row for each entry into

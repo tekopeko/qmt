@@ -33,8 +33,10 @@
   /* 7 day columns on desktop; a single scrolling list on phones. */
   .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; }
   .day-col {
-    min-width: 0; background: var(--surface); border: 1px solid var(--line);
-    border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow);
+    /* a day of the week: a card (5.12.2026: the theme's --card-* block, base.html) */
+    min-width: 0; background: var(--card-bg); border: var(--card-edge-w) var(--card-edge-style) var(--card-line);
+    border-top-width: var(--card-edge-top-w); border-radius: var(--card-radius); overflow: hidden;
+    box-shadow: var(--card-ring) var(--card-line), var(--card-soft);
     align-self: start;
   }
   .day-head {
@@ -164,7 +166,7 @@
   .sec-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em; text-transform: uppercase;
                 color: var(--accent); }
   .next-termin { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-bottom: 18px;
-                 box-shadow: var(--shadow); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+                 --card-edge: color-mix(in srgb, var(--accent) 45%, var(--card-line)); }
   .next-termin .nt-body { flex: 1 1 auto; min-width: 0; }
   .next-termin .nt-when { margin-top: 3px; }
   .next-termin .nt-at { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }

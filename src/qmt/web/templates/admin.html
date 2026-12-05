@@ -6,8 +6,10 @@
   /* the same grid language as /raspored, but the cards are template EDITORS */
   .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; margin-bottom: 34px; }
   .day-col {
-    min-width: 0; background: var(--surface); border: 1px solid var(--line);
-    border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); align-self: start;
+    /* a day of the week: a card (5.12.2026: the theme's --card-* block, base.html) */
+    min-width: 0; background: var(--card-bg); border: var(--card-edge-w) var(--card-edge-style) var(--card-line);
+    border-top-width: var(--card-edge-top-w); border-radius: var(--card-radius); overflow: hidden;
+    box-shadow: var(--card-ring) var(--card-line), var(--card-soft); align-self: start;
   }
   .day-head {
     font: 700 .78rem var(--font-display); text-transform: uppercase; letter-spacing: .06em;

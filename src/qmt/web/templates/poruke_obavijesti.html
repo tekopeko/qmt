@@ -48,6 +48,28 @@
   .bc-say { flex: 1 1 100%; order: 3; margin: 0; font-size: .88rem; overflow-wrap: anywhere; }
   .bc-say:empty { display: none; }
   .bc-say.bad { color: var(--accent); }
+  /* the automatic notifications (5.12.2026): a card of rows, each a switch
+     (a checkbox in a row-wide label, 48px) and what it sends and when; the
+     membership's its days, the Sunday one its hour, its words and whom it
+     passes over, its test and the card's save at its foot */
+  .au { margin-top: 18px; }
+  .au-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
+  .au-row:first-of-type { border-top: 0; }
+  .au-row > input { flex: none; width: 20px; height: 20px; margin-top: 2px; padding: 0; accent-color: var(--accent); }
+  .au-text { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .au-text > label, .au-name { margin: 0; font: 700 .95rem var(--font-body); text-transform: none; letter-spacing: 0; color: var(--text); cursor: pointer; }
+  .au-text .hint { margin: 0; font-size: .86rem; }
+  .au-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: .9rem; color: var(--muted); }
+  .au-inline select { width: auto; padding: 6px 10px; }
+  .au-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 8px; }
+  .au-fields input, .au-fields textarea { min-width: 0; width: 100%; }
+  .au-fields textarea { min-height: 70px; resize: vertical; }
+  /* the title in a box of two lines: a long one reads whole on a phone (the
+     server makes it one line: a notification's title has none) */
+  .au-fields textarea.au-title { min-height: 0; resize: none; }
+  .au-check { display: flex; align-items: center; gap: 10px; margin: 0; font: 500 .9rem var(--font-body); text-transform: none;
+              letter-spacing: 0; color: var(--text); cursor: pointer; }
+  .au-check input { width: 18px; height: 18px; padding: 0; accent-color: var(--accent); }
   .bc-sent { margin-top: 28px; }
   .bc-items { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
   .bc-item { padding: 14px 18px; }
@@ -95,6 +117,40 @@
       <button type="submit" class="act" formaction="/poruke/obavijesti/proba" formnovalidate data-bc-proba>Pošalji meni probno</button>
       <button type="submit" class="btn btn-sm">Pošalji obavijest</button>
       <p class="bc-say" role="status" aria-live="polite" data-bc-say></p>
+    </div>
+  </form>
+
+  {% set a = auto %}
+  <form class="card bc-card au" id="automatske" method="post" action="/poruke/automatske" data-auto>
+    <h2>Automatske obavijesti</h2>
+    <p class="hint">Stižu samo članovima koji su uključili obavijesti. Email podsjetnici stižu kao i dosad.</p>
+    {% if auto_say %}<div class="alert{% if auto_say[0] %} ok{% endif %}" role="{{ 'status' if auto_say[0] else 'alert' }}">{{ auto_say[1] }}</div>{% endif %}
+    <div class="au-row"><input type="checkbox" id="auExp" name="expiring_on" value="1"{% if a.expiring_on %} checked{% endif %}>
+      <div class="au-text"><label for="auExp">Članarina uskoro ističe</label>
+        <span class="au-inline">Dana prije isteka: <select name="expiring_days" aria-label="Koliko dana prije isteka">
+          {%- for n in expiring_days %}<option value="{{ n }}"{% if n == a.expiring_days %} selected{% endif %}>{{ n }}</option>{% endfor %}
+        </select> · od 9:00</span></div></div>
+    <div class="au-row"><input type="checkbox" id="auGrace" name="grace_on" value="1"{% if a.grace_on %} checked{% endif %}>
+      <div class="au-text"><label for="auGrace">Članarina je istekla</label>
+        <p class="hint">Prvi dan tjedna počeka: do kada još može trenirati i gdje platiti.</p></div></div>
+    <div class="au-row"><input type="checkbox" id="auTerm" name="termin_on" value="1"{% if a.termin_on %} checked{% endif %}>
+      <div class="au-text"><label for="auTerm">Sutra imaš trening</label>
+        <p class="hint">Dan prije rezerviranog termina, od 17:00.</p></div></div>
+    <div class="au-row"><input type="checkbox" id="auSun" name="sunday_on" value="1"{% if a.sunday_on %} checked{% endif %}>
+      <div class="au-text"><label for="auSun">Nedjeljni podsjetnik za rezervaciju</label>
+        <span class="au-inline">Nedjeljom u <select name="sunday_hour" aria-label="Sat nedjeljnog podsjetnika">
+          {%- for h in sunday_hours %}<option value="{{ h }}"{% if h == a.sunday_hour %} selected{% endif %}>{{ h }}:00</option>{% endfor %}
+        </select></span>
+        <p class="hint">Članovima s članarinom za dvoranu: da rezerviraju termine za idući tjedan.</p>
+        <div class="au-fields">
+          <div><label for="auTitle">Naslov</label><textarea id="auTitle" class="au-title" name="sunday_title" rows="2" maxlength="{{ push_title_max }}" required>{{ a.sunday_title }}</textarea></div>
+          <div><label for="auBody">Tekst</label><textarea id="auBody" name="sunday_body" maxlength="{{ push_body_max }}" required>{{ a.sunday_body }}</textarea></div>
+          <label class="au-check"><input type="checkbox" name="sunday_skip_booked" value="1"{% if a.sunday_skip_booked %} checked{% endif %}> Preskoči one koji već imaju termin u idućem tjednu</label>
+        </div></div></div>
+    <div class="bc-do">
+      <button type="submit" class="act" formaction="/poruke/automatske/proba" formnovalidate data-auto-proba>Pošalji meni probno</button>
+      <button type="submit" class="btn btn-sm">Spremi</button>
+      <p class="bc-say" role="status" aria-live="polite" data-auto-say></p>
     </div>
   </form>
 
@@ -200,6 +256,25 @@
       if (problem) { e.preventDefault(); e.stopPropagation(); tell(problem, true); }
     });
     sync();
+  })();
+  // the automatic notifications' test: the Sunday reminder as typed, with
+  // fetch, its answer under the buttons, nothing saved
+  (function () {
+    var form = document.querySelector("form[data-auto]");
+    if (!form || !window.fetch) return;
+    var say = form.querySelector("[data-auto-say]");
+    form.querySelector("[data-auto-proba]").addEventListener("click", function (e) {
+      e.preventDefault();
+      var go = e.currentTarget;
+      go.disabled = true;
+      say.textContent = ""; say.classList.remove("bad");
+      fetch("/poruke/automatske/proba", {method: "POST", credentials: "same-origin", headers: {"X-Proba": "1"},
+                                          body: new URLSearchParams(new FormData(form))})
+        .then(function (r) { return r.json(); })
+        .then(function (d) { say.textContent = d.say; say.classList.toggle("bad", !d.ok); })
+        .catch(function () { say.textContent = "Slanje nije uspjelo. Provjeri vezu i pokušaj ponovno."; say.classList.add("bad"); })
+        .then(function () { go.disabled = false; });
+    });
   })();
 </script>
 {% endblock %}

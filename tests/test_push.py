@@ -949,3 +949,169 @@ def test_the_grace_notification_fails_and_comes_again_and_two_passes_send_it_onc
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert sorted(got) == [0, 1] and len(service["posts"]) == 2           # the failed one, then the one that went
+
+
+# ---------- the automatic notifications, as staff set them (5.12.2026) ----------
+#
+# The owner: "Can we have a section in the "poruke" tab where Amir can turn
+# on/control the automated push notifications. He needs one going to users for
+# which the subscription is running out and a second one on Sundays as a
+# reminder to everyone to remember to book their training time slots."
+
+def settings(**changes) -> None:
+    db.set_push_settings({**vars(db.PUSH_SETTINGS_DEFAULT), **changes}, None)
+
+
+def sunday_at(hour: int, weeks: int = 0) -> datetime:
+    """The coming Sunday (today when it is one), `weeks` later, at `hour`:05."""
+    today = config.today()
+    day = today + timedelta(days=(6 - today.weekday()) % 7 + 7 * weeks)
+    return datetime(day.year, day.month, day.day, hour, 5, tzinfo=config.TZ)
+
+
+def tags(service) -> list[tuple[str, str]]:
+    return [(url, message["tag"]) for url, message, _ in service["posts"]]
+
+
+def test_staff_set_the_automatic_notifications_on_obavijesti():
+    """The card on Poruke → Obavijesti: the defaults (the three that were
+    always sent on, 3 days before; the Sunday one off), a save of every
+    setting at once (a box not ticked off), a refusal drawn again as typed
+    with its sentence; a member reaches none of it."""
+    make_user("trener@test.local", is_trainer=True)
+    make_user("ivan@test.local")
+    t = client_for("trener@test.local")
+    page = t.get("/poruke/obavijesti").text
+    assert 'id="automatske"' in page and 'name="expiring_on" value="1" checked' in page
+    assert 'name="sunday_on" value="1">' in page and '<option value="3" selected>3</option>' in page
+    r = t.post("/poruke/automatske", data={"expiring_on": "1", "expiring_days": "5", "termin_on": "1", "sunday_on": "1",
+                                            "sunday_hour": "19", "sunday_title": " Rezerviraj  termine ",
+                                            "sunday_body": "Novi tjedan je otvoren."}, follow_redirects=False)
+    assert unquote(r.headers["location"]) == "/poruke/obavijesti?ok=Automatske obavijesti su spremljene.#automatske"
+    cfg = db.push_settings()
+    assert (cfg.expiring_on, cfg.expiring_days, cfg.grace_on, cfg.termin_on, cfg.sunday_on, cfg.sunday_hour,
+            cfg.sunday_title, cfg.sunday_body, cfg.sunday_skip_booked) == \
+        (True, 5, False, True, True, 19, "Rezerviraj termine", "Novi tjedan je otvoren.", False)
+    for bad, said in (({"sunday_title": ""}, db.NO_PUSH_WORDS), ({"sunday_hour": "22"}, "Sat mora biti od 8 do 20."),
+                      ({"expiring_days": "9"}, "Broj dana mora biti od 1 do 7."),
+                      ({"sunday_body": "x" * 201}, db.LONG_PUSH_WORDS)):
+        r = t.post("/poruke/automatske", data={"sunday_hour": "18", "expiring_days": "3", "sunday_title": "Naslov",
+                                                "sunday_body": "Tekst", **bad})
+        assert r.status_code == 200 and said in r.text, bad
+    assert db.push_settings().expiring_days == 5                         # nothing saved by a refusal
+    ci = client_for("ivan@test.local")
+    assert ci.get("/poruke/obavijesti").status_code == 403 and ci.post("/poruke/automatske", data={}).status_code == 403
+
+
+def test_each_automatic_notification_goes_only_while_it_is_on(service, mails):
+    """Switched off, the membership's and tomorrow's termin's notifications
+    are not sent (their emails are, as before) nor claimed: switched on
+    again they go; the grace week's the same."""
+    from qmt.models import Membership
+
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    luka = make_user("luka@test.local", plans=("grupni",))
+    db.add_push_device(ivan, address(1), UA_PUBLIC, SECRET)
+    db.add_push_device(luka, address(2), UA_PUBLIC, SECRET)
+    booked_tomorrow(ivan, 9)
+    due_soon(ivan, "grupni")
+    with db.session_scope() as s:
+        s.scalar(select(Membership).where(Membership.user_id == luka)).next_payment = config.today()
+    settings(expiring_on=False, termin_on=False, grace_on=False)
+    assert reminders.run_once(at(18)) == {"clanarina": 1, "termin": 1, "push": 0, "failed": 0}
+    assert service["posts"] == []
+    settings()
+    assert reminders.run_once(at(19)) == {"clanarina": 0, "termin": 0, "push": 3, "failed": 0}
+    assert sorted(tags(service)) == [(address(1), "clanarina-grupni"), (address(1), "termin"), (address(2), "pocek-grupni")]
+
+
+def test_the_membership_notification_takes_staff_s_days(service, mails):
+    """Its dospijeće in two days: with staff's 1 day before, none yet (the
+    email's own 3 days stand); with 2, it goes, once."""
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    db.add_push_device(ivan, address(1), UA_PUBLIC, SECRET)
+    due_soon(ivan, "grupni")
+    settings(expiring_days=1)
+    assert reminders.run_once(at(10)) == {"clanarina": 1, "termin": 0, "push": 0, "failed": 0}
+    settings(expiring_days=2)
+    assert reminders.run_once(at(11))["push"] == 1 and reminders.run_once(at(12))["push"] == 0
+    assert tags(service) == [(address(1), "clanarina-grupni")]
+
+
+def test_the_sunday_reminder_goes_to_gym_members_once_a_sunday(service):
+    """Switched on: on a Sunday from its hour, to a member with a device and
+    a gym plan running; not to one with the online plan alone, nor to a
+    staff account, nor to one with a termin booked in the coming week while
+    staff pass those over; once a Sunday; the next Sunday again; never on
+    another day; switched off, never."""
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    ana = make_user("ana@test.local", plans=("grupni",))
+    sara = make_user("sara@test.local", plans=("online",))
+    trener = make_user("trener@test.local", is_trainer=True)
+    for n, uid in enumerate((ivan, ana, sara, trener), start=1):
+        db.add_push_device(uid, address(n), UA_PUBLIC, SECRET)
+    monday = sunday_at(18).date() + timedelta(days=1)
+    db.book(ana, db.add_oneoff_session("Grupni trening", datetime(monday.year, monday.month, monday.day, 18,
+                                                                    tzinfo=config.TZ), 60, 8, None))
+    settings(sunday_on=True, sunday_hour=18, termin_on=False)
+    assert reminders.run_once(sunday_at(19) - timedelta(days=1))["push"] == 0          # a Saturday
+    assert reminders.run_once(sunday_at(17))["push"] == 0                              # before its hour
+    assert reminders.run_once(sunday_at(18)) == {"clanarina": 0, "termin": 0, "push": 1, "failed": 0}
+    [(url, message, _)] = service["posts"]
+    assert url == address(1) and message == {"title": db.PUSH_SETTINGS_DEFAULT.sunday_title,
+                                             "body": db.PUSH_SETTINGS_DEFAULT.sunday_body, "url": "/raspored",
+                                             "tag": "nedjelja"}
+    assert reminders.run_once(sunday_at(20))["push"] == 0                              # once a Sunday
+    settings(sunday_on=True, sunday_hour=18, termin_on=False, sunday_skip_booked=False)
+    assert reminders.run_once(sunday_at(20))["push"] == 1 and tags(service)[-1] == (address(2), "nedjelja")
+    assert reminders.run_once(sunday_at(18, weeks=1))["push"] == 2                     # the next Sunday
+    settings(sunday_on=False)
+    assert reminders.run_once(sunday_at(18, weeks=2))["push"] == 0
+
+
+def test_the_sunday_reminder_s_test_goes_to_one_s_own_phone(service):
+    """"Pošalji meni probno": the words as typed, to the sender's devices
+    alone, nothing saved; empty words, or no device of his, say so."""
+    from qmt.web import app as web
+
+    trener = make_user("trener@test.local", is_trainer=True)
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    db.add_push_device(ivan, address(9), UA_PUBLIC, SECRET)
+    t = client_for("trener@test.local")
+    ask = lambda **form: t.post("/poruke/automatske/proba", data={"sunday_hour": "18", "expiring_days": "3", **form},
+                                headers={"X-Proba": "1"}).json()
+    assert ask(sunday_title="Naslov", sunday_body="Tekst") == {"ok": False, "say": web.NO_OWN_DEVICE}
+    db.add_push_device(trener, address(1), UA_PUBLIC, SECRET)
+    assert ask(sunday_title="", sunday_body="Tekst") == {"ok": False, "say": db.NO_PUSH_WORDS}
+    assert ask(sunday_title="Rezerviraj", sunday_body="Novi tjedan") == {"ok": True, "say": "Probna obavijest je poslana na tvoje uređaje."}
+    assert [(url, m["title"], m["body"], m["tag"]) for url, m, _ in service["posts"]] == \
+        [(address(1), "Rezerviraj", "Novi tjedan", "nedjelja")]
+    assert vars(db.push_settings()) == vars(db.PUSH_SETTINGS_DEFAULT)
+
+
+def test_the_push_settings_migration_and_back():
+    path = pathlib.Path(__file__).resolve().parent.parent / "alembic" / "versions" / "d6b2f8c4e715_push_settings.py"
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mig = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig)
+    assert mig.down_revision == "c3f8e1a6b527"
+    with db.engine.connect() as conn:
+        with conn.begin() as tx:
+            def run(step):
+                with Operations.context(MigrationContext.configure(conn)):
+                    step()
+
+            run(mig.downgrade)
+            assert conn.execute(sa_text("SELECT to_regclass('push_settings')")).scalar() is None
+            run(mig.upgrade)
+            add = ("INSERT INTO push_settings (id, expiring_on, expiring_days, grace_on, termin_on, sunday_on, sunday_hour, "
+                   "sunday_title, sunday_body, sunday_skip_booked) VALUES (:id, true, :d, true, true, false, :h, :t, 'b', true)")
+            conn.execute(sa_text(add), {"id": 1, "d": 3, "h": 18, "t": "a"})
+            for values, name in (({"id": 2, "d": 3, "h": 18, "t": "a"}, "ck_push_settings_one"),
+                                 ({"id": 1, "d": 9, "h": 18, "t": "a"}, "ck_push_settings_days"),
+                                 ({"id": 1, "d": 3, "h": 22, "t": "a"}, "ck_push_settings_hour"),
+                                 ({"id": 1, "d": 3, "h": 18, "t": ""}, "ck_push_settings_words")):
+                with pytest.raises(Exception, match=name), conn.begin_nested():
+                    conn.execute(sa_text("DELETE FROM push_settings"))
+                    conn.execute(sa_text(add), values)
+            tx.rollback()

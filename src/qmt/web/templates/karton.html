@@ -20,9 +20,10 @@
   /* ===== the upitnik block: its own group, first thing on the page ===== */
   .upitnik {
     background: linear-gradient(180deg, var(--lvl-soft), transparent 62%), var(--surface);
-    border: 1px solid var(--line); border-radius: var(--r-xl);
+    border: var(--card-edge-w) var(--card-edge-style) var(--card-line); border-top-width: var(--card-edge-top-w);
+    border-radius: calc(var(--card-radius) + 8px);   /* a feature card: the theme's card, 8px rounder (5.12.2026) */
     padding: 22px 26px 24px; margin-bottom: 26px; max-width: 720px;
-    box-shadow: var(--shadow);
+    box-shadow: var(--card-ring) var(--card-line), var(--card-soft);
   }
   /* the eyebrow takes the line the pill leaves (25.11.2026: both are texts
      the editor retypes, so the line wraps: a long pill goes under it) */

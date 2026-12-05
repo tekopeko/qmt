@@ -21,13 +21,13 @@
   .plan-cards { display: grid; gap: 14px; max-width: 1000px; }
   @media (min-width: 1000px) { .plan-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .plan-card { padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0;
-               border-radius: var(--r-xl); scroll-margin-top: 90px; }
+               border-radius: calc(var(--card-radius) + 8px); scroll-margin-top: 90px; }   /* a feature card: 8px rounder than the theme's */
   @media (min-width: 700px) { .plan-card { padding: 22px 24px; } }
   /* the state on a large-radius card is a tinted border (an inset bar curves
      along the 28px corner and reads as a glitch): green while the plan runs,
      the accent once it has lapsed. The chip says it in words. */
-  .plan-card.is-active { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
-  .plan-card.is-lapsed { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .plan-card.is-active { --card-edge: color-mix(in srgb, var(--good) 45%, var(--card-line)); }
+  .plan-card.is-lapsed { --card-edge: color-mix(in srgb, var(--accent) 45%, var(--card-line)); }
   /* name and chip share a line while both fit; otherwise the chip goes under
      the name rather than squeezing it into a mid-word break */
   .pc-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px; }

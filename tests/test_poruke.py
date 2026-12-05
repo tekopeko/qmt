@@ -548,11 +548,12 @@ def test_a_message_to_many_goes_to_each_chosen_member_s_chat_and_phone(monkeypat
     db.add_push_device(amir, "https://fcm.googleapis.com/fcm/send/amir", *_keys())
     t = client_for("studio@test.local")
     page = t.get("/poruke/obavijesti").text
-    assert page.count('name="clan"') == 3 and " checked>" not in page and 'aria-current="page">Obavijesti' in page
+    ticked = lambda html: len(re.findall(r'name="clan" value="[0-9]+" checked>', html))   # the members', not the switches'
+    assert page.count('name="clan"') == 3 and ticked(page) == 0 and 'aria-current="page">Obavijesti' in page
     assert re.search(r'data-ids="[0-9]+">Dvorana <span class="bc-gn">1</span>', page)
     assert page.count('type="checkbox" name="clan"') == 3
     grupa = t.get("/poruke/obavijesti?grupa=svi").text
-    assert grupa.count(" checked>") == 3 and re.search(r'aria-current="true">Svi', grupa)
+    assert ticked(grupa) == 3 and re.search(r'aria-current="true">Svi', grupa)
     r = t.post("/poruke/obavijesti", data={"tekst": "Sutra zatvoreno.", "clan": [str(ivan), str(ana), str(sara), str(amir), "999"]},
                follow_redirects=False)
     assert said(r) == "/poruke/obavijesti?ok=Obavijest je poslana: 3 člana."

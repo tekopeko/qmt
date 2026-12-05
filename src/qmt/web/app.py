@@ -4318,7 +4318,7 @@ BROADCAST_TITLE = "Poruka od trenera"      # a notification's title, a reminder'
 
 
 def _broadcast_page(request: Request, user, tekst: str = "", chosen: set[int] | None = None,
-                    error: str | None = None, ok: str | None = None):
+                    error: str | None = None, ok: str | None = None, auto=None, auto_say: tuple | None = None):
     """Obavijesti: the form (its members, the chips with their counts and
     members, those ticked: `chosen`, else the `?grupa=` chip's, else none),
     and the list of sent ones."""
@@ -4332,7 +4332,11 @@ def _broadcast_page(request: Request, user, tekst: str = "", chosen: set[int] | 
         chip["on"] = bool(chip["ids"]) and set(chip["ids"]) == chosen
     return templates.TemplateResponse(request, "poruke_obavijesti.html", _ctx(
         request, user, members=members, chips=chips, chosen=chosen, tekst=tekst, sent=db.sent_broadcasts(),
-        tz=config.TZ, message_max=db.MESSAGE_MAX, poruke_tab="obavijesti", form_error=error, form_ok=ok))
+        tz=config.TZ, message_max=db.MESSAGE_MAX, poruke_tab="obavijesti", form_error=error, form_ok=ok,
+        # the automatic notifications (5.12.2026): as saved, or as typed
+        # when a save or a test was refused; its own line (ok, sentence)
+        auto=auto or db.push_settings(), auto_say=auto_say, sunday_hours=db.SUNDAY_HOURS,
+        expiring_days=range(1, 8), push_title_max=db.PUSH_TITLE_MAX, push_body_max=db.PUSH_BODY_MAX))
 
 
 def _audience(chosen: set[int], members: list[dict]) -> str:
@@ -4429,6 +4433,88 @@ def poruke_obavijest_proba(request: Request, tekst: str = Form(""), clan: list[s
     if request.headers.get("x-proba") == "1":
         return _private(JSONResponse({"ok": error is None, "say": error or ok}))
     return _broadcast_page(request, user, tekst, _ids(clan), error=error, ok=ok)
+
+
+# --- the automatic notifications (5.12.2026) ---
+#
+# The owner: "Can we have a section in the "poruke" tab where Amir can turn
+# on/control the automated push notifications. He needs one going to users
+# for which the subscription is running out and a second one on Sundays as a
+# reminder to everyone to remember to book their training time slots." A
+# card on Obavijesti (db.push_settings; reminders.py sends them).
+
+AUTO_FLAGS = ("expiring_on", "grace_on", "termin_on", "sunday_on", "sunday_skip_booked")
+
+
+def _auto_form(form):
+    """The card's form as settings (a box not ticked is off; a number that
+    is none stays as typed for the refusal to name)."""
+    from types import SimpleNamespace
+
+    def num(key: str, default: int) -> int:
+        try:
+            return int(str(form.get(key, default)))
+        except ValueError:
+            return -1
+    return SimpleNamespace(**{k: form.get(k) == "1" for k in AUTO_FLAGS},
+                           expiring_days=num("expiring_days", 3), sunday_hour=num("sunday_hour", 18),
+                           sunday_title=str(form.get("sunday_title", ""))[:200],
+                           sunday_body=str(form.get("sunday_body", ""))[:600])
+
+
+@app.post("/poruke/automatske")
+async def poruke_automatske(request: Request):
+    """Save the card (db.set_push_settings): every setting at once. A
+    refusal draws the page again as typed, its sentence on the card."""
+    form = await request.form()
+    return await run_in_threadpool(_save_auto, request, form)
+
+
+def _save_auto(request: Request, form):
+    from urllib.parse import quote
+
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    auto = _auto_form(form)
+    try:
+        db.set_push_settings(vars(auto), user.id)
+    except ValueError as e:
+        return _broadcast_page(request, user, auto=auto, auto_say=(False, str(e)))
+    return RedirectResponse("/poruke/obavijesti?ok=" + quote("Automatske obavijesti su spremljene.") + "#automatske",
+                            status_code=303)
+
+
+@app.post("/poruke/automatske/proba")
+async def poruke_automatske_proba(request: Request):
+    """The Sunday reminder as typed, to the sender's own devices alone,
+    nothing saved: JSON for the card's script (X-Proba: 1), else the page
+    again as typed."""
+    form = await request.form()
+    return await run_in_threadpool(_auto_trial, request, form)
+
+
+def _auto_trial(request: Request, form):
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    auto = _auto_form(form)
+    title, body = " ".join(auto.sunday_title.split()), copy.clean(auto.sunday_body)
+    if not title or not body:
+        said = (False, db.NO_PUSH_WORDS)
+    elif len(title) > db.PUSH_TITLE_MAX or len(body) > db.PUSH_BODY_MAX:
+        said = (False, db.LONG_PUSH_WORDS)
+    else:
+        devices = db.push_devices_of(user.id)
+        if not devices:
+            said = (False, NO_OWN_DEVICE)
+        elif reminders.notify(devices, reminders.sunday_message(title, body), reminders.TTL_TEST):
+            said = (True, "Probna obavijest je poslana na tvoje uređaje.")
+        else:
+            said = (False, "Slanje nije uspjelo. Pokušaj ponovno.")
+    if request.headers.get("x-proba") == "1":
+        return _private(JSONResponse({"ok": said[0], "say": said[1]}))
+    return _broadcast_page(request, user, auto=auto, auto_say=said)
 
 
 # --- the chat's working hours and staff's notifications (5.12.2026) ---

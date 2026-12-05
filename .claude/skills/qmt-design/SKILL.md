@@ -72,11 +72,19 @@ nothing in between: `--r-xl` 28px for hero-grade cards (service cards, pricing
 plans, the upitnik block, the photo stage), `--r-lg` 20px for ordinary cards,
 modals and the calendar's day columns, `--r-md` 12px for inputs and small rows.
 **Every button is a pill** (999px) — `.btn`, `.btn-sm`, `.act`, the auth tabs. The
-topbar is a floating dark-glass pill on every screen. Hairline borders
-(`1px var(--line)`) instead of heavy edges. One soft shadow (`--shadow`) on cards;
-the red glow (`--shadow-btn`) is the **hero's voice only** — a small button inside
-a card or table row carries no glow. State on a large-radius card is a **tinted
-border** (`color-mix(in srgb, var(--good) 45%, var(--line))` — /moja-clanarina's `.plan-card` of a held plan,
+topbar is a floating dark-glass pill on every screen. **A card's look is the theme's
+`--card-*` block in base.html and nothing else** (5.12.2026, the owner: "make it in
+the code so that its simple to replace"): its ground, corners, edge colour, edge
+widths (the top's apart), edge style, a ring or hard shadow in the edge's colour, and
+a soft shadow. Light today: a 2px #a9a9a2 edge with a hard 4px shadow, no soft one;
+dark: the hairline and `--shadow`. The owner's bench page ("QMT card borders", an
+artifact) prints the block for any design: paste it over the light block. A new card
+uses `.card`; a card-like box that cannot (the raspored's `.day-col`, the karton's
+`.upitnik`) reads the same variables; a feature card is `calc(var(--card-radius) + 8px)`.
+The red glow (`--shadow-btn`) is the **hero's voice only** — a small button inside
+a card or table row carries no glow. State on a card is its **edge recoloured**
+(`--card-edge: color-mix(in srgb, var(--good) 45%, var(--card-line))`, so its line and
+its hard shadow change together — /moja-clanarina's `.plan-card` of a held plan,
 profil `.mcard.active`, `.plan.featured` with the accent), never an inset bar: a
 bar curves along a 28px corner and reads as a glitch. The 12px karton rows and the
 calendar's `.sess.mine` keep their inset bar; the accent is never a decoration on
