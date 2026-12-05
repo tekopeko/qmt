@@ -1,6 +1,19 @@
-# Where the last session left off — 5.12.2026.
+# Where the last session left off — 5.12.2026 (QMT on qmtraining.eu).
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
+
+## 5.12.2026, the evening — QMT moves to qmtraining.eu (Opus 5.5, direct)
+
+The owner: "you need to tell me exactly how to switch the domain from the one we currently use to the godaddy domain Amir uses for the qmt app", then "Lets do all 4 steps now". His part (with a browser agent): a Cloudflare zone `qmtraining.eu` in his account (Free; A `@` and `www` to the box, Proxied; the Shopify records gone; Canva's TXT kept), GoDaddy's name servers replaced by Cloudflare's (`kyree`, `millie`; the domain stays Amir's at GoDaddy), the domain in Resend (eu-west-1; DKIM, two sending CNAMEs, DMARC `p=none`). Mine, in four steps:
+
+1. **Caddy** serves `qmtraining.eu` beside the old name; `www.qmtraining.eu` redirects to it. Both certificates came through the proxy at the first try (HTTP-01).
+2. **Every email replies to the studio's Gmail** (`EMAIL_REPLY_TO`, default `config.STUDIO_EMAIL`): the new sending address has no inbox. tests/test_reminders.py checks it on the send.
+3. **`PUBLIC_BASE_URL=https://qmtraining.eu`, `EMAIL_FROM=QMT <noreply@qmtraining.eu>`** (`../webhost/env/qmt.env`, its old copy beside it as `qmt.env.pre-qmtraining-20261205`), once Resend said `verified` (asked with the app's key). A test email to the owner's account through the live app: Resend took it.
+4. **`qmt.mojimakrosi.com` redirects** (308) to `https://qmtraining.eu{uri}`: a raspored link, a reset link with its token, the front page each land on the same page.
+
+- **Checked**: the whole suite `1025 passed in 1217.73s`; the deploy healthy at once (commit `db17eec`; dump `/opt/backups/qmt-pre-domain-20261205T163656.sql.gz`, 40 tables, complete); the live config reads the new address, sender and reply-to; the data and the members' messages identical before and after; no Caddy error; mojimakrosi.com untouched (its container up five weeks). The box's Caddyfile was copied before each change (`/etc/caddy/Caddyfile.pre-qmtraining-…`, `.pre-redirect-…`); `../webhost` commit `c222391` (the template and the README; that repo has no remote).
+- **For members, once**: a new login (cookies are per address), the app re-added to the home screen from qmtraining.eu, notifications switched on again there (the monthly card asks). A device switched on at the old address still gets its notifications; a tap on one goes through the redirect.
+- **Left**: the owner checks the test email and its Reply; SSL/TLS of the new zone to be seen as Full (strict) in the dashboard; Stripe's webhook, when card payments go live, at the new address.
 
 ## 5.12.2026, the evening — staff write to any member first; the chat's hours in two shifts (Opus 5.5, direct)
 
