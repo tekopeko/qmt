@@ -159,6 +159,21 @@ def send_verification_email(to: str, link: str, name: str | None = None, sex: st
                  note="Link vrijedi 24 sata. Ako se nisi ti registrirao/la, slobodno ignoriraj ovu poruku.")
 
 
+def send_account_exists(to: str, login_link: str, reset_link: str, name: str | None = None,
+                        sex: str | None = None) -> bool:
+    """A sign-up with an address that has an account already (5.12.2026,
+    the security review: the sign-up page said "Račun već postoji", so
+    anyone could test whether an address is a member): the page is the one
+    every sign-up gets, and the account's owner learns it by email."""
+    return _mail(to, "Već imaš QMT račun", sex, kicker="Tvoj račun", heading="Već imaš račun", name=name,
+                 preheader="S ovom adresom račun već postoji.",
+                 body=_p("Netko je upravo pokušao otvoriti novi QMT račun s ovom email adresom, a račun s njom "
+                         "već postoji. Ako si to bio/la ti, samo se prijavi.")
+                 + _p(f'Ne sjećaš se lozinke? <a href="{reset_link}" style="color:{RED_TEXT}">Postavi novu</a>.'),
+                 link=(login_link, "Prijavi se"),
+                 note="Ako nisi ti, ignoriraj poruku — ništa se nije promijenilo.")
+
+
 def send_new_user_notice(owner_email: str, new_email: str, full_name: str | None) -> bool:
     """Tell the owner a new user just VERIFIED (mojimakrosi's pattern — sign-up
     alone can be a bot row that never opens its inbox)."""

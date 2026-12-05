@@ -2240,12 +2240,12 @@ def test_the_month_opens_the_page_and_its_days_carry_a_busy_bar_and_counts():
     assert MONTH in ci.get("/raspored").text and MONTH not in ci.get(f"/raspored?week={today}").text
     assert MONTH not in ci.get("/raspored?view=week").text and MONTH not in ci.get(f"/raspored?day={today}").text
     cell = _day_cell(ci.get("/raspored" + month).text, day)
-    assert 'style="width:25%"' in cell and re.findall(r'class="mline"[^>]*>([^<]*)<', cell) == ["1 termin", "1 slobodan"]
+    assert 'style="width:25%"' in cell and "mline" not in cell and "slobod" not in cell     # the bar alone (5.12.2026)
     assert "mine" in cell and cell.split('aria-label="', 1)[1].split('"', 1)[0].endswith(", popunjeno 25 %")
     cell = _day_cell(client_for("sara@test.local").get("/raspored" + month).text, day)
-    assert 'style="width:22%"' in cell and re.findall(r'class="mline"[^>]*>([^<]*)<', cell) == ["2 termina", "2 slobodna"]
+    assert 'style="width:22%"' in cell and "mline" not in cell
     cell = _day_cell(client_for("trener@test.local").get("/raspored" + month).text, day)
-    assert re.findall(r'class="mline"[^>]*>([^<]*)<', cell) == ["2 termina", "2 prijave"]
+    assert 'class="mbar"' in cell and "mline" not in cell and "prijav" not in cell
     empty = day + timedelta(days=1)                                   # no termin that day
     assert 'class="mbar"' not in _day_cell(ci.get(f"/raspored?view=month&month={empty:%Y-%m}").text, empty)
 

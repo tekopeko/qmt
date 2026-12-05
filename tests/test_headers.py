@@ -26,7 +26,8 @@ from qmt.web.app import app
 
 PAGE = {"Accept": "text/html"}
 PLAIN = {"x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin",
-         "x-frame-options": "DENY"}
+         "x-frame-options": "DENY",
+         "content-security-policy": "base-uri 'self'; object-src 'none'; frame-ancestors 'none'"}
 
 
 @pytest.fixture(autouse=True)
@@ -138,3 +139,88 @@ def test_a_header_the_response_sets_itself_is_kept_and_the_500_page_carries_them
     monkeypatch.setattr(db, "copy_texts", down)
     r = TestClient(app, raise_server_exceptions=False).get("/prehrana", headers=PAGE)
     assert r.status_code == 500 and "Nešto je pošlo po zlu." in r.text and plain(r) == PLAIN
+
+
+# ---------- the request guard (5.12.2026, the security review) ----------
+
+def test_a_post_from_another_site_is_refused_before_any_route():
+    """A form another site posts here (a login into an attacker's account,
+    any forgery): by Sec-Fetch-Site "cross-site", or an Origin of another
+    host or "null", refused 403 with its own page and the headers, no
+    session made; this host's Origin, Sec-Fetch-Site same-origin, or none
+    of them (a script, the suite's client) pass. A GET is never asked."""
+    from qmt.web.app import _cross_site
+
+    member_client()
+    for headers in ({"Origin": "https://zlo.example"}, {"Origin": "null"}, {"Sec-Fetch-Site": "cross-site"},
+                    {"Sec-Fetch-Site": "cross-site", "Origin": "http://testserver"},
+                    {"Sec-Fetch-Site": "same-site", "Origin": "https://www.qmtraining.eu"}):
+        c = TestClient(app)
+        r = c.post("/login", data={"email": "ivan@test.local", "password": "lozinka123"}, headers=headers,
+                   follow_redirects=False)
+        assert r.status_code == 403 and "Nemaš ovlasti za ovu stranicu." in r.text, headers
+        assert plain(r) == PLAIN and "session" not in c.cookies, headers
+    for headers in ({}, {"Origin": "http://testserver"}, {"Sec-Fetch-Site": "same-origin", "Origin": "http://testserver"},
+                    {"Origin": config.PUBLIC_BASE_URL}):
+        r = TestClient(app).post("/login", data={"email": "ivan@test.local", "password": "lozinka123"},
+                                 headers=headers, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/", headers
+    assert TestClient(app).get("/", headers={"Origin": "https://zlo.example", "Sec-Fetch-Site": "cross-site"}).status_code == 200
+    assert _cross_site({"origin": "https://qmtraining.eu", "host": "qmtraining.eu"}) is False
+
+
+def test_a_body_past_its_size_is_refused_and_an_upload_route_takes_more():
+    """2 MB for a form (413, the Croatian page, before the route: no login
+    is tried); a route that takes a file its own room (UPLOAD_LIMITS), and
+    every route that takes a file is one of them, with room over its own
+    cap so a file a little too big still gets the route's sentence."""
+    import inspect
+
+    from fastapi import UploadFile
+
+    from qmt.web.app import BODY_MAX_BYTES, IMAGE_MB, UPLOAD_LIMITS, _body_limit
+
+    member_client()
+    big = "x" * (BODY_MAX_BYTES + 1)
+    r = TestClient(app).post("/login", data={"email": "ivan@test.local", "password": big}, headers=PAGE,
+                             follow_redirects=False)
+    assert r.status_code == 413 and "Datoteka je prevelika" in r.text and plain(r) == PLAIN
+    uploads = set()
+    for route in app.routes:
+        params = inspect.signature(route.endpoint).parameters.values() if hasattr(route, "endpoint") else ()
+        if any("UploadFile" in str(p.annotation) or p.annotation is UploadFile for p in params):
+            uploads.add(route.path)
+    assert len(uploads) == 6
+    for path in uploads:
+        concrete = path.replace("{key}", "landing.hero").replace("{exercise_id}", "7").replace(
+            "{program_id}", "3").replace("{day_id}", "4")
+        limit = _body_limit(concrete)
+        assert limit > BODY_MAX_BYTES, path
+        if "video" not in path:
+            assert limit >= IMAGE_MB * 1024 * 1024 * 3 // 2, path
+        else:
+            assert limit > config.VIDEO_MAX_MB * 1024 * 1024, path
+    assert _body_limit("/karton/slika/x") == _body_limit("/login") == BODY_MAX_BYTES
+    assert len(UPLOAD_LIMITS) == 2
+
+
+def test_a_body_that_streams_past_its_size_is_refused_as_it_comes():
+    """A body with no length said (chunked) is counted as it arrives: past
+    2 MB the route stops reading, 413."""
+    member_client()
+
+    def chunks():
+        for _ in range(3):
+            yield b"email=ivan%40test.local&password=" + b"x" * (1024 * 1024)
+
+    r = TestClient(app).post("/login", content=chunks(), follow_redirects=False,
+                             headers={"Content-Type": "application/x-www-form-urlencoded", **PAGE})
+    assert r.status_code == 413 and "Datoteka je prevelika" in r.text
+
+
+def test_no_map_of_the_routes_is_served():
+    """No /docs, /redoc nor /openapi.json (the security review: every route,
+    the staff's and the owner's too, for anyone)."""
+    guest = TestClient(app)
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert guest.get(path).status_code == 404, path

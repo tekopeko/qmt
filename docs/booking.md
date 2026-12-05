@@ -148,9 +148,9 @@ they came to be is in `roadmap/STATUS.md` and git.
   alone, termini all free; none, no termin that day. The termini counted are the ones the
   viewer's week shows (a member's own gym plans' and any he holds, all of them with none,
   every one for staff), never a canceled one, and for a member none past the booking
-  window. From 861 px two lines under it: "N termina" and "N slobodnih" (a termin still
-  ahead with a place left; none said on a past day) or, for staff, "N prijava". A past
-  day's bar and lines are fainter. The month makes the window's termini with
+  window. No words under it (its "N termina" / "N slobodnih" lines went the same
+  evening, the owner: "Please remove "7 termina 7 slobodnih" text from here
+  completely"). A past day's bar is fainter. The month makes the window's termini with
   `db.materialize_weeks`, one statement for its weeks.
 - **The plan's colours**, in the month (other months' days too, lighter), on the phone's
   strip and on the desktop's column heads (today keeps its red): green on each day a gym

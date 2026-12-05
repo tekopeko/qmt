@@ -496,3 +496,144 @@ def test_a_session_from_before_the_marker_is_taken_and_stamped():
     assert session_of(c) == {"user_id": ivan, "pw": auth.pw_marker(u.password_hash)}
     assert db.reset_password(u.email, auth.hash_password("novalozinka1"), auth.pw_marker(u.password_hash))
     assert c.get("/karton", follow_redirects=False).headers["location"].startswith("/login")
+
+
+# ---------- the security review before sign-up opens (5.12.2026) ----------
+
+def test_an_unverified_login_resends_its_link_twice_in_fifteen_minutes_at_most(clock, monkeypatch):
+    """The right password of an unverified account sent a new verification
+    email at every post, with no limit: anyone's inbox could be flooded.
+    Now two to one address in 15 minutes (auth.VERIFY_EMAIL), the page the
+    same for the third; the window over, again."""
+    from qmt import mailer
+
+    sent = []
+    monkeypatch.setattr(mailer, "send_verification_email", lambda to, link, name=None, sex=None: sent.append(to) or True)
+    db.create_user("zrtva@test.local", "Zrtva", auth.hash_password("lozinka123"))
+    c = TestClient(app)
+    pages = [c.post("/login", data={"email": "zrtva@test.local", "password": "lozinka123"}) for _ in range(5)]
+    assert sent == ["zrtva@test.local"] * 2 and {p.status_code for p in pages} == {200}
+    assert pages[4].text == pages[0].text
+    clock[0] += 15 * 60
+    c.post("/login", data={"email": "zrtva@test.local", "password": "lozinka123"})
+    assert len(sent) == 3
+
+
+def test_an_address_signs_up_five_times_in_fifteen_minutes_at_most(clock, monkeypatch):
+    """A sixth sign-up from one address is refused with its sentence, no
+    account made; another address may."""
+    from qmt import mailer
+
+    monkeypatch.setattr(mailer, "send_verification_email", lambda to, link, name=None, sex=None: True)
+    monkeypatch.setattr(config, "signup_mode", lambda: "open")               # as it will be
+    c = TestClient(app)
+    for n in range(5):
+        assert signup(c, f"m{n}@test.local").status_code == 200
+    r = signup(c, "m5@test.local")
+    assert r.status_code == 303 and "Previše pokušaja registracije" in unquote(r.headers["location"])
+    assert db.get_user_by_email("m5@test.local") is None
+    other = c.post("/signup", data={"name": "Ivan", "email": "m5@test.local", "password": "lozinka123", "sex": "f"},
+                   headers={"CF-Connecting-IP": "203.0.113.7"}, follow_redirects=False)
+    assert other.status_code == 200 and db.get_user_by_email("m5@test.local") is not None
+
+
+def test_a_sign_up_with_an_address_that_has_an_account_is_answered_as_any(monkeypatch):
+    """No "Račun već postoji" any more (anyone could test whether an address
+    is a member): the page a new account gets, the address it names aside;
+    the account's owner gets "Već imaš račun" by email (a verified one) or
+    his link again (an unverified one); his password is not changed."""
+    from qmt import mailer
+
+    exists, links = [], []
+    monkeypatch.setattr(mailer, "send_account_exists",
+                        lambda to, login, reset, name=None, sex=None: exists.append((to, login, reset)) or True)
+    monkeypatch.setattr(mailer, "send_verification_email", lambda to, link, name=None, sex=None: links.append(to) or True)
+    monkeypatch.setattr(config, "signup_mode", lambda: "open")
+    member("ivan@test.local")
+    c = TestClient(app)
+    new = signup(c, "novi@test.local")
+    old = signup(c, "ivan@test.local")
+    assert new.status_code == old.status_code == 200
+    assert new.text.replace("novi@test.local", "@") == old.text.replace("ivan@test.local", "@")
+    assert exists == [("ivan@test.local", f"{config.PUBLIC_BASE_URL}/login", f"{config.PUBLIC_BASE_URL}/forgot")]
+    assert said(log_in(TestClient(app), "ivan@test.local")) == "ok"                     # his password as it was
+    signup(c, "novi@test.local")                                                       # unverified: its link again
+    assert links == ["novi@test.local", "novi@test.local"]
+
+
+def test_the_account_exists_email_says_how_in_and_escapes_nothing_it_did_not_write(monkeypatch):
+    from qmt import mailer
+
+    got = []
+    monkeypatch.setattr(mailer, "_send", lambda to, subject, html, text=None: got.append((subject, html, text)) or True)
+    assert mailer.send_account_exists("ivan@test.local", "https://x/login", "https://x/forgot", "Ivan", "m")
+    (subject, html, text), = got
+    assert subject == "Već imaš QMT račun" and "Bok, Ivan!" in html and "Ako si to bio ti" in html
+    assert 'href="https://x/login"' in html and 'href="https://x/forgot"' in html and "Prijavi se: https://x/login" in text
+
+
+def test_a_known_device_logs_in_however_full_its_accounts_count_from_everywhere(clock):
+    """20 wrong passwords for one email from anywhere refused its owner too,
+    and anyone could keep it so. A device that has logged in as the
+    account before (auth.KNOWN_COOKIE) is not refused by that count (it
+    still counts); a new device is; a new password forgets the count."""
+    member("ivan@test.local")
+    phone = TestClient(app)
+    assert said(log_in(phone, "ivan@test.local")) == "ok" and phone.cookies.get(auth.KNOWN_COOKIE)
+    for n in range(20):
+        assert said(log_in(TestClient(app), "ivan@test.local", "kriva", addr=f"203.0.113.{n // 4}")) == "wrong"
+    assert said(log_in(TestClient(app), "ivan@test.local", addr="198.51.100.1")) == "throttled"
+    assert said(log_in(phone, "ivan@test.local")) == "ok"
+    other = TestClient(app)
+    other.cookies.set(auth.KNOWN_COOKIE, phone.cookies.get(auth.KNOWN_COOKIE))
+    assert said(log_in(other, "ana@test.local", addr="198.51.100.2")) == "wrong"        # another email: no help
+    forged = TestClient(app)
+    forged.cookies.set(auth.KNOWN_COOKIE, auth.make_known("ivan@test.local") + "x")
+    assert said(log_in(forged, "ivan@test.local", addr="198.51.100.3")) == "throttled"
+    token = auth.make_reset_token("ivan@test.local", db.get_user_by_email("ivan@test.local").password_hash)
+    TestClient(app).post("/reset", data={"token": token, "password": "nova-lozinka"})
+    assert said(log_in(TestClient(app), "ivan@test.local", "nova-lozinka", addr="198.51.100.4")) == "ok"
+    assert "ivan" not in auth.make_known("ivan@test.local")
+
+
+def test_an_ipv6_address_counts_by_its_64():
+    """One home or one server holds a whole /64: two of its addresses are
+    one to the throttle; another /64 is another."""
+    from starlette.requests import Request as R
+
+    from qmt.web.app import _client_addr
+
+    def addr(ip: str) -> str:
+        return _client_addr(R({"type": "http", "headers": [(b"cf-connecting-ip", ip.encode())], "client": ("x", 1)}))
+
+    assert addr("2001:db8:1:2::1") == addr("2001:db8:1:2:ffff::9") == "2001:db8:1:2::/64"
+    assert addr("2001:db8:1:3::1") != addr("2001:db8:1:2::1")
+    assert addr("203.0.113.9") == "203.0.113.9"
+
+
+def test_forgot_in_production_answers_before_its_email_whatever_becomes_of_it(monkeypatch):
+    """In production the reset email goes after the answer, so a send that
+    fails (or takes its time) no longer tells an address with an account
+    from one without: the two pages are one."""
+    from qmt import mailer
+
+    tried = []
+    monkeypatch.setattr(mailer, "send_password_reset_email", lambda *a, **k: tried.append(a[0]) or False)
+    monkeypatch.setattr(config, "IS_PROD", True)
+    member("ivan@test.local")
+    c = TestClient(app)
+    a = c.post("/forgot", data={"email": "nepostoji@test.local"})
+    b = c.post("/forgot", data={"email": "ivan@test.local"})
+    assert a.status_code == b.status_code == 200 and tried == ["ivan@test.local"]
+    assert a.text.replace("nepostoji@test.local", "@") == b.text.replace("ivan@test.local", "@")
+
+
+def test_an_unverified_account_stands_in_no_staff_list():
+    """Anyone could sign up as "Ana Horvat" without verifying and stand in
+    every staff list beside the real one: the lists hold verified accounts
+    alone (db.memberships_overview), and a message to many skips one."""
+    member("ivan@test.local")
+    fake = db.create_user("ana.lazna@test.local", "Ana", auth.hash_password("lozinka123")).id
+    assert [row["user"].email for row in db.memberships_overview()] == ["ivan@test.local"]
+    with pytest.raises(ValueError):
+        db.send_broadcast(None, "Pozdrav", [fake], "odabrani")

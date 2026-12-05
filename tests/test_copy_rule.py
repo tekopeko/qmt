@@ -179,9 +179,6 @@ ALLOWED: dict[str, set[str]] = {
         "— još", "Paket od", "treninga je popunjen, ostatak nije rezerviran.", "h prije termina", "h prije termina.",
         "unaprijed.", "mjesta",
         "do",                                # "2 do 5.12., 8 do 30.12.": bought termini and their last day
-        # (5.12.2026) a month day's lines from 861px, their word by the count:
-        # its termini, the ones still open (staff: the bookings)
-        "termin", "termina", "slobodan", "slobodna", "slobodnih", "prijave", "prijava",
         # a staff account's member view (28.11.2026): its line in the booking
         # gate's place, staff's own chrome, which a member never reads
         "Admin račun ne rezervira termine.",

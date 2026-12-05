@@ -352,7 +352,6 @@
     .month .mweek + .mweek { margin-top: 8px; }
     .month .mday { height: 96px; font-size: 1.1rem; gap: 4px; }
     .month .mbar { width: 56%; max-width: 64px; height: 5px; }
-    .month .mline { display: block; }
     .month .mhead span { font-size: .8rem; }
     .month .mhead { margin-bottom: 10px; }
   }
@@ -370,18 +369,15 @@
      that fills as the day's places are taken (a track alone: termini, all
      free; no bar: none that day, or past a member's booking window), in
      the text's ink, quiet on every tint; a past day's and another month's
-     bar fainter. From 861px two lines under it: how many termini, and how many
-     still open (staff: the bookings). The --line-free track keeps a day
-     with termini apart from one without. */
+     bar fainter. The --line-free track keeps a day with termini apart from
+     one without. Its two lines from 861px ("7 termina", "7 slobodnih")
+     went the same evening (the owner: "Please remove "7 termina 7
+     slobodnih" text from here completely"). */
   .mbar { flex: none; width: 60%; max-width: 32px; height: 4px; border-radius: 999px; overflow: hidden;
           background: color-mix(in srgb, var(--text) 20%, transparent); }
   .mbar > span { display: block; height: 100%; border-radius: inherit;
                  background: color-mix(in srgb, var(--text) 62%, transparent); }
   .mday.past .mbar, .mday.other .mbar { opacity: .55; }
-  .mline { display: none; color: var(--muted); font: 500 .7rem/1.25 var(--font-body); white-space: nowrap; }
-  /* on a tint the lines are --text, as the numbers are: the muted grey
-     falls under AA there (4.15:1 on the light theme's green, measured) */
-  .mday.covered .mline, .mday.grace .mline { color: var(--text); }
   .month-legend .sw.sw-busy { width: 20px; height: 5px; border-radius: 999px;
                               background: linear-gradient(90deg, color-mix(in srgb, var(--text) 62%, transparent) 60%,
                                                           color-mix(in srgb, var(--text) 20%, transparent) 60%); }
@@ -554,9 +550,6 @@
        href="/raspored?week={{ d.week }}&day={{ d.date.isoformat() }}"{% if d.is_today %} aria-current="date"{% endif %}
        aria-label="{{ weekdays_short[d.date.weekday()] }} {{ d.date.strftime('%-d.%-m.') }}{% if d.is_today %}, danas{% endif %}{% if tint %}, {{ tints[tint][1] }}{% endif %}{% if dot %}, rezervacija{% endif %}{% if d.n %}, popunjeno {{ d.busy }} %{% endif %}">{{ d.date.day }}
       {%- if d.n %}<span class="mbar" aria-hidden="true"><span style="width:{{ d.busy }}%"></span></span>
-      <span class="mline" aria-hidden="true">{{ d.n }} {% if d.n % 10 == 1 and d.n % 100 != 11 %}termin{% else %}termina{% endif %}</span>
-      {%- if can_edit_copy %}<span class="mline" aria-hidden="true">{{ d.taken }} {% if d.taken % 10 in (2, 3, 4) and d.taken % 100 not in (12, 13, 14) %}prijave{% else %}prijava{% endif %}</span>
-      {%- elif not d.past %}<span class="mline" aria-hidden="true">{{ d.free }} {% if d.free % 10 == 1 and d.free % 100 != 11 %}slobodan{% elif d.free % 10 in (2, 3, 4) and d.free % 100 not in (12, 13, 14) %}slobodna{% else %}slobodnih{% endif %}</span>{% endif %}
       {%- endif %}<span class="dot"></span></a>
     {%- endfor %}
   </div>

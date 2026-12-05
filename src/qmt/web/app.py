@@ -75,7 +75,9 @@ class _ActingGuard:
 # The security headers (29.11.2026): every response the app sends carries
 # them, set only where the response has not set the header itself.
 SECURITY_HEADERS = (("x-content-type-options", "nosniff"), ("referrer-policy", "strict-origin-when-cross-origin"),
-                    ("x-frame-options", "DENY"))
+                    ("x-frame-options", "DENY"),
+                    # 5.12.2026 (the security review): no <base> elsewhere, no plugin, no frame
+                    ("content-security-policy", "base-uri 'self'; object-src 'none'; frame-ancestors 'none'"))
 HSTS = "max-age=31536000"            # production only (config.IS_PROD): it is served over https alone
 
 
@@ -95,6 +97,113 @@ def _secure(scope, headers) -> None:
     if ("cache-control" not in headers and headers.get("content-type", "").startswith("text/html")
             and (scope.get("session") or {}).get("user_id") is not None):
         headers["cache-control"] = "private, no-cache"
+
+
+# --- the request guard (5.12.2026, the security review before sign-up opens) ---
+#
+# Two checks before any route, in a pure ASGI middleware inside the security
+# headers (its answers carry them): a POST (any method that changes
+# something) from another site is refused, 403 (a page elsewhere posting a
+# form here: the login into an attacker's account, any other forgery), by
+# the browser's Sec-Fetch-Site, else its Origin, which must be this host's
+# (a request with neither, a script's or a server's, passes: no browser
+# sends a cross-site form without them); and a body is held to a size,
+# 413: 2 MB for a form, more for the routes that take a file
+# (UPLOAD_LIMITS), so nobody fills the memory or the disk with one request
+# before a route's own cap has its say (Starlette parses a whole form,
+# its files spooled to disk, before the route runs).
+
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+BODY_MAX_BYTES = 2 * 1024 * 1024
+UPLOAD_LIMITS = (
+    # an image or a PDF (IMAGE_MB, 15, each): room over the cap, so a file a
+    # little too big still gets the route's own sentence
+    (re.compile(r"/copy/[^/]+/slika|/karton/(masa|slika|ogranicenja/dokument)"), 2 * 15 * 1024 * 1024),
+    # an exercise's or a day's video (config.VIDEO_MAX_MB)
+    (re.compile(r"/treninzi/vjezbe/\d+/video|/treninzi/\d+/dan/\d+/video"),
+     (config.VIDEO_MAX_MB + 25) * 1024 * 1024),
+)
+REQUEST_BARE = ('<!doctype html><html lang="hr"><head><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width,initial-scale=1"><title>{code} — QMT</title>'
+                "<style>:root{{color-scheme:light dark}}body{{margin:0;padding:10vh 16px 0;font-family:system-ui,"
+                "sans-serif;text-align:center;background:Canvas;color:CanvasText}}main{{max-width:420px;margin:0 auto}}"
+                "p{{line-height:1.5}}a{{color:inherit}}</style></head><body><main><h1>{code}</h1><p>{text}</p>"
+                '<p><a href="/raspored">{back}</a></p></main></body></html>')
+
+
+def _body_limit(path: str) -> int:
+    for pattern, limit in UPLOAD_LIMITS:
+        if pattern.fullmatch(path):
+            return limit
+    return BODY_MAX_BYTES
+
+
+def _cross_site(headers: dict[str, str]) -> bool:
+    """Whether a request comes from another site: Sec-Fetch-Site says so,
+    or its Origin is "null" or another host than this one's (the Host the
+    browser asked, or PUBLIC_BASE_URL's)."""
+    from urllib.parse import urlsplit
+
+    site = headers.get("sec-fetch-site")
+    if site == "cross-site":
+        return True
+    if site in ("same-origin", "none"):
+        return False
+    origin = headers.get("origin")
+    if origin is None:
+        return False
+    if origin == "null":
+        return True
+    host = urlsplit(origin).netloc.lower()
+    return host not in {headers.get("host", "").lower(), urlsplit(config.PUBLIC_BASE_URL).netloc.lower()}
+
+
+class _RequestGuard:
+    """The request guard (the section's comment): pure ASGI, the headers
+    only, and the body's bytes counted as they come."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] not in UNSAFE_METHODS:
+            await self.app(scope, receive, send)
+            return
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        if _cross_site(headers):
+            print(f"[guard] {scope['method']} {scope['path']}: refused, from another site")
+            await _bare(send, 403)
+            return
+        limit = _body_limit(scope["path"])
+        try:
+            declared = int(headers.get("content-length", "0"))
+        except ValueError:
+            declared = 0
+        if declared > limit:
+            await _bare(send, 413)
+            return
+        seen = 0
+
+        async def counted():
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > limit:
+                    raise HTTPException(status_code=413)    # croatian_http_errors: the page
+            return message
+
+        await self.app(scope, counted, send)
+
+
+async def _bare(send, code: int) -> None:
+    """The request guard's answer, before any route: a page of its own
+    (no template, no database), its sentence ERROR_PAGES'."""
+    body = REQUEST_BARE.format(code=code, text=ERROR_PAGES[code], back=copy.SLOTS["app.error.back"].default).encode()
+    await send({"type": "http.response.start", "status": code,
+                "headers": [(b"content-type", b"text/html; charset=utf-8"), (b"content-length", str(len(body)).encode()),
+                            (b"cache-control", b"no-store")]})
+    await send({"type": "http.response.body", "body": body})
 
 
 class _SecurityHeaders:
@@ -123,13 +232,16 @@ class _SecurityHeaders:
         await self.app(scope, receive, headed)
 
 
-app = FastAPI(title="QMT", lifespan=_lifespan)
+# no /docs, /redoc nor /openapi.json (5.12.2026, the security review: a map
+# of every route, the staff's and the owner's too, for anyone)
+app = FastAPI(title="QMT", lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # The guard is added FIRST: a middleware added later wraps the ones before
 # it, so SessionMiddleware is outside the guard and the session (its
 # scope["session"]) is there when the guard runs; the security headers last,
 # around both (29.11.2026).
 app.add_middleware(_ActingGuard)
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, https_only=config.IS_PROD)
+app.add_middleware(_RequestGuard)            # 5.12.2026: inside the headers, outside the session
 app.add_middleware(_SecurityHeaders)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.globals["COPY"] = copy.SLOTS      # the editable texts and their limits (_copy.html)
@@ -679,8 +791,17 @@ def _client_addr(request: Request) -> str:
     """The address a request comes from, as the login's throttle counts it
     (29.11.2026): Cloudflare's CF-Connecting-IP when the request carries it
     (production sits behind Cloudflare, and Caddy and uvicorn see its
-    address), else the connection's own."""
-    return request.headers.get("cf-connecting-ip", "").strip() or (request.client.host if request.client else "")
+    address), else the connection's own. An IPv6 address counts by its /64
+    (5.12.2026, the security review: one home or one server holds a whole
+    /64, an address of it for every try)."""
+    import ipaddress
+
+    addr = request.headers.get("cf-connecting-ip", "").strip() or (request.client.host if request.client else "")
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return addr
+    return str(ipaddress.ip_network(f"{ip}/64", strict=False)) if ip.version == 6 else addr
 
 
 # past a limit of the login's throttle (auth.login_limits): the login refused
@@ -706,7 +827,7 @@ def login(request: Request, email: str = Form(...), password: str = Form(...),
 
     dest = _safe_next(next)
     addr = _client_addr(request)
-    limits = auth.login_limits(email, addr)
+    limits = auth.login_limits(email, addr, known=auth.is_known(request.cookies.get(auth.KNOWN_COOKIE), email))
     attempt = auth.THROTTLE.take(limits)
     if attempt is None:
         return RedirectResponse(f"/login?error={quote(LOGIN_THROTTLED)}&next={quote(dest)}", status_code=303)
@@ -721,6 +842,18 @@ def login(request: Request, email: str = Form(...), password: str = Form(...),
         # correct password but unproven inbox: re-issue the link instead of a dead end
         return _send_verification(request, u.email, u.name, u.sex)
     auth.THROTTLE.forget(auth.login_pair(email, addr))
+    return _known(_logged_in(request, u, dest), u.email)
+
+
+def _known(response, email: str):
+    """The known device's cookie on a login's answer (auth.KNOWN_COOKIE)."""
+    response.set_cookie(auth.KNOWN_COOKIE, auth.make_known(email), max_age=auth.KNOWN_MAX_AGE_SECONDS,
+                        httponly=True, secure=config.IS_PROD, samesite="lax")
+    return response
+
+
+def _logged_in(request: Request, u, dest: str):
+    """A right password's session and where it lands (login's)."""
     # a new login is a new identity: whatever view as a member the session
     # held (26.11.2026) ends with the old one
     for key in _ACTING_KEYS:
@@ -757,7 +890,7 @@ def signup_page(request: Request):
 
 
 @app.post("/signup")
-def signup(request: Request, name: str = Form(""), email: str = Form(...),
+def signup(request: Request, background: BackgroundTasks, name: str = Form(""), email: str = Form(...),
            password: str = Form(...), sex: str = Form("")):
     """A new account. Since 3.12.2026 "Spol" is asked (the owner: "lets make
     the "Spol" mandatory on signup with a third option for users which dont
@@ -784,22 +917,63 @@ def signup(request: Request, name: str = Form(""), email: str = Form(...),
     except ValueError as e:
         from urllib.parse import quote
         return RedirectResponse("/signup?error=" + quote(str(e)), status_code=303)
-    if db.get_user_by_email(email) is not None:
-        return RedirectResponse("/signup?error=Račun+već+postoji+—+prijavi+se.", status_code=303)
+    if auth.THROTTLE.take(auth.signup_limits(_client_addr(request))) is None:
+        from urllib.parse import quote
+        return RedirectResponse("/signup?error=" + quote(SIGNUP_THROTTLED), status_code=303)
+    existing = db.get_user_by_email(email)
+    if existing is not None:
+        return _account_exists(request, existing, background)
     try:
         db.create_user(email, name, auth.hash_password(password), sex=chosen)
     except Exception:
         # check-then-insert race: two simultaneous signups for the same email —
-        # the unique constraint wins, the loser gets the same message as above.
-        return RedirectResponse("/signup?error=Račun+već+postoji+—+prijavi+se.", status_code=303)
-    return _send_verification(request, email, name.strip() or None, chosen)
+        # the unique constraint wins, the loser is answered as above
+        existing = db.get_user_by_email(email)
+        if existing is None:
+            raise
+        return _account_exists(request, existing, background)
+    return _send_verification(request, email, name.strip() or None, chosen, background)
 
 
-def _send_verification(request: Request, email: str, name: str | None = None, sex: str | None = None):
+# past the sign-ups' throttle (auth.signup_limits)
+SIGNUP_THROTTLED = "Previše pokušaja registracije. Pokušaj ponovno za 15 minuta."
+
+
+def _verify_page(request: Request, email: str, dev_link: str | None = None):
+    return templates.TemplateResponse(request, "verify_sent.html", _ctx(
+        request, None, email=email, dev_link=dev_link))
+
+
+def _account_exists(request: Request, u, background: BackgroundTasks):
+    """A sign-up with an address that has an account (5.12.2026, the
+    security review: "Račun već postoji" told anyone whether an address is
+    a member): the page every sign-up gets; an unverified account its link
+    again, a verified one an email saying it exists, with the ways in
+    (mailer.send_account_exists); the password typed is not used."""
+    if not u.email_verified:
+        return _send_verification(request, u.email, u.name, u.sex, background)
+    if auth.THROTTLE.take(auth.verify_limits(u.email, _client_addr(request))) is not None:
+        base = config.PUBLIC_BASE_URL
+        background.add_task(mailer.send_account_exists, u.email, f"{base}/login", f"{base}/forgot", u.name, u.sex)
+    return _verify_page(request, u.email)
+
+
+def _send_verification(request: Request, email: str, name: str | None = None, sex: str | None = None,
+                       background: BackgroundTasks | None = None):
     """Email the verify link, or in dev show it on-page. Never on-page in prod —
     there the link would be world-readable. The email greets the member by
-    his first name and says its welcome as his sex reads it (5.12.2026)."""
+    his first name and says its welcome as his sex reads it (5.12.2026).
+    Since the same day at most auth.VERIFY_EMAIL (2) to one address in 15
+    minutes and auth.VERIFY_ADDR (10) asked from one (auth.verify_limits):
+    past either none goes, the page as for one sent. A sign-up's goes after
+    the answer in production (`background`), so its page is the one an
+    address with an account gets, as soon (_account_exists)."""
+    if auth.THROTTLE.take(auth.verify_limits(email, _client_addr(request))) is None:
+        return _verify_page(request, email)
     link = f"{config.PUBLIC_BASE_URL}/auth/verify?token={auth.make_verify_token(email)}"
+    if background is not None and config.IS_PROD:
+        background.add_task(mailer.send_verification_email, email, link, name, sex)
+        return _verify_page(request, email)
     sent = mailer.send_verification_email(email, link, name, sex)
     if not sent and config.IS_PROD:
         # /login, not /signup: an unverified member logging in lands here too,
@@ -2146,10 +2320,8 @@ def _month_grid(first: date) -> tuple[date, date]:
 def _month_load(user, staff: bool, plans, first: date, today: date, now: datetime) -> dict[date, dict]:
     """Each day's termini for the month view's bar (5.12.2026, the owner:
     "it looks kind of empty on these numbers"; his choice: "Busy bar"):
-    {day: {"n": termini, "free": those still open to a booking (not begun,
-    not closed, a place left), "booked":
-    the places taken, "places": the places there are}}, the canceled left
-    out. The termini a viewer's week shows: a member's of his own gym plans
+    {day: {"n": termini, "booked": the places taken, "places": the places
+    there are}}, the canceled left out. The termini a viewer's week shows: a member's of his own gym plans
     (and any he holds), all of them with none (the studio's, as his week);
     a member's none past the booking window, as his week's (they exist only
     in it: db.materialize_weeks makes the window's at once). Staff: all."""
@@ -2169,12 +2341,10 @@ def _month_load(user, staff: bool, plans, first: date, today: date, now: datetim
     load: dict[date, dict] = {}
     for r in rows:
         d = r["session"].starts_at.astimezone(config.TZ).date()
-        day = load.setdefault(d, {"n": 0, "free": 0, "booked": 0, "places": 0})
+        day = load.setdefault(d, {"n": 0, "booked": 0, "places": 0})
         day["n"] += 1
         day["booked"] += r["booked"]
         day["places"] += r["places"] or 0
-        day["free"] += (r["session"].starts_at > now and not r["closed"]
-                        and r["booked"] < (r["places"] or 0))
     return load
 
 
@@ -2186,9 +2356,8 @@ def _month_overview(plans, first: date, today: date, booked: set[date], load: di
     grace week; the dot of a booking of his; today's ring) and the week a
     tap on it opens. Staff (30.11.2026, no rows) hold no plan and book
     nothing: their month is the days alone, today's ringed. Since 5.12.2026
-    each day's termini too (`load`, _month_load): how many, how many still
-    open, the places taken and the share of the day's places they are (its
-    bar, 0–100), and whether the day is past."""
+    each day's termini too (`load`, _month_load): how many and the share of
+    the day's places taken (its bar, 0–100), and whether the day is past."""
     start, stop = _month_grid(first)
     covered = covered_days(plans, start, stop, today, db.paid_spans(plans, start))
     load = load or {}
@@ -2200,8 +2369,7 @@ def _month_overview(plans, first: date, today: date, booked: set[date], load: di
             got = load.get(d)
             days.append({"date": d, "in_month": d.month == first.month, "is_today": d == today,
                          "covered": covered.get(d, ""), "has_mine": d in booked, "week": monday.isoformat(),
-                         "past": d < today, "n": got["n"] if got else 0, "free": got["free"] if got else 0,
-                         "taken": got["booked"] if got else 0,
+                         "past": d < today, "n": got["n"] if got else 0,
                          "busy": (min(100, round(100 * got["booked"] / got["places"])) if got and got["places"] else 0)})
         weeks.append(days)
     nxt = add_month(first)
@@ -2645,7 +2813,7 @@ def forgot_page(request: Request):
 
 
 @app.post("/forgot")
-def forgot(request: Request, email: str = Form(...)):
+def forgot(request: Request, background: BackgroundTasks, email: str = Form(...)):
     """The reset link by email. Same response whether or not the account
     exists — no enumeration. Since 29.11.2026 at most auth.RESETS_EMAIL (3)
     reset emails for one email in 15 minutes and auth.RESETS_ADDR (10) from
@@ -2660,13 +2828,18 @@ def forgot(request: Request, email: str = Form(...)):
 
     if u is None:
         return page()
-    if auth.THROTTLE.take(auth.reset_limits(u.email, _client_addr(request))) is None:
+    known = auth.is_known(request.cookies.get(auth.KNOWN_COOKIE), u.email)
+    if auth.THROTTLE.take(auth.reset_limits(u.email, _client_addr(request), known=known)) is None:
         return page()                                    # as for one sent: nothing says it was not
     link = f"{config.PUBLIC_BASE_URL}/reset?token={auth.make_reset_token(u.email, u.password_hash)}"
     # its slash form as the account's (27.11.2026), its greeting his first name (5.12.2026)
+    if config.IS_PROD:
+        # after the answer (5.12.2026, the security review: a failed send's
+        # error page, and the send's own time, told an address with an
+        # account from one without)
+        background.add_task(mailer.send_password_reset_email, u.email, link, u.sex, u.name)
+        return page()
     sent = mailer.send_password_reset_email(u.email, link, u.sex, u.name)
-    if not sent and config.IS_PROD:
-        return RedirectResponse("/forgot?error=Slanje+emaila+nije+uspjelo.", status_code=303)
     return page(None if sent else link)
 
 
@@ -2694,6 +2867,9 @@ def reset(request: Request, token: str = Form(...), password: str = Form(...)):
     new_hash = auth.hash_password(password)
     if not db.reset_password(email, new_hash, marker):
         return RedirectResponse("/forgot?error=Link+je+već+iskorišten+—+zatraži+novi.", status_code=303)
+    # whoever filled the account's count of failures from everywhere no
+    # longer keeps its owner out (5.12.2026, the security review)
+    auth.THROTTLE.forget(("login-email", email.strip().lower()))
     uid = request.session.get("user_id")
     me = db.get_user(uid) if isinstance(uid, int) and uid else None
     if me is not None and me.email.strip().lower() == email.strip().lower():
@@ -8384,6 +8560,7 @@ def clanarine_ponisti_produljenje(request: Request, user_id: int, plan: str = Fo
 ERROR_PAGES = {400: "Uneseni tekst je predug ili neispravan — vrati se i skrati ga.",
                403: "Nemaš ovlasti za ovu stranicu.", 404: "Stranica ne postoji.",
                405: "Ova radnja ovdje nije dostupna.",
+               413: "Datoteka je prevelika — vrati se i odaberi manju.",
                422: "Neispravan zahtjev — vrati se i pokušaj ponovno.",
                500: "Nešto je pošlo po zlu. Pokušaj ponovno; ako se ponovi, javi treneru."}
 # the 500's own page when even error.html cannot be drawn (its _ctx reads
@@ -8430,7 +8607,7 @@ def croatian_http_errors(request: Request, exc: StarletteHTTPException):
     every request, as it was. Any other status as before."""
     headers = getattr(exc, "headers", None)
     raised_here = isinstance(exc, HTTPException) and exc.status_code in (403, 404)   # a route's, as before
-    if exc.status_code in (403, 404, 405) and (raised_here or _wants_page(request)):
+    if exc.status_code in (403, 404, 405, 413) and (raised_here or _wants_page(request)):
         return _error_page(request, exc.status_code, headers)
     from fastapi.responses import Response
 

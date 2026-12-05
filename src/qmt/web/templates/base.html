@@ -135,14 +135,17 @@
       --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
       /* THE CARD'S DESIGN, dark theme: as it always was (a hairline and the
          soft shadow); the light theme's block says what each line does */
+      /* the owner's pick for the dark theme (5.12.2026, late, the bench's
+         "Pomaknuta sjena · 2 px · #2c2c31 · zaobljenost 20 px"): the light
+         theme's shape, the dark hairline's grey (--line, #2c2c31) */
       --card-bg: var(--surface);
       --card-radius: 20px;
       --card-line: var(--line);
-      --card-edge-w: 1px;
-      --card-edge-top-w: 1px;
+      --card-edge-w: 2px;
+      --card-edge-top-w: 2px;
       --card-edge-style: solid;
-      --card-ring: 0 0 0;
-      --card-soft: var(--shadow);
+      --card-ring: 4px 4px 0;
+      --card-soft: 0 0 #0000;
       --shadow-btn: 0 2px 10px rgba(200, 64, 58, .20);
     }
     /* Compat aliases — older templates use the original token names. */

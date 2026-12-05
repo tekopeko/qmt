@@ -2150,7 +2150,7 @@ def send_broadcast(sender_id: int, body: str, member_ids, audience: str) -> tupl
     text = _message_text(body)
     with session_scope() as s:
         found = sorted(s.scalars(select(User.id).where(User.id.in_({int(i) for i in member_ids}),
-                                                       ~_staff_clause())))
+                                                       ~_staff_clause(), User.email_verified)))
         if not found:
             raise ValueError(NO_RECIPIENTS)
         b = Broadcast(sender_id=sender_id, body=text, audience=audience[:40], recipients=len(found))
@@ -2871,9 +2871,13 @@ def remove_membership(user_id: int, plan: str) -> bool:
 def memberships_overview() -> list[dict]:
     """Every client with their plans — the trainer's Članarine page. Staff
     are no clients: no trainer, and since 26.11.2026 never the owner either,
-    whatever his trainer flag (OWNER_EMAIL, as app._is_owner reads it)."""
+    whatever his trainer flag (OWNER_EMAIL, as app._is_owner reads it).
+    Since 5.12.2026 only an account whose email is verified (the security
+    review: anyone could sign up as "Ana Horvat" without verifying and
+    stand in every staff list beside the real one, Članarine, Gledaj kao
+    član, the kartoni, the messages)."""
     with session_scope() as s:
-        users = list(s.scalars(select(User).where(~User.is_trainer,
+        users = list(s.scalars(select(User).where(~User.is_trainer, User.email_verified,
                                                   func.lower(func.trim(User.email)) != config.OWNER_EMAIL)
                                .order_by(User.name, User.email)))
         all_m = list(s.scalars(select(Membership).order_by(Membership.plan)))
