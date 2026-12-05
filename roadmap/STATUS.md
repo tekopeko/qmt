@@ -2,6 +2,17 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 5.12.2026, late — the emails' one layout; a reminder one way; the diary's rows beside its calendar (Opus 5.5, direct)
+
+The owner: "Can we also redesign/make the login and general email nicer? With a QMT logo, a friendly form saying Bok "name", dobrodošao!"; of the reminder emails "I feel like that will be too much spam", then yes to a notification in an email's place, email switches on the card, "Sutra imaš trening" by email off; "the 3 days … seems quite short" (Termini uskoro istječu); "We can put the list of training to the right of the calendar. If it doesnt fit lets at least center the calendar". Migration `e5a9c3d1b746`. The rules: `docs/booking.md` (Reminders, the emails' look), `docs/karton.md` (item 9).
+
+- **Every email is `mailer._page`**: the logo, a white card in the light look (the light tokens' values), "Bok, Ivan!", one button, a note, the studio's line, a plain-text copy; the sign-up's welcome as the sex chosen at sign-up. The previews were shown first; the real ones matched them.
+- **One way a reminder**: a member with a device gets the notification (while on) and no email; the others the email (while on); the one that went claims the other's. "Termini uskoro istječu" its own row, 7 days before (3–14). On the card each reminder has Obavijest and Email. `REMINDER_DAYS_BEFORE` went: the membership's days are staff's both ways.
+- **The diary**: from 1000 px its rows right of the calendar; narrower, the calendar centred.
+- **Checked**: the whole suite `1040 passed`; the full audit `new findings: 0`; the diary at 1280 px and the card at 390 px looked at.
+- **On prod (5.12.2026, about 21:35 UTC)**: commit `f55d3b5`; dump `/opt/backups/qmt-pre-emails-20261205T213319.sql.gz` (41 tables); the undo rehearsed; healthy; alembic `e5a9c3d1b746`, no traceback; the data and the messages identical; the settings read the agreed defaults (no row yet).
+- **Next**: the security review's fixes (drafted), and the server-side ones for the owner's yes.
+
 ## 5.12.2026, the night — the card's design as eight variables; staff control the automatic notifications (Opus 5.5, direct)
 
 The owner, on the border bench (an artifact, "QMT card borders"): "Pomaknuta sjena · 2 px · #a9a9a2 · zaobljenost 20 px · sjena: ne", "We can deploy, we will change later if necessary", "Can we make it in the code so that its simple to replace? In this format as in the artifact?"; and "a section in the "poruke" tab where Amir can turn on/control the automated push notifications … a second one on Sundays". Migration `d6b2f8c4e715`. The rules: the qmt-design skill (cards), `docs/booking.md` (Reminders).
