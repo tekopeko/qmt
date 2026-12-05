@@ -2,6 +2,19 @@
 
 Read `CLAUDE.md` first, then the `docs/` file of the area you touch (since 29.11.2026 the rules of each area live there, as they are now; the entries below say what changed when, and name sections of the long CLAUDE.md of before, `git show 0ee05be:CLAUDE.md`).
 
+## 5.12.2026, the afternoon — a monthly card to switch notifications on, Odjava's landing, the email as the login's name (Opus 5.5, direct)
+
+The owner, after testing the chat live ("The notification is tested and works"): "send a notification to the users just like we notify them to add a phone number and ask them to turn on notifications every month"; "I dont see the "ukljuci obavijesti" option" (in "Gledaj kao član"); "when I press on the email row I get the google password manager suggestions as well"; "when I press "odjava" I would like the app to land on the same page as when I press "prijava"". The rules: `docs/shell.md` (the cards, the login), `docs/booking.md` (push).
+
+1. **`#pushCard`**: the phone reminder's card with a bell; "Uključi" asks the browser there and then; ✕ or the question closed unanswered: a month; the browser's refusal: for good; one card a load (phone, notifications, install). The key from `POST /profil/obavijesti/kljuc`.
+2. The profile's "Obavijesti" is a disabled **preview while staff act as a member**.
+3. The login's and the sign-up's email are **`autocomplete="username"`**.
+4. **Odjava lands on `/?prijava=1`**, the login window open over the front page.
+
+- Asked, answered (no change): no web app can ask for notifications at its installation (only a press may); Chrome's "QMT · Tap to copy the URL for this app" on Android is Chrome's own, while the installed app is open.
+- **Checked**: the whole suite `1022 passed, 1 failed` (test_nav's bar test, `ECONNRESET` on its own local server), that test alone passed; the phone audit `new findings: 0`; the card at 390 px.
+- **On prod (5.12.2026, about 13:57 UTC; "Plese deploy")**: commit `ba358f7`, no migration; dump `/opt/backups/qmt-pre-pushcard-20261205T135516.sql.gz` (40 tables, complete); healthy at once; the data and the members' messages identical before and after; from outside `/?prijava=1` carries the window's script, the email field `username`, `…/kljuc` refuses a visitor.
+
 ## 5.12.2026 — the chat's second build: the owner's mirror, a member's edit, the working hours, messages to many (Opus 5.5, direct)
 
 The owner: "can you mirror the inbox Amir sees so that I can see it on my owner account as well … at least for this development phase"; "lets allow them to edit the message so that the accidental sends have a remedy"; working hours for the chat, outside which "the message goes through but Amir does not get a push notification and the user gets a reply" (his text); "an option to send a message via a push notification to all registered users … to only a selected group or a manually selected users"; and the message box in "Gledaj kao član", "only so that Amir can fully see how the users see it". His answers: edit until Amir reads it; hours per weekday, no away switch; the reply as he wrote it, "when Amir talks to them its "vi", when app talks to them its "ti"", "Poruka" left out; the sent ones listed apart from the inbox. Migration `a7e2c5f9d318`. The rules: `docs/chat.md`.
