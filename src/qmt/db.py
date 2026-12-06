@@ -3130,12 +3130,12 @@ class Max:
 
     @property
     def value_text(self) -> str:
-        """"108 kg", "50,5 kg"; a bodyweight record "9 ponavljanja"."""
+        """"108 kg", "50,5 kg"; a bodyweight record "9 reps"."""
         return f"{kg_text(self.value)} kg" if self.kind == "1rm" else _reps_text(self.reps)
 
     @property
     def set_text(self) -> str:
-        """The set it comes from: "90 kg × 6"; a bodyweight one "9 ponavljanja"."""
+        """The set it comes from: "90 kg × 6"; a bodyweight one "9 reps"."""
         return f"{kg_text(self.kg)} kg × {self.reps}" if self.kind == "1rm" else _reps_text(self.reps)
 
     @property
@@ -3144,7 +3144,10 @@ class Max:
 
 
 def _reps_text(n: int) -> str:
-    return f"{n} {plural(n, 'ponavljanje', 'ponavljanja', 'ponavljanja')}"
+    """A bodyweight max's reps, "9 reps", "1 rep": the gym's word, short
+    enough for the maxes' column on a phone (6.12.2026, the owner: "Instead
+    of "ponavljanja" lets use "reps""; "15 ponavljanja" until then)."""
+    return f"{n} {'rep' if n == 1 else 'reps'}"
 
 
 def epley(kg: float, reps: int) -> Fraction:

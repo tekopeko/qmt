@@ -30,9 +30,10 @@ in two equal columns (`.k-cards`); the questionnaire's block, "Povijest vježbe"
 termini span both. Its cards, in order:
 
 1. **The head**: "Moj karton" (while staff act as the member, and on the read-only
-   karton, "Karton — Ivan Horvat", the name in his status's colour), the member's lead
-   (a staff member's own karton has none since 6.12.2026), then the body, a row each, the
-   number bold: "Visina **178 cm**", "Masa **82,5 kg** (12.11.)", each only when known
+   karton, "Karton — Ivan Horvat", the name in his status's colour), no lead since
+   6.12.2026 (the owner: "Lets remove useless text like "Dnevnik treninga, upitnik i
+   termini na jednom mjestu." in the Karton"; the diary's three leads and the empty photos
+   card's hint went with it), then the body, a row each, the number bold: "Visina **178 cm**", "Masa **82,5 kg** (12.11.)", each only when known
    (`app._body_rows`; the trainer's view under the email, the age and the phone).
 2. **The questionnaire's block** (not on a staff account's own karton: staff never fill
    it): the razina ramp, part 1's answers as chips, the score "6,4 / 10", the pain
@@ -61,18 +62,27 @@ termini span both. Its cards, in order:
    "prikaži sve".
 5. **"Napredak — fotografije"**: one photo a month (`ProgressPhoto`,
    `uq_progress_photos_user_month`); the month it is OF is chosen among this one and the
-   eleven before; a month's new photo replaces its old.
+   eleven before; a month's new photo replaces its old (the form's rule says so; the
+   empty card says "Još nema fotografija." alone).
 6. **"Procijenjeni maksimumi"** (`db.estimated_maxes`; no explaining line under the
    heading since 6.12.2026, none yet: "Još nema upisanih vježbi."): per exercise the best estimated
    one-rep max by Epley's formula (kg × (1 + reps / 30)) for 1–12 reps, to the nearest
-   0.5 kg; an exercise with no weight shows its most reps; a set that holds seconds never
-   counts. From gym trainings, old logs and finished online passes alike. A row's name
-   links to its history.
+   0.5 kg; an exercise with no weight shows its most reps ("15 reps", "1 rep" since
+   6.12.2026, the owner: "Instead of "ponavljanja" lets use "reps""); a set that holds
+   seconds never counts. From gym trainings, old logs and finished online passes alike.
+   "Iz" is the set and its date with no dot between ("45 kg × 6 4.12.2026.", the date
+   on the next line when they do not fit one), "online" after them only for a pass: the
+   gym is the rule (6.12.2026, the owner: "remove the "dvorana" explanation"). A row's
+   name links to its history.
 7. **"Povijest vježbe"** (`#povijest-vjezbe`): a picker over the exercises this karton
    holds (`db.logged_exercises`), and with `?vjezba=<id>` every time it was done, newest
    first (`db.exercise_history`: the newest ten, `app.HISTORY_SHOWN`, the rest folded).
    An exercise deleted from the library is kept by name under a negative key
    (`db.gone_key`). An id the karton does not hold: "Ta vježba nije u ovom kartonu.".
+   The picker's ✕ (6.12.2026, the owner: "There has to be an x here to remove the
+   selected exercise and remove the current view"): at the box's right end while it
+   holds a text; a link to the karton with no `?vjezba`, which the script does in place
+   (the box and the value emptied, the view gone, the address without `?vjezba`).
 8. **"Nadolazeći termini"** (a member's own and the read-only karton; a staff account
    books none).
 9. **"Dnevnik treninga"** (`app._diary_rows`), newest first, under **its month calendar**

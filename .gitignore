@@ -21,3 +21,6 @@ data/uploads/
 # reading only, never in the repo. Under data/, which neither the image
 # (.dockerignore) nor the deploy takes
 data/amir/
+
+# the designer's bundle (scripts/dizajn/build.py writes it; regenerated, 4–5 MB)
+data/dizajn/

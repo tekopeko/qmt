@@ -1,0 +1,50 @@
+/* ==========================================================================
+   QMT — PREDLOŽAK DIZAJNA · {VERSION}
+   ==========================================================================
+
+   ZA DIZAJNERICU
+   Ovo je cijeli izgled aplikacije QMT u jednoj datoteci. Boje, fontovi,
+   zaobljenja i sjene su "tokeni" (--ime: vrijednost); svaka stranica ih
+   čita, pa jedna promjena ovdje mijenja cijelu aplikaciju.
+
+   1. Otvori qmt-dizajn.html u Chromeu. Lijevo su sve stranice, gore tema
+      (svijetla / tamna) i širina (mobitel / računalo).
+   2. Gumb "Predložak" otvara ovu datoteku uz pregled: svaka promjena se
+      odmah vidi. Ili je mijenjaj sa svojim Claudeom (upute niže).
+   3. Kad si gotova: "Preuzmi predložak" i pošalji nam qmt-predlozak.css.
+      Za veće promjene (novi raspored, novi elementi) dodaj bilješke u 5.
+      i slike ili mockupe kao zasebne datoteke.
+
+   Pravila: obje teme (svaki token iz 1. postoji i u 2.); mobitel je glavni
+   uređaj (provjeri 360 i 390 px); tekst ostaje kakav jest.
+
+   --------------------------------------------------------------------------
+   FOR THE DESIGNER'S CLAUDE (read this before editing)
+
+   This file is the design template of QMT, a Croatian gym's booking app
+   (FastAPI + Jinja; every page reads these CSS custom properties). The
+   developer pastes sections 1–3 over the app's token blocks as they are
+   and moves section 4's rules into the app's stylesheets, so:
+
+   - Edit values, add tokens, fill rules. Keep the selectors of sections
+     1–3 exactly as they are; keep every token name the app has (renaming
+     one breaks pages). A new token goes into BOTH section 1 and section 2.
+   - Colours live only in sections 1–2. Rules in section 4 use var(--…).
+     Never a colour that only works in one theme.
+   - Contrast: --text, --muted, --accent, --accent-strong, --good,
+     --good-strong, --warn, --st-*, --admin must stay at 4.5:1 or more on
+     --bg, --surface and --surface-2, in both themes; --accent-ink on
+     --accent-fill, --good-ink on --good-fill, --admin-ink on --admin-fill
+     too. The app's tests check this.
+   - Section 4 may use any selector the pages have (the preview's DOM is
+     the app's real markup). Do not depend on changing the HTML; describe
+     structural ideas in section 5 instead.
+   - Phones first: nothing may scroll sideways at 360 px; tap targets at
+     least 32 px (44 px for a page's main controls on touch screens).
+   - The UI text is Croatian and stays as it is.
+   - Preview: qmt-dizajn.html reads this same text from its block
+     <script type="text/plain" id="qmt-predlozak"> near its top; edit that
+     block, or this file and paste it into the preview's "Predložak" panel.
+     That html is large: everything after the line "KRAJ DIJELA ZA
+     UREĐIVANJE" is generated page data; never read or edit it.
+   ========================================================================== */

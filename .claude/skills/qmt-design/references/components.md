@@ -645,7 +645,8 @@ line (.8rem); the member's ✕ `form.ph-x` on the photo's top-right corner, 6px
 in, its `.k-x` a solid `--surface` circle with `--shadow` (a control on a
 photo, never text on it: `--surface-2` on hover). The photo form's two fields
 `.ph-fields` side by side where two of 220px fit, else stacked, its rule line
-`.ph-rule` (muted .82rem); the empty card's hint `.kc-hint`.
+`.ph-rule` (muted .82rem); the empty card its "Još nema fotografija." alone
+(its hint `.kc-hint` went 6.12.2026 with the karton's other filler lines).
 **The documents' list** (`.lim-docs#lim-docs` inside `.limits`, 25.11.2026:
 a member's findings and scans under his limitations): a block of the card
 with its own toggle, 16px under the text, so `qmtToggleForm` opens a card's

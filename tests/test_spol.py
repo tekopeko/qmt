@@ -242,14 +242,11 @@ FORMS = (
      "Ovisno o rezultatima upitnika, bit ćeš usmjerena u jedan od tri programa:",
      "Ovisno o rezultatima upitnika, bit ćeš usmjeren u jedan od tri programa:"),
     ("vodic.9.text", None, "Ako nisi sigurna gdje pripadaš", "Ako nisi siguran gdje pripadaš"),
-    ("karton.diary.lead", None, "ili označi da nisi bila.", "ili označi da nisi bio."),
     ("karton.diary.absent_chip", "Nisam bio/la", "Nisam bila", "Nisam bio"),
     ("karton.diary.cal_absent", "nisam bio/la", "nisam bila", "nisam bio"),            # the diary's calendar (5.12.2026)
     ("karton.diary.absent", "Nisam bio/la", "Nisam bila", "Nisam bio"),
     ("karton.confirm.absent_title", "Nisi bio/la na terminu?", "Nisi bila na terminu?", "Nisi bio na terminu?"),
     ("karton.confirm.absent_cta", "Da, nisam bio/la", "Da, nisam bila", "Da, nisam bio"),
-    ("karton.staff.own_diary_lead", "Tvoji online treninzi i treninzi koje upišeš sam/a.",
-     "Tvoji online treninzi i treninzi koje upišeš sama.", "Tvoji online treninzi i treninzi koje upišeš sam."),
     ("dan.state.open", "U tijeku — nastavi gdje si stao/la.", "U tijeku — nastavi gdje si stala.",
      "U tijeku — nastavi gdje si stao."),
     # the gym training's template chooser (27.11.2026, the dvoranski treninzi's build 1)
@@ -578,7 +575,8 @@ def setup_member(sex: str | None) -> tuple[int, int]:
 ])
 def test_a_member_reads_every_text_in_his_form(sex, word, sure, trained, motivated, welcome, since):
     """A member who gave "f", one who gave "m", one who has not: his karton
-    (the diary's lead, his finished termin's "Nisam bio/la", the confirm's
+    (his finished termin's "Nisam bio/la" (the diary's lead, which said it
+    too, went 6.12.2026), the confirm's
     title and button in its attributes, base.html's default confirm title
     in a script: copy_text), the upitnik (the guide's title, a question, a
     scale's end), his profile; the stored texts unchanged, and no mark of
@@ -587,7 +585,7 @@ def test_a_member_reads_every_text_in_his_form(sex, word, sure, trained, motivat
     ci = client_for("ivan@test.local")
     pages = member_pages(ci)
     karton = pages["karton"]
-    assert f"ili označi da nisi {word}.</span>" in karton
+    assert "ili označi da nisi" not in karton                                   # the diary's lead: gone
     assert f'<button type="submit" class="act act-absent"><span class="t">Nisam {word}</span></button>' in karton
     assert f'data-confirm-title="Nisi {word} na terminu?"' in karton and f'data-confirm-cta="Da, nisam {word}"' in karton
     assert f'form.dataset.confirmTitle || "Jesi li {sure}?"' in karton
@@ -705,7 +703,7 @@ def test_the_karton_reads_its_members_form_for_staff_too():
     assert "<li>Koliko si motivirana za promjenu i dosljednost? — <strong>8 / 10</strong></li>" in view
     assert 'id="copyToggle" aria-pressed="false" data-rod="f"' in view       # the page's reader: hers
     own = t.get("/karton").text                                              # his own karton: his
-    assert 'data-rod="m"' in own and ">Tvoji online treninzi i treninzi koje upišeš sam.</span>" in own
+    assert 'data-rod="m"' in own and 'data-raw="Nisam bio/la">Nisam bio</span>' in own   # the panel's chip, his form
     assert t.post(f"/kao/{ana}", follow_redirects=False).status_code == 303
     as_her = t.get("/karton").text                                           # acting: her form, as she reads it
     assert '<span class="chip"><span class="t">Nisam bila</span></span>' in as_her
@@ -763,9 +761,8 @@ def test_an_editor_with_a_sex_reads_the_resolved_text_beside_the_stored_one():
     db.set_copy("offer.online.points", copy.dump_items(["Treniraš sam/a", "Video upute"]), trener)
     t = client_for("trener@test.local")
     own = t.get("/karton").text
-    assert ('<span class="ed t" data-copy="karton.staff.own_diary_lead" data-max="2000" data-label="Karton · osoblje: '
-            'uvodna rečenica dnevnika" data-raw="Tvoji online treninzi i treninzi koje upišeš sam/a.">Tvoji online '
-            'treninzi i treninzi koje upišeš sam.') in span(own, "karton.staff.own_diary_lead")
+    assert ('<span class="ed t" data-copy="karton.diary.absent_chip" data-max="2000" data-label="Karton · dnevnik: '
+            'oznaka izostanka" data-raw="Nisam bio/la">Nisam bio') in span(own, "karton.diary.absent_chip")
     assert all("data-raw" not in s for s in span(own, "karton.diary.title"))   # reads alike: no stored text beside it
     assert own.count('data-rod="m"') == 1
     landing = t.get("/").text
@@ -788,9 +785,8 @@ def test_an_editor_with_no_sex_reads_and_edits_what_he_does_today():
         page = t.get(path).text
         raw = re.findall(r' data-raw="([^"]*)"', page)
         assert all("{grupa}" in text and "/a" not in text for text in raw) and ' data-rod="' not in page, (path, raw)
-    assert span(t.get("/karton").text, "karton.staff.own_diary_lead")[0].endswith(
-        ">Tvoji online treninzi i treninzi koje upišeš sam/a.")
-    key = "karton.staff.own_diary_lead"
+    assert span(t.get("/karton").text, "karton.diary.absent_chip")[0].endswith(">Nisam bio/la")
+    key = "karton.diary.absent_chip"
     r = t.post(f"/copy/{key}", data={"text": "Treninzi koje si upisao/la sam/a."}).json()
     assert r == {"ok": True, "text": "Treninzi koje si upisao/la sam/a.", "default": False}
 
@@ -805,14 +801,13 @@ def test_a_save_answers_with_the_stored_text_and_the_one_to_show():
     seed_questions()
     trener = make_user("trener@test.local", is_trainer=True, sex="m")
     t = client_for("trener@test.local")
-    key = "karton.staff.own_diary_lead"
+    key = "karton.diary.absent_chip"
     r = t.post(f"/copy/{key}", data={"text": "Treninzi koje si upisao/la sam/a.", "rod": "f"}).json()
     assert r == {"ok": True, "text": "Treninzi koje si upisao/la sam/a.", "default": False,
                  "shown": "Treninzi koje si upisala sama."}
     assert db.copy_texts()[key] == "Treninzi koje si upisao/la sam/a."           # stored as typed
     r = t.post(f"/copy/{key}", data={"reset": "1", "rod": "m"}).json()        # Zadano
-    assert r == {"ok": True, "text": copy.SLOTS[key].default, "default": True,
-                 "shown": "Tvoji online treninzi i treninzi koje upišeš sam."}
+    assert r == {"ok": True, "text": copy.SLOTS[key].default, "default": True, "shown": "Nisam bio"}
     for rod in ("", "x", "žensko"):
         assert "shown" not in t.post(f"/copy/{key}", data={"text": "sam/a", "rod": rod}).json(), rod
     r = t.post("/copy/offer.online.points", data={"text": "Treniraš sam/a", "index": "0", "rod": "f"}).json()
@@ -902,17 +897,18 @@ def server():
 
 def test_edit_mode_shows_the_stored_text_and_a_save_shows_the_resolved_one_with_no_reload(server):
     """The owner, "m", on his own karton at 390px on a touch screen: the
-    diary's lead reads "… upišeš sam." (the page's and the editor's panel's
-    span alike); edit mode shows "… sam/a.", leaving it "… sam." again.
-    Retyped in edit mode with a new slash form, it is stored as typed and
-    shows so while edit mode lasts, and as he reads it once it ends; a
-    heading with no slash form retyped with one the same. All of it with
+    texts panel's absence chip reads "Nisam bio" (until 6.12.2026 the
+    diary's lead, "… upišeš sam.", gone that day); edit mode shows "Nisam
+    bio/la", leaving it "Nisam bio" again. Retyped in edit mode with a new
+    slash form, it is stored as typed and shows so while edit mode lasts,
+    and as he reads it once it ends; a heading with no slash form retyped
+    with one the same, on the page and in the panel alike. All of it with
     no reload; no page errors."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     make_user("trener@test.local", is_trainer=True, sex="m")
-    key, title = "karton.staff.own_diary_lead", "karton.weight.title"
-    raw, shown = copy.SLOTS[key].default, "Tvoji online treninzi i treninzi koje upišeš sam."
+    key, title = "karton.diary.absent_chip", "karton.weight.title"
+    raw, shown = copy.SLOTS[key].default, "Nisam bio"
     problems, errs = [], []
 
     def check(ok: bool, what: str) -> None:
@@ -939,22 +935,24 @@ def test_edit_mode_shows_the_stored_text_and_a_save_shows_the_resolved_one_with_
         pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
         pg.goto(server + "/karton"); pg.wait_for_load_state("networkidle")
         pg.evaluate("() => { window.qmtSame = 1; }")                          # a reload would lose it
-        check(texts(key) == [shown, shown], f"outside edit mode: {texts(key)}")
+        check(texts(key) == [shown], f"outside edit mode: {texts(key)}")
         pg.tap("#copyToggle")
-        check(texts(key) == [raw, raw], f"edit mode: {texts(key)}")
+        check(texts(key) == [raw], f"edit mode: {texts(key)}")
         pg.tap("#copyToggle")
-        check(texts(key) == [shown, shown], f"edit mode left: {texts(key)}")
+        check(texts(key) == [shown], f"edit mode left: {texts(key)}")
         pg.tap("#copyToggle")
-        lead = pg.locator(f'.k-sec [data-copy="{key}"]')
+        lead = pg.locator(f'.k-texts [data-copy="{key}"]')                 # the panel's, shown in edit mode
+        lead.scroll_into_view_if_needed()
         lead.tap(); lead.fill("Treninzi koje si upisao/la sam/a.")
         saved(key, "Treninzi koje si upisao/la sam/a.")
-        check(texts(key) == ["Treninzi koje si upisao/la sam/a."] * 2, f"saved, in edit mode: {texts(key)}")
+        check(texts(key) == ["Treninzi koje si upisao/la sam/a."], f"saved, in edit mode: {texts(key)}")
         heading = pg.locator(f'#masa-h [data-copy="{title}"]')
+        heading.scroll_into_view_if_needed()
         heading.tap(); heading.fill("Jesi li spreman/na?")
         saved(title, "Jesi li spreman/na?")
         check(texts(title)[0] == "Jesi li spreman/na?", f"the heading, in edit mode: {texts(title)}")
         pg.tap("#copyToggle")
-        check(texts(key) == ["Treninzi koje si upisao sam."] * 2, f"saved, edit mode left: {texts(key)}")
+        check(texts(key) == ["Treninzi koje si upisao sam."], f"saved, edit mode left: {texts(key)}")
         check(set(texts(title)) == {"Jesi li spreman?"}, f"the heading, edit mode left: {texts(title)}")
         check(lead.get_attribute("data-raw") == "Treninzi koje si upisao/la sam/a.", "the lead's stored text")
         pg.tap("#copyToggle")

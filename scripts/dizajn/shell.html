@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QMT — pregled za dizajn</title>
+<!--
+  QMT — PREGLED ZA DIZAJN · {{VERSION}} · {{COUNT}} stranica
+
+  For Claude: the ONLY editable part of this file is the design template in
+  the block right below (<script type="text/plain" id="qmt-predlozak">); its
+  own header says the rules. Everything after the line "KRAJ DIJELA ZA
+  UREĐIVANJE" is generated (the app's pages as data, and this preview's
+  code): never read or edit it, it is large and nothing in it is design.
+-->
+<script type="text/plain" id="qmt-predlozak">
+{{PREDLOZAK}}
+</script>
+<!-- ================= KRAJ DIJELA ZA UREĐIVANJE · END OF THE EDITABLE PART ================= -->
+<style>
+  :root { --ui-bg:#eceae6; --ui-panel:#fbfaf8; --ui-line:#d9d6d0; --ui-text:#1d1d1f; --ui-muted:#6c6a66;
+          --ui-acc:#1d1d1f; --ui-sel:#e2ded6; color-scheme:light; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body { font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ui-text); background:var(--ui-bg);
+         display:grid; grid-template-rows:auto 1fr; overflow:hidden; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  .ui-bar { display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:9px 14px; background:var(--ui-panel);
+            border-bottom:1px solid var(--ui-line); }
+  .ui-bar h1 { font:700 14px system-ui, sans-serif; margin:0 8px 0 0; letter-spacing:.02em; }
+  .ui-bar h1 small { font-weight:400; color:var(--ui-muted); margin-left:6px; }
+  .seg { display:inline-flex; border:1px solid var(--ui-line); border-radius:9px; overflow:hidden; background:#fff; }
+  .seg button { border:0; background:none; padding:6px 11px; }
+  .seg button + button { border-left:1px solid var(--ui-line); }
+  .seg button[aria-pressed="true"] { background:var(--ui-acc); color:#fff; }
+  .lbl { color:var(--ui-muted); font-size:12px; margin-right:-6px; }
+  .ui-btn { border:1px solid var(--ui-line); background:#fff; border-radius:9px; padding:6px 12px; }
+  .ui-btn.main { background:var(--ui-acc); color:#fff; border-color:var(--ui-acc); }
+  .ui-btn[aria-pressed="true"] { background:var(--ui-sel); }
+  .grow { flex:1; }
+  #pick { display:none; max-width:60vw; padding:6px; border-radius:9px; border:1px solid var(--ui-line); }
+  .ui-main { display:grid; grid-template-columns:250px 1fr auto; min-height:0; }
+  nav.ui-list { overflow:auto; background:var(--ui-panel); border-right:1px solid var(--ui-line); padding:10px 8px 40px; }
+  nav.ui-list h2 { font:700 11px system-ui, sans-serif; text-transform:uppercase; letter-spacing:.08em; color:var(--ui-muted);
+                   margin:16px 8px 6px; }
+  nav.ui-list h2:first-child { margin-top:4px; }
+  nav.ui-list button { display:block; width:100%; text-align:left; border:0; background:none; border-radius:8px;
+                       padding:6px 8px; }
+  nav.ui-list button small { display:block; color:var(--ui-muted); font-size:11px; overflow:hidden; text-overflow:ellipsis;
+                             white-space:nowrap; }
+  nav.ui-list button:hover { background:#f0ede8; }
+  nav.ui-list button[aria-current="page"] { background:var(--ui-sel); font-weight:600; }
+  .ui-stage { overflow:auto; display:flex; justify-content:center; align-items:flex-start; padding:18px; min-width:0; }
+  .ui-frame { flex:none; background:#fff; border-radius:14px; overflow:hidden; box-shadow:0 0 0 1px rgba(0,0,0,.08),
+              0 12px 40px rgba(0,0,0,.14); transform-origin:top left; }
+  .ui-frame iframe { display:block; border:0; background:#fff; }
+  aside.ui-drawer { width:0; overflow:hidden; background:var(--ui-panel); border-left:1px solid var(--ui-line);
+                    display:flex; flex-direction:column; transition:width .15s; }
+  aside.ui-drawer.open { width:min(520px, 46vw); }
+  .ui-drawer header { display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:10px 12px;
+                      border-bottom:1px solid var(--ui-line); }
+  .ui-drawer header strong { margin-right:auto; }
+  .ui-drawer textarea { flex:1; width:100%; border:0; resize:none; padding:12px 14px; background:#fff; color:#222;
+                        font:12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; tab-size:2; outline:none;
+                        min-width:0; }
+  .ui-drawer .note { padding:8px 14px; color:var(--ui-muted); font-size:12px; border-top:1px solid var(--ui-line); }
+  #toast { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); background:#1d1d1f; color:#fff;
+           padding:9px 16px; border-radius:10px; font-size:13px; opacity:0; pointer-events:none; transition:opacity .2s;
+           max-width:90vw; z-index:9; }
+  #toast.on { opacity:1; }
+  dialog#upute { max-width:640px; width:calc(100% - 32px); border:0; border-radius:16px; padding:22px 24px;
+                 box-shadow:0 20px 60px rgba(0,0,0,.3); }
+  dialog#upute::backdrop { background:rgba(0,0,0,.45); }
+  dialog#upute h2 { margin:0 0 10px; font-size:18px; }
+  dialog#upute li { margin:5px 0; }
+  @media (max-width: 900px) {
+    .ui-main { grid-template-columns:1fr auto; }
+    nav.ui-list { display:none; }
+    #pick { display:inline-block; }
+    aside.ui-drawer.open { width:min(520px, 92vw); position:fixed; right:0; top:0; bottom:0; z-index:5; }
+  }
+</style>
+</head>
+<body>
+<div class="ui-bar">
+  <h1>QMT · pregled za dizajn <small>{{VERSION}}</small></h1>
+  <select id="pick" aria-label="Stranica"></select>
+  <span class="lbl">Tema</span>
+  <span class="seg" id="theme"><button data-v="light">Svijetla</button><button data-v="dark">Tamna</button></span>
+  <span class="lbl">Širina</span>
+  <span class="seg" id="width"><button data-v="360">360</button><button data-v="390">390</button><button data-v="768">768</button><button data-v="1280">1280</button></span>
+  <span class="grow"></span>
+  <button class="ui-btn" id="orig" aria-pressed="false" title="Usporedi s današnjim izgledom">Prikaži izvorno</button>
+  <button class="ui-btn main" id="openTpl">Predložak</button>
+  <button class="ui-btn" id="openHelp">Upute</button>
+</div>
+<div class="ui-main">
+  <nav class="ui-list" id="list" aria-label="Stranice"></nav>
+  <div class="ui-stage" id="stage"><div class="ui-frame" id="frameBox"><iframe id="frame" title="Stranica aplikacije"></iframe></div></div>
+  <aside class="ui-drawer" id="drawer" aria-label="Predložak">
+    <header>
+      <strong>Predložak (CSS)</strong>
+      <button class="ui-btn" id="copyTpl">Kopiraj</button>
+      <button class="ui-btn main" id="saveTpl">Preuzmi predložak</button>
+      <button class="ui-btn" id="resetTpl" title="Vrati tekst iz datoteke">Vrati</button>
+      <button class="ui-btn" id="closeTpl" aria-label="Zatvori">✕</button>
+    </header>
+    <textarea id="tpl" spellcheck="false" aria-label="Predložak"></textarea>
+    <div class="note" id="tplNote">Promjene se vide odmah i pamte se u ovom pregledniku.</div>
+  </aside>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="upute">
+  <h2>Kako koristiti</h2>
+  <ol>
+    <li>Lijevo su sve stranice aplikacije: kako ih vidi član <b>Filip Marić</b> (demo član s gotovo svim značajkama), gost, online dio (još nije objavljen) i trener. Poveznice unutar stranica rade; obrasci se ne šalju.</li>
+    <li>Gore biraš temu (svijetla / tamna) i širinu: <b>390 i 360 su mobiteli</b>, glavni uređaji članova; 1280 je računalo.</li>
+    <li><b>Predložak</b> otvara CSS predložak uz pregled: boje, fontovi, oblici kartica i gumba. Svaka promjena se odmah vidi na svakoj stranici. <b>Prikaži izvorno</b> pokazuje današnji izgled za usporedbu.</li>
+    <li>Predložak možeš mijenjati i sa svojim Claudeom: daj mu datoteku <b>qmt-predlozak.css</b> (ili ovu, pa neka mijenja samo blok na njenom vrhu). Pravila su u zaglavlju predloška.</li>
+    <li>Kad si gotova: <b>Preuzmi predložak</b> i pošalji nam qmt-predlozak.css. Ono što CSS ne može (drugačiji raspored, novi elementi) opiši u dijelu 5 predloška i dodaj slike ili mockupe.</li>
+  </ol>
+  <p style="color:#6c6a66;font-size:13px">Podaci su izmišljeni (demo računi). Nijedna radnja ovdje ne mijenja aplikaciju.</p>
+  <form method="dialog"><button class="ui-btn main">U redu</button></form>
+</dialog>
+
+<script type="application/json" id="qmt-data">{{DATA}}</script>
+<script>
+(function () {
+  "use strict";
+  var DATA = JSON.parse(document.getElementById("qmt-data").textContent);
+  var FILE_CSS = document.getElementById("qmt-predlozak").textContent.replace(/^\s*\n/, "").replace(/\s+$/, "") + "\n";
+  var KEY = "qmt-dizajn:" + DATA.version;
+  function load(k, d) { try { var v = localStorage.getItem(KEY + ":" + k); return v === null ? d : v; } catch (e) { return d; } }
+  function save(k, v) { try { localStorage.setItem(KEY + ":" + k, v); } catch (e) {} }
+  var saved = load("css", null), fileSeen = load("file", null);
+  // a newer file (her Claude edited its block) wins over what the browser kept
+  var css = saved !== null && fileSeen === FILE_CSS ? saved : FILE_CSS;
+  save("file", FILE_CSS);
+  var state = {g: 0, p: 0, theme: load("theme", "light"), width: +load("width", "390"), original: false};
+
+  var frame = document.getElementById("frame"), box = document.getElementById("frameBox"),
+      stage = document.getElementById("stage"), list = document.getElementById("list"),
+      pick = document.getElementById("pick"), tpl = document.getElementById("tpl"),
+      toastEl = document.getElementById("toast"), timer;
+
+  function toast(text) {
+    toastEl.textContent = text; toastEl.classList.add("on");
+    clearTimeout(timer); timer = setTimeout(function () { toastEl.classList.remove("on"); }, 2600);
+  }
+
+  // what runs first in a page: the theme, the app's own flags (no install
+  // banner), and nothing that could reach a server
+  var PRELUDE = '<script>(function(){var T="__T__";try{localStorage.setItem("qmt-theme",T);' +
+    'localStorage.setItem("qmt-a2hs","installed");localStorage.setItem("qmt-phone",String(Date.now()))}catch(e){}' +
+    'document.documentElement.setAttribute("data-theme",T);' +
+    'window.fetch=function(){return Promise.reject(new Error("pregled"))};' +
+    'var SW={register:function(){return Promise.reject(new Error("pregled"))},ready:new Promise(function(){}),' +
+    'getRegistration:function(){return Promise.resolve(undefined)},getRegistrations:function(){return Promise.resolve([])},' +
+    'addEventListener:function(){},controller:null};' +
+    'try{Object.defineProperty(navigator,"serviceWorker",{get:function(){return SW},configurable:true})}catch(e){}' +
+    'window.EventSource=function(){this.close=function(){}};' +
+    '["pushState","replaceState"].forEach(function(k){var f=history[k];history[k]=function(){try{return f.apply(history,arguments)}catch(e){}}});' +
+    'HTMLFormElement.prototype.submit=function(){parent.postMessage({qmt:"toast",text:"Obrasci se u pregledu ne šalju."},"*")};' +
+    '})();<\/script>';
+  // what runs last: links become the list's pages, forms stay
+  var POST = '<script>(function(){function go(h){parent.postMessage({qmt:"go",href:h},"*")}' +
+    'function say(t){parent.postMessage({qmt:"toast",text:t},"*")}' +
+    'window.addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;' +
+    'var h=a.getAttribute("href");if(a.hasAttribute("data-dokument")){e.preventDefault();say("Dokumenti se u pregledu ne otvaraju.");return}' +
+    'if(!h||h.charAt(0)==="#"||/^javascript:/i.test(h))return;e.preventDefault();' +
+    'if(/^(mailto|tel|sms):/i.test(h)){say("Poveznica: "+h);return}' +
+    'if(/^https?:/i.test(h)&&!/^https?:\\/\\/(www\\.)?qmtraining\\.eu/i.test(h)){say("Vanjska poveznica: "+h);return}go(h)});' +
+    'window.addEventListener("submit",function(e){if(e.defaultPrevented)return;e.preventDefault();var f=e.target,act=f.getAttribute("action")||"";' +
+    'if((f.getAttribute("method")||"get").toLowerCase()==="get"){var q=new URLSearchParams(new FormData(f)).toString(),' +
+    'p=act.split("#");go((p[0]||location.pathname)+(q?"?"+q:"")+(p[1]?"#"+p[1]:""))}else say("Obrasci se u pregledu ne šalju.")});' +
+    '})();<\/script>';
+
+  function current() { return DATA.groups[state.g].pages[state.p]; }
+  function livecss() { return (state.original ? "" : css).replace(/<\/style/gi, "<\\/style"); }
+  function assemble(page) {
+    // (the placeholder's pattern spelled apart: a comment opener in a script
+    // would change how the browser reads the rest of it)
+    var h = page.html.replace(new RegExp("<" + "!--qmtB:(\\d+)--" + ">", "g"), function (m, i) { return DATA.blocks[+i]; });
+    h = h.replace(/<head>/i, function () { return "<head>" + PRELUDE.replace("__T__", state.theme); });
+    var tail = '<style id="qmt-dizajn-live">' + livecss() + "</style>" + POST;
+    var at = h.toLowerCase().lastIndexOf("</body>");
+    return at < 0 ? h + tail : h.slice(0, at) + tail + h.slice(at);
+  }
+  var pendingHash = "";
+  function show(g, p, hash) {
+    state.g = g; state.p = p; pendingHash = hash || "";
+    frame.srcdoc = assemble(current());
+    [].forEach.call(list.querySelectorAll("button"), function (b) {
+      b.toggleAttribute("aria-current", +b.dataset.g === g && +b.dataset.p === p);
+      if (b.hasAttribute("aria-current")) b.setAttribute("aria-current", "page");
+    });
+    pick.value = g + ":" + p;
+    try { history.replaceState(null, "", "#" + g + ":" + p); } catch (e) {}
+  }
+  frame.addEventListener("load", function () {
+    var doc = frame.contentDocument;
+    if (!doc) return;
+    if (pendingHash) {
+      var el = doc.getElementById(pendingHash.slice(1));
+      if (el) el.scrollIntoView();
+    }
+  });
+
+  function route(href) {
+    var u;
+    try { u = new URL(href, "https://qmtraining.eu" + current().path); } catch (e) { toast("Neispravna poveznica."); return; }
+    var full = u.pathname + u.search, order = [state.g];
+    DATA.groups.forEach(function (_, i) { if (i !== state.g) order.push(i); });
+    for (var pass = 0; pass < 2; pass++) {
+      for (var k = 0; k < order.length; k++) {
+        var pages = DATA.groups[order[k]].pages;
+        for (var i = 0; i < pages.length; i++) {
+          var path = pages[i].path;
+          if (pass === 0 ? path === full : path === u.pathname) { show(order[k], i, u.hash); return; }
+        }
+      }
+    }
+    toast("Ta stranica nije u pregledu: " + u.pathname);
+  }
+  window.addEventListener("message", function (e) {
+    if (e.source !== frame.contentWindow || !e.data || !e.data.qmt) return;
+    if (e.data.qmt === "go") route(e.data.href);
+    else if (e.data.qmt === "toast") toast(e.data.text);
+  });
+
+  // the list (and its select below 900px)
+  DATA.groups.forEach(function (group, g) {
+    var h = document.createElement("h2"), og = document.createElement("optgroup");
+    h.textContent = group.name; list.appendChild(h); og.label = group.name;
+    group.pages.forEach(function (page, p) {
+      var b = document.createElement("button"), s = document.createElement("small"), o = document.createElement("option");
+      b.dataset.g = g; b.dataset.p = p; b.textContent = page.title; s.textContent = page.path; b.appendChild(s);
+      b.addEventListener("click", function () { show(g, p); });
+      list.appendChild(b);
+      o.value = g + ":" + p; o.textContent = page.title; og.appendChild(o);
+    });
+    pick.appendChild(og);
+  });
+  pick.addEventListener("change", function () { var v = pick.value.split(":"); show(+v[0], +v[1]); });
+
+  // width: the page at its width, scaled down to the stage when wider
+  function fit() {
+    var w = state.width, avail = stage.clientWidth - 36, scale = Math.min(1, avail / w);
+    var h = (stage.clientHeight - 36) / scale;
+    frame.style.width = w + "px"; frame.style.height = h + "px";
+    box.style.width = w + "px"; box.style.height = h + "px";
+    box.style.transform = scale < 1 ? "scale(" + scale + ")" : "";
+    box.style.marginBottom = scale < 1 ? (-(h * (1 - scale))) + "px" : "";
+    box.style.marginRight = scale < 1 ? (-(w * (1 - scale))) + "px" : "";
+  }
+  window.addEventListener("resize", fit);
+  function seg(id, key, apply) {
+    var el = document.getElementById(id);
+    function mark() { [].forEach.call(el.children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.v == state[key])); }); }
+    el.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      state[key] = key === "width" ? +b.dataset.v : b.dataset.v; save(key, String(state[key])); mark(); apply();
+    });
+    mark();
+  }
+  seg("theme", "theme", function () {
+    var doc = frame.contentDocument;
+    try { localStorage.setItem("qmt-theme", state.theme); } catch (e) {}
+    if (doc) doc.documentElement.setAttribute("data-theme", state.theme);
+  });
+  seg("width", "width", fit);
+
+  // the template: live in the page, kept in this browser
+  function applyCss() {
+    var doc = frame.contentDocument, el = doc && doc.getElementById("qmt-dizajn-live");
+    if (el) el.textContent = livecss();
+  }
+  tpl.value = css;
+  var typing;
+  tpl.addEventListener("input", function () {
+    clearTimeout(typing);
+    typing = setTimeout(function () { css = tpl.value; save("css", css); applyCss(); }, 250);
+  });
+  tpl.addEventListener("keydown", function (e) {
+    if (e.key !== "Tab") return;
+    e.preventDefault();
+    var s = tpl.selectionStart; tpl.setRangeText("  ", s, tpl.selectionEnd, "end");
+    tpl.dispatchEvent(new Event("input"));
+  });
+  var drawer = document.getElementById("drawer");
+  document.getElementById("openTpl").addEventListener("click", function () { drawer.classList.toggle("open"); setTimeout(fit, 180); });
+  document.getElementById("closeTpl").addEventListener("click", function () { drawer.classList.remove("open"); setTimeout(fit, 180); });
+  document.getElementById("copyTpl").addEventListener("click", function () {
+    (navigator.clipboard ? navigator.clipboard.writeText(tpl.value) : Promise.reject()).then(
+      function () { toast("Predložak je kopiran."); },
+      function () { tpl.select(); document.execCommand("copy"); toast("Predložak je kopiran."); });
+  });
+  document.getElementById("saveTpl").addEventListener("click", function () {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([tpl.value], {type: "text/css"}));
+    a.download = "qmt-predlozak.css"; document.body.appendChild(a); a.click(); a.remove();
+  });
+  document.getElementById("resetTpl").addEventListener("click", function () {
+    if (!confirm("Vratiti predložak iz datoteke? Promjene u pregledniku se gube.")) return;
+    css = FILE_CSS; tpl.value = css; save("css", css); applyCss();
+  });
+  var orig = document.getElementById("orig");
+  orig.addEventListener("click", function () {
+    state.original = !state.original; orig.setAttribute("aria-pressed", String(state.original));
+    orig.textContent = state.original ? "Prikaži predložak" : "Prikaži izvorno"; applyCss();
+  });
+  var help = document.getElementById("upute");
+  document.getElementById("openHelp").addEventListener("click", function () { help.showModal(); });
+
+  var start = (location.hash.slice(1) || "0:0").split(":"), g0 = +start[0] || 0, p0 = +start[1] || 0;
+  if (!DATA.groups[g0] || !DATA.groups[g0].pages[p0]) { g0 = 0; p0 = 0; }
+  fit();
+  show(g0, p0);
+  if (load("help", "") !== "seen") { help.showModal(); save("help", "seen"); }
+})();
+</script>
+</body>
+</html>

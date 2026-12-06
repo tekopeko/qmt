@@ -234,3 +234,22 @@ look, and the screenshot in step 2 is still yours.
 4. If a token changed, `python .claude/skills/qmt-design/scripts/extract_tokens.py`.
 5. Commit with the reason in the message — the codebase's comments and commits
    explain *why*, and future edits depend on that.
+
+## The designer's bundle (6.12.2026)
+
+The owner hired a graphic designer; she works on her own Claude session.
+`python scripts/dizajn/build.py` (local dev database only; it blanks the live
+keys) writes `data/dizajn/qmt-dizajn.html`, every page as Filip Marić (the
+demo member), a guest, ivan's online side and the trainer see it, one at a
+time, theme and width switches, the template applied live, and
+`data/dizajn/qmt-predlozak.css`, the template she fills: sections 1–3 are
+base.html's token blocks with the same selectors (said in Croatian), 4 empty
+rules for the main components (the app's selectors), 5 her notes. Rebuild it
+after a design change so the next round starts from the app as it is.
+
+What she sends back goes in like this: sections 1–3 over base.html's light,
+dark and type/radius blocks (keep the reasons in the comments; a new token in
+both themes), section 4's rules into base.html or the page that owns the
+selector, section 5 as work items for the owner to decide. Then the usual:
+`tests/test_colours.py` (contrast), the audit, both themes, a 390 px
+screenshot, `extract_tokens.py`, images to the owner before anything ships.

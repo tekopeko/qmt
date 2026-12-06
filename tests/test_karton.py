@@ -244,7 +244,7 @@ def test_staff_have_a_karton_of_their_own():
     page = ca.get("/karton").text
     assert f'id="gt-{log.id}"' in page and f'id="pass-{done.id}"' in page and "Još nema treninga" not in karton_only(page)
     assert sets_lines(page.split(f'id="pass-{done.id}"')[1].split('<div class="log-entry')[0]) == ["Plank: 40 s"]
-    assert maxes_rows(page) == [("Potisak s klupe", "108 kg", f"90 kg × 6 · {today.strftime('%-d.%-m.%Y.')} dvorana")]
+    assert maxes_rows(page) == [("Potisak s klupe", "108 kg", f"90 kg × 6 {today.strftime('%-d.%-m.%Y.')}")]
     assert '<dd class="ms-val">82,5 kg</dd>' in page and "Staro koljeno." in page
     assert "Nadolazeći termini" not in karton_only(page) and '<section class="upitnik' not in page
 
@@ -878,8 +878,9 @@ def test_estimated_maxes_best_set_per_exercise_gym_and_online():
     assert words["Potisak s klupe"] == ("108 kg", "90 kg × 6", "dvorana")
     assert words["Rameni potisak s bučicama"] == ("50,5 kg", "40 kg × 8", "dvorana")
     assert words["Biceps pregib"] == ("29,5 kg", "22,5 kg × 9", "dvorana")
-    assert words["Zgibovi"] == ("11 ponavljanja", "11 ponavljanja", "dvorana")
-    assert words["Čučanj"] == ("15 ponavljanja", "15 ponavljanja", "online")
+    assert words["Zgibovi"] == ("11 reps", "11 reps", "dvorana")       # "reps" since 6.12.2026 (the owner)
+    assert words["Čučanj"] == ("15 reps", "15 reps", "online")
+    assert db._reps_text(1) == "1 rep" and db._reps_text(21) == "21 reps"
     assert [m.name for m in db.estimated_maxes(ana)] == ["Potisak s klupe"]
 
 
@@ -902,7 +903,7 @@ def test_the_maxes_never_count_a_set_that_holds_seconds():
     db.finish_pass(log.id, ivan, 6, None, "")
     assert [(m.name, m.kind, m.value) for m in db.estimated_maxes(ivan)] == [("Sklek", "reps", 12)]
     page = client_for("ivan@test.local").get("/karton").text
-    assert maxes_rows(page) == [("Sklek", "12 ponavljanja", f"{config.today().strftime('%-d.%-m.%Y.')} online")]
+    assert maxes_rows(page) == [("Sklek", "12 reps", f"{config.today().strftime('%-d.%-m.%Y.')} online")]
 
 
 def maxes_section(page: str) -> str:
@@ -920,8 +921,11 @@ def maxes_rows(page: str) -> list[tuple[str, str, str]]:
 def test_the_karton_shows_the_maxes_to_the_client_and_the_trainer():
     """"Procijenjeni maksimumi", a card between the upitnik block and the
     diary, for the client and the trainer alike: Vježba · Procjena · Iz
-    ("90 kg × 6 · 12.11.2026. dvorana"; a bodyweight row's reps are its
-    estimate, its Iz the date and the source alone, "12.11.2026. dvorana").
+    ("90 kg × 6 12.11.2026."; a bodyweight row's reps are its estimate, its
+    Iz the date alone, "12.11.2026."). Since 6.12.2026 (the owner: "lets not
+    use the dot in between 45kg x 6 and 4.12.2026. … and remove the
+    "dvorana" explanation below the date") no dot between the set and the
+    date, and the source said only for an online pass.
     With no set logged: "Još nema upisanih vježbi." (the client's and the
     trainer's; since 6.12.2026, the owner: "remove this text and just put
     "jos nema upisanih vjezbi"": the formula's line under the heading went,
@@ -940,11 +944,13 @@ def test_the_karton_shows_the_maxes_to_the_client_and_the_trainer():
     day = date(2026, 11, 12)
     legacy_training(ivan, day, 7, "", sets=[logged(ex["Zgibovi"], "Zgibovi", (9, 0)),
                                                 logged(ex["Potisak s klupe"], "Potisak s klupe", (6, 90), (8, 80))])
-    expected = [("Potisak s klupe", "108 kg", "90 kg × 6 · 12.11.2026. dvorana"),
-                ("Zgibovi", "9 ponavljanja", "12.11.2026. dvorana")]
+    expected = [("Potisak s klupe", "108 kg", "90 kg × 6 12.11.2026."),
+                ("Zgibovi", "9 reps", "12.11.2026.")]
     for page in (ci.get("/karton").text, ct.get(f"/karton/{ivan}").text):
         assert maxes_rows(page) == expected
         section = bare(maxes_section(page))
+        assert '<span class="mx-set">90 kg × 6</span> <span class="nw">12.11.2026.</span></td>' in section
+        assert " · " not in section and "dvorana" not in section and "mx-src" not in section
         assert ('<thead><tr><th scope="col">Vježba</th><th scope="col">Procjena</th><th scope="col">Iz</th></tr></thead>'
                 in section and "mx-empty" not in section)
 
@@ -972,8 +978,10 @@ def text_of(chunk: str) -> str:
 
 
 def head_line(page: str) -> str:
-    """The lead under the karton's h1, as read."""
-    return text_of(page.split("</h1>")[1].split("</p>")[0])
+    """The line under the karton's h1, as read; "" when there is none (a
+    member's head with no body rows: the lead went 6.12.2026)."""
+    after = page.split("</h1>")[1]
+    return text_of(after.split("</p>")[0]) if after.lstrip().startswith('<p class="hint">') else ""
 
 
 def card(page: str, cls: str) -> str:
@@ -1062,7 +1070,7 @@ def test_the_height_is_the_kartons_and_heads_it():
     with pytest.raises(ValueError, match="Neispravna visina."):
         db.set_height(ivan, 300)
     page, seen = ci.get("/karton").text, ct.get(f"/karton/{ivan}").text
-    assert head_line(page) == "Dnevnik treninga, upitnik i termini na jednom mjestu. Visina 178 cm"
+    assert head_line(page) == "Visina 178 cm" and "jednom mjestu" not in page             # no lead (6.12.2026)
     assert '<span class="k-body"><span class="k-row"><span class="t">Visina</span> <b>178 cm</b></span></span>' in page
     assert head_line(seen) == f"ivan@test.local · {age_of(date(1990, 1, 1))} god. Visina 178 cm"
     assert '</span><span class="k-body"><span class="k-row">' in seen                  # under the email and the age
@@ -1081,7 +1089,7 @@ def test_the_height_is_the_kartons_and_heads_it():
     assert location(r) == "/karton?ok=Visina i masa su spremljene.#masa" and db.get_user(ivan).height_cm is None
     assert [(w.measured_on, w.kg) for w in db.weights(ivan)] == [(today, Decimal("80.0"))]
     page, seen = ci.get("/karton").text, ct.get(f"/karton/{ivan}").text
-    assert head_line(page) == f"Dnevnik treninga, upitnik i termini na jednom mjestu. Masa 80 kg ({short(today)})"
+    assert head_line(page) == f"Masa 80 kg ({short(today)})"
     assert "Visina" not in head_line(seen)
     for p in (page, seen):
         assert '<dt>Visina</dt>\n      <dd class="kc-empty">Još nije upisana.</dd>' in card(p, "card masa")
@@ -1138,7 +1146,7 @@ def test_a_weight_a_day_upserted_shown_and_deleted_own_only():
     page = ci.get("/karton").text
     assert ('<dt>Masa</dt>\n      <dd class="kc-empty">Još nije upisana.</dd>' in card(page, "card masa")
             and "ms-list" not in card(page, "card masa"))
-    assert "Masa" not in head_line(page) and "Masa" not in head_line(ct.get(f"/karton/{ivan}").text)
+    assert head_line(page) == "" and "Masa" not in head_line(ct.get(f"/karton/{ivan}").text)   # no rows: the title alone
     today = config.today()
     older, newer = today - timedelta(days=9), today - timedelta(days=2)
     for kg, day, error in (("19,9", newer, "Neispravna masa."), ("abc", newer, "Neispravna masa."),
@@ -1158,7 +1166,7 @@ def test_a_weight_a_day_upserted_shown_and_deleted_own_only():
         assert f'<dd class="ms-val">82,5 kg</dd>\n      <dd class="hint ms-date">{full(newer)}</dd>' in masa
         assert weight_list(masa) == [f"{full(newer)} · 82,5 kg", f"{full(older)} · 84 kg"]
         assert "prikaži sve" not in masa and "Povijest" not in masa
-    assert head_line(page).endswith(f"mjestu. Masa 82,5 kg ({short(newer)})")
+    assert head_line(page) == f"Masa 82,5 kg ({short(newer)})"
     assert head_line(seen) == f"ivan@test.local · {age_of(date(1990, 1, 1))} god. Masa 82,5 kg ({short(newer)})"
     assert '<span class="k-row"><span class="t">Masa</span> <b>82,5 kg</b> (' in page          # its number bold
     newest = db.weights(ivan)[0]
@@ -1169,7 +1177,7 @@ def test_a_weight_a_day_upserted_shown_and_deleted_own_only():
     assert "<form" not in masa and "k-x" not in masa and "Upiši" not in masa
     assert '<button type="button" class="act" onclick="qmtToggleForm(\'masa\')">Upiši</button>' in card(page, "card masa")
     db.update_profile(ivan, "ivan", "Test", date(1990, 1, 1), "", height_cm=178)
-    assert head_line(ci.get("/karton").text).endswith(f"mjestu. Visina 178 cm Masa 82,5 kg ({short(newer)})")
+    assert head_line(ci.get("/karton").text) == f"Visina 178 cm Masa 82,5 kg ({short(newer)})"
     assert ci.get("/karton").text.count('<span class="k-row">') == 2                          # a row each
     theirs = db.weights(ana)[0].id
     assert ci.post(f"/karton/masa/{theirs}/obrisi", follow_redirects=False).status_code == 404   # not his
@@ -1277,7 +1285,7 @@ def test_a_monthly_photo_is_shrunk_bare_and_one_a_month():
     thumbnails, the newest month first, each a link to /media and its month
     under it, the member's ✕ (asks first); its button "Dodaj fotografiju",
     "Zamijeni ovomjesečnu" once this month has one; empty, "Još nema
-    fotografija." and the member's hint. The ✕ deletes his own (the row,
+    fotografija." (the member's hint under it went 6.12.2026). The ✕ deletes his own (the row,
     then the file); another member's is 404."""
     ivan = make_user("ivan@test.local")
     ana = make_user("ana@test.local")
@@ -1293,7 +1301,7 @@ def test_a_monthly_photo_is_shrunk_bare_and_one_a_month():
     assert _month_label(date(2026, 11, 1)) == "studeni 2026." and _month_label(date(2025, 12, 1)) == "prosinac 2025."
     assert ('<button type="button" class="act" onclick="qmtToggleForm(\'napredak\')">Dodaj fotografiju</button>' in photos
             and '<p class="kc-empty">Još nema fotografija.</p>' in photos
-            and "Jedna fotografija mjesečno, kad želiš — za usporedbu kroz vrijeme." in photos)
+            and "za usporedbu" not in photos and "kc-hint" not in photos)   # its hint went 6.12.2026
     assert ('<input id="ph-file" type="file" name="slika" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" required data-focus>'
             in photos and 'enctype="multipart/form-data"' in photos)
     seen = card(ct.get(f"/karton/{ivan}").text, "card photos")
@@ -1923,7 +1931,11 @@ def test_the_history_card_on_the_three_views():
     under "prikaži sve". An id the karton does not hold (another member's
     exercise, a word): "Ta vježba nije u ovom kartonu."; nothing logged:
     "Još nema upisanih vježbi." and no form. A client never reaches another
-    member's karton. Each maxes row's name links to its history."""
+    member's karton. Each maxes row's name links to its history. Since
+    6.12.2026 the picker's ✕ (the owner: "There has to be an x here to
+    remove the selected exercise and remove the current view"): a link to
+    the karton with no ?vjezba, back at the card, hidden while nothing is
+    picked."""
     ivan, ana, ex = history_world()
     amir = make_user("amir@test.local", is_trainer=True, plans=())
     make_user("trener@test.local", plans=())                    # the owner, staff: the trainer's view is his too
@@ -1940,6 +1952,8 @@ def test_the_history_card_on_the_three_views():
         assert re.findall(r'<option value="(\d+)">([^<]*)</option>', hc) == [
             (str(e.exercise_id), e.name) for e in db.logged_exercises(ivan)]
         assert '<button type="submit" class="btn-sm btn-signal">Prikaži</button>' in hc and 'class="hx"' not in hc
+        x = f'<a class="k-x hx-clear" href="{path}#povijest-vjezbe" aria-label="Makni odabranu vježbu"'
+        assert f"{x} hidden>✕</a>" in hc                                            # nothing picked: no ✕
         rows = json.loads(hc.split('<script type="application/json" id="hx-json">')[1].split("</script>")[0])
         assert rows[2] == [ex["Plank"], "Plank", f"2× · zadnji put {ago(2)}"] and len(rows) == 6
         assert [(a, b) for a, b, _ in rows] == [(e.exercise_id, e.name) for e in db.logged_exercises(ivan)]
@@ -1947,7 +1961,7 @@ def test_the_history_card_on_the_three_views():
             assert f'<a class="tlink" href="?vjezba={m.exercise_id}#povijest-vjezbe">' in maxes_section(page)
 
         hc = hist_card(c.get(f"{path}?vjezba={ex['Potisak s klupe']}").text)
-        assert f'data-chosen="{ex["Potisak s klupe"]}"' in hc
+        assert f'data-chosen="{ex["Potisak s klupe"]}"' in hc and f"{x}>✕</a>" in hc   # picked: its ✕
         assert f'<option value="{ex["Potisak s klupe"]}" selected>Potisak s klupe (šipka)</option>' in hc
         assert '<h3 class="hx-name">Potisak s klupe (šipka)</h3>' in hc
         assert f'<p class="hx-last">Zadnji put: {ago(6)} · dvorana</p>' in hc
@@ -1964,6 +1978,7 @@ def test_the_history_card_on_the_three_views():
         for bad in ("999999", "abc", "0", "-1", "9" * 5000, str(ex["Iskorak"] + 1000)):
             hc = hist_card(c.get(f"{path}?vjezba={bad}").text)
             assert '<p class="kc-empty">Ta vježba nije u ovom kartonu.</p>' in hc and 'class="hx"' not in hc, bad
+            assert f"{x}>✕</a>" in hc, bad
             assert '<form class="hx-form"' in hc
     hc = hist_card(client_for("ana@test.local").get(f"/karton?vjezba={ex['Plank']}").text)   # his exercise, her karton
     assert '<p class="kc-empty">Ta vježba nije u ovom kartonu.</p>' in hc
@@ -2408,7 +2423,9 @@ def test_the_documents_and_the_history_on_a_phone(server):
     with nothing picked stays, "Odaberi vježbu s popisa." under the box; a
     tap in the picker opens its list (a row its name over "1× · zadnji put
     …"), "pot" and Enter pick, "Prikaži" goes to ?vjezba= at the card,
-    which shows the exercise, its time and its max. At 360px the same page
+    which shows the exercise, its time and its max; its ✕ (6.12.2026) at
+    the box's right end, a tap emptying the box and taking the view and
+    ?vjezba away with no reload, typing showing it again. At 360px the same page
     with both forms open. Nothing is wider than its card, the page never
     scrolls sideways; no page errors."""
     pytest.importorskip("playwright")
@@ -2483,6 +2500,21 @@ def test_the_documents_and_the_history_on_a_phone(server):
         check(pg.text_content("#povijest-vjezbe .hx-name") == "Potisak s klupe"
               and pg.text_content("#povijest-vjezbe .hx-max") == "Procjena maksimuma: 108 kg"
               and pg.input_value("#hx-ex-q") == "Potisak s klupe", "the history after Prikaži")
+        box, x = pg.locator("#hx-ex-q").bounding_box(), pg.locator("#povijest-vjezbe .hx-clear").bounding_box()
+        check(x is not None and x["width"] >= 32 and x["height"] >= 32
+              and box["x"] + box["width"] - 12 <= x["x"] + x["width"] <= box["x"] + box["width"]
+              and box["y"] <= x["y"] and x["y"] + x["height"] <= box["y"] + box["height"],
+              f"the ✕ is not at the box's right end: {x}, {box}")
+        pg.evaluate("() => { window.qmtSame = 1; }")
+        pg.tap("#povijest-vjezbe .hx-clear")
+        pg.wait_for_timeout(200)
+        check(pg.evaluate("() => window.qmtSame") == 1 and pg.url.endswith("/karton#povijest-vjezbe")
+              and pg.input_value("#hx-ex-q") == "" and pg.input_value("#hx-ex") == ""
+              and pg.locator("#povijest-vjezbe .hx").count() == 0 and not pg.is_visible("#povijest-vjezbe .hx-clear"),
+              f"the ✕: {pg.url}, {pg.input_value('#hx-ex-q')!r}, {pg.locator('#povijest-vjezbe .hx').count()}")
+        pg.tap("#hx-ex-q"); pg.keyboard.type("pot")
+        check(pg.is_visible("#povijest-vjezbe .hx-clear"), "typing does not show the ✕")
+        pg.keyboard.press("Escape")
         check(pg.evaluate(OVERFLOW) == 0 and set(pg.evaluate(WIDER).values()) == {0},
               f"390px: overflow {pg.evaluate(OVERFLOW)}, wider {pg.evaluate(WIDER)}")
         problems += [f"390px {e}" for e in errors]

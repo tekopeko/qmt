@@ -214,8 +214,9 @@
      block; a compact table, the karton's sizes (.88rem rows, the set log's
      header words: .7rem uppercase muted), numbers tabular. Vježba · Procjena
      · Iz: the estimate bold and never broken, "Iz" the set and its date,
-     each whole (.nw), the source a muted word after them. On a phone the
-     cells wrap, the name anywhere: never a sideways scroll. */
+     each whole (.mx-set, .nw), an online pass's source a muted word after
+     them. On a phone the cells wrap, the name anywhere: never a sideways
+     scroll. */
   .maxes { max-width:720px; margin-bottom:26px; padding:18px 20px 14px; }
   @media (max-width: 600px) { .maxes { padding:16px 16px 12px; } }
   /* the formula's line under the heading went 6.12.2026 (the owner:
@@ -237,6 +238,13 @@
   .maxes tbody th { font-weight:600; }
   .maxes .mx-val { font-weight:700; white-space:nowrap; }
   .maxes .nw { white-space:nowrap; }
+  /* "Iz": the set and its date with no dot between (6.12.2026, the owner:
+     "lets not use the dot in between 45kg x 6 and 4.12.2026."): a gap where
+     both fit a line, the date on the next where they do not, nothing
+     dangling at the break. The source is said only when it is not the gym
+     (the owner: "remove the "dvorana" explanation below the date"): the
+     online passes' "online", muted */
+  .maxes .mx-set { display:inline-block; white-space:nowrap; margin-right:.4em; }
   .maxes .mx-src { color:var(--muted); }
   .maxes .mx-empty { font-size:.88rem; color:var(--muted); overflow-wrap:anywhere; }
 
@@ -265,7 +273,7 @@
   .k-body { display:block; font-variant-numeric:tabular-nums; }
   .k-row { display:block; }
   .k-row b { font-weight:700; color:var(--text); }
-  span.t:not(:empty) + .k-body, .k-who + .k-body { margin-top:4px; }   /* under the lead; an emptied lead leaves no gap */
+  .k-who + .k-body { margin-top:4px; }   /* the trainer's view: under the email line */
   .kc-head { display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; }
   .kc-head h2 { margin:0; min-width:0; overflow-wrap:anywhere; }
   .kc-btns { display:flex; gap:9px; flex-wrap:wrap; }
@@ -368,6 +376,14 @@
   .hist h2 { margin-bottom:10px; }
   .hist .hx-form .field { margin-bottom:10px; }
   @media (pointer: coarse) { .hist .cbx > input { min-height:44px; } }
+  /* the picker's ✕ (6.12.2026): the k-x circle at the input's right end,
+     centred on it (no transform: .k-x's hover sets none), the text kept
+     clear of it; without the script beside the select's own arrow */
+  .hist .hx-pick, .hist .cbx { position:relative; }
+  .hist .hx-clear { position:absolute; top:calc(50% - 16px); right:6px; text-decoration:none; }
+  .hist .hx-pick > select ~ .hx-clear { right:34px; }
+  .hist .hx-pick > select:has(~ .hx-clear:not([hidden])) { padding-right:72px; }
+  .hist .cbx:has(> .hx-clear:not([hidden])) > input { padding-right:44px; }
   .hist .hx { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
   .hist .hx-name { font-size:.98rem; overflow-wrap:anywhere; }
   .hist :is(.hx-last, .hx-max) { margin-top:6px; font-size:.88rem; font-variant-numeric:tabular-nums;
@@ -401,7 +417,6 @@
   .photos .ph-x .k-x:hover, .photos .ph-x .k-x:focus-visible { background:var(--surface-2); }
   .photos .ph-fields { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap:0 12px; }
   .photos .ph-rule { font-size:.82rem; margin:-4px 0 12px; overflow-wrap:anywhere; }
-  .photos .kc-hint { font-size:.82rem; margin-top:4px; overflow-wrap:anywhere; }
 
   /* a training's exercises in the diary (23.11.2026; a gym training's
      since 26.11.2026): the count under the comment ("3 vježbe", .le-sub),
@@ -439,17 +454,15 @@
      take the box away, so his page is the member's, as on the landing. A
      line that holds a link besides its text (the empty diary's words
      before its link to the timetable) keeps the link; the flags' row and a
-     block of the upitnik go when nothing in them is left; an emptied lead
-     with no body line leaves the title its header's gap. */
-  body:not(.editing) main > h1 + .hint:has(> .ed:empty):not(:has(.k-body)),
-  body:not(.editing) :is(.upitnik .eyebrow, .upitnik .hint, .u-old, .u-flag, .kc-empty, .ph-rule, .kc-hint,
+     block of the upitnik go when nothing in them is left. (The head's lead,
+     and with it its emptied box's rules, went on 6.12.2026.) */
+  body:not(.editing) :is(.upitnik .eyebrow, .upitnik .hint, .u-old, .u-flag, .kc-empty, .ph-rule,
                          .mx-empty, .termini .empty, .cal-row strong, .k-sec > .hint, .dlay-rows > .hint, .le-kicker, .chip,
                          .ms-hint):not(:has(> a)):has(> .ed:empty),
   body:not(.editing) .u-head:has(> .eyebrow > .ed:empty):not(:has(> .redo)),
   body:not(.editing) .u-flags:has(> .review > .ed:empty):not(:has(> .pain)),
   body:not(.editing) .upitnik.u-none:not(:has(span.t:not(:empty))) { display:none; }
-  main > h1:not(:has(+ .hint)),
-  body:not(.editing) main > h1:has(+ .hint > .ed:empty):not(:has(+ .hint .k-body)) { margin-bottom:clamp(20px, 3vw, 28px); }
+  main > h1:not(:has(+ .hint)) { margin-bottom:clamp(20px, 3vw, 28px); }
 
   /* ===== "Svi tekstovi kartona" (25.11.2026): at the bottom of a staff
      member's own karton, in edit mode only (outside it no room, nothing a
@@ -604,16 +617,16 @@
    82,5 kg (12.11.)"; since 6.12.2026 a row each, the number bold, the
    owner: "bold the numbers here and put them in separate rows"): each
    only when it is known (app._body_rows), its label the body card's slot
-   — the member's own under the lead, the trainer's under the email, the
-   age and the phone. The member's lead is a slot (25.11.2026); a staff
-   member's own karton has none since 6.12.2026 (the owner: "remove the
-   "Tvoj vlastiti karton: …" sentence"). Emptied, with no rows, a member
-   gets no <p> #}
-{% set lead = none if staff_own else "karton.head.lead" %}
+   — the member's own straight under the title, the trainer's under the
+   email, the age and the phone. No lead since 6.12.2026: a staff member's
+   own "Tvoj vlastiti karton: …" went in the morning, a member's "Dnevnik
+   treninga, upitnik i termini na jednom mjestu." at noon (the owner: "Lets
+   remove useless text like …"). With no rows a member's head is the
+   title alone #}
 {% set body %}{% if body_rows %}<span class="k-body">{% for key, num, note in body_rows %}<span class="k-row">{{ c.t(key) }} <b>{{ num }}</b>{% if note %} {{ note }}{% endif %}</span>{% endfor %}</span>{% endif %}{% endset %}
-{% if not own or body_rows or (lead and (can_edit_copy or copy_text(lead, copy_texts))) %}
+{% if not own or body_rows %}
 <p class="hint">
-  {% if own %}{% if lead %}{{ c.t(lead) }}{% endif %}{{ body }}
+  {% if own %}{{ body }}
   {% else %}<span class="k-who">{{ subject.email }}{% if age %} · {{ age }} god.{% endif %}{% if subject.phone %} · {{ subject.phone }}{% endif %}</span>{{ body }}{% endif %}
 </p>
 {% endif %}
@@ -922,16 +935,16 @@
   </ul>
   {% else %}
   {% if can_edit_copy or copy_text("karton.photos.empty", copy_texts) %}<p class="kc-empty">{{ c.t("karton.photos.empty") }}</p>{% endif %}
-  {% if own and (can_edit_copy or copy_text("karton.photos.hint", copy_texts)) %}<p class="hint kc-hint">{{ c.t("karton.photos.hint") }}</p>{% endif %}
   {% endif %}
 </section>
 
 {# The estimated maxes (23.11.2026, db.estimated_maxes): each exercise's
    best one-rep max by Epley's formula from the sets logged with a gym
-   training and in the online passes, the set it comes from, its day and
-   where; or a bodyweight exercise's most reps, its day and where (the
-   reps are the estimate: not said twice). The client's and the trainer's
-   alike. #}
+   training and in the online passes, the set it comes from and its day;
+   or a bodyweight exercise's most reps ("15 reps" since 6.12.2026) and its
+   day (the reps are the estimate: not said twice). Where only when it was
+   an online pass: the gym is the rule (6.12.2026). The client's and the
+   trainer's alike. #}
 <section class="card maxes" aria-labelledby="maxes-h">
   <h2 id="maxes-h">{{ c.t("karton.maxes.title") }}</h2>
   {% if maxes %}
@@ -942,7 +955,7 @@
       <tr>
         <th scope="row"><a class="tlink" href="?vjezba={{ m.exercise_id }}#povijest-vjezbe">{{ m.name }}</a></th>
         <td class="mx-val">{{ m.value_text }}</td>
-        <td>{% if m.kind == "1rm" %}<span class="nw">{{ m.set_text }}</span> · {% endif %}<span class="nw">{{ m.on.strftime("%-d.%-m.%Y.") }}</span> <span class="mx-src">{{ m.source_text }}</span></td>
+        <td>{% if m.kind == "1rm" %}<span class="mx-set">{{ m.set_text }}</span> {% endif %}<span class="nw">{{ m.on.strftime("%-d.%-m.%Y.") }}</span>{% if m.source != "gym" %} <span class="mx-src">{{ m.source_text }}</span>{% endif %}</td>
       </tr>
       {%- endfor %}
     </tbody>
@@ -971,11 +984,18 @@
   {% if logged %}
   <form class="hx-form" method="get" action="{{ karton_path }}#povijest-vjezbe">
     <div class="field"><label for="hx-ex">{{ c.t("karton.history.exercise") }}</label>
+      <div class="hx-pick">
       <select id="hx-ex" name="vjezba" data-chosen="{{ hx.exercise.exercise_id if hx else '' }}">
         {%- for e in logged %}
         <option value="{{ e.exercise_id }}"{% if hx and hx.exercise.exercise_id == e.exercise_id %} selected{% endif %}>{{ e.name }}</option>
         {%- endfor %}
-      </select></div>
+      </select>
+      {#- the ✕ (6.12.2026, the owner: "There has to be an x here to remove
+         the selected exercise and remove the current view"): a link to the
+         karton with no ?vjezba, back at this card; the script does it in
+         place (below) #}
+      <a class="k-x hx-clear" href="{{ karton_path }}#povijest-vjezbe" aria-label="Makni odabranu vježbu"{% if not (hx or hx_unknown) %} hidden{% endif %}>✕</a>
+      </div></div>
     <button type="submit" class="btn-sm btn-signal">{{ c.t("karton.history.show") }}</button>
     <script type="application/json" id="hx-json">{{ hx_rows|tojson }}</script>
   </form>
@@ -1019,15 +1039,11 @@
 {% endif %}
 </div>
 
-{# the diary (Dnevnik treninga), last (25.11.2026): its heading, its lead
-   (a slot per view: the member's, a staff member's own, the trainer's
-   view) and its rows #}
+{# the diary (Dnevnik treninga), last (25.11.2026): its heading and its
+   rows. Its lead, a slot per view, went on 6.12.2026 (the owner: "Lets
+   remove useless text like …"): each row says its own state and action. #}
   <div class="k-sec">
     <h2 id="osvrti">{{ c.t("karton.diary.title") }}</h2>
-    {% set lead = "karton.staff.own_diary_lead" if staff_own else "karton.diary.lead" if own else "karton.staff.diary_lead" %}
-    {% if can_edit_copy or copy_text(lead, copy_texts) %}
-    <p class="hint" style="margin-bottom:12px;">{{ c.t(lead) }}</p>
-    {% endif %}
     {# the month calendar (5.12.2026, the owner: "I would like to make it
        easier to scan and search for a date, should we add a similar monthly
        view with marks when a training was done? If there is something
@@ -1329,7 +1345,32 @@
     value.type = "hidden"; value.name = sel.name; value.value = sel.getAttribute("data-chosen") || "";
     sel.parentNode.replaceChild(value, sel);
     value.id = sel.id;
-    qmtCombobox({rows: rows, value: value}, {form: value.form});
+    var cb = qmtCombobox({rows: rows, value: value}, {form: value.form});
+    // the ✕ (6.12.2026): in the box at its right end while it holds a
+    // text; a tap empties it and the value, takes the exercise's view (or
+    // the unknown exercise's line) off the card and ?vjezba off the
+    // address, in place, no reload. The focus goes back to the box only
+    // from a keyboard (a phone's keyboard stays down).
+    var x = document.querySelector("#povijest-vjezbe .hx-clear");
+    if (!cb || !x) return;
+    cb.input.parentNode.appendChild(x);
+    function shown() { x.hidden = !cb.input.value; }
+    cb.input.addEventListener("input", shown);
+    shown();
+    x.addEventListener("click", function (e) {
+      e.preventDefault();
+      cb.input.value = ""; value.value = ""; shown();
+      var card = document.getElementById("povijest-vjezbe"), err = document.getElementById(value.id + "-err");
+      [].forEach.call(card.querySelectorAll(":scope > .hx, :scope > .kc-empty"), function (n) { n.remove(); });
+      if (err) err.textContent = "";
+      cb.input.removeAttribute("aria-invalid");
+      if (window.URL && history.replaceState) {
+        var u = new URL(location.href);
+        u.searchParams.delete("vjezba");
+        history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      }
+      if (e.detail === 0) cb.focus();
+    });
   })();
 
 </script>

@@ -2120,22 +2120,22 @@ KARTON = [key for key in copy.SLOTS if key.startswith("karton.")]
 # kicker, a chip, an empty line, a placeholder): emptied, they stay empty;
 # every other karton text is required, its default back when emptied
 KARTON_OPTIONAL = {
-    "karton.head.lead", "karton.upitnik.eyebrow", "karton.upitnik.old", "karton.upitnik.none_text", "karton.upitnik.none_gym",
+    "karton.upitnik.eyebrow", "karton.upitnik.old", "karton.upitnik.none_text", "karton.upitnik.none_gym",
     "karton.upitnik.no_plan", "karton.limits.empty", "karton.limits.placeholder",
     # the line with no height (26.11.2026: the height is the karton's, karton.weight.height_*)
     "karton.weight.height_none",
-    "karton.weight.empty", "karton.photos.rule", "karton.photos.empty", "karton.photos.hint",
+    "karton.weight.empty", "karton.photos.rule", "karton.photos.empty",
     # the documents' chips, the body form's hint, the history's two empty lines (25.11.2026)
     "karton.limits.chip_pdf", "karton.limits.chip_image", "karton.weight.hint", "karton.history.empty",
     "karton.history.unknown",
-    "karton.maxes.empty", "karton.termini.canceled", "karton.termini.empty", "karton.diary.lead", "karton.diary.online",
+    "karton.maxes.empty", "karton.termini.canceled", "karton.termini.empty", "karton.diary.online",
     "karton.diary.outside", "karton.diary.absent_chip", "karton.diary.canceled", "karton.diary.empty",
     # the diary's month calendar (5.12.2026): its legend's words and its empty month's line
     "karton.diary.cal_done", "karton.diary.cal_todo", "karton.diary.cal_absent", "karton.diary.cal_next",
     "karton.diary.cal_none",
     "karton.staff.review", "karton.staff.old",
-    "karton.staff.upitnik_none", "karton.staff.limits_flag", "karton.staff.maxes_empty", "karton.staff.diary_lead",
-    "karton.staff.own_diary_lead", "karton.staff.diary_empty", "karton.staff.own_diary_empty",
+    "karton.staff.upitnik_none", "karton.staff.limits_flag", "karton.staff.maxes_empty",
+    "karton.staff.diary_empty", "karton.staff.own_diary_empty",
     # the gym training's (26.11.2026, build 3): a termin's row with none yet
     # (when it opens, karton.termini.gym_before / _after, went to the tab on 27.11.2026)
     "karton.diary.gym_none_open", "karton.diary.gym_none"}
@@ -2144,7 +2144,6 @@ KARTON_OPTIONAL = {
 # link carry the dash that led to it)
 KARTON_BEFORE = {
     "karton.head.title": "Moj karton",
-    "karton.head.lead": "Dnevnik treninga, upitnik i termini na jednom mjestu.",
     "karton.upitnik.eyebrow": "Upitnik",
     "karton.upitnik.old": "Stari upitnik —",
     "karton.limits.placeholder": "npr. bol u koljenu pri čučnju, stara ozljeda ramena",
@@ -2152,8 +2151,6 @@ KARTON_BEFORE = {
     "karton.photos.replace": "Zamijeni ovomjesečnu",
     "karton.termini.canceled": "OTKAZANO",
     "karton.termini.open": "Otvori raspored →",
-    "karton.diary.lead": "Svaki odrađeni termin završi ovdje — upiši trening (vježbe, serije, osvrt) ili označi da "
-                         "nisi bio/la.",
     "karton.diary.canceled": "Otkazano",
     "karton.diary.absent": "Nisam bio/la",
     "karton.osvrt.effort": "Napor (1 lagano – 10 maksimalno)",
@@ -2298,10 +2295,15 @@ def test_every_karton_text_is_a_slot_with_the_words_the_page_printed():
     its empty month's line). 117 since 6.12.2026: the height a field of
     the body form (its toggle's and its form's four words went, the two
     numbers' labels came: karton.weight.height_label, .mass_label), the
-    maxes' formula line and a staff member's own lead went."""
-    assert len(KARTON) == 117 and KARTON == [k for k in copy.SLOTS if k.startswith("karton.")]
+    maxes' formula line and a staff member's own lead went. 112 the same
+    day: the head's lead, the empty photos card's hint and the diary's three
+    leads went (the owner: "Lets remove useless text like "Dnevnik treninga,
+    upitnik i termini na jednom mjestu." in the Karton")."""
+    assert len(KARTON) == 112 and KARTON == [k for k in copy.SLOTS if k.startswith("karton.")]
     for gone in ("karton.outside.add", "karton.outside.title", "karton.outside.create", "karton.outside.cancel",
-                 "karton.termini.gym_before", "karton.termini.gym_after"):         # the tab's since 27.11.2026
+                 "karton.termini.gym_before", "karton.termini.gym_after",          # the tab's since 27.11.2026
+                 "karton.head.lead", "karton.photos.hint", "karton.diary.lead",     # 6.12.2026: filler
+                 "karton.staff.diary_lead", "karton.staff.own_diary_lead"):
         assert gone not in copy.SLOTS, gone
     areas = [key.split(".")[1] for key in KARTON]
     assert list(dict.fromkeys(areas)) == list(copy.KARTON_AREAS)                 # area by area, in the page's order
@@ -2313,8 +2315,9 @@ def test_every_karton_text_is_a_slot_with_the_words_the_page_printed():
         assert slot.label.startswith("Karton") and slot.label.count(":") == 1, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in KARTON_OPTIONAL), key
-    assert len(KARTON_OPTIONAL) == 43 and KARTON_OPTIONAL <= set(KARTON)   # 45 since 5.12.2026: the calendar's five;
-    # 43 since 6.12.2026: the maxes' formula line and a staff member's own lead went
+    assert len(KARTON_OPTIONAL) == 38 and KARTON_OPTIONAL <= set(KARTON)   # 45 since 5.12.2026: the calendar's five;
+    # 43 since 6.12.2026: the maxes' formula line and a staff member's own lead went; 38 the same day: the
+    # head's lead, the photos' hint and the diary's three leads
     for key, label in (("karton.head.title", "Karton: naslov"), ("karton.weight.add", "Karton · masa: gumb Upiši"),
                        ("karton.osvrt.effort", "Karton · osvrt: polje Napor")):
         assert copy.SLOTS[key].label == label, key
@@ -2388,8 +2391,8 @@ def test_an_edited_karton_text_shows_where_each_view_prints_it():
 
 def test_an_emptied_karton_text_prints_nothing_for_a_member():
     """An emptied optional karton text is nothing for a member, nor what
-    holds it: an emptied lead with no body line no <p> under the title, an
-    empty line no <p>, a kicker no <div>, a chip no <span>, a hint no <p>,
+    holds it (the head has no lead since 6.12.2026: with no body rows no
+    <p> under the title), an empty line no <p>, a kicker no <div>, a chip no <span>, a hint no <p>,
     an emptied placeholder no attribute, and a block of the upitnik whose
     texts are all empty no block. The editor keeps each as an empty box,
     which the page's CSS takes away outside edit mode."""
@@ -2397,9 +2400,9 @@ def test_an_emptied_karton_text_prints_nothing_for_a_member():
     upitnik_examples()
     karton_rows(ivan, member=True)
     t = client_for("trener@test.local")
-    emptied = ("karton.head.lead", "karton.diary.online", "karton.diary.absent_chip", "karton.diary.canceled",
+    emptied = ("karton.diary.online", "karton.diary.absent_chip", "karton.diary.canceled",
                "karton.weight.height_none", "karton.termini.canceled", "karton.diary.gym_none_open", "karton.upitnik.eyebrow",
-               "karton.upitnik.no_plan", "karton.weight.empty", "karton.photos.empty", "karton.photos.hint",
+               "karton.upitnik.no_plan", "karton.weight.empty", "karton.photos.empty",
                "karton.limits.empty", "karton.staff.review", "karton.limits.chip_pdf", "karton.limits.chip_image",
                "karton.weight.hint", "karton.history.empty")
     for key in emptied:
@@ -2413,10 +2416,10 @@ def test_an_emptied_karton_text_prints_nothing_for_a_member():
     assert mine.count('<div class="le-kicker"><span class="t">') == 1            # the other kicker stays
     assert '<div class="le-kicker"><span class="t">Trening</span></div>' in mine
     assert '<div class="le-kicker">Grupni trening</div>' in mine                  # a gym training's: its title, no slot
-    assert '<p class="hint">\n  <span class="k-body">' in mine                    # his lead emptied: the body line alone
+    assert '<p class="hint">\n  <span class="k-body">' in mine                    # no lead (6.12.2026): the body rows alone
     ana = client_for("ana@test.local").get("/karton").text                       # her own: no plan, nothing written
     assert re.search(r"</h1>\s*(<!--.*?-->\s*)?<div class=\"k-cards\">", ana)    # no lead, no body line: no <p>
-    assert '<section class="upitnik' not in ana and 'class="kc-empty"' not in ana and 'class="hint kc-hint"' not in ana
+    assert '<section class="upitnik' not in ana and 'class="kc-empty"' not in ana
     seen = t.get(f"/karton/{ivan}").text
     for key in ("karton.diary.absent_chip", "karton.diary.canceled", "karton.staff.review", "karton.upitnik.eyebrow"):
         assert f'<span class="ed t" data-copy="{key}"' in seen and spans(seen, key) == [""] * len(spans(seen, key)), key

@@ -1169,7 +1169,11 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # the months, the upitnik's own questions and answers, the routes'
     # flashes, every aria-label and alt, the crumbs and the nav ----
     "karton.head.title": Slot("Moj karton", CAP, "Karton: naslov", required=True),
-    "karton.head.lead": Slot("Dnevnik treninga, upitnik i termini na jednom mjestu.", CAP, "Karton: uvodna rečenica"),
+    # (.lead, "Dnevnik treninga, upitnik i termini na jednom mjestu.", left
+    # the registry 6.12.2026 with the photos' empty hint and the diary's
+    # three leads, the owner: "Lets remove useless text like "Dnevnik
+    # treninga, upitnik i termini na jednom mjestu." in the Karton": a
+    # sentence that only names what the card under it already shows)
     "karton.upitnik.eyebrow": Slot("Upitnik", CAP, "Karton · upitnik: mala oznaka"),
     "karton.upitnik.redo": Slot("Ispuni ponovno", CAP, "Karton · upitnik: gumb Ispuni ponovno", required=True),
     "karton.upitnik.old": Slot("Stari upitnik —", CAP, "Karton · upitnik: stari upitnik, prije poveznice"),
@@ -1243,8 +1247,9 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "karton.photos.save": Slot("Spremi", CAP, "Karton · fotografije: gumb Spremi", required=True),
     "karton.photos.cancel": Slot("Odustani", CAP, "Karton · fotografije: gumb Odustani", required=True),
     "karton.photos.empty": Slot("Još nema fotografija.", CAP, "Karton · fotografije: kad nema fotografija"),
-    "karton.photos.hint": Slot("Jedna fotografija mjesečno, kad želiš — za usporedbu kroz vrijeme.", CAP,
-                               "Karton · fotografije: savjet"),
+    # (.hint, the empty card's "Jedna fotografija mjesečno, kad želiš — za
+    # usporedbu kroz vrijeme.", left the registry 6.12.2026: the form's
+    # rule says it where it matters, see karton.head)
     "karton.maxes.title": Slot("Procijenjeni maksimumi", CAP, "Karton · maksimumi: naslov", required=True),
     # (.hint, the formula's sentence, left the registry 6.12.2026, the
     # owner: "Lets also remove this text and just put "jos nema upisanih
@@ -1278,8 +1283,9 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "karton.termini.gym_link": Slot("Upiši trening →", CAP, "Karton · termini: poveznica Upiši trening (na rasporedu)",
                                     required=True),
     "karton.diary.title": Slot("Dnevnik treninga", CAP, "Karton · dnevnik: naslov", required=True),
-    "karton.diary.lead": Slot("Svaki odrađeni termin završi ovdje — upiši trening (vježbe, serije, osvrt) ili "
-                              "označi da nisi bio/la.", CAP, "Karton · dnevnik: uvodna rečenica"),
+    # (.lead, "Svaki odrađeni termin završi ovdje — …", left the registry
+    # 6.12.2026 with the trainer's view's and a staff member's own: each row
+    # carries its own "Upiši trening" and "Nisam bio/la"; see karton.head)
     "karton.diary.online": Slot("Online trening", CAP, "Karton · dnevnik: oznaka online treninga"),
     # a training outside a termin is called just "Trening" everywhere since
     # 30.11.2026 ("Trening izvan termina" until then; the owner's rename)
@@ -1353,9 +1359,9 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "karton.staff.limits_flag": Slot("Ograničenja", CAP, "Karton · pogled trenera: oznaka Ograničenja"),
     "karton.staff.weight_history": Slot("Povijest", CAP, "Karton · pogled trenera: Povijest mase", required=True),
     "karton.staff.maxes_empty": Slot("Još nema upisanih vježbi.", CAP, "Karton · pogled trenera: kad nema serija"),
-    "karton.staff.diary_lead": Slot("Odrađeni termini i osvrti.", CAP, "Karton · pogled trenera: uvodna rečenica dnevnika"),
-    "karton.staff.own_diary_lead": Slot("Tvoji online treninzi i treninzi koje upišeš sam/a.", CAP,
-                                        "Karton · osoblje: uvodna rečenica dnevnika"),
+    # (.diary_lead and .own_diary_lead, the diary's leads of the trainer's
+    # view and of a staff member's own karton, left the registry 6.12.2026:
+    # see karton.diary)
     "karton.staff.diary_empty": Slot("Još nema odrađenih termina.", CAP, "Karton · pogled trenera: prazan dnevnik"),
     "karton.staff.own_diary_empty": Slot("Još nema treninga u dnevniku.", CAP, "Karton · osoblje: prazan dnevnik"),
     # ==== every other page a member or a guest reaches (25.11.2026, the
