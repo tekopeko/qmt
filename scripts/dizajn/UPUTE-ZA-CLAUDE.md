@@ -35,7 +35,7 @@ keep it within the rules below, so it can be applied as is.
 | File | What it is | What you do with it |
 |---|---|---|
 | `qmt-predlozak.css` | **The template.** Sections 1–2: every colour and shape token, light and dark theme. 3: fonts and corner radii. 4: empty rules for the main components. 5: notes. | Edit this. It is the deliverable. |
-| `qmt-dizajn.html` | **The preview**: all 46 pages of the app (member, guest, online, trainer), one at a time, theme and width switches. It reads the template from the block `<script type="text/plain" id="qmt-predlozak">` at its top and applies it live. | Open it in Chrome to look. If you edit files directly, you may edit **only that block**. Everything after the line `KRAJ DIJELA ZA UREĐIVANJE` is generated page data (megabytes): never read or edit it. |
+| `qmt-dizajn.html` | **The preview**: every page of the app (member, guest, online, trainer), one at a time, theme and width switches. It reads the template from the block `<script type="text/plain" id="qmt-predlozak">` at its top and applies it live. | Open it in Chrome to look. If you edit files directly, you may edit **only that block**. Everything after the line `KRAJ DIJELA ZA UREĐIVANJE` is generated page data (megabytes): never read or edit it. |
 
 If you cannot open files (a chat without file access): work on the text of
 `qmt-predlozak.css`; she pastes your result into the preview's **Predložak** panel
@@ -122,7 +122,7 @@ with a solid fill.
   Upitnik and Vodič (the questionnaire and its guide).
 - **Gost** (a visitor): the landing page, Prijava, Registracija, Zaboravljena lozinka,
   Cjenik, the legal pages.
-- **Online** (not released yet): programmes, a programme's day, the workout player.
+- **Online** (not released yet): the programmes, a programme, a programme's day.
 - **Trener · admin**: Termini, a termin, Kartoni, a member's record, gym training
   members and templates, Članarine, Korisnici, Statistika, the chat inbox and a
   conversation, Programi, the exercise library, Tekstovi, the log of actions taken as a
@@ -130,7 +130,10 @@ with a solid fill.
 - **Trener u ime člana**: the member's own pages under the trainer's strip, and a
   training the trainer prepares for him.
 
-All people and data in the preview are made up (demo accounts).
+The content (texts, announcements, prices, the timetable, exercises, programmes) is the
+live site's as it was on the day the preview was built; every person in it is a demo
+account. Some live texts carry the trainer's own typos (a stray "q" at the start of a
+few announcement titles): content, not design, and not hers to fix.
 
 ## What to send back
 

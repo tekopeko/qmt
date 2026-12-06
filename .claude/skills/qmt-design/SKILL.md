@@ -238,9 +238,13 @@ look, and the screenshot in step 2 is still yours.
 ## The designer's bundle (6.12.2026)
 
 The owner hired a graphic designer; she works on her own Claude session.
-`python scripts/dizajn/build.py` (local dev database only; it blanks the live
-keys) writes `data/dizajn/qmt-dizajn.html`, every page as Filip Marić (the
-demo member), a guest, ivan's online side and the trainer see it, one at a
+`sh scripts/dizajn/kopija.sh <box ip>` copies production's newest dump into a
+local `qmt_dizajn` with every real person taken out (the live content, demo
+people: the first bundle, built from the dev seed, showed texts the live site
+never had, and the owner noticed at once); then `python scripts/dizajn/build.py`
+(local databases only; it blanks the live keys) writes
+`data/dizajn/qmt-dizajn.html`, every page as Filip Marić (the demo member), a
+guest, a demo member's online side and the trainer see it, one at a
 time, theme and width switches, the template applied live, and
 `data/dizajn/UPUTE-ZA-CLAUDE.md`, the brief her Claude session reads first
 (`scripts/dizajn/`'s, as it is: what QMT is, the rules a template must keep, the

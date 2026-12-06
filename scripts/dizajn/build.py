@@ -5,14 +5,20 @@ claude session? The html should include every page we have in the app for
 example for Filip Maric … You can also give me a template which will be
 easier for us to implement back into our app."
 
-    python scripts/dizajn/build.py          # writes data/dizajn/
+    sh scripts/dizajn/kopija.sh <box ip>    # production's content, demo people only
+    python scripts/dizajn/build.py          # writes data/dizajn/ (--baza qmt: the dev seed)
 
 Three files, all for her (the third, UPUTE-ZA-CLAUDE.md, the brief her
 Claude session reads first, copied as it is from this folder):
 
-- qmt-dizajn.html: every page of the app as it renders today, from the
-  LOCAL dev database (the guest's, Filip Marić's, the demo member with a
-  bit of everything, the online side's through ivan, the trainer's admin),
+- qmt-dizajn.html: every page of the app as it renders today, from a
+  LOCAL database: by default qmt_dizajn, kopija.sh's copy of production
+  with every real person taken out, so its texts, announcements, prices,
+  timetable and exercises are the live ones (the first bundle was built
+  from the dev seed and showed the seed's "Pilates za cure", which the live
+  page never had: the owner, "What is going on"). The pages are the guest's,
+  Filip Marić's (the demo member with a bit of everything), a demo
+  member's online side, the trainer's admin and the trainer acting as Filip,
   one at a time in a frame, with a page list, a theme switch, a width
   switch (360 / 390 / 768 / 1280) and the template applied live. Links
   between the pages work, nothing is sent (fetch, forms and the service
@@ -26,13 +32,17 @@ Claude session reads first, copied as it is from this folder):
   is that block, which goes 1:1 into base.html's theme blocks and the
   component rules.
 
-Local only: it refuses any database but the dev one (seed_demo's guard),
-and blanks the live keys before importing the app (the dev .env holds a
-live Resend key and production's bucket, as tests/conftest.py does). It
-writes to the dev database: Filip's password (lozinka123, a dev value) and,
-once, three chat messages of his, so the chat has something to show. Every
-page is checked for an account number other than the test one
-(HR1210010051863000160) and for a key's shape; one found stops the build.
+Local only: it refuses any database but qmt_dizajn and the dev one, each
+through the local socket with no password, and blanks the live keys
+before importing the app (the dev .env holds a live Resend key and
+production's bucket, as tests/conftest.py does). It writes to that local
+database: dev passwords for the accounts it logs in as (lozinka123, the
+trainer trener123) and, once, three chat messages of Filip's, so the chat
+has something to show. A landing photo the local disk does not hold is
+fetched from the live site (/slika is public); a progress photo of
+Filip's is drawn again as the demo's placeholder. Every page is checked
+for an account number other than the test one (HR1210010051863000160)
+and for a key's shape; one found stops the build.
 """
 
 from __future__ import annotations
@@ -60,22 +70,31 @@ HERE = Path(__file__).resolve().parent
 FILIP = "filip.maric.demo@example.com"
 TEST_IBAN = "HR1210010051863000160"
 PASSWORD = "lozinka123"          # the dev database's demo value (seed_demo's)
+TRAINER_PASSWORD = "trener123"   # the dev trainer's (seed_demo's)
 VERSION = "6.12.2026"
 
 
-def guard() -> None:
-    from qmt import config
-    from seed_demo import reset_refused
+DATABASES = ("qmt_dizajn", "qmt")
+LIVE = "https://qmtraining.eu"
 
-    refused = reset_refused(config.DATABASE_URL, config.IS_PROD, None)
-    if refused:
-        sys.exit(refused)
+
+def guard() -> None:
+    """Only a local database of the two, through the socket, no password,
+    never in production (seed_demo's rule, its name widened by one)."""
+    from sqlalchemy.engine import make_url
+
+    from qmt import config
+
+    url = make_url(config.DATABASE_URL)
+    if config.IS_PROD or (url.host or "") not in ("", "localhost", "127.0.0.1") or url.password \
+            or url.database not in DATABASES:
+        sys.exit("The bundle is built only from a local database: qmt_dizajn (kopija.sh) or qmt.")
 
 
 def ids() -> dict:
-    """The ids the page list needs, from the dev database: Filip's account,
-    his gym trainings by state, an exercise of his maxes, his next termin;
-    ivan's online programme and day; a gym template."""
+    """The ids the page list needs: Filip's account, his gym trainings by
+    state, an exercise of his maxes, his next termin; the first demo
+    member with an online plan; a gym template."""
     from sqlalchemy import text
 
     from qmt import config, db
@@ -84,9 +103,15 @@ def ids() -> dict:
         q = lambda sql, **kw: s.execute(text(sql), kw).all()           # noqa: E731
         filip = q("select id from users where email = :e", e=FILIP)
         if not filip:
-            sys.exit(f"{FILIP} is not in the dev database: run the demo member's script with LOCAL=1 first.")
+            sys.exit(f"{FILIP} is not in the database: run kopija.sh (or, for the dev seed, the demo member's "
+                     "script with LOCAL=1) first.")
         filip = filip[0][0]
-        ivan = q("select id from users where email = 'ivan@qmt.local'")[0][0]
+        # the online side's member: one with an online plan and a filled
+        # questionnaire (the programmes follow its level), a running plan first
+        online = q("select u.email, u.name, m.id, m.next_payment from users u join memberships m on m.user_id = u.id "
+                   "where m.plan = 'online' and not u.is_trainer and u.email <> :e "
+                   "and exists (select 1 from onboarding_responses o where o.user_id = u.id) "
+                   "order by m.next_payment < current_date, u.id limit 1", e=FILIP)
         gym = q("select id, session_id, held_on, finished_at from gym_trainings where user_id = :u order by held_on, id",
                 u=filip)
         today = config.today()
@@ -94,24 +119,31 @@ def ids() -> dict:
         open_ = next((r[0] for r in gym if r[3] is None and r[2] <= today), done)
         prepared = next((r[0] for r in gym if r[3] is None and r[2] > today and r[1] is not None), open_)
         upcoming = next((r[1] for r in gym if r[2] > today and r[1] is not None), None)
-        prog = q("select program_id, day_id from workout_logs where user_id = :u order by id desc limit 1", u=ivan)
         template = q("select id from gym_templates order by id limit 1")[0][0]
     maxes = db.estimated_maxes(filip)
-    return {"filip": filip, "ivan": ivan, "done": done, "open": open_, "prepared": prepared, "upcoming": upcoming,
-            "ex": maxes[0].exercise_id if maxes else None,
-            "prog": prog[0][0] if prog else None, "day": prog[0][1] if prog else None, "template": template}
+    return {"filip": filip, "done": done, "open": open_, "prepared": prepared, "upcoming": upcoming,
+            "ex": maxes[0].exercise_id if maxes else None, "template": template,
+            "online": online[0][0] if online else None, "online_name": online[0][1] if online else "",
+            "online_plan": online[0][2] if online and online[0][3] < today else None,
+            "prog": None, "day": None}
 
 
 def prepare(i: dict) -> None:
-    """Filip's dev password, and three chat messages of his once (straight
-    into the table: the app's own send would push to devices)."""
+    """The dev passwords of the accounts the build logs in as, and three
+    chat messages of Filip's once (straight into the table: the app's own
+    send would push to devices)."""
     from sqlalchemy import text
 
     from qmt import auth, config, db
 
     with db.session_scope() as s:
-        s.execute(text("update users set password_hash = :h where id = :u"),
-                  {"h": auth.hash_password(PASSWORD), "u": i["filip"]})
+        member = auth.hash_password(PASSWORD)
+        for email, hashed in ((FILIP, member), (i["online"], member),
+                              ("trener@qmt.local", auth.hash_password(TRAINER_PASSWORD))):
+            s.execute(text("update users set password_hash = :h where email = :e"), {"h": hashed, "e": email})
+        if i["online_plan"]:              # his online plan lapsed: running again, in this local copy only
+            s.execute(text("update memberships set next_payment = :d where id = :m"),
+                      {"d": config.today() + timedelta(days=30), "m": i["online_plan"]})
         if not s.execute(text("select 1 from messages where member_id = :u"), {"u": i["filip"]}).first():
             staff = s.execute(text("select id from users where email = 'trener@qmt.local'")).scalar()
             now = datetime.now(config.TZ)
@@ -134,14 +166,15 @@ def pages(i: dict) -> list[tuple[str, str | None, list[tuple[str, str]], list[st
               (f"/dvoranski/trening/{i['done']}", "Trening u dvorani · odrađen"),
               (f"/dvoranski/trening/{i['open']}", "Trening u dvorani · u tijeku"),
               (f"/dvoranski/trening/{i['prepared']}", "Trening u dvorani · pripremio trener"),
-              ("/moja-clanarina", "Moja članarina"), ("/uplata/grupni", "Uplata na račun"),
+              ("/moja-clanarina", "Moja članarina"), ("/uplata/grupni?n=12", "Uplata na račun"),
               ("/cjenik", "Cjenik"), ("/prehrana", "Prehrana"), ("/poruke", "Poruke"), ("/profil", "Profil"),
               ("/upitnik", "Upitnik"), ("/vodic", "Vodič kroz trening")]
     # (a finished training's osvrt is on its page: /osvrt leads there)
     online = [("/treninzi", "Online treninzi")]
-    if i["prog"]:
-        online += [(f"/treninzi/{i['prog']}", "Program"), (f"/treninzi/{i['prog']}/dan/{i['day']}", "Dan programa"),
-                   (f"/treninzi/{i['prog']}/dan/{i['day']}/vjezba/1", "Izvođenje · vježba")]
+    if i["prog"] and i["day"]:
+        # (the player's step needs a pass of his started, which the copy's
+        # demo member cannot always start: the day page is the online side's last)
+        online += [(f"/treninzi/{i['prog']}", "Program"), (f"/treninzi/{i['prog']}/dan/{i['day']}", "Dan programa")]
     admin = [("/admin", "Termini"), *([(f"/admin/session/{i['upcoming']}", "Termin")] if i["upcoming"] else []),
              ("/kartoni", "Kartoni"), (f"/karton/{i['filip']}", "Karton člana (pogled trenera)"),
              ("/dvoranski/clanovi", "Dvoranski treninzi · članovi"), ("/dvoranski/predlosci", "Predlošci treninga"),
@@ -156,9 +189,10 @@ def pages(i: dict) -> list[tuple[str, str | None, list[tuple[str, str]], list[st
     # trainer's strip, the trainer preparing his next training
     acting = [("/karton", "Karton (trener kao član)"), ("/dvoranski", "Dvoranski treninzi (trener kao član)"),
               (f"/dvoranski/trening/{i['prepared']}", "Priprema treninga člana")]
-    return [("Član · Filip Marić", FILIP, member, []), ("Gost", None, guest, []),
-            ("Online · Ivan (još nije objavljeno)", "ivan@qmt.local", online,
-             [f"/treninzi/{i['prog']}/dan/{i['day']}/kreni"] if i["prog"] else []),
+    groups = [("Član · Filip Marić", FILIP, member, []), ("Gost", None, guest, [])]
+    if i["online"]:
+        groups.append((f"Online · {i['online_name']} (još nije objavljeno)", i["online"], online, []))
+    return groups + [
             ("Trener · admin", "trener@qmt.local", admin, []),
             ("Trener u ime člana · Filip", "trener@qmt.local", acting, [f"/kao/{i['filip']}"])]
 
@@ -169,17 +203,65 @@ IMG_CACHE: dict[str, str] = {}
 PIXEL = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
 
 
+MISSING: list[str] = []
+
+
+def placeholder(name: str) -> bytes:
+    """A progress photo the copy names but the local disk lacks: the demo
+    member's photos are drawn placeholders (no person) anyway, so drawn
+    again, its month from the name (napredak-<id>-<YYYYMM>-…)."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    m = re.search(r"-(\d{4})(\d{2})-", name)
+    months = ("siječanj veljača ožujak travanj svibanj lipanj srpanj kolovoz rujan listopad studeni "
+              "prosinac").split()
+    label = f"{months[int(m.group(2)) - 1]} {m.group(1)}" if m else ""
+    w, h = 600, 800
+    im = Image.new("RGB", (w, h))
+    px = ImageDraw.Draw(im)
+    hue = (92, 112, 140) if m and int(m.group(2)) % 2 else (140, 104, 92)
+    for y in range(h):
+        t = y / h
+        px.line([(0, y), (w, y)], fill=tuple(int(c * (1 - t) + 30 * t) for c in hue))
+    px.ellipse([225, 130, 375, 280], fill=(235, 235, 230))
+    px.rounded_rectangle([190, 300, 410, 625], radius=60, fill=(235, 235, 230))
+    try:
+        big, small = ImageFont.load_default(size=56), ImageFont.load_default(size=24)
+    except TypeError:
+        big = small = ImageFont.load_default()
+    px.text((w // 2, 690), "DEMO", font=big, fill=(255, 255, 255), anchor="mm")
+    px.text((w // 2, 745), f"Napredak - {label}", font=small, fill=(255, 255, 255), anchor="mm")
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=80)
+    return out.getvalue()
+
+
 def data_uri(client, url: str) -> str:
-    """A local image as a data: URI (a photo cut to 900 px, JPEG 72); a
-    pixel for what does not load."""
+    """A local image as a data: URI (a photo cut to 900 px, JPEG 72). One
+    the local disk lacks: a landing photo from the live site (public), a
+    progress photo drawn again; a pixel for anything else, listed."""
     if url in IMG_CACHE:
         return IMG_CACHE[url]
     r = client.get(url)
     kind = r.headers.get("content-type", "").split(";")[0]
-    if r.status_code != 200 or not kind.startswith("image/"):
-        IMG_CACHE[url] = PIXEL
-        return PIXEL
     body = r.content
+    if r.status_code != 200 or not kind.startswith("image/"):
+        name = url.rsplit("/", 1)[-1]
+        if url.startswith("/slika/"):
+            import httpx
+
+            live = httpx.get(LIVE + url, timeout=30, follow_redirects=True)
+            kind, body = live.headers.get("content-type", "").split(";")[0], live.content
+            ok = live.status_code == 200 and kind.startswith("image/")
+        elif url.startswith("/media/napredak-"):
+            kind, body, ok = "image/jpeg", placeholder(name), True
+        else:
+            ok = False
+        if not ok:
+            if not url.endswith("?n="):   # the payment code's template address, which the page's script fills
+                MISSING.append(url)
+            IMG_CACHE[url] = PIXEL
+            return PIXEL
     if kind in ("image/jpeg", "image/png", "image/webp") and len(body) > 60_000:
         from PIL import Image
 
@@ -230,6 +312,13 @@ def capture() -> dict:
 
     i = ids()
     prepare(i)
+    if i["online"]:                       # the online member's first programme and its first day
+        c = TestClient(app, base_url="http://testserver")
+        c.post("/login", data={"email": i["online"], "password": PASSWORD})
+        prog = re.search(r'href="/treninzi/(\d+)"', c.get("/treninzi").text)
+        day = prog and re.search(rf'href="/treninzi/{prog.group(1)}/dan/(\d+)"', c.get(f"/treninzi/{prog.group(1)}").text)
+        if prog and day:
+            i["prog"], i["day"] = int(prog.group(1)), int(day.group(1))
     blocks: list[str] = []
     index: dict[str, int] = {}
 
@@ -267,6 +356,8 @@ def capture() -> dict:
         groups.append({"name": group, "pages": shown})
     for line in skipped:
         print("not in the bundle:", line)
+    for url in MISSING:
+        print("an image that did not load:", url)
     return {"version": VERSION, "groups": groups, "blocks": blocks}
 
 
@@ -390,6 +481,12 @@ def template() -> str:
 # ---------- the bundle ----------
 
 def main() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="The designer's bundle → data/dizajn/")
+    ap.add_argument("--baza", choices=DATABASES, default="qmt_dizajn",
+                    help="qmt_dizajn: kopija.sh's copy of production (default); qmt: the dev seed")
+    os.environ["DATABASE_URL"] = f"postgresql+psycopg:///{ap.parse_args().baza}"
     guard()
     data = capture()
     css = template()
