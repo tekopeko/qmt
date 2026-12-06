@@ -7,7 +7,8 @@ easier for us to implement back into our app."
 
     python scripts/dizajn/build.py          # writes data/dizajn/
 
-Two files, both for her:
+Three files, all for her (the third, UPUTE-ZA-CLAUDE.md, the brief her
+Claude session reads first, copied as it is from this folder):
 
 - qmt-dizajn.html: every page of the app as it renders today, from the
   LOCAL dev database (the guest's, Filip Marić's, the demo member with a
@@ -403,6 +404,9 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "qmt-dizajn.html").write_text(html)
     (OUT / "qmt-predlozak.css").write_text(css)
+    # the brief for her Claude session (6.12.2026, the owner: "Shuold we also
+    # create an md file for the designer's claude session?"): as it is
+    (OUT / "UPUTE-ZA-CLAUDE.md").write_text((HERE / "UPUTE-ZA-CLAUDE.md").read_text())
     print(f"{count} pages, {len(data['blocks'])} shared blocks, "
           f"{(OUT / 'qmt-dizajn.html').stat().st_size / 1e6:.1f} MB → {OUT}")
 

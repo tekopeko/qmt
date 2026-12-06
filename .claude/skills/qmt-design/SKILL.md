@@ -242,6 +242,9 @@ The owner hired a graphic designer; she works on her own Claude session.
 keys) writes `data/dizajn/qmt-dizajn.html`, every page as Filip Marić (the
 demo member), a guest, ivan's online side and the trainer see it, one at a
 time, theme and width switches, the template applied live, and
+`data/dizajn/UPUTE-ZA-CLAUDE.md`, the brief her Claude session reads first
+(`scripts/dizajn/`'s, as it is: what QMT is, the rules a template must keep, the
+components, what to send back), and
 `data/dizajn/qmt-predlozak.css`, the template she fills: sections 1–3 are
 base.html's token blocks with the same selectors (said in Croatian), 4 empty
 rules for the main components (the app's selectors), 5 her notes. Rebuild it
