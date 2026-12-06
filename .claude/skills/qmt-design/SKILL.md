@@ -76,8 +76,10 @@ topbar is a floating dark-glass pill on every screen. **A card's look is the the
 `--card-*` block in base.html and nothing else** (5.12.2026, the owner: "make it in
 the code so that its simple to replace"): its ground, corners, edge colour, edge
 widths (the top's apart), edge style, a ring or hard shadow in the edge's colour, and
-a soft shadow. Light today: a 2px #a9a9a2 edge with a hard 4px shadow, no soft one;
-dark: the hairline and `--shadow`. The owner's bench page ("QMT card borders", an
+a soft shadow. Today (6.12.2026, the bench's "Okvir"): a 2px edge, #a9a9a2 light
+and #4d4d55 dark, 20px corners and `--shadow`; no hard shadow. A row that scrolls one
+card per view keeps the card's shadow out of the next view (the announcements' gap
+is the gutter + 32px). The owner's bench page ("QMT card borders", an
 artifact) prints the block for any design: paste it over the light block. A new card
 uses `.card`; a card-like box that cannot (the raspored's `.day-col`, the karton's
 `.upitnik`) reads the same variables; a feature card is `calc(var(--card-radius) + 8px)`.

@@ -192,7 +192,7 @@ ALLOWED: dict[str, set[str]] = {
         "@data-confirm: ” bit će trajno obrisan.", "@data-confirm: Fotografija za", "@data-confirm: bit će trajno obrisana.",
         "kg", "Kartoni", "Karton —", "god.", "Bolovi", "bodova", "Razina",
         # (1.12.2026: the programmes' half only for a member who has them)
-        "od 3", "— programi na /treninzi prate ovu razinu", "Dokument (pdf, jpg, png ili webp, do", "MB)", "Visina", "cm",
+        "od 3", "— programi na /treninzi prate ovu razinu", "Dokument (pdf, jpg, png ili webp, do", "MB)", "cm",
         "Fotografija (jpg, png ili webp, do", "Zadnji put:", "Procjena maksimuma:", "napor", "od",
         "Svi tekstovi kartona",
         "Ovdje su i tekstovi koje vidi samo član ili su u prozorima za potvrdu. Promjena u prozorima i poljima vidi "

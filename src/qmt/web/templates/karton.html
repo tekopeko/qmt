@@ -218,8 +218,9 @@
      cells wrap, the name anywhere: never a sideways scroll. */
   .maxes { max-width:720px; margin-bottom:26px; padding:18px 20px 14px; }
   @media (max-width: 600px) { .maxes { padding:16px 16px 12px; } }
-  .maxes h2 { font-size:1.05rem; margin-bottom:4px; overflow-wrap:anywhere; }
-  .maxes .mx-hint { font-size:.82rem; margin-bottom:10px; overflow-wrap:anywhere; }
+  /* the formula's line under the heading went 6.12.2026 (the owner:
+     "remove this text"): the heading takes its 10px gap */
+  .maxes h2 { font-size:1.05rem; margin-bottom:10px; overflow-wrap:anywhere; }
   .maxes table { width:100%; border-collapse:collapse; font-size:.88rem; font-variant-numeric:tabular-nums; }
   .maxes thead th { padding:0 10px 6px 0; text-align:left; font:700 .7rem var(--font-body); letter-spacing:.12em;
                     text-transform:uppercase; color:var(--muted); white-space:nowrap; }
@@ -258,8 +259,13 @@
      member (form.k-find, _member_find.html's) from 27.11.2026 until
      28.11.2026, when it went to the admin's Članovi → Kartoni (build 2 of
      the admin view) #}
+  /* the head's body rows (6.12.2026, the owner: "bold the numbers here
+     and put them in separate rows"): "Visina 180 cm", "Masa 80 kg (6.12.)",
+     a row each, the number bold in the text's colour */
   .k-body { display:block; font-variant-numeric:tabular-nums; }
-  span.t:not(:empty) + .k-body { margin-top:4px; }     /* under the lead; an emptied lead leaves no gap */
+  .k-row { display:block; }
+  .k-row b { font-weight:700; color:var(--text); }
+  span.t:not(:empty) + .k-body, .k-who + .k-body { margin-top:4px; }   /* under the lead; an emptied lead leaves no gap */
   .kc-head { display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; }
   .kc-head h2 { margin:0; min-width:0; overflow-wrap:anywhere; }
   .kc-btns { display:flex; gap:9px; flex-wrap:wrap; }
@@ -269,7 +275,7 @@
      25.11.2026 the limitations hold a second block with a form of its
      own, the documents' (.lim-docs, its own toggle), which Uredi leaves
      shut */
-  :is(.masa, .limits, .photos, .lim-docs, .ms-hgt).editing > .le-edit { display:block; }
+  :is(.masa, .limits, .photos, .lim-docs).editing > .le-edit { display:block; }
   /* a quiet ✕ (the calendar's .unbook-x): a weight's, a photo's; 32px round
      at every pointer, a faint wash on hover; its form asks first */
   .k-x { width:32px; height:32px; padding:0; border:none; border-radius:50%; flex:none;
@@ -279,23 +285,23 @@
                                    color:var(--text); transform:none; }
   .masa .ms-list form { margin:0; flex:none; }
 
-  /* "Tjelesna masa": the height under the head (muted; the member's own
-     form beside it since 26.11.2026, below), the newest weight big and its
-     day under it, the form (Kilogrami beside Datum), then the history: a
-     row per day, newest first, "12.11.2026. · 82,5 kg" and the member's ✕;
+  /* "Tjelesna kompozicija": the two numbers under the head, side by side
+     (a wrap on a narrow card), each under its label (the form labels'
+     small capitals) and alike big since 6.12.2026 (the owner: "why is the
+     height number so small"; the height a muted .82rem line with a toggle
+     of its own until then), the newest weight's day under it; one not yet
+     known says so under its label. Then the form (Visina (cm) on its own
+     line, Kilogrami beside Datum, the document), then the history: a row
+     per day, newest first, "12.11.2026. · 82,5 kg" and the member's ✕;
      past twelve the rest under "prikaži sve" (base.html's details.sets
      fold), the trainer's whole history folded under "Povijest" */
-  .masa .ms-height { font-size:.82rem; margin-top:4px; overflow-wrap:anywhere; }
-  /* the height on one's own karton (26.11.2026, /profil's field until
-     then): its line and the quiet "uredi" / "upiši" pill beside it (a
-     wrap under it when the words are long), which opens its own form
-     under the line (#visina, qmtToggleForm, as the limitations' documents
-     have theirs): one number field, 200px at most, 44px tall, then Spremi
-     and Odustani */
-  .masa .ms-hgt .ms-height { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
-  .masa .ms-hgt .le-edit { padding-top:8px; }
-  .masa .ms-hfield input { max-width:200px; min-height:44px; }
-  .masa .ms-val { font:800 1.6rem/1.15 var(--font-body); font-variant-numeric:tabular-nums; margin-top:10px; }
+  .masa .ms-stats { display:flex; flex-wrap:wrap; gap:12px 44px; margin:12px 0 0; }
+  .masa .ms-stats > div { min-width:0; }
+  .masa .ms-stats dt { font:600 .76rem var(--font-body); letter-spacing:.06em; text-transform:uppercase;
+                       color:var(--muted); overflow-wrap:anywhere; }
+  .masa .ms-stats dd { margin:0; }
+  .masa .ms-stats .kc-empty { margin-top:4px; }
+  .masa .ms-val { font:800 1.6rem/1.15 var(--font-body); font-variant-numeric:tabular-nums; margin-top:2px; }
   .masa .ms-date { font-size:.82rem; margin-top:2px; font-variant-numeric:tabular-nums; }
   .masa .ms-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr); gap:12px; }
   .masa .ms-fields input { min-width:0; min-height:44px; }   /* a number and a date: one height, one line */
@@ -436,7 +442,7 @@
      block of the upitnik go when nothing in them is left; an emptied lead
      with no body line leaves the title its header's gap. */
   body:not(.editing) main > h1 + .hint:has(> .ed:empty):not(:has(.k-body)),
-  body:not(.editing) :is(.upitnik .eyebrow, .upitnik .hint, .u-old, .u-flag, .kc-empty, .ph-rule, .kc-hint, .mx-hint,
+  body:not(.editing) :is(.upitnik .eyebrow, .upitnik .hint, .u-old, .u-flag, .kc-empty, .ph-rule, .kc-hint,
                          .mx-empty, .termini .empty, .cal-row strong, .k-sec > .hint, .dlay-rows > .hint, .le-kicker, .chip,
                          .ms-hint):not(:has(> a)):has(> .ed:empty),
   body:not(.editing) .u-head:has(> .eyebrow > .ed:empty):not(:has(> .redo)),
@@ -594,16 +600,21 @@
    colour (_status.html). The comment's tag trims the line it stands on:
    the member's page as before #}
 <h1>{% if own and not actor %}{{ c.t("karton.head.title") }}{% else %}Karton — {{ st.name(subject.full_name or subject.email, subject_status) }}{% endif %}</h1>
-{# the head line of the body (23.11.2026): "Visina 178 cm · Masa 82,5 kg
-   (12.11.)", each part only when it is known (app._body_line) — the
-   member's own on a line under the lead, the trainer's after the age and
-   the phone. The lead is a slot (25.11.2026), a staff member's own his;
-   emptied, with no body line, a member gets no <p> #}
-{% set lead = "karton.staff.own_lead" if staff_own else "karton.head.lead" %}
-{% if not own or body_line or can_edit_copy or copy_text(lead, copy_texts) %}
+{# the body under the head (23.11.2026 one line, "Visina 178 cm · Masa
+   82,5 kg (12.11.)"; since 6.12.2026 a row each, the number bold, the
+   owner: "bold the numbers here and put them in separate rows"): each
+   only when it is known (app._body_rows), its label the body card's slot
+   — the member's own under the lead, the trainer's under the email, the
+   age and the phone. The member's lead is a slot (25.11.2026); a staff
+   member's own karton has none since 6.12.2026 (the owner: "remove the
+   "Tvoj vlastiti karton: …" sentence"). Emptied, with no rows, a member
+   gets no <p> #}
+{% set lead = none if staff_own else "karton.head.lead" %}
+{% set body %}{% if body_rows %}<span class="k-body">{% for key, num, note in body_rows %}<span class="k-row">{{ c.t(key) }} <b>{{ num }}</b>{% if note %} {{ note }}{% endif %}</span>{% endfor %}</span>{% endif %}{% endset %}
+{% if not own or body_rows or (lead and (can_edit_copy or copy_text(lead, copy_texts))) %}
 <p class="hint">
-  {% if own %}{{ c.t(lead) }}{% if body_line %}<span class="k-body">{{ body_line }}</span>{% endif %}
-  {% else %}{{ subject.email }}{% if age %} · {{ age }} god.{% endif %}{% if subject.phone %} · {{ subject.phone }}{% endif %}{% if body_line %} · {{ body_line }}{% endif %}{% endif %}
+  {% if own %}{% if lead %}{{ c.t(lead) }}{% endif %}{{ body }}
+  {% else %}<span class="k-who">{{ subject.email }}{% if age %} · {{ age }} god.{% endif %}{% if subject.phone %} · {{ subject.phone }}{% endif %}</span>{{ body }}{% endif %}
 </p>
 {% endif %}
 {# the trainer's view of a member's karton (26.11.2026): the way into his
@@ -795,10 +806,12 @@
    "tjelesna visina, tjelesna masa"; the owner: "Height is one number,
    weight a dated history"; since 25.11.2026, Amir: "Tjelesna masa tu bi
    promijenio u tjelesna kompozicija gdje opet mogu dodati pdf ili sliku
-   ili samo upisati ručno masu"): the height (the member's own to type
-   here since 26.11.2026, /profil's until then), the newest
-   mass and its day (an entry may be a document alone: the newest entry
-   that has one), the member's form (a mass, a document, or both; one
+   ili samo upisati ručno masu"): the height and the newest mass with its
+   day, alike under their labels (an entry may be a document alone: the
+   newest entry that has a mass), the member's one form (since 6.12.2026
+   the height's field in it, the owner: "height should be input on the
+   press of the same button as weight"; its own toggle and form from
+   26.11.2026, /profil's until then; a mass, a document, or both; one
    entry a day: a second save that day replaces what it gives), then the
    history, newest first: twelve, the rest under "prikaži sve" (the
    member's, each with its ✕), or for the trainer the whole of a longer
@@ -809,38 +822,32 @@
     <h2 id="masa-h">{{ c.t("karton.weight.title") }}</h2>
     {% if own %}<button type="button" class="act" onclick="qmtToggleForm('masa')">{{ c.t("karton.weight.add") }}</button>{% endif %}
   </div>
-  {# the height (26.11.2026: here, /profil's until then; the owner's note,
-     "visinu maknut iz profila u karton"): on one's own karton its line
-     with a quiet "uredi" ("upiši" with none) that opens its one field, the
-     card's other forms' look; the trainer's view reads it #}
-  {% if own %}
-  <div class="ms-hgt" id="visina">
-    <p class="hint ms-height">{% if subject.height_cm %}Visina {{ subject.height_cm }} cm{% else %}{{ c.t("karton.weight.height_none") }}{% endif %}
-      <button type="button" class="act act-quiet" onclick="qmtToggleForm('visina')">{{ c.t("karton.weight.height_change") if subject.height_cm else c.t("karton.weight.height_add") }}</button></p>
-    <form class="le-edit" method="post" action="/karton/visina">
-      <div class="field ms-hfield"><label for="ms-height">{{ c.t("karton.weight.height_field") }}</label>
-        <input id="ms-height" type="number" name="visina" value="{{ subject.height_cm or '' }}"
-               min="100" max="250" step="1" inputmode="numeric"></div>
-      <div class="kc-btns">
-        <button type="submit" class="btn-sm btn-signal">{{ c.t("karton.weight.height_save") }}</button>
-        <button type="button" class="btn-sm btn-ghost" onclick="qmtToggleForm('visina')">{{ c.t("karton.weight.height_cancel") }}</button>
-      </div>
-    </form>
-  </div>
-  {% elif subject.height_cm %}
-  <p class="hint ms-height">Visina {{ subject.height_cm }} cm</p>
-  {% endif %}
-  {% if latest_kg %}
-  <p class="ms-val">{{ latest_kg.kg_text }} kg</p>
-  <p class="hint ms-date">{{ latest_kg.measured_on.strftime("%-d.%-m.%Y.") }}</p>
-  {% elif can_edit_copy or copy_text("karton.weight.empty", copy_texts) %}
-  <p class="kc-empty">{{ c.t("karton.weight.empty") }}</p>
-  {% endif %}
+  <dl class="ms-stats">
+    <div>
+      <dt>{{ c.t("karton.weight.height_label") }}</dt>
+      {% if subject.height_cm %}<dd class="ms-val">{{ subject.height_cm }} cm</dd>
+      {% elif can_edit_copy or copy_text("karton.weight.height_none", copy_texts) %}<dd class="kc-empty">{{ c.t("karton.weight.height_none") }}</dd>{% endif %}
+    </div>
+    <div>
+      <dt>{{ c.t("karton.weight.mass_label") }}</dt>
+      {% if latest_kg %}<dd class="ms-val">{{ latest_kg.kg_text }} kg</dd>
+      <dd class="hint ms-date">{{ latest_kg.measured_on.strftime("%-d.%-m.%Y.") }}</dd>
+      {% elif can_edit_copy or copy_text("karton.weight.empty", copy_texts) %}<dd class="kc-empty">{{ c.t("karton.weight.empty") }}</dd>{% endif %}
+    </div>
+  </dl>
   {% if own %}
   <form class="le-edit" method="post" action="/karton/masa" enctype="multipart/form-data">
+    {# the height first, as the card shows it; the focus on Kilogrami (a
+       weigh-in is what the form is opened for; the height is filled in) #}
+    <div class="ms-fields">
+      <div class="field"><label for="ms-height">{{ c.t("karton.weight.height_field") }}</label>
+        <input id="ms-height" type="number" name="visina" value="{{ subject.height_cm or '' }}"
+               min="100" max="250" step="1" inputmode="numeric">
+        <input type="hidden" name="visina_polje" value="1"></div>
+    </div>
     <div class="ms-fields">
       <div class="field"><label for="ms-kg">{{ c.t("karton.weight.kg") }}</label>
-        <input id="ms-kg" type="number" name="kg" min="20" max="300" step="0.1" inputmode="decimal"></div>
+        <input id="ms-kg" type="number" name="kg" min="20" max="300" step="0.1" inputmode="decimal" data-focus></div>
       <div class="field"><label for="ms-day">{{ c.t("karton.weight.day") }}</label>
         <input id="ms-day" type="date" name="day" value="{{ today.isoformat() }}"
                min="{{ first_day.isoformat() }}" max="{{ today.isoformat() }}" required></div>
@@ -927,7 +934,6 @@
    alike. #}
 <section class="card maxes" aria-labelledby="maxes-h">
   <h2 id="maxes-h">{{ c.t("karton.maxes.title") }}</h2>
-  {% if can_edit_copy or copy_text("karton.maxes.hint", copy_texts) %}<p class="hint mx-hint">{{ c.t("karton.maxes.hint") }}</p>{% endif %}
   {% if maxes %}
   <table>
     <thead><tr><th scope="col">{{ c.t("karton.maxes.col_exercise") }}</th><th scope="col">{{ c.t("karton.maxes.col_value") }}</th><th scope="col">{{ c.t("karton.maxes.col_from") }}</th></tr></thead>

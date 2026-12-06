@@ -406,7 +406,7 @@ def test_the_owner_is_staff_by_rule_whatever_his_trainer_flag():
     assert r.headers["location"] == f"/treninzi/{pid}/dan/{did}/vjezba/1"
     for page in (c.get(r.headers["location"]).text, c.get(f"/treninzi/{pid}/dan/{did}/kraj").text):
         assert '<header class="topbar">' in page and 'class="avatar' in page    # staff's bar, not the solo pill
-    assert 'data-copy="karton.staff.own_lead"' in c.get("/karton").text  # his own karton, as staff's
+    assert '<section class="card k-texts"' in c.get("/karton").text    # his own karton, as staff's
     clanarine, kao = c.get("/clanarine").text, c.get("/kao").text
     assert f'action="/clanarine/{owner}/' not in clanarine and f'action="/clanarine/{ivan}/uplata"' in clanarine
     assert f'action="/kao/{owner}"' not in kao and f'action="/kao/{ivan}"' in kao

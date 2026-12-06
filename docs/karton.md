@@ -11,8 +11,7 @@ training's own pages and rules are in `docs/gym-training.md`; the questionnaire 
 | `GET /karton` | any logged-in account | his own karton (a staff account's too: its own diary, maxes, body card, photos) |
 | `GET /karton/{user_id}` | staff | the read-only karton of a member (an admin page under Članovi → Kartoni), with "Otvori kao član" |
 | `POST /karton/clan` | staff | a row of the admin's Kartoni list: enters a tab's view of the member (`docs/staff.md`); `GET /karton/clan` leads to `/karton` |
-| `POST /karton/visina` | own | the height |
-| `POST /karton/masa`, `POST /karton/masa/{id}/obrisi` | own | an entry of "Tjelesna kompozicija" (multipart) |
+| `POST /karton/masa`, `POST /karton/masa/{id}/obrisi` | own | "Tjelesna kompozicija": the height and an entry (multipart) |
 | `POST /karton/ogranicenja`, `…/ogranicenja/dokument`, `…/dokument/{id}/obrisi` | own | limitations: the text, a document |
 | `POST /karton/slika`, `POST /karton/slika/{id}/obrisi` | own | the month's photo |
 | `POST /karton/absent/{session_id}` | own | "Nisam bio/la" for a termin |
@@ -31,8 +30,10 @@ in two equal columns (`.k-cards`); the questionnaire's block, "Povijest vježbe"
 termini span both. Its cards, in order:
 
 1. **The head**: "Moj karton" (while staff act as the member, and on the read-only
-   karton, "Karton — Ivan Horvat", the name in his status's colour), then the head line
-   "Visina 178 cm · Masa 82,5 kg (12.11.)", each part only when known (`app._body_line`).
+   karton, "Karton — Ivan Horvat", the name in his status's colour), the member's lead
+   (a staff member's own karton has none since 6.12.2026), then the body, a row each, the
+   number bold: "Visina **178 cm**", "Masa **82,5 kg** (12.11.)", each only when known
+   (`app._body_rows`; the trainer's view under the email, the age and the phone).
 2. **The questionnaire's block** (not on a staff account's own karton: staff never fill
    it): the razina ramp, part 1's answers as chips, the score "6,4 / 10", the pain
    sentence when `pain_high`. Staff see more, on the read-only karton and on the member's
@@ -48,15 +49,21 @@ termini span both. Its cards, in order:
    up to 15 MB with an optional name (80 characters; else the upload's own file name).
    Staff read both; the card's head carries an amber "Ograničenja" for them while it
    holds anything.
-4. **"Tjelesna kompozicija"** (`#masa`): the height (`POST /karton/visina`, 100–250 cm),
-   and entries, one a day: a mass (20–300 kg, "82,5" or "82.5"), a document, or both
-   (`db.set_weight`: a second save that day replaces what it gives and keeps what it does
-   not). Not in the future, not before 2020-01-01. The newest twelve, the rest under
+4. **"Tjelesna kompozicija"** (`#masa`): the height and the newest mass side by side,
+   alike big under their labels ("Visina", "Masa"; "Još nije upisana." for one not
+   known), then one form behind the card's button (since 6.12.2026, the owner: "height
+   should be input on the press of the same button as weight"): "Visina (cm)" filled with
+   the stored one (100–250 cm, emptied to clear it), then an entry, one a day: a mass
+   (20–300 kg, "82,5" or "82.5"), a document, or both (`db.set_weight`: a second save that
+   day replaces what it gives and keeps what it does not). The height alone is a save; the
+   height as stored and nothing else is "Upiši masu ili dodaj dokument."; every field is
+   read before anything is saved. Not in the future, not before 2020-01-01. The newest twelve, the rest under
    "prikaži sve".
 5. **"Napredak — fotografije"**: one photo a month (`ProgressPhoto`,
    `uq_progress_photos_user_month`); the month it is OF is chosen among this one and the
    eleven before; a month's new photo replaces its old.
-6. **"Procijenjeni maksimumi"** (`db.estimated_maxes`): per exercise the best estimated
+6. **"Procijenjeni maksimumi"** (`db.estimated_maxes`; no explaining line under the
+   heading since 6.12.2026, none yet: "Još nema upisanih vježbi."): per exercise the best estimated
    one-rep max by Epley's formula (kg × (1 + reps / 30)) for 1–12 reps, to the nearest
    0.5 kg; an exercise with no weight shows its most reps; a set that holds seconds never
    counts. From gym trainings, old logs and finished online passes alike. A row's name

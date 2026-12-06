@@ -245,7 +245,7 @@ def test_staff_have_a_karton_of_their_own():
     assert f'id="gt-{log.id}"' in page and f'id="pass-{done.id}"' in page and "Još nema treninga" not in karton_only(page)
     assert sets_lines(page.split(f'id="pass-{done.id}"')[1].split('<div class="log-entry')[0]) == ["Plank: 40 s"]
     assert maxes_rows(page) == [("Potisak s klupe", "108 kg", f"90 kg × 6 · {today.strftime('%-d.%-m.%Y.')} dvorana")]
-    assert '<p class="ms-val">82,5 kg</p>' in page and "Staro koljeno." in page
+    assert '<dd class="ms-val">82,5 kg</dd>' in page and "Staro koljeno." in page
     assert "Nadolazeći termini" not in karton_only(page) and '<section class="upitnik' not in page
 
     # a client's, /karton/<id>: the trainer opens it again (27.11.2026), as
@@ -919,22 +919,22 @@ def maxes_rows(page: str) -> list[tuple[str, str, str]]:
 
 def test_the_karton_shows_the_maxes_to_the_client_and_the_trainer():
     """"Procijenjeni maksimumi", a card between the upitnik block and the
-    diary, for the client and the trainer alike: the hint (the formula, to
-    12 reps, the bodyweight rule), then Vježba · Procjena · Iz ("90 kg × 6 ·
-    12.11.2026. dvorana"; a bodyweight row's reps are its estimate, its Iz
-    the date and the source alone, "12.11.2026. dvorana"). With no set logged:
-    the hint and "Još nema serija — upiši vježbe u svoj trening." (the
-    client), "Još nema serija." (the trainer)."""
+    diary, for the client and the trainer alike: Vježba · Procjena · Iz
+    ("90 kg × 6 · 12.11.2026. dvorana"; a bodyweight row's reps are its
+    estimate, its Iz the date and the source alone, "12.11.2026. dvorana").
+    With no set logged: "Još nema upisanih vježbi." (the client's and the
+    trainer's; since 6.12.2026, the owner: "remove this text and just put
+    "jos nema upisanih vjezbi"": the formula's line under the heading went,
+    and the empty line's "Još nema serija — upiši vježbe u svoj trening."
+    with it)."""
     ivan = make_user("ivan@test.local")
     make_user("trener@test.local", is_trainer=True)
     ex = library("Potisak s klupe", "Zgibovi")
     ci, ct = client_for("ivan@test.local"), client_for("trener@test.local")
-    hint = ('<p class="hint mx-hint">Iz najbolje serije svake vježbe, Epleyevom formulom (kg × (1 + ponavljanja / 30)), '
-            'do 12 ponavljanja. Vježbe bez utega: najviše ponavljanja.</p>')
-    for page, empty in ((ci.get("/karton").text, "Još nema serija — upiši vježbe u svoj trening."),
-                        (ct.get(f"/karton/{ivan}").text, "Još nema serija.")):
-        section = bare(maxes_section(page))
-        assert '<h2 id="maxes-h">Procijenjeni maksimumi</h2>' in section and hint in section
+    for page in (ci.get("/karton").text, ct.get(f"/karton/{ivan}").text):
+        section, empty = bare(maxes_section(page)), "Još nema upisanih vježbi."
+        assert '<h2 id="maxes-h">Procijenjeni maksimumi</h2>' in section and "mx-hint" not in section
+        assert "Epley" not in section and "serija" not in section
         assert f'<p class="mx-empty">{empty}</p>' in section and "<table>" not in section
         assert page.index('<section class="upitnik') < page.index('class="card maxes"') < page.index('<h2 id="osvrti">')
     day = date(2026, 11, 12)
@@ -1009,68 +1009,104 @@ def stored_files() -> list[str]:
 def test_the_height_is_the_kartons_and_heads_it():
     """The height on the karton's "Tjelesna kompozicija" since 26.11.2026
     (the owner's note: "visinu maknut iz profila u karton"; a /profil field
-    from 23.11.2026): on one's own karton, a member's and a staff member's,
-    "Visina 178 cm" with a quiet "uredi" (with none, "Visina nije upisana"
-    and "upiši") that opens its form, one field "Visina (cm)" (whole
-    centimetres, 100–250, a number input) and Spremi / Odustani → POST
-    /karton/visina: saved ("Visina je spremljena.", back at #masa); 99,
-    251, "178,5", "178.5", "abc" and "-178" refused ("Neispravna
-    visina."), nothing changed; empty clears it. The karton's head line
-    says it, "Visina 178 cm" (the member's on its own line under the
-    lead, the trainer's after the age), and the trainer's card reads it,
-    no form; with no height neither line has it. /profil has no height
-    any more: its field is gone, and a save that still posts one (an old
-    page) keeps the stored height as it is, as does every profile save.
-    The trainer's own karton has his own height form; a guest goes to
-    log in."""
+    from 23.11.2026), since 6.12.2026 a field of the card's one form (the
+    owner: "height should be input on the press of the same button as
+    weight"; its own toggle and POST /karton/visina until then): "Visina
+    (cm)" first, filled with the stored height (whole centimetres, 100–250,
+    a number input), the focus on Kilogrami, → POST /karton/masa. The height
+    alone is saved ("Visina je spremljena.", back at #masa, no entry made);
+    99, 251, "178,5", "178.5", "abc" and "-178" refused ("Neispravna
+    visina."), nothing changed, not the mass beside it either; the field as
+    stored and nothing else is nothing new ("Upiši masu ili dodaj
+    dokument."); a form without the field (an old page) keeps it; emptied
+    with a mass, it is cleared and the mass saved ("Visina i masa su
+    spremljene."). The card shows it as big as the mass (the owner: "why is
+    the height number so small"), under its label ("Još nije upisana." with
+    none), the trainer's card too, no form. The head says it on a row of
+    its own, the number bold (the owner: "bold the numbers here and put
+    them in separate rows"): the member's under the lead, the trainer's
+    under the email and the age; with no height neither has it. /profil has
+    no height any more: its field is gone, and a save that still posts one
+    (an old page) keeps the stored height as it is, as does every profile
+    save. The trainer's own karton has his own field; a guest goes to log
+    in."""
     ivan = make_user("ivan@test.local")
     trener = make_user("trener@test.local", is_trainer=True)
     ci, ct = client_for("ivan@test.local"), client_for("trener@test.local")
+    today = config.today()
+
+    def send(client=ci, **data):
+        return client.post("/karton/masa", data={"kg": "", "day": today.isoformat(), "visina_polje": "1", **data},
+                           follow_redirects=False)
+
     profil = ci.get("/profil").text
     assert 'name="height"' not in profil and "p-height" not in profil and "Visina" not in profil
     page = ci.get("/karton").text
     masa = card(page, "card masa")
-    assert ('<p class="hint ms-height">Visina nije upisana\n      <button type="button" class="act act-quiet" '
-            "onclick=\"qmtToggleForm('visina')\">upiši</button></p>") in masa
-    form = masa.split('<div class="ms-hgt" id="visina">')[1].split("</form>")[0]
-    assert '<form class="le-edit" method="post" action="/karton/visina">' in form
+    assert '<dt>Visina</dt>\n      <dd class="kc-empty">Još nije upisana.</dd>' in masa
+    form = masa.split('<form class="le-edit" method="post" action="/karton/masa"')[1].split("</form>")[0]
     assert re.search(r'<label for="ms-height">Visina \(cm\)</label>\s*<input id="ms-height" type="number" name="visina" '
                      r'value=""\s+min="100" max="250" step="1" inputmode="numeric">', form)
-    assert ">Spremi</button>" in form and "qmtToggleForm('visina')\">Odustani</button>" in form
-    r = ci.post("/karton/visina", data={"visina": " 178 "}, follow_redirects=False)
+    assert form.index('id="ms-height"') < form.index('id="ms-kg"') < form.index('id="ms-day"')
+    assert 'inputmode="decimal" data-focus>' in form                                  # the focus on Kilogrami
+    assert '<input type="hidden" name="visina_polje" value="1">' in form               # the field is on the page
+    assert "qmtToggleForm('visina')" not in page and "/karton/visina" not in page and 'id="visina"' not in page
+    r = send(visina=" 178 ")
     assert location(r) == "/karton?ok=Visina je spremljena.#masa" and db.get_user(ivan).height_cm == 178
+    assert db.weights(ivan) == []                                                     # the height alone: no entry
     for bad in ("99", "251", "178,5", "178.5", "abc", "-178"):
-        r = ci.post("/karton/visina", data={"visina": bad}, follow_redirects=False)
+        r = send(visina=bad, kg="80")
         assert location(r) == "/karton?error=Neispravna visina.#masa" and db.get_user(ivan).height_cm == 178, bad
+    assert db.weights(ivan) == []                                                     # nor the mass beside it
+    assert location(send(visina="178")) == "/karton?error=Upiši masu ili dodaj dokument.#masa"   # nothing new
     with pytest.raises(ValueError, match="Neispravna visina."):
         db.set_height(ivan, 300)
     page, seen = ci.get("/karton").text, ct.get(f"/karton/{ivan}").text
     assert head_line(page) == "Dnevnik treninga, upitnik i termini na jednom mjestu. Visina 178 cm"
-    assert '<span class="k-body">Visina 178 cm</span>' in page
-    assert head_line(seen) == f"ivan@test.local · {age_of(date(1990, 1, 1))} god. · Visina 178 cm"
-    assert ('<p class="hint ms-height">Visina 178 cm\n      <button type="button" class="act act-quiet" '
-            "onclick=\"qmtToggleForm('visina')\">uredi</button></p>") in card(page, "card masa")
-    assert 'value="178"' in card(page, "card masa").split('id="visina"')[1].split("</form>")[0]
+    assert '<span class="k-body"><span class="k-row"><span class="t">Visina</span> <b>178 cm</b></span></span>' in page
+    assert head_line(seen) == f"ivan@test.local · {age_of(date(1990, 1, 1))} god. Visina 178 cm"
+    assert '</span><span class="k-body"><span class="k-row">' in seen                  # under the email and the age
+    for p in (page, seen):
+        assert '<dt>Visina</dt>\n      <dd class="ms-val">178 cm</dd>' in card(p, "card masa")
+    assert 'value="178"' in card(page, "card masa").split('id="ms-height"')[1].split(">")[0]
     masa = card(seen, "card masa")                                                    # the trainer reads it
-    assert '<p class="hint ms-height">Visina 178 cm</p>' in masa and "visina" not in masa and "<form" not in masa
+    assert "<form" not in masa and "visina" not in masa
     old = {"name": "ivan", "last_name": "Test", "birth_date": "1990-01-01", "phone": ""}
     for height in ("", "190", "abc"):                                                 # /profil keeps it
         r = ci.post("/profil", data={**old, "height": height}, follow_redirects=False)
         assert location(r) == "/profil?ok=Podaci su spremljeni." and db.get_user(ivan).height_cm == 178, height
-    r = ci.post("/karton/visina", data={"visina": ""}, follow_redirects=False)        # emptied: none
-    assert location(r) == "/karton?ok=Visina je spremljena.#masa" and db.get_user(ivan).height_cm is None
+    r = ci.post("/karton/masa", data={"kg": "81", "day": today.isoformat()}, follow_redirects=False)   # no field
+    assert location(r) == "/karton?ok=Masa je spremljena.#masa" and db.get_user(ivan).height_cm == 178
+    r = send(visina="", kg="80")                                                      # emptied, with a mass
+    assert location(r) == "/karton?ok=Visina i masa su spremljene.#masa" and db.get_user(ivan).height_cm is None
+    assert [(w.measured_on, w.kg) for w in db.weights(ivan)] == [(today, Decimal("80.0"))]
     page, seen = ci.get("/karton").text, ct.get(f"/karton/{ivan}").text
-    assert head_line(page) == "Dnevnik treninga, upitnik i termini na jednom mjestu." and '<span class="k-body">' not in page
-    assert "Visina" not in head_line(seen) and "ms-height" not in card(seen, "card masa")
-    assert "Visina nije upisana" in card(page, "card masa")
-    own = card(karton_only(ct.get("/karton").text), "card masa")                       # staff's own karton: his form
-    assert 'action="/karton/visina"' in own
-    r = ct.post("/karton/visina", data={"visina": "185"}, follow_redirects=False)
+    assert head_line(page) == f"Dnevnik treninga, upitnik i termini na jednom mjestu. Masa 80 kg ({short(today)})"
+    assert "Visina" not in head_line(seen)
+    for p in (page, seen):
+        assert '<dt>Visina</dt>\n      <dd class="kc-empty">Još nije upisana.</dd>' in card(p, "card masa")
+    own = card(karton_only(ct.get("/karton").text), "card masa")                       # staff's own karton: his field
+    assert 'name="visina"' in own
+    r = send(ct, visina="185")
     assert location(r) == "/karton?ok=Visina je spremljena.#masa"
     assert db.get_user(trener).height_cm == 185 and db.get_user(ivan).height_cm is None
-    r = TestClient(app).post("/karton/visina", data={"visina": "180"}, follow_redirects=False)
+    r = TestClient(app).post("/karton/masa", data={"visina": "180", "visina_polje": "1", "day": today.isoformat()},
+                             follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/login"
+    assert ci.post("/karton/visina", data={"visina": "180"}, follow_redirects=False).status_code in (404, 405)   # gone
     assert "BMI" not in page and "ITM" not in page                                       # not asked
+
+
+def test_the_body_forms_one_save_says_what_it_saved():
+    """The flash of the body card's one form (app._saved_body): each of the
+    height, the mass and the document it saved, in their order, the verb
+    agreeing (feminine while the document is not among them)."""
+    from qmt.web.app import _saved_body
+    assert [_saved_body(h, m, d) for h, m, d in ((True, False, False), (False, True, False), (False, False, True),
+                                                  (True, True, False), (True, False, True), (False, True, True),
+                                                  (True, True, True))] == [
+        "Visina je spremljena.", "Masa je spremljena.", "Dokument je spremljen.", "Visina i masa su spremljene.",
+        "Visina i dokument su spremljeni.", "Masa i dokument su spremljeni.", "Visina, masa i dokument su spremljeni."]
 
 
 def test_read_weight_takes_a_comma_or_a_point_in_tenths_from_20_to_300():
@@ -1092,15 +1128,16 @@ def test_a_weight_a_day_upserted_shown_and_deleted_own_only():
     before 2020 or none) stores nothing. A second save on a day replaces the
     first: one row a day. The card: the newest day's value big and its date,
     the history newest first ("12.11.2026. · 82,5 kg"), each row's ✕ asking
-    first; the head line "Masa 82,5 kg (12.11.)" (with the height, "Visina
-    178 cm · Masa …"); none yet: "Još nije upisana.". The ✕ deletes the
+    first; the head's row "Masa 82,5 kg (12.11.)" (with the height a row
+    "Visina 178 cm" over it); none yet: "Još nije upisana.". The ✕ deletes the
     member's own rows only: another member's id, and one gone, are 404."""
     ivan = make_user("ivan@test.local")
     ana = make_user("ana@test.local")
     make_user("trener@test.local", is_trainer=True)
     ci, ct = client_for("ivan@test.local"), client_for("trener@test.local")
     page = ci.get("/karton").text
-    assert '<p class="kc-empty">Još nije upisana.</p>' in card(page, "card masa") and "ms-list" not in card(page, "card masa")
+    assert ('<dt>Masa</dt>\n      <dd class="kc-empty">Još nije upisana.</dd>' in card(page, "card masa")
+            and "ms-list" not in card(page, "card masa"))
     assert "Masa" not in head_line(page) and "Masa" not in head_line(ct.get(f"/karton/{ivan}").text)
     today = config.today()
     older, newer = today - timedelta(days=9), today - timedelta(days=2)
@@ -1118,11 +1155,12 @@ def test_a_weight_a_day_upserted_shown_and_deleted_own_only():
     page, seen = ci.get("/karton").text, ct.get(f"/karton/{ivan}").text
     for p in (page, seen):
         masa = card(p, "card masa")          # a card of the column since 25.11.2026: its lines two spaces in
-        assert f'<p class="ms-val">82,5 kg</p>\n  <p class="hint ms-date">{full(newer)}</p>' in masa
+        assert f'<dd class="ms-val">82,5 kg</dd>\n      <dd class="hint ms-date">{full(newer)}</dd>' in masa
         assert weight_list(masa) == [f"{full(newer)} · 82,5 kg", f"{full(older)} · 84 kg"]
         assert "prikaži sve" not in masa and "Povijest" not in masa
     assert head_line(page).endswith(f"mjestu. Masa 82,5 kg ({short(newer)})")
-    assert head_line(seen) == f"ivan@test.local · {age_of(date(1990, 1, 1))} god. · Masa 82,5 kg ({short(newer)})"
+    assert head_line(seen) == f"ivan@test.local · {age_of(date(1990, 1, 1))} god. Masa 82,5 kg ({short(newer)})"
+    assert '<span class="k-row"><span class="t">Masa</span> <b>82,5 kg</b> (' in page          # its number bold
     newest = db.weights(ivan)[0]
     assert (f'<form method="post" action="/karton/masa/{newest.id}/obrisi"\n          data-confirm-title="Obrisati unos?"\n'
             f'          data-confirm="Unos 82,5 kg od {full(newer)} bit će trajno obrisan."\n          data-confirm-cta="Obriši unos">\n'
@@ -1131,7 +1169,8 @@ def test_a_weight_a_day_upserted_shown_and_deleted_own_only():
     assert "<form" not in masa and "k-x" not in masa and "Upiši" not in masa
     assert '<button type="button" class="act" onclick="qmtToggleForm(\'masa\')">Upiši</button>' in card(page, "card masa")
     db.update_profile(ivan, "ivan", "Test", date(1990, 1, 1), "", height_cm=178)
-    assert head_line(ci.get("/karton").text).endswith(f"mjestu. Visina 178 cm · Masa 82,5 kg ({short(newer)})")
+    assert head_line(ci.get("/karton").text).endswith(f"mjestu. Visina 178 cm Masa 82,5 kg ({short(newer)})")
+    assert ci.get("/karton").text.count('<span class="k-row">') == 2                          # a row each
     theirs = db.weights(ana)[0].id
     assert ci.post(f"/karton/masa/{theirs}/obrisi", follow_redirects=False).status_code == 404   # not his
     assert [w.id for w in db.weights(ana)] == [theirs]
@@ -1634,7 +1673,7 @@ def test_a_body_entry_is_a_mass_a_document_or_both():
     masa = card(ci.get("/karton").text, "card masa")
     assert '<h2 id="masa-h">Tjelesna kompozicija</h2>' in masa
     assert ('<form class="le-edit" method="post" action="/karton/masa" enctype="multipart/form-data">' in masa
-            and '<input id="ms-kg" type="number" name="kg" min="20" max="300" step="0.1" inputmode="decimal"></div>' in masa
+            and '<input id="ms-kg" type="number" name="kg" min="20" max="300" step="0.1" inputmode="decimal" data-focus></div>' in masa
             and '<label for="ms-doc">Dokument (pdf, jpg, png ili webp, do 15 MB)</label>' in masa
             and ('<input id="ms-doc" type="file" name="dokument" accept="application/pdf,image/jpeg,image/png,image/webp,'
                  '.pdf,.jpg,.jpeg,.png,.webp"></div>') in masa
@@ -1664,7 +1703,7 @@ def test_a_body_entry_is_a_mass_a_document_or_both():
 
     for p in (ci.get("/karton").text, ct.get(f"/karton/{ivan}").text):
         masa = card(p, "card masa")
-        assert f'<p class="ms-val">81 kg</p>\n  <p class="hint ms-date">{full(d2)}</p>' in masa     # past the newer document
+        assert f'<dd class="ms-val">81 kg</dd>\n      <dd class="hint ms-date">{full(d2)}</dd>' in masa   # past the newer document
         assert body_rows(masa) == [f"{full(d3)} · InBody 24.11.pdf", f"{full(d2)} · 81 kg · vaga.jpg", f"{full(d1)} · 82,5 kg"]
         assert body_links(masa) == [(rows[d3].file, "InBody 24.11.pdf"), (rows[d2].file, "vaga.jpg")]
     assert head_line(ci.get("/karton").text).endswith(f"Masa 81 kg ({short(d2)})")

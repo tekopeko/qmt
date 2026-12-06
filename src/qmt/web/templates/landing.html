@@ -58,14 +58,17 @@
      tiers' while its card keeps the gutter, and on a desktop the card's
      shadow is not cut at its sides. The 12px on top and the 20px below are
      the shadow's room too; the 12px come off the margin, so the card sits
-     where the strip sat. The gap is the gutter, never less: the next card
-     starts where the row's padding ends, so none of it shows. Gap, padding
-     and margins are set on .evs.swipe-row, over .swipe-row's own rule
-     (further down, phones), whose 12px gap would show 4px of the next card. */
+     where the strip sat. The gap is the gutter and 32px more: the next card
+     starts 32px past the row's padding, so neither it nor its shadow shows
+     (--shadow reaches 24px to a side, an offset edge 4px; with a gap of the
+     gutter alone the card before showed its offset shadow as a line at the
+     row's left, the owner, 6.12.2026). Gap, padding and margins are set on
+     .evs.swipe-row, over .swipe-row's own rule (further down, phones),
+     whose 12px gap would show 4px of the next card. */
   .evs { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
          scrollbar-width: none; text-align: left; }
   .evs::-webkit-scrollbar { display: none; }
-  .evs.swipe-row { gap: clamp(16px, 4vw, 40px); padding: 12px clamp(16px, 4vw, 40px) 20px;
+  .evs.swipe-row { gap: calc(clamp(16px, 4vw, 40px) + 32px); padding: 12px clamp(16px, 4vw, 40px) 20px;
                    margin: calc(clamp(24px, 4vw, 36px) - 12px) calc(-1 * clamp(16px, 4vw, 40px)) 0; }
   /* the whole row, over .swipe-row's 92% (a tier and a sliver of the next) */
   .evs > .event { flex: 0 0 100%; scroll-snap-align: center; }

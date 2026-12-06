@@ -714,11 +714,11 @@ def test_the_record_holds_every_write_done_as_a_member_and_nothing_else(monkeypa
     c.get("/karton"); c.get("/raspored")
     c.post(f"/karton/ogranicenja?kao={ivan}", data={"text": "Koljeno."})
     c.post("/karton/ogranicenja", data={"text": "bez oznake"})          # refused: no row
-    c.post(f"/karton/visina?kao={ivan}", data={"visina": "abc"})        # refused by the route: a row, its status
+    c.post(f"/karton/masa?kao={ivan}", data={"visina": "abc"})          # refused by the route: a row, its status
     c.post("/kao/izlaz")
     client_for("ivan@test.local").post("/karton/ogranicenja", data={"text": "Sam."})   # his own: no row
     who, whom = "Amir Trener", "Ivan Horvat"
-    assert record() == [(who, whom, "POST", "/kao/izlaz", 303), (who, whom, "POST", "/karton/visina", 303),
+    assert record() == [(who, whom, "POST", "/kao/izlaz", 303), (who, whom, "POST", "/karton/masa", 303),
                         (who, whom, "POST", "/karton/ogranicenja", 303), (who, whom, "POST", f"/kao/{ivan}", 303)]
 
     failing = TestClient(app, raise_server_exceptions=False)
@@ -1365,7 +1365,7 @@ def test_a_bar_link_ends_the_view_and_lands_on_the_staff_members_own_page():
         assert (r.status_code, r.headers["location"]) == (303, lands), kamo
         assert keys(c) == {} and len(record()) == rows, kamo
     page = c.get("/karton").text
-    assert bar(page) is None and 'data-copy="karton.staff.own_lead"' in page and not has_search(page)   # his own Karton
+    assert bar(page) is None and '<section class="card k-texts"' in page and not has_search(page)   # his own Karton
     assert c.get("/kao/izlaz?kamo=/admin", follow_redirects=False).headers["location"] == "/admin"   # out: it goes
     enter_tab(c, ivan, "/dvoranski", natrag="/dvoranski/clanovi")
     assert c.get("/kao/izlaz", follow_redirects=False).headers["location"] == "/dvoranski/clanovi"   # none: Izađi's

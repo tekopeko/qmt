@@ -258,8 +258,9 @@ as the photo under it. The hero's side gutter is `.hero-inner`'s padding at
 every width; the row's negative margins reach into it, never past it (that
 would be overflow), and its own padding gives it back: on a phone the row
 runs to the screen's edges, and the card's shadow is not cut (12px over,
-20px under, the gutter at the sides). Its gap is the gutter, never less, so
-none of the next card shows. Its `.dots` show at every width (`.evs +
+20px under, the gutter at the sides). Its gap is the gutter + 32px, so
+neither the next card nor its shadow shows (the gutter alone showed the card
+before's offset shadow as a line at the row's left, 6.12.2026). Its `.dots` show at every width (`.evs +
 .dots`; the tiers' and the gym's stay phone-only). One card shown
 (`.single`) has no dots and does not move: the script makes neither for
 fewer than two. **Edit mode stacks them** (`body.editing .evs`: a

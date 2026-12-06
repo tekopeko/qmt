@@ -3643,7 +3643,8 @@ async def profil_save(request: Request, name: str = Form(...), last_name: str = 
                       birth_date: str = Form(""), phone: str = Form("")):
     """The profile's fields, every one as posted. The height, a field here
     from 23.11.2026, is the karton's since 26.11.2026 (the owner's note:
-    "visinu maknut iz profila u karton"; POST /karton/visina): nothing here
+    "visinu maknut iz profila u karton"; POST /karton/masa's since
+    6.12.2026, POST /karton/visina's until then): nothing here
     reads it, and a save keeps the stored one. "Spol" (27.11.2026,
     db.read_sex: "f", "m" and since 3.12.2026 "x", "Ne želim navesti";
     "" is refused, db.NO_SEX, as anything else, nothing saved): a form
@@ -3813,18 +3814,23 @@ WEIGHTS_SHOWN = 12
 HISTORY_SHOWN = 10
 
 
-def _body_line(height_cm: int | None, latest) -> str:
-    """The karton's head line of the body (23.11.2026): "Visina 178 cm ·
-    Masa 82,5 kg (12.11.)", the height from the profile and the newest
-    entry that has a mass (a models.Weight, None for none; since 25.11.2026
-    an entry may be a document alone) with its day (_date_text: its year in
-    another year), each part only when it is known; "" for none."""
-    parts = []
+def _body_rows(height_cm: int | None, latest) -> list[tuple[str, str, str]]:
+    """The karton's head rows of the body: the height and the newest entry
+    that has a mass (a models.Weight, None for none; since 25.11.2026 an
+    entry may be a document alone) with its day (_date_text: its year in
+    another year), each only when it is known; [] for none. A row is (its
+    label's slot, the number, a note): ("karton.weight.height_label",
+    "178 cm", ""), ("karton.weight.mass_label", "82,5 kg", "(12.11.)"). One
+    line "Visina 178 cm · Masa 82,5 kg (12.11.)" from 23.11.2026; since
+    6.12.2026 a row each, the number bold (the owner: "bold the numbers
+    here and put them in separate rows"), the label the body card's own
+    slot, so an edit of it says the same in both places."""
+    rows = []
     if height_cm:
-        parts.append(f"Visina {height_cm} cm")
+        rows.append(("karton.weight.height_label", f"{height_cm} cm", ""))
     if latest is not None:
-        parts.append(f"Masa {latest.kg_text} kg ({_date_text(latest.measured_on)})")
-    return " · ".join(parts)
+        rows.append(("karton.weight.mass_label", f"{latest.kg_text} kg", f"({_date_text(latest.measured_on)})"))
+    return rows
 
 
 def _month_label(d: date) -> str:
@@ -3943,7 +3949,7 @@ def _render_karton(request: Request, viewer, subject, own: bool):
         upcoming=upcoming,
         maxes=maxes, first_day=db.FIRST_DAY,
         weights=weights, weights_shown=WEIGHTS_SHOWN, latest_kg=latest_kg,
-        body_line=_body_line(subject.height_cm, latest_kg),
+        body_rows=_body_rows(subject.height_cm, latest_kg),
         photos=photos, photo_months=db.photo_months(today) if own else [],
         month_has_photo=any(p.month == today.replace(day=1) for p in photos),
         limitations_max=db.LIMITATIONS_MAX, image_mb=IMAGE_MB,
@@ -5054,43 +5060,72 @@ def _store_document(upload: UploadFile | None, stem: str) -> str | None:
     return name
 
 
+def _saved_body(height: bool, mass: bool, doc: bool) -> str:
+    """What the body card's form saved, said: "Visina je spremljena.",
+    "Masa i dokument su spremljeni.", "Visina, masa i dokument su
+    spremljeni." (the plural masculine once the document is in it)."""
+    words = [w for w, did in (("visina", height), ("masa", mass), ("dokument", doc)) if did]
+    if len(words) == 1:
+        said, verb = words[0], "je spremljen" if doc else "je spremljena"
+    else:
+        said, verb = ", ".join(words[:-1]) + " i " + words[-1], "su spremljeni" if doc else "su spremljene"
+    return f"{said[0].upper()}{said[1:]} {verb}."
+
+
 @app.post("/karton/masa")
-def karton_weight(request: Request, kg: str = Form(""), day: str = Form(""),
-                  dokument: UploadFile | None = File(None)):
-    """An entry of the member's "Tjelesna kompozicija" on a day (the card's
-    form, multipart since 25.11.2026): a mass, kg 20–300 in steps of 0.1,
+def karton_weight(request: Request, kg: str = Form(""), day: str = Form(""), visina: str = Form(""),
+                  visina_polje: str = Form(""), dokument: UploadFile | None = File(None)):
+    """The member's "Tjelesna kompozicija" form (multipart since
+    25.11.2026). An entry on a day: a mass, kg 20–300 in steps of 0.1,
     "82,5" or "82.5" (db.read_weight: "Neispravna masa."), a document
     (_store_document: a PDF or an image, sastav-<id>-<YYYYMMDD>-<hex>, its
-    link named by the upload's own name), or both; neither, "Upiši masu ili
-    dodaj dokument."; the day not in the future, not before 2020
-    (db.read_day: "Neispravan datum."). A second save that day replaces
-    what it gives and keeps what it does not (db.set_weight), a document
-    replaced deleted from storage. A refusal stores nothing."""
+    link named by the upload's own name), or both; the day not in the
+    future, not before 2020 (db.read_day: "Neispravan datum."). A second
+    save that day replaces what it gives and keeps what it does not
+    (db.set_weight), a document replaced deleted from storage. And since
+    6.12.2026 the height, in the same form (the owner: "height should be
+    input on the press of the same button as weight"; its own toggle and
+    POST /karton/visina from 26.11.2026): the field comes filled with the
+    stored one, whole centimetres 100–250 (db.read_height: "Neispravna
+    visina."), emptied to clear it; a form without the field (a page drawn
+    before it) leaves the height as it is. The field's presence is the
+    hidden visina_polje=1 beside it: FastAPI reads an emptied field as one
+    not sent, so the field alone could not tell "cleared" from "not on the
+    page". Nothing new at all (no mass, no
+    document, the height as stored): "Upiši masu ili dodaj dokument.". A
+    refusal stores nothing: every field is read before anything is saved,
+    and the entry (which can still fail, its account gone) before the
+    height."""
     user = current_user(request)
     if user is None:
         return RedirectResponse("/login", status_code=303)
     try:
-        on = db.read_day(day)
+        height = db.read_height(visina) if visina_polje == "1" else user.height_cm
         mass = db.read_weight(kg) if kg.strip() else None
-        if mass is None and (dokument is None or not (dokument.filename or "").strip()):
+        has_doc = dokument is not None and bool((dokument.filename or "").strip())
+        entry = mass is not None or has_doc
+        if not entry and height == user.height_cm:
             raise ValueError(db.NO_MASS_NOR_FILE)
-        name = _store_document(dokument, f"sastav-{user.id}-{on:%Y%m%d}")
+        on = db.read_day(day) if entry else None
+        name = _store_document(dokument, f"sastav-{user.id}-{on:%Y%m%d}") if has_doc else None
     except ValueError as e:
         return _karton_back("masa", error=str(e))
-    try:
-        old = db.set_weight(user.id, on, mass, file=name,
-                            file_name=db.doc_name("", dokument.filename) if name else "")
-    except (ValueError, LookupError) as e:               # the account went while its file went up
-        if name:
-            storage.delete(name)
-        if isinstance(e, LookupError):
-            return RedirectResponse("/login", status_code=303)
-        return _karton_back("masa", error=str(e))
-    if old:
-        storage.delete(old)
-    ok = ("Masa i dokument su spremljeni." if mass is not None and name else
-          "Masa je spremljena." if mass is not None else "Dokument je spremljen.")
-    return _karton_back("masa", ok=ok)
+    if entry:
+        try:
+            old = db.set_weight(user.id, on, mass, file=name,
+                                file_name=db.doc_name("", dokument.filename) if name else "")
+        except (ValueError, LookupError) as e:           # the account went while its file went up
+            if name:
+                storage.delete(name)
+            if isinstance(e, LookupError):
+                return RedirectResponse("/login", status_code=303)
+            return _karton_back("masa", error=str(e))
+        if old:
+            storage.delete(old)
+    moved = height != user.height_cm
+    if moved and not db.set_height(user.id, height):
+        return RedirectResponse("/login", status_code=303)
+    return _karton_back("masa", ok=_saved_body(moved, mass is not None, bool(name)))
 
 
 @app.post("/karton/masa/{weight_id}/obrisi")
@@ -5107,24 +5142,6 @@ def karton_weight_delete(request: Request, weight_id: int):
     if name:
         storage.delete(name)
     return _karton_back("masa", ok="Unos je obrisan.")
-
-
-@app.post("/karton/visina")
-def karton_height(request: Request, visina: str = Form("")):
-    """The member's height, on his karton's "Tjelesna kompozicija" since
-    26.11.2026 (the owner's note: "visinu maknut iz profila u karton"; on
-    /profil until then): "uredi" / "upiši" opens its one field, whole
-    centimetres 100–250 (db.read_height: "Neispravna visina.", nothing
-    changed), empty to clear it. Back at the card (#masa)."""
-    user = current_user(request)
-    if user is None:
-        return RedirectResponse("/login", status_code=303)
-    try:
-        height_cm = db.read_height(visina)
-    except ValueError as e:
-        return _karton_back("masa", error=str(e))
-    db.set_height(user.id, height_cm)
-    return _karton_back("masa", ok="Visina je spremljena.")
 
 
 @app.post("/karton/ogranicenja")

@@ -102,7 +102,7 @@ def _page(*, kicker: str, heading: str, name: str | None, body: str, link: tuple
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
 <tr><td align="center" style="padding:0 0 18px"><a href="{base}"><img src="{base}/static/logo.png" width="68" height="68" alt="QMT"
  style="display:block;border:0;border-radius:50%;background-color:{CARD}"></a></td></tr>
-<tr><td style="background-color:{CARD};border:2px solid {EDGE};border-radius:20px;box-shadow:4px 4px 0 {EDGE};padding:30px 28px 28px">
+<tr><td style="background-color:{CARD};border:2px solid {EDGE};border-radius:20px;box-shadow:0 1px 2px rgba(20,20,22,.05),0 8px 24px rgba(20,20,22,.06);padding:30px 28px 28px">
 <p style="margin:0 0 6px;font:700 12px/1.4 {FONT};letter-spacing:.12em;text-transform:uppercase;color:{RED_TEXT}">{kicker}</p>
 <h1 style="margin:0 0 18px;font:italic 700 26px/1.15 'PT Sans',Arial,sans-serif;text-transform:uppercase;color:{INK}">
 {heading}

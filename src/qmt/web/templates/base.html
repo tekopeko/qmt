@@ -88,16 +88,16 @@
          else changes. Every .card reads them (base.html's .card rule);
          a card in a state (a plan he holds, the featured one) recolours
          --card-edge, so its line and its hard shadow take it together.
-         The owner's pick of 5.12.2026: "Pomaknuta sjena · 2 px · #a9a9a2 ·
-         zaobljenost 20 px · sjena: ne". ===== */
+         The owner's pick of 6.12.2026 (back from the offset shadow of the
+         5th): "Okvir · 2 px · #a9a9a2 · zaobljenost 20 px · sjena: da". ===== */
       --card-bg: var(--surface);          /* the card's ground */
       --card-radius: 20px;                /* its corners */
       --card-line: #a9a9a2;               /* its edge's colour */
       --card-edge-w: 2px;                 /* the edge's thickness, every side */
       --card-edge-top-w: 2px;             /* …the top's, which may be thicker */
       --card-edge-style: solid;           /* solid, dashed or double */
-      --card-ring: 4px 4px 0;             /* a shadow in the edge's colour: "4px 4px 0" offset, "inset 0 0 0 2px" a ring, "0 0 0" none */
-      --card-soft: 0 0 #0000;             /* a soft shadow besides: var(--shadow), or "0 0 #0000" none */
+      --card-ring: 0 0 0;                 /* a shadow in the edge's colour: "4px 4px 0" offset, "inset 0 0 0 2px" a ring, "0 0 0" none */
+      --card-soft: var(--shadow);         /* a soft shadow besides: var(--shadow), or "0 0 #0000" none */
     }
     [data-theme="dark"] {
       --bg: #101012;
@@ -133,19 +133,19 @@
       --admin-fill: #6d71af;
       --admin-ink: #ffffff;
       --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
-      /* THE CARD'S DESIGN, dark theme: as it always was (a hairline and the
-         soft shadow); the light theme's block says what each line does */
-      /* the owner's pick for the dark theme (5.12.2026, late, the bench's
-         "Pomaknuta sjena · 2 px · #2c2c31 · zaobljenost 20 px"): the light
-         theme's shape, the dark hairline's grey (--line, #2c2c31) */
+      /* THE CARD'S DESIGN, dark theme; the light theme's block says what
+         each line does. The owner's pick of 6.12.2026 (back from the offset
+         shadow of the 5th): "Okvir · 2 px · #4d4d55 · zaobljenost 20 px ·
+         sjena: da", the light theme's shape in a grey lighter than the
+         hairline, so the frame shows on the dark ground */
       --card-bg: var(--surface);
       --card-radius: 20px;
-      --card-line: var(--line);
+      --card-line: #4d4d55;
       --card-edge-w: 2px;
       --card-edge-top-w: 2px;
       --card-edge-style: solid;
-      --card-ring: 4px 4px 0;
-      --card-soft: 0 0 #0000;
+      --card-ring: 0 0 0;
+      --card-soft: var(--shadow);
       --shadow-btn: 0 2px 10px rgba(200, 64, 58, .20);
     }
     /* Compat aliases — older templates use the original token names. */

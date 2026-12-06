@@ -1214,15 +1214,18 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # profila u karton"; /profil's field until then, whose link "uredi" /
     # "upiši je na profilu" led there: karton.weight.height_edit, .no_height
     # and .no_height_link left the registry, new keys for new words, so an
-    # edit of the old ones never prints in a new place): the toggle beside
-    # the height, the line with none and its toggle, the form's field and
-    # its two buttons
-    "karton.weight.height_change": Slot("uredi", CAP, "Karton · masa: gumb uz visinu", required=True),
-    "karton.weight.height_none": Slot("Visina nije upisana", CAP, "Karton · masa: bez visine"),
-    "karton.weight.height_add": Slot("upiši", CAP, "Karton · masa: gumb upiši visinu", required=True),
+    # edit of the old ones never prints in a new place). Since 6.12.2026 a
+    # field of the card's one form (the owner: "height should be input on
+    # the press of the same button as weight"): its own toggle and buttons,
+    # .height_change / .height_add / .height_save / .height_cancel, left the
+    # registry. The card shows the two numbers alike under their labels
+    # (the owner: "why is the height number so small"), the head's rows
+    # print the same labels; a number not yet known says .height_none /
+    # .empty under its label.
+    "karton.weight.height_label": Slot("Visina", CAP, "Karton · masa: oznaka Visina", required=True),
+    "karton.weight.mass_label": Slot("Masa", CAP, "Karton · masa: oznaka Masa", required=True),
+    "karton.weight.height_none": Slot("Još nije upisana.", CAP, "Karton · masa: bez visine"),
     "karton.weight.height_field": Slot("Visina (cm)", CAP, "Karton · masa: polje Visina", required=True),
-    "karton.weight.height_save": Slot("Spremi", CAP, "Karton · masa: gumb Spremi visinu", required=True),
-    "karton.weight.height_cancel": Slot("Odustani", CAP, "Karton · masa: gumb Odustani od visine", required=True),
     "karton.weight.empty": Slot("Još nije upisana.", CAP, "Karton · masa: kad nema unosa"),
     "karton.weight.kg": Slot("Kilogrami", CAP, "Karton · masa: polje Kilogrami", required=True),
     "karton.weight.day": Slot("Datum", CAP, "Karton · masa: polje Datum", required=True),
@@ -1243,13 +1246,13 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "karton.photos.hint": Slot("Jedna fotografija mjesečno, kad želiš — za usporedbu kroz vrijeme.", CAP,
                                "Karton · fotografije: savjet"),
     "karton.maxes.title": Slot("Procijenjeni maksimumi", CAP, "Karton · maksimumi: naslov", required=True),
-    "karton.maxes.hint": Slot("Iz najbolje serije svake vježbe, Epleyevom formulom (kg × (1 + ponavljanja / 30)), "
-                              "do 12 ponavljanja. Vježbe bez utega: najviše ponavljanja.", CAP,
-                              "Karton · maksimumi: objašnjenje"),
+    # (.hint, the formula's sentence, left the registry 6.12.2026, the
+    # owner: "Lets also remove this text and just put "jos nema upisanih
+    # vjezbi"", the empty line's words since)
     "karton.maxes.col_exercise": Slot("Vježba", CAP, "Karton · maksimumi: stupac Vježba", required=True),
     "karton.maxes.col_value": Slot("Procjena", CAP, "Karton · maksimumi: stupac Procjena", required=True),
     "karton.maxes.col_from": Slot("Iz", CAP, "Karton · maksimumi: stupac Iz", required=True),
-    "karton.maxes.empty": Slot("Još nema serija — upiši vježbe u svoj trening.", CAP,
+    "karton.maxes.empty": Slot("Još nema upisanih vježbi.", CAP,
                                "Karton · maksimumi: kad nema serija"),
     # "Povijest vježbe" (25.11.2026, the owner: "We need a search bar for each
     # user. Admins can access everyone's karton and search a particular
@@ -1339,8 +1342,9 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # the variants: a staff member's own karton (24.11.2026) and the
     # trainer's view of a client's (/karton/<id>), where they differ from a
     # member's own
-    "karton.staff.own_lead": Slot("Tvoj vlastiti karton: dnevnik treninga, maksimumi, masa i fotografije.", CAP,
-                                  "Karton · osoblje: uvodna rečenica"),
+    # (.own_lead, a staff member's own karton's lead, left the registry
+    # 6.12.2026, the owner: "Lets also remove the "Tvoj vlastiti karton:
+    # dnevnik treninga, maksimumi, masa i fotografije." sentence")
     "karton.staff.review": Slot("Zahtijeva pregled", CAP, "Karton · pogled trenera: oznaka Zahtijeva pregled"),
     "karton.staff.old": Slot("Stari upitnik.", CAP, "Karton · pogled trenera: stari upitnik"),
     "karton.staff.answers": Slot("Odgovori", CAP, "Karton · pogled trenera: Odgovori", required=True),
@@ -1348,7 +1352,7 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                       "Karton · pogled trenera: upitnik nije ispunjen"),
     "karton.staff.limits_flag": Slot("Ograničenja", CAP, "Karton · pogled trenera: oznaka Ograničenja"),
     "karton.staff.weight_history": Slot("Povijest", CAP, "Karton · pogled trenera: Povijest mase", required=True),
-    "karton.staff.maxes_empty": Slot("Još nema serija.", CAP, "Karton · pogled trenera: kad nema serija"),
+    "karton.staff.maxes_empty": Slot("Još nema upisanih vježbi.", CAP, "Karton · pogled trenera: kad nema serija"),
     "karton.staff.diary_lead": Slot("Odrađeni termini i osvrti.", CAP, "Karton · pogled trenera: uvodna rečenica dnevnika"),
     "karton.staff.own_diary_lead": Slot("Tvoji online treninzi i treninzi koje upišeš sam/a.", CAP,
                                         "Karton · osoblje: uvodna rečenica dnevnika"),

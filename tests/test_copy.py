@@ -2124,7 +2124,7 @@ KARTON_OPTIONAL = {
     "karton.upitnik.no_plan", "karton.limits.empty", "karton.limits.placeholder",
     # the line with no height (26.11.2026: the height is the karton's, karton.weight.height_*)
     "karton.weight.height_none",
-    "karton.weight.empty", "karton.photos.rule", "karton.photos.empty", "karton.photos.hint", "karton.maxes.hint",
+    "karton.weight.empty", "karton.photos.rule", "karton.photos.empty", "karton.photos.hint",
     # the documents' chips, the body form's hint, the history's two empty lines (25.11.2026)
     "karton.limits.chip_pdf", "karton.limits.chip_image", "karton.weight.hint", "karton.history.empty",
     "karton.history.unknown",
@@ -2133,7 +2133,7 @@ KARTON_OPTIONAL = {
     # the diary's month calendar (5.12.2026): its legend's words and its empty month's line
     "karton.diary.cal_done", "karton.diary.cal_todo", "karton.diary.cal_absent", "karton.diary.cal_next",
     "karton.diary.cal_none",
-    "karton.staff.own_lead", "karton.staff.review", "karton.staff.old",
+    "karton.staff.review", "karton.staff.old",
     "karton.staff.upitnik_none", "karton.staff.limits_flag", "karton.staff.maxes_empty", "karton.staff.diary_lead",
     "karton.staff.own_diary_lead", "karton.staff.diary_empty", "karton.staff.own_diary_empty",
     # the gym training's (26.11.2026, build 3): a termin's row with none yet
@@ -2150,8 +2150,6 @@ KARTON_BEFORE = {
     "karton.limits.placeholder": "npr. bol u koljenu pri čučnju, stara ozljeda ramena",
     "karton.weight.more": "prikaži sve",
     "karton.photos.replace": "Zamijeni ovomjesečnu",
-    "karton.maxes.hint": "Iz najbolje serije svake vježbe, Epleyevom formulom (kg × (1 + ponavljanja / 30)), do 12 "
-                         "ponavljanja. Vježbe bez utega: najviše ponavljanja.",
     "karton.termini.canceled": "OTKAZANO",
     "karton.termini.open": "Otvori raspored →",
     "karton.diary.lead": "Svaki odrađeni termin završi ovdje — upiši trening (vježbe, serije, osvrt) ili označi da "
@@ -2297,8 +2295,11 @@ def test_every_karton_text_is_a_slot_with_the_words_the_page_printed():
     its kicker is "Upitnik" since then ("Online trening — upitnik" before:
     the gym's members fill it too). 121 since 5.12.2026: the diary's month
     calendar (karton.diary.cal_*: its legend's four words, "Cijeli mjesec",
-    its empty month's line)."""
-    assert len(KARTON) == 121 and KARTON == [k for k in copy.SLOTS if k.startswith("karton.")]
+    its empty month's line). 117 since 6.12.2026: the height a field of
+    the body form (its toggle's and its form's four words went, the two
+    numbers' labels came: karton.weight.height_label, .mass_label), the
+    maxes' formula line and a staff member's own lead went."""
+    assert len(KARTON) == 117 and KARTON == [k for k in copy.SLOTS if k.startswith("karton.")]
     for gone in ("karton.outside.add", "karton.outside.title", "karton.outside.create", "karton.outside.cancel",
                  "karton.termini.gym_before", "karton.termini.gym_after"):         # the tab's since 27.11.2026
         assert gone not in copy.SLOTS, gone
@@ -2312,7 +2313,8 @@ def test_every_karton_text_is_a_slot_with_the_words_the_page_printed():
         assert slot.label.startswith("Karton") and slot.label.count(":") == 1, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in KARTON_OPTIONAL), key
-    assert len(KARTON_OPTIONAL) == 45 and KARTON_OPTIONAL <= set(KARTON)   # 45 since 5.12.2026: the calendar's five
+    assert len(KARTON_OPTIONAL) == 43 and KARTON_OPTIONAL <= set(KARTON)   # 45 since 5.12.2026: the calendar's five;
+    # 43 since 6.12.2026: the maxes' formula line and a staff member's own lead went
     for key, label in (("karton.head.title", "Karton: naslov"), ("karton.weight.add", "Karton · masa: gumb Upiši"),
                        ("karton.osvrt.effort", "Karton · osvrt: polje Napor")):
         assert copy.SLOTS[key].label == label, key
@@ -2351,7 +2353,7 @@ def test_an_edited_karton_text_shows_where_each_view_prints_it():
     karton_rows(ivan, member=True); karton_rows(trener, member=False)
     new = {"karton.head.title": "Moja knjižica", "karton.limits.title": "Što me boli",
            "karton.weight.add": "Novi unos", "karton.diary.sets": "Sve serije", "karton.diary.gym_fill": "Upiši svoj trening",
-           "karton.staff.answers": "Svi odgovori", "karton.staff.own_lead": "Moj dnevnik i tijelo.",
+           "karton.staff.answers": "Svi odgovori", "karton.weight.mass_label": "Kilaža",
            "karton.diary.gym_none_open": "trening čeka upis", "karton.termini.gym_link": "Na trening →",
            "karton.confirm.absent_title": "Nisi došao/la?", "karton.confirm.weight_cta": "Makni unos",
            "karton.limits.placeholder": "npr. leđa"}
@@ -2366,7 +2368,7 @@ def test_an_edited_karton_text_shows_where_each_view_prints_it():
     for key, pages in (("karton.head.title", (mine, own)), ("karton.limits.title", (mine, own, view)),
                        ("karton.weight.add", (mine, own)), ("karton.diary.sets", (mine, own, view)),
                        ("karton.diary.gym_fill", (mine,)), ("karton.staff.answers", (view,)),
-                       ("karton.staff.own_lead", (own,)), ("karton.diary.gym_none_open", (mine, view)),
+                       ("karton.weight.mass_label", (mine, own, view)), ("karton.diary.gym_none_open", (mine, view)),
                        ("karton.termini.gym_link", (raspored,))):
         for page in pages:
             shown = spans(page, key) if 'id="copyToggle"' in page else [
@@ -2374,7 +2376,8 @@ def test_an_edited_karton_text_shows_where_each_view_prints_it():
             assert new[key] in shown, (key, page is mine, page is own)
     assert '<h1><span class="t">Moja knjižica</span></h1>' in mine and "Moja knjižica" not in view.split("</h1>")[0]
     page = own.split('<section class="card k-texts"')[0]                                    # the page, not the panel
-    assert "Svi odgovori" not in mine and "Svi odgovori" not in page and "Moj dnevnik i tijelo." not in mine
+    assert "Svi odgovori" not in mine and "Svi odgovori" not in page
+    assert "Tvoj vlastiti karton" not in own and "karton.staff.own_lead" not in own          # gone (6.12.2026)
     assert "Upiši svoj trening" not in view and "Na trening →" not in view and "Na trening →" not in page   # his own way in
     assert "Na trening →" not in mine                                                       # the raspored's alone
     assert 'data-confirm-title="Nisi došao/la?"' in mine and 'data-confirm-cta="Makni unos"' in mine
@@ -2395,7 +2398,7 @@ def test_an_emptied_karton_text_prints_nothing_for_a_member():
     karton_rows(ivan, member=True)
     t = client_for("trener@test.local")
     emptied = ("karton.head.lead", "karton.diary.online", "karton.diary.absent_chip", "karton.diary.canceled",
-               "karton.maxes.hint", "karton.termini.canceled", "karton.diary.gym_none_open", "karton.upitnik.eyebrow",
+               "karton.weight.height_none", "karton.termini.canceled", "karton.diary.gym_none_open", "karton.upitnik.eyebrow",
                "karton.upitnik.no_plan", "karton.weight.empty", "karton.photos.empty", "karton.photos.hint",
                "karton.limits.empty", "karton.staff.review", "karton.limits.chip_pdf", "karton.limits.chip_image",
                "karton.weight.hint", "karton.history.empty")
@@ -4510,14 +4513,11 @@ def test_the_karton_is_edited_in_place_on_a_phone(server):
         pg.tap("#cbCancel")
         check(more.text_content() == "prikaži sve", f"Odustani left {more.text_content()!r}")
 
-        # the height's toggle (26.11.2026: the karton's own, where a link to
-        # /profil was; a link's words are the raspored's and the player's
-        # test): its words open, its form does not, nor at a space typed
-        toggle = pg.locator("#visina .ms-height .act .ed")
-        toggle.tap(); pg.keyboard.type(" x")
-        check(bar() == "Karton · masa: gumb upiši visinu"
-              and not pg.evaluate("() => document.getElementById('visina').classList.contains('editing')"),
-              f"a tap and a space on upiši's words: the bar {bar()!r}")
+        # a number's label (6.12.2026: the height and the mass alike under
+        # theirs, the height's toggle gone into the card's one form)
+        label = pg.locator("#masa .ms-stats dt .ed").first
+        label.tap()
+        check(bar() == "Karton · masa: oznaka Visina", f"a tap on the height's label: the bar {bar()!r}")
         pg.tap("#cbCancel")
 
         row = pg.locator('.k-texts [data-copy="karton.confirm.weight_title"]')   # a row of the panel
