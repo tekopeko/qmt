@@ -7,11 +7,12 @@
    zaobljenja i sjene su "tokeni" (--ime: vrijednost); svaka stranica ih
    čita, pa jedna promjena ovdje mijenja cijelu aplikaciju.
 
-   1. Otvori qmt-dizajn.html u Chromeu. Lijevo su sve stranice, gore tema
-      (svijetla / tamna) i širina (mobitel / računalo).
-   2. Gumb "Predložak" otvara ovu datoteku uz pregled: svaka promjena se
-      odmah vidi. Ili je mijenjaj sa svojim Claudeom (upute niže).
-   3. Kad si gotova: "Preuzmi predložak" i pošalji nam qmt-predlozak.css.
+   1. Drži sve tri datoteke u istoj mapi i otvori qmt-dizajn.html u
+      Chromeu. Lijevo su sve stranice, gore tema (svijetla / tamna) i
+      širina (mobitel / računalo).
+   2. Ovu datoteku mijenjate ti i tvoj Claude (upute niže). Pregled je čita
+      iz mape: kad se vratiš u Chrome, promjena se vidi sama (ili Cmd+R).
+   3. Kad si gotova: pošalji nam ovu datoteku, qmt-predlozak.css.
       Za veće promjene (novi raspored, novi elementi) dodaj bilješke u 5.
       i slike ili mockupe kao zasebne datoteke.
 
@@ -42,9 +43,8 @@
    - Phones first: nothing may scroll sideways at 360 px; tap targets at
      least 32 px (44 px for a page's main controls on touch screens).
    - The UI text is Croatian and stays as it is.
-   - Preview: qmt-dizajn.html reads this same text from its block
-     <script type="text/plain" id="qmt-predlozak"> near its top; edit that
-     block, or this file and paste it into the preview's "Predložak" panel.
-     That html is large: everything after the line "KRAJ DIJELA ZA
-     UREĐIVANJE" is generated page data; never read or edit it.
+   - Preview: keep this file next to qmt-dizajn.html (one folder); the
+     preview reads it from there every time Chrome comes to the front (or on
+     Cmd+R). Edit only this file; never read or edit the html (megabytes of
+     generated page data). The full brief: UPUTE-ZA-CLAUDE.md.
    ========================================================================== */

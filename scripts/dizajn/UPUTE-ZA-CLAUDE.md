@@ -34,23 +34,17 @@ keep it within the rules below, so it can be applied as is.
 
 | File | What it is | What you do with it |
 |---|---|---|
-| `qmt-predlozak.css` | **The template.** Sections 1–2: every colour and shape token, light and dark theme. 3: fonts and corner radii. 4: empty rules for the main components. 5: notes. | Edit this. It is the deliverable. |
-| `qmt-dizajn.html` | **The preview**: every page of the app (member, guest, online, trainer), one at a time, theme and width switches. It reads the template from the block `<script type="text/plain" id="qmt-predlozak">` at its top and applies it live. | Open it in Chrome to look. If you edit files directly, you may edit **only that block**. Everything after the line `KRAJ DIJELA ZA UREĐIVANJE` is generated page data (megabytes): never read or edit it. |
+| `qmt-predlozak.css` | **The template.** Sections 1–2: every colour and shape token, light and dark theme. 3: fonts and corner radii. 4: empty rules for the main components. 5: notes. | **Edit this, and only this.** It is the deliverable. |
+| `qmt-dizajn.html` | **The preview**: every page of the app (member, guest, online, trainer), one at a time, theme and width switches. When `qmt-predlozak.css` lies in the same folder, the preview reads it from there (top right it says „čita qmt-predlozak.css”). | She opens it in Chrome. **Never edit or read it**: it is megabytes of generated page data. |
+| `UPUTE-ZA-CLAUDE.md` | This brief. | Read it first. |
 
-**Which copy to edit.** The preview shows only the block inside `qmt-dizajn.html`; it
-does not read `qmt-predlozak.css`.
+**The loop (VS Code / Claude Code, the three files in one folder):** you edit
+`qmt-predlozak.css`; she switches to Chrome and the preview reads the file again by itself
+(Cmd+R if it does not). Nothing else to copy or sync.
 
-- **With file access** (Claude Code, or any session that edits her files): edit the block
-  in `qmt-dizajn.html`; she reloads the page in Chrome (Cmd+R) and sees the change on
-  every page. After each round, write the same text into `qmt-predlozak.css` too, so the
-  two never differ.
-- **Without file access** (a chat): reply with the **whole** template each round, in one
-  code block; she selects everything in the preview's **Predložak** panel (button top
-  right) and pastes yours over it. Every change shows at once, and the browser keeps it
-  between reloads.
-
-Do not mix the two in one round: when the file's block changes, a reload shows the
-file and drops what was typed in the panel.
+**Without file access** (a chat): reply with the **whole** template each round, in one
+code block. With `qmt-predlozak.css` next to the preview, she saves your text into that
+file; with the preview alone, she pastes it over everything in its **Predložak** panel.
 
 ## How the template works
 
