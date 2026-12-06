@@ -744,7 +744,9 @@ def test_the_reset_email_reads_as_the_accounts_sex(monkeypatch):
     assert s1 == "Dobrodošla u QMT — potvrdi email" and s2 == "Dobrodošao u QMT — potvrdi email"
     assert "Bok, Ivan!" in ivan and "Dobrodošao u QMT" in ivan and "ti registrirao, slobodno" in ivan
     assert "Bok!" in nobody and "Dobrodošao/la u QMT" in nobody and "ti registrirao/la, slobodno" in nobody
-    assert "Bok, &lt;b&gt;Sara&lt;/b&gt;!" in sara and "<b>Sara" not in sara and "Dobrodošao/la" in sara
+    # a first word that is not letters alone greets no one by it (6.12.2026, the
+    # second security review: mailer._first; until then it was said, escaped)
+    assert "Bok!" in sara and "Sara" not in sara and "&lt;b&gt;" not in sara and "Dobrodošao/la" in sara
     assert all('href="http://x/verify"' in html for html in (ana, ivan, nobody, sara))
 
 

@@ -224,3 +224,81 @@ def test_no_map_of_the_routes_is_served():
     guest = TestClient(app)
     for path in ("/docs", "/redoc", "/openapi.json"):
         assert guest.get(path).status_code == 404, path
+
+
+def test_a_bodys_room_depends_on_who_sends_it():
+    """Starlette spools a whole upload to the container's disk before a
+    route runs, and anyone, logged in or not, could make it write 30 MB to
+    a karton upload and VIDEO_MAX_MB + 25 to a video, as many at once as
+    he liked (6.12.2026, the second security review). The size check sits
+    inside the session now (app._BodyGuard, the cross-site check still
+    outside it): a request with no logged-in session gets 2 MB whatever
+    its path, said or streamed (413); a member's 3 MB photo passes, his
+    3 MB to a video's path does not; a staff account's does, and not once
+    its password has changed elsewhere (its session is none); staff acting
+    as a member upload a photo for him."""
+    import io
+    from urllib.parse import unquote
+
+    from PIL import Image
+
+    from qmt.models import User
+    from qmt.web.app import BODY_MAX_BYTES, UPLOAD_LIMITS, _body_limit
+
+    c = member_client()
+    ivan = db.get_user_by_email("ivan@test.local").id
+    amir = db.create_user("amir@test.local", "Amir", auth.hash_password("lozinka123"))
+    db.mark_email_verified("amir@test.local")
+    db.update_profile(amir.id, "Amir", "Trener", date(1990, 1, 1), "")
+    with db.session_scope() as s:
+        s.get(User, amir.id).is_trainer = True
+    staff = TestClient(app)
+    assert staff.post("/login", data={"email": "amir@test.local", "password": "lozinka123"},
+                      follow_redirects=False).status_code == 303
+    exercise = db.create_exercise("Čučanj")
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 300), (180, 60, 40)).save(buf, "JPEG")
+    photo = buf.getvalue() + b"\0" * (3 * 1024 * 1024)                    # a real photo, 3 MB
+    clip = b"\0" * (3 * 1024 * 1024)
+    month = config.today().strftime("%Y-%m")
+    assert BODY_MAX_BYTES < len(photo) < _body_limit("/karton/slika") and [row[2] for row in UPLOAD_LIMITS] == [False, True]
+
+    def send_photo(client, query: str = ""):
+        return client.post(f"/karton/slika{query}", data={"mjesec": month}, files={"slika": ("a.jpg", photo, "image/jpeg")},
+                           headers=PAGE, follow_redirects=False)
+
+    def send_clip(client, path: str = f"/treninzi/vjezbe/{exercise}/video"):
+        return client.post(path, files={"video": ("a.mp4", clip, "video/mp4")}, headers=PAGE, follow_redirects=False)
+
+    guest = send_photo(TestClient(app))
+    assert guest.status_code == 413 and "Datoteka je prevelika" in guest.text and plain(guest) == PLAIN
+
+    def chunks():
+        yield b'--b\r\nContent-Disposition: form-data; name="slika"; filename="a.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'
+        for _ in range(3):
+            yield b"\0" * (1024 * 1024)
+        yield b"\r\n--b--\r\n"
+
+    streamed = TestClient(app).post("/karton/slika", content=chunks(), follow_redirects=False,
+                                    headers={"Content-Type": "multipart/form-data; boundary=b", **PAGE})
+    assert streamed.status_code == 413 and "Datoteka je prevelika" in streamed.text
+    assert send_clip(TestClient(app)).status_code == 413
+    assert db.photos(ivan) == []
+
+    r = send_photo(c)                                                       # a member's: the route's
+    assert r.status_code == 303 and unquote(r.headers["location"]) == "/karton?ok=Fotografija je spremljena.#napredak"
+    [mine] = db.photos(ivan)
+    for path in (f"/treninzi/vjezbe/{exercise}/video", "/treninzi/3/dan/4/video"):
+        assert send_clip(c, path).status_code == 413, path                 # a member's to a video: 2 MB
+    r = send_clip(staff)                                                    # staff's: the route's
+    assert r.status_code == 303 and "Nepodržan format — dozvoljeno: mp4, mov, webm." in unquote(r.headers["location"])
+
+    assert staff.post(f"/kao/{ivan}", follow_redirects=False).status_code == 303
+    r = send_photo(staff, f"?kao={ivan}")                                   # as the member: his photo
+    assert r.status_code == 303 and unquote(r.headers["location"]) == "/karton?ok=Fotografija je spremljena.#napredak"
+    [his] = db.photos(ivan)
+    assert his.image != mine.image and db.photos(amir.id) == []
+
+    u = db.get_user(amir.id)
+    assert db.reset_password(u.email, auth.hash_password("nova-lozinka1"), auth.pw_marker(u.password_hash))
+    assert send_clip(staff).status_code == 413                             # a session from before the new password

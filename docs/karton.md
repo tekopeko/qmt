@@ -59,7 +59,12 @@ termini span both. Its cards, in order:
    day replaces what it gives and keeps what it does not). The height alone is a save; the
    height as stored and nothing else is "Upiši masu ili dodaj dokument."; every field is
    read before anything is saved. Not in the future, not before 2020-01-01. The newest twelve, the rest under
-   "prikaži sve".
+   "prikaži sve". At most sixty of his entries hold a document (`db.MAX_WEIGHT_FILES`,
+   6.12.2026, the second security review: an entry a day back to 2020 with 15 MB each was
+   about 37 GB an account), counted under his row lock as the limitations' are: a document
+   for a day whose entry holds none, past them, is refused before a byte is stored, the
+   whole save with it ("Najviše 60 dokumenata — obriši neki stariji pa dodaj novi."); a
+   day's document replaced, a mass alone and the height alone never.
 5. **"Napredak — fotografije"**: one photo a month (`ProgressPhoto`,
    `uq_progress_photos_user_month`); the month it is OF is chosen among this one and the
    eleven before; a month's new photo replaces its old (the form's rule says so; the
@@ -118,9 +123,17 @@ picker and the history), and his plans once per request (`app._member_plans`).
 
 - Spooled to disk up to the cap (`_spool_upload`, `IMAGE_MB` 15), then:
   - **a photo** (`_shrink_image`): must be JPEG, PNG or WebP by what Pillow finds, not
-    by its name; refused over `IMAGE_MAX_PIXELS` (40 MP) before anything decodes it
-    ("Slika je prevelika — najviše 40 megapiksela."); turned upright, shrunk to 1600 px
-    on its long side, saved as a progressive JPEG with no EXIF.
+    by its name (only those decoders ever open an upload: `_IMAGE_DECODERS`); refused
+    before anything decodes it over `IMAGE_MAX_PIXELS` (40 MP) for a JPEG ("Slika je
+    prevelika — najviše 40 megapiksela."), since 6.12.2026 over `IMAGE_MAX_PIXELS_RAW`
+    (16 MP) for a PNG or a WebP, which no draft shrinks ("Slika je prevelika — PNG i WebP
+    najviše 16 megapiksela."); turned upright, shrunk to 1600 px on its long side, saved
+    as a progressive JPEG with no EXIF. Since the same day (the second security review:
+    a one-colour PNG of just under 40 MP, a few hundred kB, took about 480 MB of the
+    container's 512) it is decoded once and made small first (`_small`; an RGBA image's
+    colour shrunk band by band, a palette or 1-bit image converted first), then turned
+    upright and converted, and one image is decoded at a time in the process
+    (`_IMAGE_LOCK`). What is stored looks as before.
   - **a document** (`_store_document`): a PDF by its name AND its first bytes (`%PDF-`),
     stored as it came; an image as above but at `DOC_PX` 2400, so a photographed printout
     stays legible. Anything else: "Nepodržan format — dozvoljeno: pdf, jpg, png, webp.".

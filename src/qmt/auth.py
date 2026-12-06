@@ -13,6 +13,11 @@ refused. Since 5.12.2026 (the security review before sign-up opens to
 anyone) the verification emails and the sign-ups too, and a device that
 has logged in as an account before (KNOWN_COOKIE) is never refused by that
 account's count from everywhere: whoever fills it cannot lock its owner out.
+Since 6.12.2026 (the second security review) its keys hold an email of a
+bounded length (email_key, inbox_key), a key nobody asks about again goes
+(Throttle._sweep), the emails a stranger can make the app send have a cap
+over them all (take_auth_email), and a verification link carries the
+marker of the password its sign-up set, as a reset link does.
 
 Only file that imports `bcrypt`.
 """
@@ -43,6 +48,11 @@ def password_ok(password: str) -> bool:
 # Deliberately loose — the point is to reject junk, not to adjudicate RFC 5322.
 # The address is proven by the verification email either way.
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$")
+EMAIL_MAX = 320                  # an address's most characters: the users.email column's
+# characters no address of ours holds (6.12.2026, the second security
+# review): with them `"x"<victim@gmail.com>` passed, and an email the app
+# sends went to whatever the mail service read out of it
+_EMAIL_REFUSED = frozenset('<>()[]\\,;:"')
 
 
 def email_ok(email: str) -> bool:
@@ -51,10 +61,15 @@ def email_ok(email: str) -> bool:
     The sign-up form has type="email", but that is browser-side only: a plain
     POST bypasses it entirely. Without this, open sign-up lets anything become a
     users row and a Resend send attempt — and repeatedly mailing addresses that
-    cannot exist is how a sending domain earns a bad reputation.
+    cannot exist is how a sending domain earns a bad reputation. Since
+    6.12.2026 none of `< > ( ) [ ] \\ , ; : "` nor a control character
+    anywhere in it (_EMAIL_REFUSED): a display name, a comment, a quoted part
+    or a second address is no address of a member's.
     """
     email = email.strip()
-    return bool(email) and len(email) <= 320 and bool(_EMAIL_RE.match(email))
+    return (bool(email) and len(email) <= EMAIL_MAX
+            and not any(ch in _EMAIL_REFUSED or ord(ch) < 32 or 127 <= ord(ch) < 160 for ch in email)
+            and bool(_EMAIL_RE.match(email)))
 
 
 # The cost of a password's hash: 2**12 rounds, bcrypt's own default, about a
@@ -114,14 +129,24 @@ def _serializer(salt: str) -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(str(config.SECRET_KEY), salt=salt)
 
 
-def make_verify_token(email: str) -> str:
-    return _serializer(_VERIFY_SALT).dumps(email.strip().lower())
+def make_verify_token(email: str, password_hash: str | None) -> str:
+    """A verification link's token: the email and, since 6.12.2026 (the
+    second security review), the marker of the password the account has
+    as the link is sent (pw_marker), so a link works only while the
+    account's password is the one its sign-up set: whoever signed up
+    another person's address first cannot keep his own password on it once
+    its owner signs up again (db.restart_signup) and clicks his own link
+    (db.mark_email_verified)."""
+    return _serializer(_VERIFY_SALT).dumps({"e": email.strip().lower(), "m": pw_marker(password_hash)})
 
 
-def read_verify_token(token: str) -> str | None:
+def read_verify_token(token: str) -> tuple[str, str] | None:
+    """(email, marker) or None; None for a token of the shape before
+    6.12.2026 too (the email alone: a link that names no password)."""
     try:
-        return _serializer(_VERIFY_SALT).loads(token, max_age=VERIFY_MAX_AGE_SECONDS)
-    except (BadSignature, SignatureExpired):
+        d = _serializer(_VERIFY_SALT).loads(token, max_age=VERIFY_MAX_AGE_SECONDS)
+        return d["e"], d["m"]
+    except (BadSignature, SignatureExpired, KeyError, TypeError):
         return None
 
 
@@ -166,25 +191,33 @@ RESETS_ADDR = 10                 # reset emails asked for from one address, any 
 # 5.12.2026, the security review: an unverified account's login sent a new
 # verification email at every right password, a sign-up one at every post,
 # with no limit at all (anyone's inbox flooded, the Resend account with it)
-VERIFY_EMAIL = 2                 # verification (or "you have an account") emails to one address
+VERIFY_EMAIL = 2                 # verification (or "you have an account") emails to one inbox
 VERIFY_ADDR = 10                 # such emails asked for from one address, any emails
 SIGNUPS_ADDR = 5                 # sign-ups from one address
+# 6.12.2026, the second security review: a used reset link's signature stays
+# good for its hour, and each post of it cost a password's hash with no limit
+RESET_POSTS_ADDR = 10            # new passwords posted from one address (POST /reset)
 KNOWN_LIMIT = 10 ** 9            # a known device's limit on its account's count from anywhere: counted, never refused
 THROTTLE_MAX_KEYS = 10_000       # the most keys kept at once: past it the least recently used go
+THROTTLE_SWEEP_S = 60            # how often take() drops every key whose times have all left the window
 
 
 class Throttle:
     """Recent events by key (a key: a tuple, its kind first), each key's
     times oldest first, kept behind a lock (the routes run in a thread
-    pool) and pruned to THROTTLE_WINDOW_S as they are read; never more than
-    `max_keys` keys, the one used least recently going first. `clock` is
-    the time it counts by (time.monotonic), which a test replaces."""
+    pool) and pruned to its window (`window`, THROTTLE_WINDOW_S unless
+    given; since 6.12.2026 a constructor argument: AUTH_EMAILS_DAY counts
+    over a day) as they are read; never more than `max_keys` keys, the one
+    used least recently going first. `clock` is the time it counts by
+    (time.monotonic), which a test replaces."""
 
-    def __init__(self, max_keys: int = THROTTLE_MAX_KEYS):
+    def __init__(self, max_keys: int = THROTTLE_MAX_KEYS, window: float = THROTTLE_WINDOW_S):
         self.clock = time.monotonic
         self.max_keys = max_keys
+        self.window = window
         self._hits: dict[tuple, list[float]] = {}    # in the order last used: the oldest first
         self._lock = threading.Lock()
+        self._swept: float | None = None              # when _sweep last ran, by the clock
 
     def _recent(self, key: tuple, now: float) -> list[float]:
         """The key's times inside the window, the older ones dropped (and
@@ -192,11 +225,25 @@ class Throttle:
         times = self._hits.get(key)
         if times is None:
             return []
-        while times and times[0] <= now - THROTTLE_WINDOW_S:
+        while times and times[0] <= now - self.window:
             times.pop(0)
         if not times:
             del self._hits[key]
         return times
+
+    def _sweep(self, now: float) -> None:
+        """Every key whose newest time has left the window dropped, at most
+        once a THROTTLE_SWEEP_S by the clock (6.12.2026, the second
+        security review: a key was dropped only when it was read again, so
+        one nobody asked about again stayed until the LRU cap pushed it
+        out, and ten thousand logins with an email of a megabyte each held
+        the container's memory). A clock behind the last sweep (a test's)
+        sweeps too."""
+        if self._swept is not None and self._swept <= now < self._swept + THROTTLE_SWEEP_S:
+            return
+        self._swept = now
+        for key in [key for key, times in self._hits.items() if not times or times[-1] <= now - self.window]:
+            del self._hits[key]
 
     def count(self, key: tuple) -> int:
         with self._lock:
@@ -205,9 +252,11 @@ class Throttle:
     def take(self, limits: dict[tuple, int]) -> float | None:
         """One event more on every key of `limits` (key -> its limit), all
         or nothing: while each key holds fewer than its limit, the event's
-        time (for drop), else None and nothing counted."""
+        time (for drop), else None and nothing counted. Sweeps first
+        (_sweep)."""
         with self._lock:
             now = self.clock()
+            self._sweep(now)
             if any(len(self._recent(key, now)) >= limit for key, limit in limits.items()):
                 return None
             for key in limits:
@@ -240,41 +289,131 @@ class Throttle:
 THROTTLE = Throttle()
 
 
+def email_key(email: str) -> str:
+    """An email as a throttle's key holds it (6.12.2026, the second security
+    review: a login took an email of any length, up to the megabyte a
+    form's field may be, and every key kept it whole): stripped and
+    lower-cased, and past EMAIL_MAX (320) characters, which no account's
+    address is, "#" and its SHA-256 instead."""
+    e = email.strip().lower()
+    return e if len(e) <= EMAIL_MAX else "#" + hashlib.sha256(e.encode()).hexdigest()
+
+
+GMAIL_DOMAINS = ("gmail.com", "googlemail.com")
+
+
+def inbox_key(email: str) -> str:
+    """The inbox an email reaches, as the counts of the emails sent to one
+    (VERIFY_EMAIL, RESETS_EMAIL) key it (6.12.2026, the second security
+    review: "ivan+1@", "ivan+2@" … and Gmail's "i.van@" were each a new
+    count, all of them one inbox flooded): lower-cased, the local part cut
+    at its first "+", and at Gmail (GMAIL_DOMAINS) its dots gone and the
+    domain gmail.com; past EMAIL_MAX characters email_key's. A key alone:
+    an account is matched by its address exactly, as typed."""
+    e = email.strip().lower()
+    if len(e) > EMAIL_MAX:
+        return email_key(e)
+    local, at, domain = e.rpartition("@")
+    if not at:
+        return e
+    local = local.split("+", 1)[0]
+    if domain in GMAIL_DOMAINS:
+        local, domain = local.replace(".", ""), "gmail.com"
+    return f"{local}@{domain}"
+
+
 def login_limits(email: str, addr: str, known: bool = False) -> dict[tuple, int]:
     """A failed login's three counts and their limits: the email from this
     address (LOGIN_FAILS_EMAIL_ADDR), the email from anywhere
     (LOGIN_FAILS_EMAIL), this address for any emails (LOGIN_FAILS_ADDR).
     The first is login_pair's. From a device `known` for this email
-    (is_known) the second counts but never refuses (KNOWN_LIMIT)."""
-    e = email.strip().lower()
-    return {login_pair(e, addr): LOGIN_FAILS_EMAIL_ADDR,
-            ("login-email", e): KNOWN_LIMIT if known else LOGIN_FAILS_EMAIL, ("login-addr", addr): LOGIN_FAILS_ADDR}
+    (is_known) the second counts but never refuses (KNOWN_LIMIT). The email
+    as email_key holds it."""
+    return {login_pair(email, addr): LOGIN_FAILS_EMAIL_ADDR,
+            ("login-email", email_key(email)): KNOWN_LIMIT if known else LOGIN_FAILS_EMAIL,
+            ("login-addr", addr): LOGIN_FAILS_ADDR}
 
 
 def login_pair(email: str, addr: str) -> tuple:
     """The count of one email's failed logins from one address: the one a
     successful login there forgets."""
-    return ("login", email.strip().lower(), addr)
+    return ("login", email_key(email), addr)
 
 
 def reset_limits(email: str, addr: str, known: bool = False) -> dict[tuple, int]:
-    """A reset email's two counts and their limits: the email
-    (RESETS_EMAIL; from a device `known` for it, KNOWN_LIMIT), the address
-    that asked (RESETS_ADDR)."""
-    e = email.strip().lower()
-    return {("reset-email", e): KNOWN_LIMIT if known else RESETS_EMAIL, ("reset-addr", addr): RESETS_ADDR}
+    """A reset email's two counts and their limits: the inbox it goes to
+    (RESETS_EMAIL, inbox_key; from a device `known` for the email,
+    KNOWN_LIMIT), the address that asked (RESETS_ADDR)."""
+    return {("reset-email", inbox_key(email)): KNOWN_LIMIT if known else RESETS_EMAIL,
+            ("reset-addr", addr): RESETS_ADDR}
 
 
 def verify_limits(email: str, addr: str) -> dict[tuple, int]:
     """A verification email's (or the sign-up's "you have an account")
-    two counts: the email it goes to (VERIFY_EMAIL), the address that asked
-    (VERIFY_ADDR)."""
-    return {("verify-email", email.strip().lower()): VERIFY_EMAIL, ("verify-addr", addr): VERIFY_ADDR}
+    two counts: the inbox it goes to (VERIFY_EMAIL, inbox_key), the address
+    that asked (VERIFY_ADDR)."""
+    return {("verify-email", inbox_key(email)): VERIFY_EMAIL, ("verify-addr", addr): VERIFY_ADDR}
 
 
 def signup_limits(addr: str) -> dict[tuple, int]:
     """A sign-up's count: the address it comes from (SIGNUPS_ADDR)."""
     return {("signup-addr", addr): SIGNUPS_ADDR}
+
+
+def reset_post_limits(addr: str) -> dict[tuple, int]:
+    """A new password's post's count (POST /reset): the address it comes
+    from (RESET_POSTS_ADDR)."""
+    return {("reset-post", addr): RESET_POSTS_ADDR}
+
+
+# ---------- every email a stranger can make the app send (6.12.2026) ----------
+#
+# The second security review: each limit above holds one inbox or one
+# address, and a thousand addresses (or IPv6 /64s) asking for a thousand
+# inboxes each pass them all, every email the Resend account's, which
+# mojimakrosi sends through too. Over all of them together, the
+# verification, "you have an account" and reset emails (never the
+# reminders nor the owner's notices): AUTH_EMAILS_WINDOW in the window
+# (THROTTLE's) and AUTH_EMAILS_DAY in a day (THROTTLE_DAY, an instance of
+# its own: its window is another). Past either none goes, the page as for
+# one sent, as the limits above do, and the log says so.
+
+AUTH_EMAILS_WINDOW = 100         # such emails in THROTTLE_WINDOW_S, all inboxes together
+AUTH_EMAILS_DAY = 500            # the same in a day
+DAY_S = 24 * 60 * 60
+CAPPED_LOG_S = 60                # the log says the cap holds at most once a minute
+THROTTLE_DAY = Throttle(window=DAY_S)
+_AUTH_EMAILS = ("auth-emails",)
+_capped_said: list[float | None] = [None]      # when the log last said it, by THROTTLE's clock
+
+
+def take_auth_email() -> bool:
+    """Whether a verification, "you have an account" or reset email may go
+    (the section's comment): counted on the window's and the day's caps,
+    True; past either, False, nothing counted (the window's count taken
+    back when the day's refuses) and a line in the log at most once a
+    minute. Each sender asks it after its own limits on the inbox and on
+    the address have passed, so an email those refuse never uses this."""
+    at = THROTTLE.take({_AUTH_EMAILS: AUTH_EMAILS_WINDOW})
+    if at is None:
+        _say_capped("window")
+        return False
+    if THROTTLE_DAY.take({_AUTH_EMAILS: AUTH_EMAILS_DAY}) is None:
+        THROTTLE.drop([_AUTH_EMAILS], at)
+        _say_capped("day")
+        return False
+    return True
+
+
+def _say_capped(which: str) -> None:
+    """`[mail] auth emails capped (window)` (or `(day)`) in the log, at most
+    once a CAPPED_LOG_S by THROTTLE's clock: a flood says it once a minute,
+    not once an email."""
+    now, said = THROTTLE.clock(), _capped_said[0]
+    if said is not None and said <= now < said + CAPPED_LOG_S:
+        return
+    _capped_said[0] = now
+    print(f"[mail] auth emails capped ({which})")
 
 
 # ---------- the known device (5.12.2026) ----------

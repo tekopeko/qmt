@@ -1381,7 +1381,9 @@ def test_an_image_of_too_many_pixels_is_refused_before_it_decodes():
     hundreds of MB of the container's 512, comes back to its card with its
     own sentence (ImageTooBig: "Slika je prevelika — najviše 40
     megapiksela.", "Nepodržan format" until the second batch of the same
-    day), nothing stored: the monthly photo, a document under the
+    day; since 6.12.2026 a PNG's or a WebP's own, "Slika je prevelika — PNG
+    i WebP najviše 16 megapiksela.": they decode whole, held to 16 MP),
+    nothing stored: the monthly photo, a document under the
     limitations, one of "Tjelesna kompozicija", and an announcement's photo
     (its JSON's error). One Pillow refuses as a bomb at open (past twice its
     own limit) says the same. A phone's photo still goes in: a JPEG decodes
@@ -1393,7 +1395,7 @@ def test_an_image_of_too_many_pixels_is_refused_before_it_decodes():
     ci = client_for("ivan@test.local")
     this = db.photo_months()[0]
     assert web.IMAGE_MAX_PIXELS == 40_000_000
-    big = "Slika je prevelika — najviše 40 megapiksela."
+    big = "Slika je prevelika — PNG i WebP najviše 16 megapiksela."       # every image here is a PNG (6.12.2026)
     buf = io.BytesIO()
     Image.new("1", (7000, 7000), 1).save(buf, "PNG")
     assert len(buf.getvalue()) < 15 * 1024 * 1024
@@ -1494,6 +1496,203 @@ def test_two_photos_for_one_month_at_once_leave_one_and_name_every_other():
     assert errors == [] and len(rows) == 1
     olds = [r for r in replaced if r is not None]
     assert replaced.count(None) == 1 and len(olds) == 5 and sorted(olds + [rows[0].image]) == sorted(names)
+
+
+# ---------- an image's memory (6.12.2026, the second security review) ----------
+
+def test_a_png_or_webp_past_16_megapixels_is_refused_and_one_at_16_goes_in(monkeypatch):
+    """A PNG or a WebP decodes whole, no draft shrinks it: one of just under
+    40 MP, a few hundred kB of one colour, decoded to 160 MB and the shrink
+    made two more copies of it, about 480 MB of the container's 512. They
+    are held to IMAGE_MAX_PIXELS_RAW (16 MP) with their own sentence,
+    "Slika je prevelika — PNG i WebP najviše 16 megapiksela.", on every
+    route that shrinks one, nothing stored: one pixel row past 16 MP is
+    refused; a 4000 × 4000 RGBA PNG (16 MP exactly) goes in, 1600 on its
+    long side. A JPEG keeps its 40 MP and its sentence (shown with the cap
+    lowered: no JPEG Pillow opens comes near 40 MP once its draft is set)."""
+    from qmt.web import app as web
+    ivan = make_user("ivan@test.local")
+    ci = client_for("ivan@test.local")
+    this = db.photo_months()[0]
+    big = "Slika je prevelika — PNG i WebP najviše 16 megapiksela."
+    assert web.IMAGE_MAX_PIXELS_RAW == 16_000_000 == 4000 * 4000 and web.IMAGE_TOO_BIG_RAW == big
+
+    def send(name: str, data: bytes, kind: str):
+        return ci.post("/karton/slika", data={"mjesec": this.strftime("%Y-%m")}, files={"slika": (name, data, kind)},
+                       follow_redirects=False)
+
+    def encoded(mode: str, size: tuple[int, int], fmt: str, colour, **save) -> bytes:
+        buf = io.BytesIO()
+        Image.new(mode, size, colour).save(buf, fmt, **save)
+        return buf.getvalue()
+
+    png = encoded("1", (4000, 4001), "PNG", 1)
+    webp = encoded("RGB", (4000, 4001), "WEBP", (180, 60, 40), lossless=True)
+    assert location(send("velika.png", png, "image/png")) == f"/karton?error={big}#napredak"
+    assert location(send("velika.webp", webp, "image/webp")) == f"/karton?error={big}#napredak"
+    r = ci.post("/karton/ogranicenja/dokument", data={"naziv": ""}, files={"dokument": ("nalaz.webp", webp, "image/webp")},
+                follow_redirects=False)
+    assert location(r) == f"/karton?error={big}#ogranicenja"
+    assert db.photos(ivan) == [] and db.limitation_files(ivan) == [] and stored_files() == []
+    r = send("cijela.png", encoded("RGBA", (4000, 4000), "PNG", (180, 60, 40, 128)), "image/png")
+    assert location(r) == "/karton?ok=Fotografija je spremljena.#napredak"
+    [photo] = db.photos(ivan)
+    with Image.open(config.MEDIA_DIR / photo.image) as im:
+        assert im.format == "JPEG" and im.mode == "RGB" and im.size == (1600, 1600)
+    monkeypatch.setattr(web, "IMAGE_MAX_PIXELS", 1_000_000)
+    r = send("velika.jpg", encoded("RGB", (2000, 1000), "JPEG", (180, 60, 40)), "image/jpeg")
+    assert location(r) == "/karton?error=Slika je prevelika — najviše 40 megapiksela.#napredak"
+
+
+def test_the_shrink_makes_no_second_full_size_copy_and_looks_as_it_did(monkeypatch, tmp_path):
+    """The shrink turned the whole image upright, then converted it to RGB:
+    two more copies of it (6.12.2026, the second security review). It is
+    decoded once and made small first (app._small), then turned upright and
+    converted, small: ImageOps.exif_transpose and Image.convert are never
+    called on more than `px` for an RGB or RGBA source (a PNG, a WebP, a
+    JPEG at its draft's size; a palette or 1-bit image is converted first,
+    small or within the 16 MP cap). What is stored looks as it did: the
+    pixels of the shrink before 6.12.2026 for an RGBA PNG whose transparent
+    parts hide a colour, a palette PNG, a 1-bit one, a WebP with alpha, a
+    rotated phone JPEG, at either size."""
+    from PIL import ImageChops, ImageOps
+
+    from qmt.web import app as web
+
+    def before(raw, px: int) -> bytes:
+        """The shrink as it was until 6.12.2026."""
+        with Image.open(raw) as im:
+            scale = min(1, px / max(im.size))
+            im.draft("RGB", (max(1, round(im.width * scale)), max(1, round(im.height * scale))))
+            photo = ImageOps.exif_transpose(im).convert("RGB")
+        photo.thumbnail((px, px))
+        out = io.BytesIO()
+        photo.save(out, "JPEG", quality=82, progressive=True)
+        return out.getvalue()
+
+    def source(kind: str) -> bytes:
+        buf = io.BytesIO()
+        if kind == "rgba":
+            im = Image.new("RGBA", (4000, 3000), (255, 255, 255, 0))            # white under the transparent parts
+            for x in range(0, 4000, 50):
+                im.paste((180, 60, 40, 128 if x % 100 else 255), (x, 0, x + 25, 3000))
+            im.save(buf, "PNG")
+        elif kind == "rgb":
+            im = Image.new("RGB", (4000, 4000), (10, 200, 30))
+            im.paste((200, 10, 30), (0, 0, 2000, 4000))
+            im.save(buf, "PNG")
+        elif kind == "webp":
+            im = Image.new("RGBA", (2000, 1500), (0, 0, 0, 0))
+            im.paste((30, 200, 90, 200), (0, 0, 1000, 1500))
+            im.save(buf, "WEBP", lossless=True)
+        elif kind == "jpeg":
+            im = Image.new("RGB", (4000, 3000), (220, 20, 20))
+            im.paste((20, 20, 220), (2000, 0, 4000, 3000))
+            exif = Image.Exif()
+            exif[0x0112] = 6                                                    # a phone's, on its side
+            im.save(buf, "JPEG", exif=exif.tobytes(), quality=95)
+        elif kind == "palette":
+            im = Image.new("RGB", (3000, 2000), (20, 120, 220))
+            im.paste((250, 200, 10), (0, 0, 1500, 1000))
+            im.convert("P", palette=Image.Palette.ADAPTIVE, colors=4).save(buf, "PNG", transparency=0)
+        else:                                                                   # "1": black and white
+            im = Image.new("1", (3000, 2000), 0)
+            im.paste(1, (0, 0, 1000, 2000))
+            im.save(buf, "PNG")
+        return buf.getvalue()
+
+    seen = []
+    real_convert, real_transpose = Image.Image.convert, ImageOps.exif_transpose
+
+    def convert(self, *args, **kwargs):
+        seen.append(self.size)
+        return real_convert(self, *args, **kwargs)
+
+    def transpose(image, **kwargs):
+        seen.append(image.size)
+        return real_transpose(image, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "convert", convert)
+    monkeypatch.setattr(ImageOps, "exif_transpose", transpose)
+    for kind in ("rgba", "rgb", "webp", "jpeg", "palette", "1"):
+        raw = tmp_path / kind
+        raw.write_bytes(source(kind))
+        for px in (web.IMAGE_PX, web.DOC_PX):
+            seen.clear()
+            new = web._shrink_image(raw, px)
+            sizes = list(seen)
+            if kind in ("rgba", "rgb", "webp", "jpeg"):
+                assert sizes and all(max(size) <= px for size in sizes), (kind, px, sizes)
+            with Image.open(io.BytesIO(new)) as a, Image.open(io.BytesIO(before(raw, px))) as b:
+                assert a.format == "JPEG" and a.mode == "RGB" and a.size == b.size, (kind, px)
+                assert max(high for _, high in ImageChops.difference(a, b).getextrema()) <= 2, (kind, px)
+                assert max(a.size) <= px and not a.getexif()
+
+
+def test_the_exif_orientation_still_turns_a_photo_upright(tmp_path):
+    """Made small before it is turned (6.12.2026), a photo still comes out
+    upright, 1600 on its long side: a phone's JPEG stored on its side, red
+    left and blue right, with EXIF orientation 6 (turn it clockwise) has
+    the red on top, with 8 (anticlockwise) the blue; an RGBA PNG carrying
+    the same EXIF (its colour shrunk band by band) too."""
+    from qmt.web import app as web
+
+    def sideways(fmt: str, mode: str, orientation: int) -> bytes:
+        im = Image.new(mode, (2400, 1600), (220, 20, 20, 255)[:len(mode)])
+        im.paste((20, 20, 220, 255)[:len(mode)], (1200, 0, 2400, 1600))
+        exif, buf = Image.Exif(), io.BytesIO()
+        exif[0x0112] = orientation
+        im.save(buf, fmt, exif=exif.tobytes())
+        return buf.getvalue()
+
+    def colour(pixel) -> str:
+        r, g, b = pixel
+        return "red" if r > 150 > b else "blue" if b > 150 > r else f"{pixel}"
+
+    for fmt, mode, orientation, top, bottom in (("JPEG", "RGB", 6, "red", "blue"), ("JPEG", "RGB", 8, "blue", "red"),
+                                                ("PNG", "RGBA", 6, "red", "blue")):
+        raw = tmp_path / f"{fmt}-{orientation}"
+        raw.write_bytes(sideways(fmt, mode, orientation))
+        with Image.open(io.BytesIO(web._shrink_image(raw))) as im:
+            assert im.size == (1067, 1600), (fmt, orientation)
+            assert (colour(im.getpixel((533, 60))), colour(im.getpixel((533, 1540)))) == (top, bottom), (fmt, orientation)
+
+
+def test_one_image_is_shrunk_at_a_time(tmp_path, monkeypatch):
+    """Uploads at once each held their own copies, which the caps count one
+    at a time (6.12.2026, the second security review): the shrink holds a
+    lock of the process's (app._IMAGE_LOCK) from the decode to the JPEG's
+    bytes, so a second upload waits until the first is done."""
+    from PIL import ImageOps
+
+    from qmt.web import app as web
+
+    raw = tmp_path / "a.png"
+    raw.write_bytes(picture(300, 200, "PNG"))
+    real = ImageOps.exif_transpose
+    entered, inside, release = [], threading.Event(), threading.Event()
+
+    def held(image, **kwargs):
+        entered.append(threading.current_thread().name)
+        if len(entered) == 1:
+            inside.set()
+            release.wait(10)
+        return real(image, **kwargs)
+
+    monkeypatch.setattr(ImageOps, "exif_transpose", held)
+    results = []
+    first = threading.Thread(target=lambda: results.append(web._shrink_image(raw)), name="first")
+    second = threading.Thread(target=lambda: results.append(web._shrink_image(raw)), name="second")
+    first.start()
+    assert inside.wait(10) and web._IMAGE_LOCK.locked()
+    second.start()
+    second.join(0.5)
+    assert second.is_alive() and entered == ["first"]                     # waiting for the lock
+    release.set()
+    first.join(10)
+    second.join(10)
+    assert entered == ["first", "second"] and len(results) == 2 and results[0] == results[1]
+    assert not web._IMAGE_LOCK.locked()
 
 
 # ---------- the karton again (25.11.2026): documents, "Tjelesna kompozicija", an exercise's history ----------
@@ -1768,6 +1967,82 @@ def test_documents_saved_for_one_day_at_once_leave_one_and_name_every_other():
     assert errors == [] and len(rows) == 1 and rows[0].kg is None
     olds = [r for r in replaced if r is not None]
     assert replaced.count(None) == 1 and len(olds) == 5 and sorted(olds + [rows[0].file]) == sorted(names)
+
+
+def test_sixty_body_documents_at_most_and_the_rest_of_the_card_still_saves():
+    """POST /karton/masa took an entry a day back to 2020, each with a
+    document of up to 15 MB: about 37 GB an account (6.12.2026, the second
+    security review). At most db.MAX_WEIGHT_FILES (60) of a member's
+    entries hold a document: a document for a day whose entry holds none,
+    past them, is refused before a byte is stored ("Najviše 60 dokumenata —
+    obriši neki stariji pa dodaj novi."), its mass and height with it; a
+    day's document replaced, a mass alone and the height alone still save.
+    One deleted, a new one goes."""
+    ivan = make_user("ivan@test.local")
+    ci = client_for("ivan@test.local")
+    today = config.today()
+    days = [today - timedelta(days=k + 1) for k in range(60)]
+    for k, day in enumerate(days):
+        db.set_weight(ivan, day, None, file=f"sastav-{ivan}-{day:%Y%m%d}-{k:016x}.pdf", file_name="InBody.pdf")
+    full = "Najviše 60 dokumenata — obriši neki stariji pa dodaj novi."
+    assert db.MAX_WEIGHT_FILES == 60 and db.TOO_MANY_WEIGHT_FILES == full
+    pdf = ("InBody.pdf", PDF, "application/pdf")
+
+    def send(day: date, kg: str = "", doc: tuple | None = None, **form):
+        return ci.post("/karton/masa", data={"kg": kg, "day": day.isoformat(), **form},
+                       files={"dokument": doc or ("", b"", "application/octet-stream")}, follow_redirects=False)
+
+    def with_documents() -> int:
+        return sum(w.file is not None for w in db.weights(ivan))
+
+    assert location(send(today, doc=pdf)) == f"/karton?error={full}#masa"
+    assert location(send(today, "80", doc=pdf, visina="180", visina_polje="1")) == f"/karton?error={full}#masa"
+    assert len(db.weights(ivan)) == 60 and stored_files() == [] and db.get_user(ivan).height_cm is None
+    assert location(send(days[0], doc=pdf)) == "/karton?ok=Dokument je spremljen.#masa"      # a day's replaced
+    assert location(send(today, "80")) == "/karton?ok=Masa je spremljena.#masa"               # a mass alone
+    assert location(send(today, doc=pdf)) == f"/karton?error={full}#masa"                      # its day holds none
+    r = ci.post("/karton/masa", data={"visina": "180", "visina_polje": "1"}, follow_redirects=False)
+    assert location(r) == "/karton?ok=Visina je spremljena.#masa" and db.get_user(ivan).height_cm == 180
+    assert with_documents() == 60 and len(stored_files()) == 1
+    with pytest.raises(ValueError, match=full):
+        db.set_weight(ivan, today, None, file=f"sastav-{ivan}-{today:%Y%m%d}-{99:016x}.pdf")
+    oldest = db.weights(ivan)[-1]
+    assert location(ci.post(f"/karton/masa/{oldest.id}/obrisi", follow_redirects=False)) == "/karton?ok=Unos je obrisan.#masa"
+    assert location(send(today, doc=pdf)) == "/karton?ok=Dokument je spremljen.#masa"
+    entry = next(w for w in db.weights(ivan) if w.measured_on == today)
+    assert entry.kg == Decimal("80.0") and entry.file is not None and with_documents() == 60
+
+
+def test_sixty_body_documents_at_most_even_when_they_come_at_once():
+    """Filed at 59 by six saves at once, each a document for a day of its
+    own (db.set_weight, as six uploads landing together, each on a
+    connection of its own): under the member's row lock they take turns,
+    one is the sixtieth and every other is refused (TOO_MANY_WEIGHT_FILES),
+    never sixty-one; three rounds, back to 59 after each."""
+    ivan = make_user("ivan@test.local")
+    today = config.today()
+    for k in range(59):
+        day = today - timedelta(days=k + 10)
+        db.set_weight(ivan, day, None, file=f"sastav-{ivan}-{day:%Y%m%d}-{k:016x}.pdf")
+    for round_ in range(3):
+        added, refused_with, start = [], [], threading.Barrier(6)
+
+        def file(k: int) -> None:
+            day = today - timedelta(days=k)
+            start.wait()
+            try:
+                db.set_weight(ivan, day, None, file=f"sastav-{ivan}-{day:%Y%m%d}-{100 * (round_ + 1) + k:016x}.pdf")
+                added.append(day)
+            except ValueError as err:
+                refused_with.append(str(err))
+
+        threads = [threading.Thread(target=file, args=(k,)) for k in range(6)]
+        for th in threads: th.start()
+        for th in threads: th.join()
+        assert len(added) == 1 and refused_with == [db.TOO_MANY_WEIGHT_FILES] * 5, (round_, added, refused_with)
+        assert sum(w.file is not None for w in db.weights(ivan)) == 60, round_
+        if round_ < 2:
+            db.delete_weight(next(w.id for w in db.weights(ivan) if w.measured_on == added[0]), ivan)   # 59 again
 
 
 def test_media_serves_every_karton_file_to_its_member_and_staff_only(monkeypatch):

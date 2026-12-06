@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from decimal import Decimal
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -101,27 +102,35 @@ def _secure(scope, headers) -> None:
 
 # --- the request guard (5.12.2026, the security review before sign-up opens) ---
 #
-# Two checks before any route, in a pure ASGI middleware inside the security
-# headers (its answers carry them): a POST (any method that changes
+# Two checks before any route, in pure ASGI middlewares inside the security
+# headers (their answers carry them): a POST (any method that changes
 # something) from another site is refused, 403 (a page elsewhere posting a
 # form here: the login into an attacker's account, any other forgery), by
 # the browser's Sec-Fetch-Site, else its Origin, which must be this host's
 # (a request with neither, a script's or a server's, passes: no browser
-# sends a cross-site form without them); and a body is held to a size,
-# 413: 2 MB for a form, more for the routes that take a file
+# sends a cross-site form without them: _RequestGuard); and a body is held
+# to a size, 413: 2 MB for a form, more for the routes that take a file
 # (UPLOAD_LIMITS), so nobody fills the memory or the disk with one request
 # before a route's own cap has its say (Starlette parses a whole form,
-# its files spooled to disk, before the route runs).
+# its files spooled to disk, before the route runs: _BodyGuard).
+#
+# Since 6.12.2026 (the second security review) the room depends on who
+# sends the body: anyone, logged in or not, could make the container's disk
+# take 30 MB a karton upload and VIDEO_MAX_MB + 25 a video, as many at once
+# as he liked. A request with no logged-in session gets BODY_MAX_BYTES
+# whatever its path; the karton's and the copy image's room is a logged-in
+# account's; the videos' a staff session's alone (_body_room).
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 BODY_MAX_BYTES = 2 * 1024 * 1024
 UPLOAD_LIMITS = (
     # an image or a PDF (IMAGE_MB, 15, each): room over the cap, so a file a
-    # little too big still gets the route's own sentence
-    (re.compile(r"/copy/[^/]+/slika|/karton/(masa|slika|ogranicenja/dokument)"), 2 * 15 * 1024 * 1024),
-    # an exercise's or a day's video (config.VIDEO_MAX_MB)
+    # little too big still gets the route's own sentence; any logged-in
+    # account's (the third: not staff's alone)
+    (re.compile(r"/copy/[^/]+/slika|/karton/(masa|slika|ogranicenja/dokument)"), 2 * 15 * 1024 * 1024, False),
+    # an exercise's or a day's video (config.VIDEO_MAX_MB): a staff session's alone
     (re.compile(r"/treninzi/vjezbe/\d+/video|/treninzi/\d+/dan/\d+/video"),
-     (config.VIDEO_MAX_MB + 25) * 1024 * 1024),
+     (config.VIDEO_MAX_MB + 25) * 1024 * 1024, True),
 )
 REQUEST_BARE = ('<!doctype html><html lang="hr"><head><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width,initial-scale=1"><title>{code} — QMT</title>'
@@ -131,11 +140,35 @@ REQUEST_BARE = ('<!doctype html><html lang="hr"><head><meta charset="utf-8">'
                 '<p><a href="/raspored">{back}</a></p></main></body></html>')
 
 
+def _upload_row(path: str):
+    """The UPLOAD_LIMITS row of a path that takes a file, else None."""
+    return next((row for row in UPLOAD_LIMITS if row[0].fullmatch(path)), None)
+
+
 def _body_limit(path: str) -> int:
-    for pattern, limit in UPLOAD_LIMITS:
-        if pattern.fullmatch(path):
-            return limit
-    return BODY_MAX_BYTES
+    """A path's room for those it is for: its UPLOAD_LIMITS row's, else
+    BODY_MAX_BYTES (who sends the body: _body_room)."""
+    row = _upload_row(path)
+    return row[1] if row else BODY_MAX_BYTES
+
+
+async def _body_room(scope) -> int:
+    """The room this request's body has (6.12.2026, the second security
+    review; the section's comment): BODY_MAX_BYTES for a session with no
+    `user_id` whatever the path; an upload path's own room for a
+    logged-in account, but the videos' (staff's alone) for a staff
+    session alone (_is_staff of the session's own account, _session_user
+    on a copy of the session: one lookup, in the thread pool, and only for
+    those paths). A staff member acting as a member is his own account to
+    it: his karton uploads for the member pass as any."""
+    row = _upload_row(scope["path"])
+    session = scope.get("session") or {}
+    if row is None or session.get("user_id") is None:
+        return BODY_MAX_BYTES
+    _pattern, limit, staff_only = row
+    if staff_only and not _is_staff(await run_in_threadpool(_session_user, dict(session))):
+        return BODY_MAX_BYTES
+    return limit
 
 
 def _cross_site(headers: dict[str, str]) -> bool:
@@ -159,8 +192,9 @@ def _cross_site(headers: dict[str, str]) -> bool:
 
 
 class _RequestGuard:
-    """The request guard (the section's comment): pure ASGI, the headers
-    only, and the body's bytes counted as they come."""
+    """The request guard's cross-site check (the section's comment): pure
+    ASGI, the headers only, outside the session (it needs none, and its
+    refusal makes none)."""
 
     def __init__(self, app):
         self.app = app
@@ -174,7 +208,24 @@ class _RequestGuard:
             print(f"[guard] {scope['method']} {scope['path']}: refused, from another site")
             await _bare(send, 403)
             return
-        limit = _body_limit(scope["path"])
+        await self.app(scope, receive, send)
+
+
+class _BodyGuard:
+    """The request guard's size check (the section's comment; in
+    _RequestGuard until 6.12.2026): pure ASGI, inside the session, which
+    says whose the body is (_body_room); the body's bytes counted as they
+    come."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] not in UNSAFE_METHODS:
+            await self.app(scope, receive, send)
+            return
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        limit = await _body_room(scope)
         try:
             declared = int(headers.get("content-length", "0"))
         except ValueError:
@@ -238,8 +289,14 @@ app = FastAPI(title="QMT", lifespan=_lifespan, docs_url=None, redoc_url=None, op
 # The guard is added FIRST: a middleware added later wraps the ones before
 # it, so SessionMiddleware is outside the guard and the session (its
 # scope["session"]) is there when the guard runs; the security headers last,
-# around both (29.11.2026).
+# around both (29.11.2026). The body's size check (6.12.2026) is inside the
+# session too, for the same reason: whose the body is decides its room
+# (_body_room), and the session says it; outside the acting guard, so a
+# body past its room is refused before anything else is asked. The
+# cross-site check stays outside the session: it needs none, and its
+# refusal makes no session.
 app.add_middleware(_ActingGuard)
+app.add_middleware(_BodyGuard)               # 6.12.2026: inside the session, which it reads
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, https_only=config.IS_PROD)
 app.add_middleware(_RequestGuard)            # 5.12.2026: inside the headers, outside the session
 app.add_middleware(_SecurityHeaders)
@@ -807,6 +864,9 @@ def _client_addr(request: Request) -> str:
 # past a limit of the login's throttle (auth.login_limits): the login refused
 # before its password is checked
 LOGIN_THROTTLED = "Previše neuspjelih pokušaja. Pokušaj ponovno za 15 minuta ili postavi novu lozinku."
+# past the new passwords' throttle (auth.reset_post_limits, 6.12.2026): POST
+# /reset refused before anything is hashed
+RESET_THROTTLED = "Previše pokušaja. Pokušaj ponovno za 15 minuta."
 
 
 @app.post("/login")
@@ -822,7 +882,11 @@ def login(request: Request, email: str = Form(...), password: str = Form(...),
     right; a login forgets that email's failures from that address. An
     email with no account has its password checked against a dummy hash
     (auth.dummy_hash), so its answer takes as long as one for an account.
-    The session carries the password's marker (`pw`, _session_user)."""
+    The session carries the password's marker (`pw`, _session_user). An
+    email past auth.EMAIL_MAX (320) characters, which no account's is, is
+    never looked up (6.12.2026, the second security review): it is an
+    email with no account, the rest of its way as any (the throttle's keys
+    hold it as auth.email_key does)."""
     from urllib.parse import quote
 
     dest = _safe_next(next)
@@ -831,7 +895,7 @@ def login(request: Request, email: str = Form(...), password: str = Form(...),
     attempt = auth.THROTTLE.take(limits)
     if attempt is None:
         return RedirectResponse(f"/login?error={quote(LOGIN_THROTTLED)}&next={quote(dest)}", status_code=303)
-    u = db.get_user_by_email(email)
+    u = db.get_user_by_email(email) if len(email.strip()) <= auth.EMAIL_MAX else None
     stored = u.password_hash if u is not None else None
     right = auth.verify_password(password, stored or auth.dummy_hash()) and bool(stored)
     if not right:
@@ -840,7 +904,7 @@ def login(request: Request, email: str = Form(...), password: str = Form(...),
     auth.THROTTLE.drop(limits, attempt)              # the right password: no failure
     if not u.email_verified:
         # correct password but unproven inbox: re-issue the link instead of a dead end
-        return _send_verification(request, u.email, u.name, u.sex)
+        return _send_verification(request, u.email, u.password_hash, u.name, u.sex)
     auth.THROTTLE.forget(auth.login_pair(email, addr))
     return _known(_logged_in(request, u, dest), u.email)
 
@@ -895,7 +959,12 @@ def signup(request: Request, background: BackgroundTasks, name: str = Form(""), 
     """A new account. Since 3.12.2026 "Spol" is asked (the owner: "lets make
     the "Spol" mandatory on signup with a third option for users which dont
     want to give that info"): f, m or x, refused without one (db.NO_SEX),
-    asked after the email and the password are known good."""
+    asked after the email and the password are known good. Since 6.12.2026
+    (the second security review) the password is hashed before the app
+    looks whether the address has an account, so the answer for one with
+    an account costs what one without does; and a sign-up for an address
+    whose account is not verified is that account's sign-up anew
+    (_account_exists)."""
     if config.signup_mode() == "closed":
         # the page itself says registration is closed; nothing is created
         return RedirectResponse("/signup", status_code=303)
@@ -920,19 +989,20 @@ def signup(request: Request, background: BackgroundTasks, name: str = Form(""), 
     if auth.THROTTLE.take(auth.signup_limits(_client_addr(request))) is None:
         from urllib.parse import quote
         return RedirectResponse("/signup?error=" + quote(SIGNUP_THROTTLED), status_code=303)
+    password_hash = auth.hash_password(password)     # before the lookup: both answers cost the same
     existing = db.get_user_by_email(email)
     if existing is not None:
-        return _account_exists(request, existing, background)
+        return _account_exists(request, existing, background, password_hash, name, chosen)
     try:
-        db.create_user(email, name, auth.hash_password(password), sex=chosen)
+        db.create_user(email, name, password_hash, sex=chosen)
     except Exception:
         # check-then-insert race: two simultaneous signups for the same email —
         # the unique constraint wins, the loser is answered as above
         existing = db.get_user_by_email(email)
         if existing is None:
             raise
-        return _account_exists(request, existing, background)
-    return _send_verification(request, email, name.strip() or None, chosen, background)
+        return _account_exists(request, existing, background, password_hash, name, chosen)
+    return _send_verification(request, email, password_hash, name.strip() or None, chosen, background)
 
 
 # past the sign-ups' throttle (auth.signup_limits)
@@ -944,33 +1014,49 @@ def _verify_page(request: Request, email: str, dev_link: str | None = None):
         request, None, email=email, dev_link=dev_link))
 
 
-def _account_exists(request: Request, u, background: BackgroundTasks):
+def _account_exists(request: Request, u, background: BackgroundTasks, password_hash: str, name: str,
+                    sex: str | None):
     """A sign-up with an address that has an account (5.12.2026, the
     security review: "Račun već postoji" told anyone whether an address is
-    a member): the page every sign-up gets; an unverified account its link
-    again, a verified one an email saying it exists, with the ways in
-    (mailer.send_account_exists); the password typed is not used."""
+    a member): the page every sign-up gets; a verified account an email
+    saying it exists, with the ways in (mailer.send_account_exists), the
+    password typed not used (`password_hash`, its hash, made all the same:
+    the sign-up's docstring). An unverified account is this sign-up's
+    since 6.12.2026 (the second security review): its password, name and
+    sex replaced by these (db.restart_signup), then its link sent as a
+    new account's, for this password (until then it got its first
+    sign-up's link again, and whoever signed up another person's address
+    first kept his password on it once its owner clicked). Nobody has
+    proven the inbox yet, so the last sign-up's values stand. One verified
+    meanwhile is answered as a verified one."""
     if not u.email_verified:
-        return _send_verification(request, u.email, u.name, u.sex, background)
-    if auth.THROTTLE.take(auth.verify_limits(u.email, _client_addr(request))) is not None:
+        again = db.restart_signup(u.id, password_hash, name, sex)
+        if again is not None:
+            return _send_verification(request, again.email, password_hash, again.name, again.sex, background)
+    if (auth.THROTTLE.take(auth.verify_limits(u.email, _client_addr(request))) is not None
+            and auth.take_auth_email()):
         base = config.PUBLIC_BASE_URL
         background.add_task(mailer.send_account_exists, u.email, f"{base}/login", f"{base}/forgot", u.name, u.sex)
     return _verify_page(request, u.email)
 
 
-def _send_verification(request: Request, email: str, name: str | None = None, sex: str | None = None,
-                       background: BackgroundTasks | None = None):
+def _send_verification(request: Request, email: str, password_hash: str | None, name: str | None = None,
+                       sex: str | None = None, background: BackgroundTasks | None = None):
     """Email the verify link, or in dev show it on-page. Never on-page in prod —
     there the link would be world-readable. The email greets the member by
     his first name and says its welcome as his sex reads it (5.12.2026).
     Since the same day at most auth.VERIFY_EMAIL (2) to one address in 15
     minutes and auth.VERIFY_ADDR (10) asked from one (auth.verify_limits):
-    past either none goes, the page as for one sent. A sign-up's goes after
-    the answer in production (`background`), so its page is the one an
-    address with an account gets, as soon (_account_exists)."""
-    if auth.THROTTLE.take(auth.verify_limits(email, _client_addr(request))) is None:
+    past either none goes, the page as for one sent; since 6.12.2026 past
+    the cap over every such email either (auth.take_auth_email). A
+    sign-up's goes after the answer in production (`background`), so its
+    page is the one an address with an account gets, as soon
+    (_account_exists). The link carries the marker of `password_hash`,
+    the account's password now (auth.make_verify_token, 6.12.2026)."""
+    if (auth.THROTTLE.take(auth.verify_limits(email, _client_addr(request))) is None
+            or not auth.take_auth_email()):
         return _verify_page(request, email)
-    link = f"{config.PUBLIC_BASE_URL}/auth/verify?token={auth.make_verify_token(email)}"
+    link = f"{config.PUBLIC_BASE_URL}/auth/verify?token={auth.make_verify_token(email, password_hash)}"
     if background is not None and config.IS_PROD:
         background.add_task(mailer.send_verification_email, email, link, name, sex)
         return _verify_page(request, email)
@@ -1495,6 +1581,10 @@ _IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
 # what Pillow must find inside, whatever the name says; MPO is a phone's JPEG
 # that carries a second picture (a depth map), Pillow's name for it
 _IMAGE_FORMATS = ("JPEG", "MPO", "PNG", "WEBP")
+# the decoders that may look at an upload at all (6.12.2026, Image.open's
+# formats): MPO has none of its own in Pillow, JPEG's opens it (a KeyError
+# for "MPO" there refused every PNG and WebP)
+_IMAGE_DECODERS = ("JPEG", "PNG", "WEBP")
 _IMAGE_UNSUPPORTED = "Nepodržan format — dozvoljeno: jpg, png, webp."
 # the most pixels an image may decode to (29.11.2026): the container has
 # 512 MB, and a one-colour PNG or WebP of 13 000 × 13 000, a few hundred kB
@@ -1503,12 +1593,64 @@ _IMAGE_UNSUPPORTED = "Nepodržan format — dozvoljeno: jpg, png, webp."
 # far under this)
 IMAGE_MAX_PIXELS = 40_000_000
 IMAGE_TOO_BIG = "Slika je prevelika — najviše 40 megapiksela."
+# a PNG's or a WebP's (6.12.2026, the second security review): no draft
+# shrinks them, so one of just under 40 MP, a few hundred kB of one colour,
+# decoded whole to 160 MB and the shrink made two more copies of it, about
+# 480 MB of the container's 512. At 16 MP it is 64 MB, made once.
+IMAGE_MAX_PIXELS_RAW = 16_000_000
+IMAGE_TOO_BIG_RAW = "Slika je prevelika — PNG i WebP najviše 16 megapiksela."
+# one image decoded at a time in the process (6.12.2026, the same review):
+# uploads at once each held their own copies, which the caps above count
+# one at a time
+_IMAGE_LOCK = threading.Lock()
 
 
 class ImageTooBig(ValueError):
-    """_shrink_image's refusal of an image over IMAGE_MAX_PIXELS (29.11.2026),
-    told apart from one it cannot read: its routes say IMAGE_TOO_BIG, not
-    "Nepodržan format"."""
+    """_shrink_image's refusal of an image of too many pixels (29.11.2026),
+    told apart from one it cannot read ("Nepodržan format"): its sentence
+    is the one to show (IMAGE_TOO_BIG for a JPEG, since 6.12.2026
+    IMAGE_TOO_BIG_RAW for a PNG or a WebP), which every route that shrinks
+    an image prints as it is."""
+
+
+def _decodes_whole(raw: Path) -> bool:
+    """Whether a file's first bytes say PNG or WebP (the kinds no draft
+    shrinks): a header Pillow refuses as a bomb at open has no format yet,
+    and its refusal says the sentence of its kind."""
+    with raw.open("rb") as f:
+        head = f.read(12)
+    return head.startswith(b"\x89PNG\r\n\x1a\n") or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")
+
+
+def _small(im, px: int):
+    """A decoded image at `px` on its long side at most (never enlarged),
+    in as little memory as it can (6.12.2026, the second security review:
+    the shrink turned and converted the full-size image first, two copies
+    more of it). RGB and grey shrink as they are, the decoded image
+    itself made the small one. RGBA and grey with alpha lose the alpha in
+    the JPEG anyway, as the conversion to RGB always dropped it, and
+    Pillow resizes them through a premultiplied copy of the whole: their
+    colour bands are shrunk one at a time instead, so the most held at
+    once is the image and one band of it, and the look is the one the
+    conversion first gave. Any other mode (a palette, 1-bit, 16-bit grey,
+    CMYK) is converted to RGB first, as before: a palette or 1-bit image
+    resized in its palette would lose its smoothness, and such a copy is
+    small or within the caps (a PNG's 16 MP, a JPEG at its draft's size)."""
+    from PIL import Image
+
+    if im.mode in ("RGB", "L"):
+        im.thumbnail((px, px))
+        return im
+    if im.mode in ("RGBA", "LA"):
+        bands = []
+        for band in im.mode[:-1]:
+            one = im.getchannel(band)
+            one.thumbnail((px, px))
+            bands.append(one)
+        return Image.merge(im.mode[:-1], bands)
+    photo = im.convert("RGB")
+    photo.thumbnail((px, px))
+    return photo
 
 
 def _shrink_image(raw: Path, px: int = IMAGE_PX) -> bytes:
@@ -1519,38 +1661,49 @@ def _shrink_image(raw: Path, px: int = IMAGE_PX) -> bytes:
     at all (the camera, the place and the time stay out of it); its bytes.
     ValueError: no image Pillow can read, a broken one, one of a kind not
     in _IMAGE_FORMATS, whatever its name says; ImageTooBig (a ValueError
-    too, 29.11.2026) for one over IMAGE_MAX_PIXELS once its draft is set,
+    too, 29.11.2026) for one of too many pixels once its draft is set,
     refused before anything decodes it, Pillow's own decompression-bomb
     refusal of a header past twice its limit among them. An announcement's photo
     (copy_image_upload) and, since 23.11.2026, a member's monthly photo on
     the karton (karton_photo); since 25.11.2026 a karton document that is an
-    image, at DOC_PX (_store_document)."""
+    image, at DOC_PX (_store_document).
+
+    Since 6.12.2026 (the second security review): only the decoders of
+    _IMAGE_FORMATS ever look at an upload (_IMAGE_DECODERS); a JPEG
+    (MPO too) is held to IMAGE_MAX_PIXELS as before, a PNG or a WebP, which
+    decode whole, to IMAGE_MAX_PIXELS_RAW (16 MP), each with its sentence
+    (ImageTooBig's); the image is decoded once and made small first
+    (_small), then turned upright and converted to RGB, small, so no
+    second full-size copy is made; and one image is decoded at a time in
+    the process (_IMAGE_LOCK, held to the JPEG's bytes)."""
     import io
 
     from PIL import Image, ImageOps
 
-    try:
-        with Image.open(raw) as im:
-            if im.format not in _IMAGE_FORMATS:
-                raise ValueError(f"not a photo: {im.format}")
-            # a JPEG decodes straight at the smallest scale the shrink
-            # still has room in: a 48 MP photo at a quarter, in a
-            # sixteenth of the memory
-            scale = min(1, px / max(im.size))
-            im.draft("RGB", (max(1, round(im.width * scale)), max(1, round(im.height * scale))))
-            if im.width * im.height > IMAGE_MAX_PIXELS:      # the header's size, nothing decoded yet
-                raise ImageTooBig(f"too many pixels: {im.width} × {im.height}")
-            photo = ImageOps.exif_transpose(im).convert("RGB")
-    except ImageTooBig:
-        raise
-    except Image.DecompressionBombError as e:            # Pillow's own, at open: past twice its 89 MP
-        raise ImageTooBig("too many pixels") from e
-    except Exception as e:                               # not an image Pillow can read, or a broken one
-        raise ValueError("not a photo") from e
-    photo.thumbnail((px, px))                                     # never enlarges
-    out = io.BytesIO()
-    photo.save(out, "JPEG", quality=82, progressive=True)        # no exif= given: none is written
-    return out.getvalue()
+    with _IMAGE_LOCK:
+        try:
+            with Image.open(raw, formats=_IMAGE_DECODERS) as im:
+                if im.format not in _IMAGE_FORMATS:
+                    raise ValueError(f"not a photo: {im.format}")
+                # a JPEG decodes straight at the smallest scale the shrink
+                # still has room in: a 48 MP photo at a quarter, in a
+                # sixteenth of the memory
+                scale = min(1, px / max(im.size))
+                im.draft("RGB", (max(1, round(im.width * scale)), max(1, round(im.height * scale))))
+                whole = im.format not in ("JPEG", "MPO")          # a PNG or a WebP: decoded whole
+                if im.width * im.height > (IMAGE_MAX_PIXELS_RAW if whole else IMAGE_MAX_PIXELS):
+                    # the header's size, nothing decoded yet
+                    raise ImageTooBig(IMAGE_TOO_BIG_RAW if whole else IMAGE_TOO_BIG)
+                photo = ImageOps.exif_transpose(_small(im, px)).convert("RGB")
+        except ImageTooBig:
+            raise
+        except Image.DecompressionBombError as e:            # Pillow's own, at open: past twice its 89 MP
+            raise ImageTooBig(IMAGE_TOO_BIG_RAW if _decodes_whole(raw) else IMAGE_TOO_BIG) from e
+        except Exception as e:                               # not an image Pillow can read, or a broken one
+            raise ValueError("not a photo") from e
+        out = io.BytesIO()
+        photo.save(out, "JPEG", quality=82, progressive=True)        # no exif= given: none is written
+        return out.getvalue()
 
 
 @app.post("/copy/{key}/slika")
@@ -1599,8 +1752,8 @@ def copy_image_upload(request: Request, key: str, slika: UploadFile | None = Fil
                 f.write(chunk)
         try:
             out.write_bytes(_shrink_image(raw))          # upright, small, bare (above)
-        except ImageTooBig:
-            return bad(IMAGE_TOO_BIG)
+        except ImageTooBig as e:
+            return bad(str(e))
         except ValueError:
             return bad(_IMAGE_UNSUPPORTED)
         # a new name at every upload: an announcement's carries its card's id
@@ -2798,11 +2951,22 @@ def cancel(request: Request, session_id: int, week: str = Form(""), day: str = F
 
 @app.get("/auth/verify")
 def auth_verify(request: Request, token: str = ""):
-    email = auth.read_verify_token(token)
-    if email is None:
-        return RedirectResponse(
-            "/login?error=Link+nije+valjan+ili+je+istekao+—+prijavi+se+za+novi.", status_code=303)
-    newly = db.mark_email_verified(email)
+    """A verification link. Since 6.12.2026 (the second security review) it
+    names the password its sign-up set (auth.make_verify_token): while the
+    account is not verified, a link for another password than its own now
+    (a later sign-up's replaced it: db.restart_signup) is answered as a
+    link that is no good (db.mark_email_verified), and so is one of the
+    shape before (the email alone)."""
+    from urllib.parse import quote
+
+    data = auth.read_verify_token(token)
+    try:
+        if data is None:
+            raise ValueError(db.VERIFY_LINK_BAD)
+        email, marker = data
+        newly = db.mark_email_verified(email, marker)
+    except ValueError as e:
+        return RedirectResponse("/login?error=" + quote(str(e)), status_code=303)
     if newly is None:
         return RedirectResponse("/login?error=Račun+ne+postoji.", status_code=303)
     # Owner hears about REAL arrivals only: first verification, never a
@@ -2828,18 +2992,26 @@ def forgot(request: Request, background: BackgroundTasks, email: str = Form(...)
     exists — no enumeration. Since 29.11.2026 at most auth.RESETS_EMAIL (3)
     reset emails for one email in 15 minutes and auth.RESETS_ADDR (10) from
     one address (auth.reset_limits, the login's throttle): past either no
-    email goes, and the page answers exactly as for one sent (never which)."""
+    email goes, and the page answers exactly as for one sent (never which).
+    Since 6.12.2026 (the second security review) past the cap over every
+    such email too (auth.take_auth_email); and an email past
+    auth.EMAIL_MAX (320) characters, which no account's is, gets the page
+    at once, never looked up, and the page never says more than 320
+    characters of what was typed."""
     email = email.strip().lower()
-    u = db.get_user_by_email(email)
 
     def page(dev_link: str | None = None):
         return templates.TemplateResponse(request, "verify_sent.html", _ctx(
-            request, None, email=email, dev_link=dev_link, reset_mode=True))
+            request, None, email=email[:auth.EMAIL_MAX], dev_link=dev_link, reset_mode=True))
 
+    if len(email) > auth.EMAIL_MAX:
+        return page()
+    u = db.get_user_by_email(email)
     if u is None:
         return page()
     known = auth.is_known(request.cookies.get(auth.KNOWN_COOKIE), u.email)
-    if auth.THROTTLE.take(auth.reset_limits(u.email, _client_addr(request), known=known)) is None:
+    if (auth.THROTTLE.take(auth.reset_limits(u.email, _client_addr(request), known=known)) is None
+            or not auth.take_auth_email()):
         return page()                                    # as for one sent: nothing says it was not
     link = f"{config.PUBLIC_BASE_URL}/reset?token={auth.make_reset_token(u.email, u.password_hash)}"
     # its slash form as the account's (27.11.2026), its greeting his first name (5.12.2026)
@@ -2865,21 +3037,33 @@ def reset(request: Request, token: str = Form(...), password: str = Form(...)):
     """A new password from a reset link. Since 29.11.2026 it ends every
     session of the account (their marker is the old password's:
     _session_user) but this browser's: one logged in as that account here
-    stays so, its marker the new password's, as before the markers."""
+    stays so, its marker the new password's, as before the markers. Since
+    6.12.2026 (the second security review: a used link's signature stays
+    good for its hour, and each post of it cost a password's hash, a
+    quarter of a second of the CPU, with no limit) at most
+    auth.RESET_POSTS_ADDR (10) posts from one address in 15 minutes
+    (RESET_THROTTLED, back on /forgot), and nothing is hashed before a
+    plain read has found the link still good (db.reset_link_live);
+    db.reset_password asks again under the row lock."""
+    from urllib.parse import quote
+
+    if auth.THROTTLE.take(auth.reset_post_limits(_client_addr(request))) is None:
+        return RedirectResponse("/forgot?error=" + quote(RESET_THROTTLED), status_code=303)
     data = auth.read_reset_token(token)
     if data is None:
         return RedirectResponse("/forgot?error=Link+nije+valjan+ili+je+istekao.", status_code=303)
     if not auth.password_ok(password):
-        from urllib.parse import quote
         return RedirectResponse(f"/reset?token={quote(token)}&error=Lozinka+mora+imati+barem+8+znakova.",
                                 status_code=303)
     email, marker = data
+    if not db.reset_link_live(email, marker):
+        return RedirectResponse("/forgot?error=Link+je+već+iskorišten+—+zatraži+novi.", status_code=303)
     new_hash = auth.hash_password(password)
     if not db.reset_password(email, new_hash, marker):
         return RedirectResponse("/forgot?error=Link+je+već+iskorišten+—+zatraži+novi.", status_code=303)
     # whoever filled the account's count of failures from everywhere no
     # longer keeps its owner out (5.12.2026, the security review)
-    auth.THROTTLE.forget(("login-email", email.strip().lower()))
+    auth.THROTTLE.forget(("login-email", auth.email_key(email)))
     uid = request.session.get("user_id")
     me = db.get_user(uid) if isinstance(uid, int) and uid else None
     if me is not None and me.email.strip().lower() == email.strip().lower():
@@ -5028,8 +5212,9 @@ def _store_document(upload: UploadFile | None, stem: str) -> str | None:
     stored as .jpg (image/jpeg); at most IMAGE_MB (_spool_upload). ValueError
     with the sentence to show: another format, a fake PDF, an image Pillow
     cannot read ("Nepodržan format — dozvoljeno: pdf, jpg, png, webp."), one
-    too big, an image of too many pixels (IMAGE_TOO_BIG, 29.11.2026);
-    nothing is stored then."""
+    too big, an image of too many pixels (ImageTooBig's sentence,
+    29.11.2026; a PNG's or a WebP's its own since 6.12.2026); nothing is
+    stored then."""
     if upload is None or not (upload.filename or "").strip():
         return None
     import secrets
@@ -5051,8 +5236,8 @@ def _store_document(upload: UploadFile | None, stem: str) -> str | None:
             path = Path(tmp) / "dokument.jpg"
             try:
                 path.write_bytes(_shrink_image(raw, DOC_PX))
-            except ImageTooBig:
-                raise ValueError(IMAGE_TOO_BIG) from None
+            except ImageTooBig as e:
+                raise ValueError(str(e)) from None
             except ValueError:
                 raise ValueError(_DOC_UNSUPPORTED) from None
             name, kind = f"{stem}-{secrets.token_hex(8)}.jpg", "image/jpeg"
@@ -5095,7 +5280,10 @@ def karton_weight(request: Request, kg: str = Form(""), day: str = Form(""), vis
     document, the height as stored): "Upiši masu ili dodaj dokument.". A
     refusal stores nothing: every field is read before anything is saved,
     and the entry (which can still fail, its account gone) before the
-    height."""
+    height. Since 6.12.2026 a document for a day whose entry holds none,
+    past db.MAX_WEIGHT_FILES (60) of his, is refused before a byte is
+    stored (db.weight_files_full; db.set_weight holds it under the lock):
+    "Najviše 60 dokumenata — obriši neki stariji pa dodaj novi."."""
     user = current_user(request)
     if user is None:
         return RedirectResponse("/login", status_code=303)
@@ -5107,6 +5295,8 @@ def karton_weight(request: Request, kg: str = Form(""), day: str = Form(""), vis
         if not entry and height == user.height_cm:
             raise ValueError(db.NO_MASS_NOR_FILE)
         on = db.read_day(day) if entry else None
+        if has_doc and db.weight_files_full(user.id, on):        # said before a byte is stored
+            raise ValueError(db.TOO_MANY_WEIGHT_FILES)
         name = _store_document(dokument, f"sastav-{user.id}-{on:%Y%m%d}") if has_doc else None
     except ValueError as e:
         return _karton_back("masa", error=str(e))
@@ -5236,8 +5426,8 @@ def karton_photo(request: Request, mjesec: str = Form(""), slika: UploadFile | N
             return _karton_back("napredak", error=f"Slika je veća od {IMAGE_MB} MB.")
         try:
             out.write_bytes(_shrink_image(raw))
-        except ImageTooBig:
-            return _karton_back("napredak", error=IMAGE_TOO_BIG)
+        except ImageTooBig as e:
+            return _karton_back("napredak", error=str(e))
         except ValueError:
             return _karton_back("napredak", error=_IMAGE_UNSUPPORTED)
         name = f"napredak-{user.id}-{month:%Y%m}-{secrets.token_hex(8)}.jpg"

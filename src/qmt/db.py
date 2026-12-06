@@ -99,18 +99,72 @@ def create_user(email: str, name: str, password_hash: str, sex: str | None = Non
         return u
 
 
-def mark_email_verified(email: str) -> bool | None:
+# a verification link that is no good: a bad or old signature, the shape
+# before 6.12.2026, or another password's than the account's now
+VERIFY_LINK_BAD = "Link nije valjan ili je istekao — prijavi se za novi."
+
+
+def mark_email_verified(email: str, marker: str | None = None) -> bool | None:
     """None: no such account. True: NEWLY verified (fire the owner notice).
     False: was already verified (a re-clicked link must not notify again).
-    Locked FOR UPDATE so two concurrent clicks can't both read 'newly'."""
+    Locked FOR UPDATE so two concurrent clicks can't both read 'newly'.
+
+    `marker` (6.12.2026, the second security review) is the verification
+    link's (auth.read_verify_token): the marker of the password its
+    sign-up set. An unverified account whose password is another's now (a
+    later sign-up's: restart_signup, under the same row lock, so a click
+    and a sign-up at once take turns) is not verified: ValueError
+    VERIFY_LINK_BAD. So whoever signs up another person's address first
+    cannot keep his own password on it once its owner signs up and clicks
+    his own link. A verified account is False as before, whatever the
+    link's marker. None checks no marker: a verification no link asked
+    for (the test suite's own accounts); the route always passes its
+    link's."""
+    from . import auth as _auth
+
     with session_scope() as s:
         u = s.scalar(select(User).where(func.lower(User.email) == email.strip().lower())
                      .with_for_update())
         if u is None:
             return None
-        newly = not u.email_verified
+        if u.email_verified:
+            return False
+        if marker is not None and _auth.pw_marker(u.password_hash) != marker:
+            raise ValueError(VERIFY_LINK_BAD)
         u.email_verified = True
-        return newly
+        return True
+
+
+def restart_signup(user_id: int, password_hash: str, name: str, sex: str | None) -> User | None:
+    """A sign-up for an address whose account is not verified (6.12.2026,
+    the second security review): the account's password hash, name and
+    sex become this sign-up's (`name` as create_user keeps it), so the
+    link it sends is the one that verifies it (mark_email_verified) and the
+    password its owner chose is the account's. Nobody has proven the inbox
+    yet, so the last sign-up's values stand. Under the account's row lock
+    (FOR UPDATE, as mark_email_verified's): a click on a link and a sign-up
+    at once take turns. The account as it is now; None when it is gone or
+    has been verified meanwhile (then nothing changes)."""
+    if sex is not None and sex not in SEXES:
+        raise ValueError(BAD_SEX)
+    with session_scope() as s:
+        u = s.scalar(select(User).where(User.id == user_id).with_for_update())
+        if u is None or u.email_verified:
+            return None
+        u.password_hash, u.name, u.sex = password_hash, name.strip() or None, sex
+        return u
+
+
+def reset_link_live(email: str, marker: str) -> bool:
+    """Whether a reset link is still good (6.12.2026, the second security
+    review): its account exists and its password's marker is the link's.
+    A plain read, no lock: POST /reset asks it before it hashes the new
+    password (a used link's signature stays good for its hour, and every
+    post of it cost a hash); reset_password asks again under the row lock."""
+    from . import auth as _auth
+
+    u = get_user_by_email(email)
+    return u is not None and _auth.pw_marker(u.password_hash) == marker
 
 
 def reset_password(email: str, password_hash: str, expected_marker: str) -> bool:
@@ -3398,6 +3452,11 @@ BAD_MONTH = "Neispravan mjesec."
 NO_MASS_NOR_FILE = "Upiši masu ili dodaj dokument."
 MAX_LIMITATION_FILES = 10                      # a member's documents under his limitations
 TOO_MANY_FILES = f"Najviše {MAX_LIMITATION_FILES} dokumenata."
+# a member's "Tjelesna kompozicija" entries that hold a document (6.12.2026,
+# the second security review: an entry a day back to 2020, each with up to
+# 15 MB, was about 37 GB an account): counted as the limitations' are
+MAX_WEIGHT_FILES = 60
+TOO_MANY_WEIGHT_FILES = f"Najviše {MAX_WEIGHT_FILES} dokumenata — obriši neki stariji pa dodaj novi."
 DOC_NAME_MAX = 80                              # characters of a document's name in its list
 
 
@@ -3459,7 +3518,14 @@ def set_weight(user_id: int, on: date, kg=None, file: str | None = None, file_na
     one row is left, and each document replaced is named to exactly one
     caller. Checked again here (ValueError BAD_WEIGHT; BAD_DAY for a day past
     read_day's bounds; a file name that is a path). LookupError: no such
-    member (the caller deletes the file it stored)."""
+    member (the caller deletes the file it stored). Since 6.12.2026 at most
+    MAX_WEIGHT_FILES (60) of his entries hold a document: a document for a
+    day whose entry holds none, past them, is ValueError
+    TOO_MANY_WEIGHT_FILES and nothing is saved (the caller deletes the file
+    it stored); a day's document replaced, a mass alone, never. Counted
+    under the same row lock, so two saves at once cannot pass the cap
+    together (weight_files_full asks first, unlocked, before a byte is
+    stored)."""
     if kg is None and file is None:
         raise ValueError(NO_MASS_NOR_FILE)
     kg = None if kg is None else _checked_weight(kg)
@@ -3472,6 +3538,8 @@ def set_weight(user_id: int, on: date, kg=None, file: str | None = None, file_na
         if s.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True)).first() is None:
             raise LookupError(user_id)
         w = s.scalar(select(Weight).where(Weight.user_id == user_id, Weight.measured_on == on))
+        if file is not None and (w is None or w.file is None) and _weight_files(s, user_id) >= MAX_WEIGHT_FILES:
+            raise ValueError(TOO_MANY_WEIGHT_FILES)
         if w is None:
             s.add(Weight(user_id=user_id, measured_on=on, kg=kg, file=file, file_name=file_name if file else ""))
             return None
@@ -3482,6 +3550,25 @@ def set_weight(user_id: int, on: date, kg=None, file: str | None = None, file_na
             old, w.file, w.file_name = w.file, file, file_name
         w.created_at = func.now()
         return old
+
+
+def _weight_files(s: Session, user_id: int) -> int:
+    """How many of a member's "Tjelesna kompozicija" entries hold a document."""
+    return s.scalar(select(func.count()).select_from(Weight)
+                    .where(Weight.user_id == user_id, Weight.file.is_not(None)))
+
+
+def weight_files_full(user_id: int, on: date) -> bool:
+    """Whether a document for the member's entry of day `on` would be one
+    past MAX_WEIGHT_FILES (6.12.2026): the day's entry holds none (a new
+    day, or a mass alone) and MAX_WEIGHT_FILES of his already do. A plain
+    read: POST /karton/masa asks it before a byte is stored; set_weight
+    asks again under the row lock."""
+    with session_scope() as s:
+        if s.scalar(select(Weight.id).where(Weight.user_id == user_id, Weight.measured_on == on,
+                                            Weight.file.is_not(None))) is not None:
+            return False                                # a replacement: the count stays
+        return _weight_files(s, user_id) >= MAX_WEIGHT_FILES
 
 
 def weights(user_id: int) -> list[Weight]:

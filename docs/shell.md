@@ -20,7 +20,10 @@ pages, the service worker, or anything that must hold on every screen. The look 
 - Email + password; bcrypt at cost 12 (`BCRYPT_ROUNDS`, a constant; the test suite alone
   lowers it). An unverified account cannot log in: the verification link is sent again.
   Verification links last 24 h, reset links 1 h and work once (they carry a marker of the
-  current password hash).
+  current password hash). Since 6.12.2026 a verification link carries one too, of the
+  password its sign-up set: while the account is unverified, a link of another password
+  is "Link nije valjan ili je istekao — prijavi se za novi." (`db.mark_email_verified`,
+  under the row lock), and so is a link of the shape before (the email alone).
 - **The session** is a signed cookie (HttpOnly, SameSite=Lax, Secure in production) that
   holds `user_id`, the password's marker `pw`, a staff account's `view`, and the keys of
   acting as a member (`docs/staff.md`). `app._session_user` is the one place the
@@ -41,8 +44,35 @@ pages, the service worker, or anything that must hold on every screen. The look 
   never refuses (nobody can lock its owner out), the reset emails' likewise; a password
   reset forgets the count. **A sign-up with an address that has an account** answers as
   any (no "Račun već postoji"): its owner gets "Već imaš račun" by email, an unverified
-  one his link again. In production `/forgot` and a sign-up send after the answer.
+  one a link again (since 6.12.2026 this sign-up's, below). In production `/forgot` and a
+  sign-up send after the answer.
   Unverified accounts stand in no staff list.
+- **Since 6.12.2026** (the second security review, before sign-up opens to anyone):
+  - A throttle's key holds an email as `auth.email_key` does (stripped, lower-cased; past
+    320 characters, which no account's address is, `#` and its SHA-256), and `take`
+    drops every key whose times have all left the window, at most once a minute: a login
+    with a megabyte of email no longer stays in memory. Such an email is never looked
+    up: its login is an unknown email's, `/forgot` answers its page at once and says 320
+    characters of it at most.
+  - The counts of the emails to one inbox (verification, reset) key it by
+    `auth.inbox_key`: the local part cut at its first `+`, Gmail's dots gone and the
+    domain `gmail.com`. Accounts still match exactly.
+  - **One cap over every email a stranger can make the app send** (verification, "Već
+    imaš račun", reset; never the reminders nor the owner's notices):
+    `auth.AUTH_EMAILS_WINDOW` 100 in 15 minutes, `auth.AUTH_EMAILS_DAY` 500 in a day
+    (`auth.THROTTLE_DAY`, its own window), asked after an email's own limits have
+    passed (`auth.take_auth_email`). Past either none goes, the page as for one sent;
+    the log says `[mail] auth emails capped (window)` or `(day)`, once a minute at most.
+  - `auth.email_ok` refuses `< > ( ) [ ] \ , ; : "` and control characters anywhere.
+  - An email's greeting says a first name only of letters (a `-` or `'` between two),
+    30 characters at most (`mailer._first`); anything else is "Bok!".
+  - A sign-up hashes its password before it looks the address up (both answers cost
+    the same). A sign-up for an address whose account is not verified replaces that
+    account's password, name and sex (`db.restart_signup`, the row locked) and sends its
+    link: nobody has proven the inbox yet, so the last sign-up's values stand.
+  - `POST /reset`: 10 an address in 15 minutes (`auth.RESET_POSTS_ADDR`; past it "Previše
+    pokušaja. Pokušaj ponovno za 15 minuta." on `/forgot`), and nothing is hashed before
+    a plain read finds the link still good (`db.reset_link_live`).
 - Emailed links are built from `PUBLIC_BASE_URL`, never from the request. `_safe_next`
   keeps every `next` on this site.
 - Guests log in through a modal (`#authDlg`, opened by `data-auth` links); `/login` and
@@ -165,7 +195,13 @@ method that changes something) from another site is refused 403 before any route
 `PUBLIC_BASE_URL`'s (a request with neither passes: no browser sends a cross-site form
 without them); a body is held to 2 MB, a route that takes a file to its room
 (`UPLOAD_LIMITS`, every such route one of them: a test holds it), counted as it streams,
-413.
+413. **The room depends on who sends the body** (6.12.2026, the second security review:
+anyone could make the container's disk take 30 MB a karton upload and the videos' room,
+as many at once as he liked): the size half is `_BodyGuard`, inside the session (it
+reads it; the cross-site check stays outside, where its refusal makes no session). No
+`user_id` in the session: 2 MB whatever the path. The karton's and the copy image's
+room: any logged-in account (staff acting as a member too). The videos' room: a staff
+session alone (`_is_staff` of the session's own account, one lookup, in the thread pool).
 
 ## The PWA
 
