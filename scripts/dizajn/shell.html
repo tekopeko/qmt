@@ -133,8 +133,11 @@
   function load(k, d) { try { var v = localStorage.getItem(KEY + ":" + k); return v === null ? d : v; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(KEY + ":" + k, v); } catch (e) {} }
   var saved = load("css", null), fileSeen = load("file", null);
-  // a newer file (her Claude edited its block) wins over what the browser kept
+  // a newer file (her Claude edited its block) wins over what the browser
+  // kept, and replaces it, so the panel's older text never comes back on a
+  // later reload; the same file again: the panel's text as she left it
   var css = saved !== null && fileSeen === FILE_CSS ? saved : FILE_CSS;
+  if (fileSeen !== FILE_CSS) save("css", FILE_CSS);
   save("file", FILE_CSS);
   var state = {g: 0, p: 0, theme: load("theme", "light"), width: +load("width", "390"), original: false};
 
