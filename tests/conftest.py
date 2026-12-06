@@ -59,12 +59,14 @@ def _no_login_throttle_between_tests():
     test only a wrong password (or an email with no account) counts, a right
     one taking its count back, and no test fails five logins of one email
     but the throttle's own (tests/test_auth_email.py). Since 6.12.2026 the
-    day's count of the emails a stranger can make the app send
-    (auth.THROTTLE_DAY, a day's window) too: the suite signs up thousands
-    of accounts a run, and its 500 would refuse a later test's email."""
+    counts of the emails a stranger can make the app send too, the
+    window's and the day's (auth.THROTTLE_MAIL, THROTTLE_DAY): the suite
+    signs up thousands of accounts a run, and their caps would refuse a
+    later test's email."""
     from qmt import auth
 
     auth.THROTTLE.clear()
+    auth.THROTTLE_MAIL.clear()
     auth.THROTTLE_DAY.clear()
     yield
 

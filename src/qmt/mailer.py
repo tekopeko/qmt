@@ -66,15 +66,16 @@ def _first(name: str | None) -> str | None:
     Since 6.12.2026 (the second security review: anyone signs up with any
     name, a web address too, and a properly signed QMT email put it in
     front of someone else's inbox) only a name's first word of at most
-    FIRST_MAX (30) characters that is letters alone (str.isalpha), a "-" or
-    "'" between two of them ("Ana-Marija", "D'Ana"); anything else is None,
-    and the email says "Bok!"."""
+    FIRST_MAX (30) characters that is letters alone (str.isalpha), a "-",
+    "'" or (since the same day's second batch) "’", the apostrophe a phone
+    types, between two of them ("Ana-Marija", "D'Ana", "O’Neil"); anything
+    else is None, and the email says "Bok!"."""
     parts = (name or "").split()
     word = parts[0] if parts else ""
     if not word or len(word) > FIRST_MAX:
         return None
     for i, ch in enumerate(word):
-        if not (ch.isalpha() or (ch in "-'" and 0 < i < len(word) - 1
+        if not (ch.isalpha() or (ch in "-'’" and 0 < i < len(word) - 1
                                  and word[i - 1].isalpha() and word[i + 1].isalpha())):
             return None
     return word

@@ -236,7 +236,10 @@ def test_a_bodys_room_depends_on_who_sends_it():
     its path, said or streamed (413); a member's 3 MB photo passes, his
     3 MB to a video's path does not; a staff account's does, and not once
     its password has changed elsewhere (its session is none); staff acting
-    as a member upload a photo for him."""
+    as a member upload a photo for him. Since the same day's second batch
+    the karton's room is an account's that may upload (db.may_upload):
+    ivan has a plan for it, and an account that never had one gets 2 MB
+    there too (413), staff acting for her the room."""
     import io
     from urllib.parse import unquote
 
@@ -247,6 +250,7 @@ def test_a_bodys_room_depends_on_who_sends_it():
 
     c = member_client()
     ivan = db.get_user_by_email("ivan@test.local").id
+    db.record_payment(ivan, "grupni")                                      # a plan to upload with (db.may_upload)
     amir = db.create_user("amir@test.local", "Amir", auth.hash_password("lozinka123"))
     db.mark_email_verified("amir@test.local")
     db.update_profile(amir.id, "Amir", "Trener", date(1990, 1, 1), "")
@@ -261,7 +265,8 @@ def test_a_bodys_room_depends_on_who_sends_it():
     photo = buf.getvalue() + b"\0" * (3 * 1024 * 1024)                    # a real photo, 3 MB
     clip = b"\0" * (3 * 1024 * 1024)
     month = config.today().strftime("%Y-%m")
-    assert BODY_MAX_BYTES < len(photo) < _body_limit("/karton/slika") and [row[2] for row in UPLOAD_LIMITS] == [False, True]
+    assert BODY_MAX_BYTES < len(photo) < _body_limit("/karton/slika")
+    assert [row[2] for row in UPLOAD_LIMITS] == ["upload", "staff"]       # whose each room is (6.12.2026)
 
     def send_photo(client, query: str = ""):
         return client.post(f"/karton/slika{query}", data={"mjesec": month}, files={"slika": ("a.jpg", photo, "image/jpeg")},
@@ -298,6 +303,20 @@ def test_a_bodys_room_depends_on_who_sends_it():
     assert r.status_code == 303 and unquote(r.headers["location"]) == "/karton?ok=Fotografija je spremljena.#napredak"
     [his] = db.photos(ivan)
     assert his.image != mine.image and db.photos(amir.id) == []
+
+    sara = db.create_user("sara@test.local", "Sara", auth.hash_password("lozinka123")).id   # never a plan
+    db.mark_email_verified("sara@test.local")
+    db.update_profile(sara, "Sara", "Jurić", date(1990, 1, 1), "")
+    cs = TestClient(app)
+    assert cs.post("/login", data={"email": "sara@test.local", "password": "lozinka123"},
+                   follow_redirects=False).status_code == 303
+    r = send_photo(cs)
+    assert r.status_code == 413 and "Datoteka je prevelika" in r.text and db.photos(sara) == []
+    assert staff.post(f"/kao/izlaz?kao={ivan}", follow_redirects=False).status_code == 303   # out of ivan's
+    assert staff.post(f"/kao/{sara}", follow_redirects=False).status_code == 303
+    r = send_photo(staff, f"?kao={sara}")                                  # staff for her: the room
+    assert r.status_code == 303 and unquote(r.headers["location"]) == "/karton?ok=Fotografija je spremljena.#napredak"
+    assert len(db.photos(sara)) == 1
 
     u = db.get_user(amir.id)
     assert db.reset_password(u.email, auth.hash_password("nova-lozinka1"), auth.pw_marker(u.password_hash))

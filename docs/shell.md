@@ -10,7 +10,7 @@ pages, the service worker, or anything that must hold on every screen. The look 
 | Route | Who | What |
 |---|---|---|
 | `GET/POST /login`, `POST /logout` | guest / any | the login (also a modal on every page) |
-| `GET/POST /signup`, `GET /auth/verify` | guest | sign-up and the emailed verification link |
+| `GET/POST /signup`, `GET/POST /auth/verify` | guest | sign-up; the emailed verification link's page, which asks for the password |
 | `GET/POST /forgot`, `GET/POST /reset` | guest | a new password by an emailed link |
 | `GET /sw.js`, `GET /healthz` | public | the service worker (root-scoped); the healthcheck |
 | `/static/…` | public | the logo, the icons, the manifest, the gallery |
@@ -20,10 +20,19 @@ pages, the service worker, or anything that must hold on every screen. The look 
 - Email + password; bcrypt at cost 12 (`BCRYPT_ROUNDS`, a constant; the test suite alone
   lowers it). An unverified account cannot log in: the verification link is sent again.
   Verification links last 24 h, reset links 1 h and work once (they carry a marker of the
-  current password hash). Since 6.12.2026 a verification link carries one too, of the
-  password its sign-up set: while the account is unverified, a link of another password
-  is "Link nije valjan ili je istekao — prijavi se za novi." (`db.mark_email_verified`,
-  under the row lock), and so is a link of the shape before (the email alone).
+  current password hash). **A verification link verifies only with the account's
+  password** (6.12.2026, the second security review: someone signs up a member's address,
+  she gets "potvrdi email" from her own gym and clicks it, and the account was verified
+  with the stranger's password; a mail scanner that opens links did the same). Its GET
+  changes nothing: an unverified account's link is a page (`verify.html`, the login's
+  look: the email as plain text, the password with its eye, "Potvrdi i prijavi se", a
+  link to `/forgot`; its words `auth.confirm.*`); one verified already goes to the login
+  saying so; a bad or expired token, or no such account, "Link nije valjan ili je istekao
+  — prijavi se za novi." (`db.VERIFY_LINK_BAD`). Its POST checks the password as a login
+  does, under the login's own throttle (a wrong one is a failed login, "Pogrešna
+  lozinka." back on the page); a right one verifies the account while its password is
+  still the one checked (`db.verify_email`, under the row lock a sign-up takes) and logs
+  in at once, where a login lands. The token is the email alone.
 - **The session** is a signed cookie (HttpOnly, SameSite=Lax, Secure in production) that
   holds `user_id`, the password's marker `pw`, a staff account's `view`, and the keys of
   acting as a member (`docs/staff.md`). `app._session_user` is the one place the
@@ -35,7 +44,8 @@ pages, the service worker, or anything that must hold on every screen. The look 
   checked. A login forgets its own failures. An unknown email's password is checked
   against a dummy hash. `/forgot` sends at most 3 reset emails an email and 10 an
   address, then answers the same page and sends none. The address is Cloudflare's
-  `CF-Connecting-IP` when the request carries it, an IPv6 one by its /64.
+  `CF-Connecting-IP` when the request carries it and it is an address (since 6.12.2026:
+  any other text is not used, the connection's own counts), an IPv6 one by its /64.
 - **Since 5.12.2026** (the security review before sign-up opens to anyone): a
   verification email (an unverified login's, a sign-up's) at most 2 to one address and
   10 asked from one address, past them the page as for one sent; 5 sign-ups an address.
@@ -60,7 +70,9 @@ pages, the service worker, or anything that must hold on every screen. The look 
   - **One cap over every email a stranger can make the app send** (verification, "Već
     imaš račun", reset; never the reminders nor the owner's notices):
     `auth.AUTH_EMAILS_WINDOW` 100 in 15 minutes, `auth.AUTH_EMAILS_DAY` 500 in a day
-    (`auth.THROTTLE_DAY`, its own window), asked after an email's own limits have
+    (each count a `Throttle` of its own, `auth.THROTTLE_MAIL` and `auth.THROTTLE_DAY`:
+    in `THROTTLE` ten thousand other keys could push the count out), asked after an
+    email's own limits have
     passed (`auth.take_auth_email`). Past either none goes, the page as for one sent;
     the log says `[mail] auth emails capped (window)` or `(day)`, once a minute at most.
   - `auth.email_ok` refuses `< > ( ) [ ] \ , ; : "` and control characters anywhere.
@@ -69,7 +81,8 @@ pages, the service worker, or anything that must hold on every screen. The look 
   - A sign-up hashes its password before it looks the address up (both answers cost
     the same). A sign-up for an address whose account is not verified replaces that
     account's password, name and sex (`db.restart_signup`, the row locked) and sends its
-    link: nobody has proven the inbox yet, so the last sign-up's values stand.
+    link: nobody has proven the inbox yet, so the last sign-up's values stand, and the
+    owner of an address who signs up after a stranger verifies with her own password.
   - `POST /reset`: 10 an address in 15 minutes (`auth.RESET_POSTS_ADDR`; past it "Previše
     pokušaja. Pokušaj ponovno za 15 minuta." on `/forgot`), and nothing is hashed before
     a plain read finds the link still good (`db.reset_link_live`).
@@ -200,8 +213,9 @@ anyone could make the container's disk take 30 MB a karton upload and the videos
 as many at once as he liked): the size half is `_BodyGuard`, inside the session (it
 reads it; the cross-site check stays outside, where its refusal makes no session). No
 `user_id` in the session: 2 MB whatever the path. The karton's and the copy image's
-room: any logged-in account (staff acting as a member too). The videos' room: a staff
-session alone (`_is_staff` of the session's own account, one lookup, in the thread pool).
+room: an account that may upload (staff, acting as a member or not; a member who has
+had a plan, `db.may_upload`, since the same day's second batch). The videos' room: a
+staff session alone (`_is_staff` of the session's own account, read in the thread pool).
 
 ## The PWA
 
@@ -236,7 +250,7 @@ on another page: a training may be half written there.
 ## Code and tests
 
 `base.html` (styles, the bar, every shared script), `error.html`, `login.html`,
-`signup.html`, `forgot.html`, `reset.html`, `verify_sent.html`, `static/sw.js`,
+`signup.html`, `forgot.html`, `reset.html`, `verify_sent.html`, `verify.html`, `static/sw.js`,
 `static/manifest.webmanifest`. `auth.py`, `mailer.py`, app.py's "auth", "the error
 pages", `_SecurityHeaders`, `_ctx`. Tests: `tests/test_auth_email.py`, `test_nav.py`,
 `test_one_send.py`, `test_headers.py`, `test_status.py`.

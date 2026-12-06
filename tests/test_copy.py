@@ -2128,6 +2128,8 @@ KARTON_OPTIONAL = {
     # the documents' chips, the body form's hint, the history's two empty lines (25.11.2026)
     "karton.limits.chip_pdf", "karton.limits.chip_image", "karton.weight.hint", "karton.history.empty",
     "karton.history.unknown",
+    # the line in place of the uploads for a member who never had a plan (6.12.2026)
+    "karton.limits.no_plan",
     "karton.maxes.empty", "karton.termini.canceled", "karton.termini.empty", "karton.diary.online",
     "karton.diary.outside", "karton.diary.absent_chip", "karton.diary.canceled", "karton.diary.empty",
     # the diary's month calendar (5.12.2026): its legend's words and its empty month's line
@@ -2298,8 +2300,10 @@ def test_every_karton_text_is_a_slot_with_the_words_the_page_printed():
     maxes' formula line and a staff member's own lead went. 112 the same
     day: the head's lead, the empty photos card's hint and the diary's three
     leads went (the owner: "Lets remove useless text like "Dnevnik treninga,
-    upitnik i termini na jednom mjestu." in the Karton")."""
-    assert len(KARTON) == 112 and KARTON == [k for k in copy.SLOTS if k.startswith("karton.")]
+    upitnik i termini na jednom mjestu." in the Karton"). 113 the same day:
+    the line in place of the uploads for a member who never had a plan
+    (karton.limits.no_plan, the owner: "1) yes")."""
+    assert len(KARTON) == 113 and KARTON == [k for k in copy.SLOTS if k.startswith("karton.")]
     for gone in ("karton.outside.add", "karton.outside.title", "karton.outside.create", "karton.outside.cancel",
                  "karton.termini.gym_before", "karton.termini.gym_after",          # the tab's since 27.11.2026
                  "karton.head.lead", "karton.photos.hint", "karton.diary.lead",     # 6.12.2026: filler
@@ -2315,9 +2319,9 @@ def test_every_karton_text_is_a_slot_with_the_words_the_page_printed():
         assert slot.label.startswith("Karton") and slot.label.count(":") == 1, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in KARTON_OPTIONAL), key
-    assert len(KARTON_OPTIONAL) == 38 and KARTON_OPTIONAL <= set(KARTON)   # 45 since 5.12.2026: the calendar's five;
+    assert len(KARTON_OPTIONAL) == 39 and KARTON_OPTIONAL <= set(KARTON)   # 45 since 5.12.2026: the calendar's five;
     # 43 since 6.12.2026: the maxes' formula line and a staff member's own lead went; 38 the same day: the
-    # head's lead, the photos' hint and the diary's three leads
+    # head's lead, the photos' hint and the diary's three leads; 39 then: the line with no plan
     for key, label in (("karton.head.title", "Karton: naslov"), ("karton.weight.add", "Karton · masa: gumb Upiši"),
                        ("karton.osvrt.effort", "Karton · osvrt: polje Napor")):
         assert copy.SLOTS[key].label == label, key
@@ -2515,6 +2519,8 @@ NEW_OPTIONAL = {
     "auth.signup.invite", "auth.signup.name_placeholder", "auth.signup.have_account", "auth.forgot.lead",
     "auth.reset.lead", "auth.verify.sent_to", "auth.verify.click", "auth.verify.hours", "auth.verify.reset_valid",
     "auth.verify.reset_hours",
+    # the verification link's page (6.12.2026): its lead and the words before its link
+    "auth.confirm.lead", "auth.confirm.reset",
     "app.install.lead", "app.install.ios_press", "app.install.ios_share", "app.install.ios_where",
     "app.install.android_menu", "app.install.pick", "app.install.pick_item", "app.feedback.one", "app.feedback.note",
     "app.phone.lead", "app.push.lead"}
@@ -2554,7 +2560,7 @@ NEW_LABELS = {"raspored": "Raspored", "treninzi": "Online treninzi", "program": 
               "profil": "Profil", "app": "Aplikacija", "period": "Mjesečno / Godišnje", "landing": "Početna",
               "clanarina": "Članarina", "prehrana": "Prehrana",
               "auth": ("Prijava", "Registracija", "Zaboravljena lozinka", "Nova lozinka", "Provjeri email",
-                       "Prozor prijave")}
+                       "Potvrdi email", "Prozor prijave")}
 
 
 def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
@@ -2598,15 +2604,18 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     303 since 5.12.2026, the notifications reminder (app.push.*, its lead
     optional); 304 the same evening, the month's legend for its bars
     (raspored.month.legend_busy, optional); 308 since 6.12.2026, the
-    sign-up's line on the legal pages (auth.signup.legal_*, four, required)."""
-    assert len(NEW) == 308
+    sign-up's line on the legal pages (auth.signup.legal_*, four, required);
+    313 the same day, the verification link's page, which asks for the
+    password (auth.confirm.*: its lead and the words before its link
+    optional)."""
+    assert len(NEW) == 313
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 131
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 133
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),

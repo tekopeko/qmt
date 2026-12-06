@@ -36,12 +36,21 @@ def signup(c, email="ivan@test.local"):
 
 
 def verify_token(email: str) -> str:
-    """The token of the link a sign-up sends. Since 6.12.2026 it names the
-    password the account has (auth.make_verify_token(email, its hash), the
-    second security review), so the tests that click a link make it from
-    the account's hash, as _send_verification does; the email alone was
-    the token before."""
-    return auth.make_verify_token(email, db.get_user_by_email(email).password_hash)
+    """The token of the link a sign-up sends: the email alone (the morning
+    of 6.12.2026 it named the password too; the second batch went back)."""
+    return auth.make_verify_token(email)
+
+
+def verify(c: TestClient, email: str, password: str = "lozinka123"):
+    """A verification link clicked and its page posted with `password`,
+    not followed. Since 6.12.2026 (the second security review, its second
+    batch) the link's GET changes nothing: its page asks for the account's
+    password, and the two together verify it and log in (app.auth_verify,
+    auth_verify_post). The tests that verified by a GET of the link post
+    the page now."""
+    token = verify_token(email)
+    assert c.get(f"/auth/verify?token={token}", follow_redirects=False).status_code == 200
+    return c.post("/auth/verify", data={"token": token, "password": password}, follow_redirects=False)
 
 
 def member(email: str, password: str = "lozinka123") -> int:
@@ -78,9 +87,11 @@ def said(r) -> str:
 
 @pytest.fixture
 def clock(monkeypatch):
-    """The throttle's clock, moved by hand: [seconds]."""
+    """The throttle's clock, moved by hand: [seconds]. Since 6.12.2026 the
+    auth emails' two counts' clocks too (auth.THROTTLE_MAIL, THROTTLE_DAY)."""
     now = [1000.0]
-    monkeypatch.setattr(auth.THROTTLE, "clock", lambda: now[0])
+    for throttle in (auth.THROTTLE, auth.THROTTLE_MAIL, auth.THROTTLE_DAY):
+        monkeypatch.setattr(throttle, "clock", lambda: now[0])
     return now
 
 
@@ -105,13 +116,12 @@ def test_unverified_cannot_log_in_and_verify_link_fixes_it():
     assert r.status_code == 200 and ("Provjeri" in r.text or "Link (dev)" in r.text)
     assert TestClient(app).get("/raspored", follow_redirects=False).status_code == 303
 
-    from urllib.parse import unquote
-    token = verify_token("ivan@test.local")                     # the link names the password (6.12.2026)
-    r = c.get(f"/auth/verify?token={token}", follow_redirects=False)
-    assert "potvrđen" in unquote(r.headers["location"])
+    # the link and the password together verify and log in (6.12.2026): a fresh sign-up completes its profile first
+    r = verify(c, "ivan@test.local")
+    assert r.status_code == 303 and r.headers["location"] == "/profil?dopuni=1" and session_of(c).get("user_id")
 
-    r = c.post("/login", data={"email": "ivan@test.local", "password": "lozinka123"},
-               follow_redirects=False)
+    r = TestClient(app).post("/login", data={"email": "ivan@test.local", "password": "lozinka123"},
+                             follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/profil?dopuni=1"  # fresh signup -> complete the profile first
 
 
@@ -195,12 +205,13 @@ def test_owner_notified_once_on_first_verification(monkeypatch):
 
     c = TestClient(app)
     signup(c)
-    token = verify_token("ivan@test.local")                     # the link names the password (6.12.2026)
-    c.get(f"/auth/verify?token={token}", follow_redirects=False)
+    verify(c, "ivan@test.local")                                # the link's page posted (6.12.2026)
     assert sent == [("trener@test.local", "ivan@test.local", "Ivan")]
 
     # a re-clicked link verifies nothing new -> no second notice
+    token = verify_token("ivan@test.local")
     c.get(f"/auth/verify?token={token}", follow_redirects=False)
+    c.post("/auth/verify", data={"token": token, "password": "lozinka123"}, follow_redirects=False)
     assert len(sent) == 1
 
 
@@ -215,9 +226,8 @@ def test_owner_verifying_own_account_sends_no_notice(monkeypatch):
     c = TestClient(app)
     c.post("/signup", data={"name": "T", "email": "trener@test.local",
                             "password": "lozinka123", "sex": "f"}, follow_redirects=False)
-    token = verify_token("trener@test.local")                   # the link names the password (6.12.2026)
-    c.get(f"/auth/verify?token={token}", follow_redirects=False)
-    assert sent == []
+    verify(c, "trener@test.local")                              # the link's page posted (6.12.2026)
+    assert sent == [] and db.get_user_by_email("trener@test.local").email_verified
 
 
 def test_notice_failure_never_blocks_verification(monkeypatch):
@@ -229,10 +239,9 @@ def test_notice_failure_never_blocks_verification(monkeypatch):
     monkeypatch.setattr(mailer, "send_new_user_notice", boom)
     c = TestClient(app)
     signup(c)
-    token = verify_token("ivan@test.local")                     # the link names the password (6.12.2026)
-    r = c.get(f"/auth/verify?token={token}", follow_redirects=False)
-    from urllib.parse import unquote
-    assert "potvrđen" in unquote(r.headers["location"])   # verified regardless
+    r = verify(c, "ivan@test.local")                            # the link's page posted (6.12.2026)
+    assert r.headers["location"] == "/profil?dopuni=1"   # verified and in, regardless
+    assert db.get_user_by_email("ivan@test.local").email_verified
 
 
 # ---------- the suite's own environment ----------
@@ -785,7 +794,6 @@ def test_the_emails_a_stranger_can_make_the_app_send_have_a_cap_over_them_all(cl
     assert (auth.AUTH_EMAILS_WINDOW, auth.AUTH_EMAILS_DAY) == (100, 500)
     monkeypatch.setattr(auth, "AUTH_EMAILS_WINDOW", 5)
     monkeypatch.setattr(auth, "AUTH_EMAILS_DAY", 7)
-    monkeypatch.setattr(auth.THROTTLE_DAY, "clock", lambda: clock[0])
     monkeypatch.setattr(auth, "_capped_said", [None])
     monkeypatch.setattr(config, "signup_mode", lambda: "open")
     sent = []
@@ -803,8 +811,8 @@ def test_the_emails_a_stranger_can_make_the_app_send_have_a_cap_over_them_all(cl
     def forgot(n: int, addr: str = "203.0.113.1"):
         return c.post("/forgot", data={"email": f"m{n}@test.local"}, headers={"CF-Connecting-IP": addr})
 
-    def used() -> int:
-        return auth.THROTTLE.count(("auth-emails",))
+    def used() -> int:                          # the window's count: its own instance (6.12.2026, the second batch)
+        return auth.THROTTLE_MAIL.count(("auth-emails",))
 
     def logged() -> list[str]:
         return [line for line in capsys.readouterr().out.splitlines() if line.startswith("[mail]")]
@@ -895,7 +903,9 @@ def test_the_greeting_says_a_first_name_of_letters_alone(monkeypatch):
                         ("Čedomir", "Čedomir"), ("A" * 30, "A" * 30), ("A" * 31, None), ("www.zlo.example", None),
                         ("zlo.example/x", None), ("Ivan1", None), ("-Ana", None), ("Ana-", None),
                         ("Ana--Marija", None), ("<b>Ana</b>", None), ("Ana_", None), ("", None), (None, None),
-                        ("   ", None)):
+                        ("   ", None),
+                        # the apostrophe a phone types (6.12.2026, the second batch), as "'"
+                        ("O’Neil", "O’Neil"), ("O’", None), ("’Neil", None)):
         assert mailer._first(name) == first, name
     got = []
     monkeypatch.setattr(mailer, "_send", lambda to, subject, html, text=None: got.append((html, text)) or True)
@@ -923,96 +933,204 @@ def test_a_sign_up_hashes_its_password_before_it_looks_the_address_up(monkeypatc
     assert db.get_user_by_email("ivan@test.local").password_hash == before
 
 
-def test_whoever_signs_up_an_address_first_cannot_keep_his_password_on_it(monkeypatch):
-    """Someone signs up another person's address with his own password
-    (the account unverified: he has no way into the inbox), and its owner
-    signs up too: the account's password, name and sex become the owner's
-    (db.restart_signup), and a link names the password its sign-up set
-    (auth.make_verify_token). The first sign-up's link is no good now
-    ("Link nije valjan ili je istekao — prijavi se za novi.", the account
-    unverified), the owner's verifies it, and his password is the one that
-    logs in. A verified account no sign-up touches, and a link of another
-    password than a verified account's answers as a re-click did."""
+# ---------- a verification link asks for the password (6.12.2026, the second batch) ----------
+
+def test_a_verification_link_opens_a_page_that_asks_for_the_password_and_changes_nothing(monkeypatch):
+    """Someone signs up a member's address, she gets "potvrdi email" from
+    her own gym and clicks it, and the account was verified with the
+    stranger's password; a mail scanner that opens links did the same with
+    nobody clicking. The link's GET changes nothing now: a good token for
+    an account not yet verified is a page (verify.html): its title and
+    lead, the account's email as plain text, one password field with its
+    eye, the token hidden, one button, and under the form a link to
+    /forgot with no address in it. An account verified already goes to
+    the login saying so; a bad or expired token, or an account not there,
+    says VERIFY_LINK_BAD there, as does a post of such a token."""
+    import re
+
+    db.create_user("ana@test.local", "Ana", auth.hash_password("lozinka123"))
+    token = verify_token("ana@test.local")
+    c = TestClient(app)
+    for _ in range(3):                                                  # a scanner, a click, another
+        page = c.get(f"/auth/verify?token={token}", follow_redirects=False)
+        assert page.status_code == 200
+    assert db.get_user_by_email("ana@test.local").email_verified is False and session_of(c) == {}
+    html = page.text
+    assert '<h1><span class="t">Potvrdi email</span></h1>' in html
+    assert '<p class="fb-lead auth-lead"><span class="t">Upiši lozinku iz registracije i potvrdi email.</span></p>' in html
+    assert '<p class="auth-for">ana@test.local</p>' in html
+    form = html.split('<form method="post" action="/auth/verify">')[1].split("</form>")[0]
+    assert f'<input type="hidden" name="token" value="{token}">' in form
+    assert ('<input id="verify-pass" type="password" name="password" autocomplete="current-password" required autofocus>'
+            in form and 'class="pw-eye"' in form and '<label for="verify-pass"><span class="t">Lozinka</span></label>' in form)
+    assert form.count("<input") == 2 and form.count("<button") == 2 and form.count('type="submit"') == 1
+    assert '<span class="t">Potvrdi i prijavi se</span></button>' in form
+    assert ('<p class="auth-foot"><span><span class="t">Ne znaš lozinku?</span> <a class="tlink" href="/forgot">'
+            '<span class="t">Postavi novu</span></a></span></p>') in html
+    assert not re.search(r'href="[^"]*ana@', html)                      # the address in no link
+    bad = "/login?error=Link nije valjan ili je istekao — prijavi se za novi."
+    assert unquote(c.get("/auth/verify?token=nije-token", follow_redirects=False).headers["location"]) == bad
+    assert unquote(c.get(f"/auth/verify?token={verify_token('nitko@test.local')}",
+                         follow_redirects=False).headers["location"]) == bad
+    r = c.post("/auth/verify", data={"token": "nije-token", "password": "lozinka123"}, follow_redirects=False)
+    assert unquote(r.headers["location"]) == bad
+    age = auth.VERIFY_MAX_AGE_SECONDS
+    monkeypatch.setattr(auth, "VERIFY_MAX_AGE_SECONDS", -1)            # every link expired
+    assert unquote(c.get(f"/auth/verify?token={token}", follow_redirects=False).headers["location"]) == bad
+    monkeypatch.setattr(auth, "VERIFY_MAX_AGE_SECONDS", age)
+    db.mark_email_verified("ana@test.local")
+    r = c.get(f"/auth/verify?token={token}", follow_redirects=False)
+    assert unquote(r.headers["location"]) == "/login?ok=Email+je+već+potvrđen+—+prijavi+se."
+
+
+def test_the_link_and_the_password_verify_together_and_log_in(clock, monkeypatch):
+    """POST /auth/verify: the token read again, the password checked as a
+    login checks it, under the login's own throttle for that email and
+    this address. A wrong one comes back to the page ("Pogrešna
+    lozinka."), nothing verified, a failed login counted: five from one
+    address, then the sixth, the right password too, is refused on /login
+    (LOGIN_THROTTLED) before it is checked. From another address the right
+    one verifies the account (the owner told once), takes its attempt back
+    and logs the member in at once, the known device's cookie set, where a
+    login lands (/profil?dopuni=1, a fresh account). A login with the right
+    password of an unverified account still only sends the link again."""
+    from qmt import mailer
+
+    notices, links = [], []
+    monkeypatch.setattr(mailer, "send_new_user_notice", lambda owner, email, name: notices.append(email) or True)
+    monkeypatch.setattr(mailer, "send_verification_email", lambda to, link, name=None, sex=None: links.append(to) or True)
+    db.create_user("ana@test.local", "Ana", auth.hash_password("lozinka123"))
+    r = log_in(TestClient(app), "ana@test.local")                       # unverified: the link again, no way in
+    assert r.status_code == 200 and links == ["ana@test.local"]
+    token = verify_token("ana@test.local")
+    c = TestClient(app)
+
+    def post(password: str, client: TestClient = c, addr: str | None = None):
+        headers = {"CF-Connecting-IP": addr} if addr else {}
+        return client.post("/auth/verify", data={"token": token, "password": password}, headers=headers,
+                           follow_redirects=False)
+
+    for _ in range(5):
+        r = post("kriva")
+        assert unquote(r.headers["location"]) == f"/auth/verify?token={token}&error=Pogrešna lozinka."
+    assert auth.THROTTLE.count(("login-email", "ana@test.local")) == 5
+    assert "Pogrešna lozinka." in c.get(r.headers["location"]).text                 # the page again, saying so
+    r = post("lozinka123")
+    assert unquote(r.headers["location"]) == ("/login?error=Previše neuspjelih pokušaja. Pokušaj ponovno za 15 minuta "
+                                              "ili postavi novu lozinku.")
+    assert db.get_user_by_email("ana@test.local").email_verified is False and notices == []
+    other = TestClient(app)
+    r = post("lozinka123", other, "203.0.113.5")
+    assert r.status_code == 303 and r.headers["location"] == "/profil?dopuni=1"
+    ana = db.get_user_by_email("ana@test.local")
+    assert ana.email_verified and notices == ["ana@test.local"]
+    assert session_of(other)["user_id"] == ana.id and other.cookies.get(auth.KNOWN_COOKIE)
+    assert auth.THROTTLE.count(("login", "ana@test.local", "203.0.113.5")) == 0
+    assert auth.THROTTLE.count(("login-email", "ana@test.local")) == 5                # the right one taken back
+    r = post("lozinka123", TestClient(app), "203.0.113.6")                            # verified now: no second
+    assert unquote(r.headers["location"]) == "/login?ok=Email+je+već+potvrđen+—+prijavi+se." and notices == ["ana@test.local"]
+
+
+def test_a_stranger_who_signs_up_an_address_first_cannot_have_it(monkeypatch):
+    """Someone signs up Ana's address with his own password: the link comes
+    to her, and opening it changes nothing; she cannot verify with his
+    password, which she does not know, and he has no link (his login only
+    sends one to her). She signs up herself: the account takes her
+    password, name and sex (db.restart_signup), and with it the same link
+    verifies the account and logs her in; his password logs no one in."""
     from qmt import mailer
 
     monkeypatch.setattr(config, "signup_mode", lambda: "open")
     links = []
-    monkeypatch.setattr(mailer, "send_verification_email",
-                        lambda to, link, name=None, sex=None: links.append((link.split("token=", 1)[1], name, sex)) or True)
-    c = TestClient(app)
-    r = c.post("/signup", data={"name": "Netko", "email": "ana@test.local", "password": "netkova-lozinka", "sex": "m"},
-               follow_redirects=False)
-    assert r.status_code == 200
-    r = c.post("/signup", data={"name": "Ana Horvat", "email": "ana@test.local", "password": "anina-lozinka", "sex": "f"},
-               headers={"CF-Connecting-IP": "203.0.113.8"}, follow_redirects=False)
-    assert r.status_code == 200
-    (theirs, _, _), (hers, name, sex) = links
-    assert (name, sex) == ("Ana Horvat", "f")
+    monkeypatch.setattr(mailer, "send_verification_email", lambda to, link, name=None, sex=None: links.append(link) or True)
+    TestClient(app).post("/signup", data={"name": "Netko", "email": "ana@test.local", "password": "netkova-lozinka",
+                                          "sex": "m"}, follow_redirects=False)
+    token = links[0].split("token=", 1)[1]
+    ana = TestClient(app)
+    assert ana.get(f"/auth/verify?token={token}").status_code == 200                  # she opens it: nothing
+    r = ana.post("/auth/verify", data={"token": token, "password": "anina-lozinka"}, follow_redirects=False)
+    assert "Pogrešna lozinka." in unquote(r.headers["location"])
+    assert log_in(TestClient(app), "ana@test.local", "netkova-lozinka", addr="198.51.100.4").status_code == 200
+    assert db.get_user_by_email("ana@test.local").email_verified is False
+    ana.post("/signup", data={"name": "Ana Horvat", "email": "ana@test.local", "password": "anina-lozinka", "sex": "f"},
+             headers={"CF-Connecting-IP": "203.0.113.8"}, follow_redirects=False)
     u = db.get_user_by_email("ana@test.local")
     assert (u.name, u.sex, u.email_verified) == ("Ana Horvat", "f", False)
-    assert auth.verify_password("anina-lozinka", u.password_hash)
-    r = c.get(f"/auth/verify?token={theirs}", follow_redirects=False)
-    assert unquote(r.headers["location"]) == "/login?error=Link nije valjan ili je istekao — prijavi se za novi."
-    assert db.get_user_by_email("ana@test.local").email_verified is False
-    r = c.get(f"/auth/verify?token={hers}", follow_redirects=False)
-    assert "potvrđen" in unquote(r.headers["location"])
-    assert said(log_in(TestClient(app), "ana@test.local", "netkova-lozinka")) == "wrong"
-    r = log_in(TestClient(app), "ana@test.local", "anina-lozinka")
-    assert r.status_code == 303 and r.headers["location"] == "/profil?dopuni=1"         # in, a fresh account
-    verified = db.get_user_by_email("ana@test.local").password_hash
-    c.post("/signup", data={"name": "Netko", "email": "ana@test.local", "password": "netkova-lozinka", "sex": "m"},
-           headers={"CF-Connecting-IP": "203.0.113.9"}, follow_redirects=False)
-    u = db.get_user_by_email("ana@test.local")
-    assert (u.password_hash, u.name, u.sex) == (verified, "Ana Horvat", "f")
-    r = c.get(f"/auth/verify?token={theirs}", follow_redirects=False)
-    assert "potvrđen" in unquote(r.headers["location"])                                  # verified: a re-click
+    r = ana.post("/auth/verify", data={"token": token, "password": "anina-lozinka"},
+                 headers={"CF-Connecting-IP": "203.0.113.8"}, follow_redirects=False)
+    assert r.headers["location"] == "/profil?dopuni=1" and db.get_user_by_email("ana@test.local").email_verified
+    assert said(log_in(TestClient(app), "ana@test.local", "netkova-lozinka", addr="198.51.100.9")) == "wrong"
 
 
-def test_a_verify_link_names_its_password_and_a_click_and_a_sign_up_at_once_take_turns():
-    """auth.read_verify_token gives (email, marker), and None for a link of
-    the shape before (the email alone), which the route answers as a link
-    that is no good. db.mark_email_verified(email, marker) and
-    db.restart_signup take the account's row lock: the first sign-up's
-    link clicked and the owner's sign-up landing at once (two connections)
-    never leave the account verified with another password than the
-    link's: either the click went first (verified, the link's password,
-    the sign-up changing nothing) or the sign-up did (the link no good,
-    the owner's password on the unverified account)."""
-    from itsdangerous import URLSafeTimedSerializer
-
+def test_a_verification_and_a_sign_up_at_once_never_verify_another_password():
+    """The page's password is checked (bcrypt's quarter of a second) before
+    the account is verified: a sign-up for the address landing in between
+    would have had it verified with that sign-up's password. db.verify_email
+    verifies only while the hash is still the one checked, under the row
+    lock db.restart_signup takes: at once, on two connections, either the
+    verification went first (verified, its password; the sign-up changing
+    nothing) or the sign-up did (its password, unverified)."""
     first, second = auth.hash_password("prva-lozinka"), auth.hash_password("druga-lozinka")
-    assert auth.read_verify_token(auth.make_verify_token(" Ana@Test.local ", first)) == (
-        "ana@test.local", auth.pw_marker(first))
-    old = URLSafeTimedSerializer(str(config.SECRET_KEY), salt="qmt-verify-email").dumps("stara@test.local")
-    db.create_user("stara@test.local", "Stara", first)
-    assert auth.read_verify_token(old) is None and auth.read_verify_token("nije-token") is None
-    r = TestClient(app).get(f"/auth/verify?token={old}", follow_redirects=False)
-    assert unquote(r.headers["location"]) == "/login?error=Link nije valjan ili je istekao — prijavi se za novi."
-    assert db.get_user_by_email("stara@test.local").email_verified is False
     for round_ in range(6):
         email = f"ana{round_}@test.local"
         uid = db.create_user(email, "Ana", first).id
         start, out = threading.Barrier(2), {}
 
-        def click():
+        def check():
             start.wait()
-            try:
-                out["click"] = db.mark_email_verified(email, auth.pw_marker(first))
-            except ValueError as err:
-                out["click"] = str(err)
+            out["verify"] = db.verify_email(email, first)
 
         def again():
             start.wait()
             out["again"] = db.restart_signup(uid, second, "Ana", "f")
 
-        threads = [threading.Thread(target=click), threading.Thread(target=again)]
+        threads = [threading.Thread(target=check), threading.Thread(target=again)]
         for th in threads:
             th.start()
         for th in threads:
             th.join()
         u = db.get_user(uid)
         if u.email_verified:
-            assert out["click"] is True and out["again"] is None and u.password_hash == first, round_
+            assert out["verify"] is True and out["again"] is None and u.password_hash == first, round_
         else:
-            assert out["click"] == db.VERIFY_LINK_BAD and out["again"] is not None, round_
-            assert (u.password_hash, u.sex) == (second, "f"), round_
+            assert out["verify"] is None and out["again"] is not None and u.password_hash == second, round_
+    db.create_user("iva@test.local", "Iva", first)
+    assert db.verify_email("iva@test.local", second) is None and db.verify_email("nitko@test.local", first) is None
+    assert db.verify_email("iva@test.local", first) is True and db.verify_email("iva@test.local", first) is False
+    assert db.mark_email_verified("iva@test.local") is False and db.mark_email_verified("nitko@test.local") is None
+
+
+def test_the_auth_emails_window_count_is_no_key_of_the_logins_throttle():
+    """The window's count of the auth emails lived in THROTTLE, whose LRU
+    cap lets ten thousand other keys push a key out: its count started
+    again. It has an instance of its own (auth.THROTTLE_MAIL), as the
+    day's has (THROTTLE_DAY)."""
+    assert auth.take_auth_email() and auth.THROTTLE_MAIL.count(("auth-emails",)) == 1
+    for n in range(auth.THROTTLE_MAX_KEYS + 5):
+        auth.THROTTLE.take({("login-addr", f"198.51.{n // 256}.{n % 256}"): 50})
+    assert len(auth.THROTTLE._hits) == auth.THROTTLE_MAX_KEYS and ("auth-emails",) not in auth.THROTTLE._hits
+    assert auth.THROTTLE_MAIL.count(("auth-emails",)) == 1 == auth.THROTTLE_DAY.count(("auth-emails",))
+
+
+def test_an_address_cloudflare_did_not_give_is_the_connections_own(clock):
+    """A CF-Connecting-IP that is no address was the throttle's address as
+    it came, any text up to a header's size, each a key of its own: it is
+    not used, the connection's own address counts (6.12.2026, the second
+    batch): five wrong passwords under five made-up headers are the
+    connection's five, and the sixth is refused."""
+    from starlette.requests import Request as R
+
+    from qmt.web.app import _client_addr
+
+    def addr(header: str | None, client: str = "198.51.100.3") -> str:
+        headers = [(b"cf-connecting-ip", header.encode())] if header is not None else []
+        return _client_addr(R({"type": "http", "headers": headers, "client": (client, 1)}))
+
+    assert addr("ne-adresa") == addr("x" * 4000) == addr("") == addr(None) == "198.51.100.3"
+    assert addr("ne-adresa", "2001:db8:1:2::7") == "2001:db8:1:2::/64" and addr("203.0.113.9") == "203.0.113.9"
+    member("ivan@test.local")
+    c = TestClient(app)
+    for n in range(5):
+        assert said(log_in(c, "ivan@test.local", "kriva", addr=f"ne-adresa-{n}")) == "wrong"
+    assert said(log_in(c, "ivan@test.local", addr="jos-jedna")) == "throttled"
+    assert auth.THROTTLE.count(("login", "ivan@test.local", "testclient")) == 5

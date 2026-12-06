@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_copy.html" as c with context %}
+{% block title %}Potvrdi email — QMT{% endblock %}
+{% block content %}
+{# A verification link's page (6.12.2026, the second security review): the
+   link proves the inbox, the password proves whoever set it, and only the
+   two together verify the account (app.auth_verify_post), which then logs
+   in. Opening the link changes nothing: a mail scanner, or the owner of an
+   address a stranger signed up, verifies nothing by it. The login page's
+   look and classes (login.html, base.html's .auth), its password field
+   with the eye (_login_fields.html's); the account's email as plain text;
+   a wrong password comes back here (base.html's alert). #}
+<div class="card auth auth-card" style="max-width:440px; margin:5vh auto 0;">
+  <div class="fb-box">
+    <div class="auth-head">
+      <img class="auth-logo" src="/static/logo.png" alt="" width="60" height="60">
+      <h1>{{ c.t("auth.confirm.title") }}</h1>
+      {{ c.opt("auth.confirm.lead", "p", ' class="fb-lead auth-lead"') }}
+      <p class="auth-for">{{ email }}</p>
+    </div>
+    <form method="post" action="/auth/verify">
+      <input type="hidden" name="token" value="{{ token }}">
+      <div class="field"><label for="verify-pass">{{ c.t("auth.password") }}</label>
+        <div class="pw in-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>
+          <input id="verify-pass" type="password" name="password" autocomplete="current-password" required autofocus>
+          <button type="button" class="pw-eye" aria-label="Prikaži lozinku" onclick="qmtEye(this)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button></div></div>
+      <button type="submit" class="btn auth-go">{{ c.t("auth.confirm.submit") }}</button>
+    </form>
+    {# whoever does not know the password sets a new one (the reset link
+       proves the inbox and sets it, which verifies the account); the
+       address is never in the link #}
+    <p class="auth-foot"><span>{{ c.t("auth.confirm.reset") }} <a class="tlink" href="/forgot">{{ c.t("auth.confirm.reset_link") }}</a></span></p>
+  </div>
+</div>
+{% endblock %}

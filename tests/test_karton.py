@@ -1381,8 +1381,8 @@ def test_an_image_of_too_many_pixels_is_refused_before_it_decodes():
     hundreds of MB of the container's 512, comes back to its card with its
     own sentence (ImageTooBig: "Slika je prevelika — najviše 40
     megapiksela.", "Nepodržan format" until the second batch of the same
-    day; since 6.12.2026 a PNG's or a WebP's own, "Slika je prevelika — PNG
-    i WebP najviše 16 megapiksela.": they decode whole, held to 16 MP),
+    day; since 6.12.2026 a PNG's own, "Slika je prevelika — PNG najviše
+    16 megapiksela.": it decodes whole, held to 16 MP),
     nothing stored: the monthly photo, a document under the
     limitations, one of "Tjelesna kompozicija", and an announcement's photo
     (its JSON's error). One Pillow refuses as a bomb at open (past twice its
@@ -1395,7 +1395,7 @@ def test_an_image_of_too_many_pixels_is_refused_before_it_decodes():
     ci = client_for("ivan@test.local")
     this = db.photo_months()[0]
     assert web.IMAGE_MAX_PIXELS == 40_000_000
-    big = "Slika je prevelika — PNG i WebP najviše 16 megapiksela."       # every image here is a PNG (6.12.2026)
+    big = "Slika je prevelika — PNG najviše 16 megapiksela."              # every image here is a PNG (6.12.2026)
     buf = io.BytesIO()
     Image.new("1", (7000, 7000), 1).save(buf, "PNG")
     assert len(buf.getvalue()) < 15 * 1024 * 1024
@@ -1445,7 +1445,9 @@ def test_media_shows_a_photo_to_its_member_and_staff_only(monkeypatch):
     too, another client still 403. db.file_owner names the member (since
     25.11.2026; db.photo_owner until then); a name no karton file holds is
     none (a clip's stays a clip's: 404 when nothing holds it)."""
-    ivan = make_user("ivan@test.local", plans=())
+    # a plan of his to upload with (6.12.2026: a karton takes files from a member who has had one,
+    # db.may_upload); the viewers below stay plan-less, whatever their plans
+    ivan = make_user("ivan@test.local", plans=("grupni",))
     make_user("ana@test.local")
     make_user("trener@test.local", plans=())                                       # the owner (OWNER_EMAIL), not a trainer
     make_user("amir@test.local", is_trainer=True, plans=())
@@ -1498,27 +1500,97 @@ def test_two_photos_for_one_month_at_once_leave_one_and_name_every_other():
     assert replaced.count(None) == 1 and len(olds) == 5 and sorted(olds + [rows[0].image]) == sorted(names)
 
 
+# ---------- who may upload (6.12.2026, the owner: "1) yes") ----------
+
+def test_a_karton_takes_files_only_from_one_who_may_upload():
+    """With sign-up open to anyone, anyone could keep files on the studio's
+    storage: a karton takes a file only from one who may upload
+    (app._may_upload): a member who has had a plan, running or lapsed
+    (db.may_upload), staff on their own karton, and staff acting as a
+    member, whatever his plans. Sara never had one: the three routes refuse
+    her ("Dokumente i fotografije možeš dodavati kad imaš članarinu."),
+    nothing stored, while a mass and the height still save; her karton
+    offers no upload (no "Dodaj dokument" nor its block, no "Dodaj
+    fotografiju" nor its form, no file field in the body card nor its
+    hint) and says the line (karton.limits.no_plan) in the limitations card
+    and in the photos card. Lea, lapsed, uploads as before, and so does
+    Amir on his own karton and on Sara's while he acts as her."""
+    sara = make_user("sara@test.local", plans=())
+    lea = make_user("lea@test.local", plans=("grupni",))
+    with db.engine.begin() as conn:                                          # her plan lapsed a month ago
+        conn.execute(sa_text("UPDATE memberships SET next_payment = :d WHERE user_id = :u"),
+                     {"d": config.today() - timedelta(days=30), "u": lea})
+    amir = make_user("amir@test.local", is_trainer=True, plans=())
+    need = "Dokumente i fotografije možeš dodavati kad imaš članarinu."
+    assert db.UPLOADS_NEED_PLAN == need == copy.SLOTS["karton.limits.no_plan"].default
+    assert (db.may_upload(sara), db.may_upload(lea), db.may_upload(amir)) == (False, True, False)   # staff: the app's
+    today, this = config.today(), db.photo_months()[0]
+
+    def uploads(c: TestClient, kao: str = "") -> list[str]:
+        return [location(r) for r in (
+            c.post(f"/karton/ogranicenja/dokument{kao}", data={"naziv": ""},
+                   files={"dokument": ("nalaz.pdf", PDF, "application/pdf")}, follow_redirects=False),
+            c.post(f"/karton/slika{kao}", data={"mjesec": this.strftime("%Y-%m")},
+                   files={"slika": ("a.jpg", picture(400, 300), "image/jpeg")}, follow_redirects=False),
+            c.post(f"/karton/masa{kao}", data={"kg": "", "day": today.isoformat()},
+                   files={"dokument": ("InBody.pdf", PDF, "application/pdf")}, follow_redirects=False))]
+
+    stored = ["/karton?ok=Dokument je spremljen.#ogranicenja", "/karton?ok=Fotografija je spremljena.#napredak",
+              "/karton?ok=Dokument je spremljen.#masa"]
+    cs = client_for("sara@test.local")
+    assert uploads(cs) == [f"/karton?error={need}#ogranicenja", f"/karton?error={need}#napredak", f"/karton?error={need}#masa"]
+    assert db.limitation_files(sara) == [] and db.photos(sara) == [] and db.weights(sara) == [] and stored_files() == []
+    r = cs.post("/karton/masa", data={"kg": "61,5", "day": today.isoformat(), "visina": "170", "visina_polje": "1"},
+                follow_redirects=False)
+    assert location(r) == "/karton?ok=Visina i masa su spremljene.#masa"                 # anyone's
+    page = cs.get("/karton").text
+    lim, masa, photos = card(page, "card limits"), card(page, "card masa"), card(page, "card photos")
+    line = f'<p class="k-noplan">{need}</p>'
+    assert "Dodaj dokument" not in lim and 'id="lim-docs"' not in lim and line in lim
+    assert "Dodaj fotografiju" not in photos and 'id="ph-file"' not in photos and 'action="/karton/slika"' not in photos
+    assert photos.index("Još nema fotografija.") < photos.index(line)                      # under its empty line
+    assert 'name="dokument"' not in masa and "ms-hint" not in masa and 'action="/karton/masa"' in masa
+    assert page.count('class="k-noplan"') == 2
+
+    cl = client_for("lea@test.local")
+    assert uploads(cl) == stored and len(db.limitation_files(lea)) == len(db.photos(lea)) == len(db.weights(lea)) == 1
+    page = cl.get("/karton").text
+    assert "Dodaj dokument</button>" in bare(page) and 'id="ph-file"' in page and 'id="ms-doc"' in page
+    assert 'class="k-noplan"' not in page
+    ca = client_for("amir@test.local")
+    assert uploads(ca) == stored and len(db.photos(amir)) == 1                             # staff's own karton
+    assert ca.post(f"/kao/{sara}", follow_redirects=False).status_code == 303
+    assert uploads(ca, f"?kao={sara}") == stored                                            # for Sara, as her
+    assert len(db.limitation_files(sara)) == len(db.photos(sara)) == 1 and db.weights(sara)[0].file
+    page = ca.get("/karton").text
+    assert "Dodaj dokument</button>" in bare(page) and 'id="ms-doc"' in page and 'class="k-noplan"' not in page
+
+
 # ---------- an image's memory (6.12.2026, the second security review) ----------
 
-def test_a_png_or_webp_past_16_megapixels_is_refused_and_one_at_16_goes_in(monkeypatch):
+def test_a_png_past_16_or_a_webp_past_8_megapixels_is_refused_and_one_at_its_cap_goes_in(monkeypatch):
     """A PNG or a WebP decodes whole, no draft shrinks it: one of just under
     40 MP, a few hundred kB of one colour, decoded to 160 MB and the shrink
-    made two more copies of it, about 480 MB of the container's 512. They
-    are held to IMAGE_MAX_PIXELS_RAW (16 MP) with their own sentence,
-    "Slika je prevelika — PNG i WebP najviše 16 megapiksela.", on every
-    route that shrinks one, nothing stored: one pixel row past 16 MP is
-    refused; a 4000 × 4000 RGBA PNG (16 MP exactly) goes in, 1600 on its
-    long side. A JPEG keeps its 40 MP and its sentence (shown with the cap
+    made two more copies of it, about 480 MB of the container's 512. A PNG
+    is held to IMAGE_MAX_PIXELS_PNG (16 MP), "Slika je prevelika — PNG
+    najviše 16 megapiksela.", and since the same day's second batch a WebP
+    to IMAGE_MAX_PIXELS_WEBP (8 MP: Pillow's WebP decoder holds full-size
+    buffers of its own, 255 MB at 16 MP), "Slika je prevelika — WebP
+    najviše 8 megapiksela."; on every route that shrinks one, nothing
+    stored: one pixel row past its cap is refused; a 4000 × 4000 RGBA PNG
+    and a 4000 × 2000 WebP (each its cap exactly) go in, 1600 on their long
+    side. A JPEG keeps its 40 MP and its sentence (shown with the cap
     lowered: no JPEG Pillow opens comes near 40 MP once its draft is set)."""
     from qmt.web import app as web
     ivan = make_user("ivan@test.local")
     ci = client_for("ivan@test.local")
-    this = db.photo_months()[0]
-    big = "Slika je prevelika — PNG i WebP najviše 16 megapiksela."
-    assert web.IMAGE_MAX_PIXELS_RAW == 16_000_000 == 4000 * 4000 and web.IMAGE_TOO_BIG_RAW == big
+    this, last = db.photo_months()[:2]
+    png_big, webp_big = "Slika je prevelika — PNG najviše 16 megapiksela.", "Slika je prevelika — WebP najviše 8 megapiksela."
+    assert web.IMAGE_MAX_PIXELS_PNG == 16_000_000 == 4000 * 4000 and web.IMAGE_TOO_BIG_PNG == png_big
+    assert web.IMAGE_MAX_PIXELS_WEBP == 8_000_000 == 4000 * 2000 and web.IMAGE_TOO_BIG_WEBP == webp_big
 
-    def send(name: str, data: bytes, kind: str):
-        return ci.post("/karton/slika", data={"mjesec": this.strftime("%Y-%m")}, files={"slika": (name, data, kind)},
+    def send(name: str, data: bytes, kind: str, month=this):
+        return ci.post("/karton/slika", data={"mjesec": month.strftime("%Y-%m")}, files={"slika": (name, data, kind)},
                        follow_redirects=False)
 
     def encoded(mode: str, size: tuple[int, int], fmt: str, colour, **save) -> bytes:
@@ -1527,18 +1599,20 @@ def test_a_png_or_webp_past_16_megapixels_is_refused_and_one_at_16_goes_in(monke
         return buf.getvalue()
 
     png = encoded("1", (4000, 4001), "PNG", 1)
-    webp = encoded("RGB", (4000, 4001), "WEBP", (180, 60, 40), lossless=True)
-    assert location(send("velika.png", png, "image/png")) == f"/karton?error={big}#napredak"
-    assert location(send("velika.webp", webp, "image/webp")) == f"/karton?error={big}#napredak"
+    webp = encoded("RGB", (4000, 2001), "WEBP", (180, 60, 40), lossless=True)
+    assert location(send("velika.png", png, "image/png")) == f"/karton?error={png_big}#napredak"
+    assert location(send("velika.webp", webp, "image/webp")) == f"/karton?error={webp_big}#napredak"
     r = ci.post("/karton/ogranicenja/dokument", data={"naziv": ""}, files={"dokument": ("nalaz.webp", webp, "image/webp")},
                 follow_redirects=False)
-    assert location(r) == f"/karton?error={big}#ogranicenja"
+    assert location(r) == f"/karton?error={webp_big}#ogranicenja"
     assert db.photos(ivan) == [] and db.limitation_files(ivan) == [] and stored_files() == []
     r = send("cijela.png", encoded("RGBA", (4000, 4000), "PNG", (180, 60, 40, 128)), "image/png")
     assert location(r) == "/karton?ok=Fotografija je spremljena.#napredak"
-    [photo] = db.photos(ivan)
-    with Image.open(config.MEDIA_DIR / photo.image) as im:
-        assert im.format == "JPEG" and im.mode == "RGB" and im.size == (1600, 1600)
+    r = send("cijela.webp", encoded("RGB", (4000, 2000), "WEBP", (180, 60, 40), lossless=True), "image/webp", last)
+    assert location(r) == "/karton?ok=Fotografija je spremljena.#napredak"
+    for photo, size in zip(db.photos(ivan), ((1600, 1600), (1600, 800))):
+        with Image.open(config.MEDIA_DIR / photo.image) as im:
+            assert im.format == "JPEG" and im.mode == "RGB" and im.size == size
     monkeypatch.setattr(web, "IMAGE_MAX_PIXELS", 1_000_000)
     r = send("velika.jpg", encoded("RGB", (2000, 1000), "JPEG", (180, 60, 40)), "image/jpeg")
     assert location(r) == "/karton?error=Slika je prevelika — najviše 40 megapiksela.#napredak"
@@ -2055,7 +2129,7 @@ def test_media_serves_every_karton_file_to_its_member_and_staff_only(monkeypatch
     a PDF inline under its stored name (no header carries the name he
     typed). Under R2 the member and staff get the 307 to the presigned
     link, private; another member is still 403."""
-    ivan = make_user("ivan@test.local", plans=())
+    ivan = make_user("ivan@test.local", plans=("grupni",))                    # to upload with (6.12.2026)
     make_user("ana@test.local")
     make_user("trener@test.local", plans=())                                       # the owner (OWNER_EMAIL)
     make_user("amir@test.local", is_trainer=True, plans=())

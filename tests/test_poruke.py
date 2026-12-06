@@ -754,6 +754,39 @@ def test_the_migration_makes_the_table_and_its_one_a_day_and_back():
             tx.rollback()
 
 
+# ---------- whose address a thread is (6.12.2026, the owner: "sure, lets add an email") ----------
+
+def test_staff_see_whose_address_a_thread_is_and_the_member_does_not():
+    """Staff's inbox and a thread's head say the member's email, muted and
+    small under his name (Razgovori's row a line of its own, .ib-mail,
+    between his name and his last message; the thread's .chat-mail,
+    wrapping anywhere), on the owner's mirror of both too; a member with
+    no name, titled by his email, gets no second one in the row. A
+    member's own chat never says it."""
+    ivan = make_user("ivan@test.local")
+    db.send_member_message(ivan, "Pitanje")
+    nameless = db.create_user("bez.imena@test.local", "", auth.hash_password("lozinka123")).id
+    db.mark_email_verified("bez.imena@test.local")
+    db.send_member_message(nameless, "I ja")
+    make_user("studio@test.local", is_trainer=True)
+    make_user("trener@test.local")                                       # the owner: his mirror
+    for who in ("studio@test.local", "trener@test.local"):
+        c = client_for(who)
+        inbox = c.get("/poruke/clanovi").text
+        rows = {re.search(r'href="/poruke/clan/(\d+)"', row).group(1): row
+                for row in inbox.split('<li class="ib-row')[1:]}
+        row = rows[str(ivan)].split("</li>")[0]
+        assert '<span class="ib-mail">ivan@test.local</span>' in row, who
+        assert row.index('class="ib-name"') < row.index('class="ib-mail"') < row.index('class="ib-last"'), who
+        assert "ib-mail" not in rows[str(nameless)].split("</li>")[0], who
+        thread = c.get(f"/poruke/clan/{ivan}").text
+        assert f'<p class="hint chat-mail">ivan@test.local · <a class="tlink" href="/karton/{ivan}">' in thread, who
+    ci = client_for("ivan@test.local")
+    page = ci.get("/poruke").text
+    assert "ivan@test.local" not in page.split('<div class="chat-page">')[1].split("</main>")[0]
+    assert "ivan@test.local" not in ci.get("/poruke/nit").text
+
+
 # ---------- in a browser ----------
 
 @pytest.fixture(scope="module")
@@ -910,3 +943,41 @@ def test_staff_pages_fit_and_a_chip_ticks_its_group(server, width):
     assert errors == []
     with db.session_scope() as s:
         assert [b.recipients for b in s.scalars(select(Broadcast))] == [2]
+
+
+@pytest.mark.parametrize("width", [360])
+def test_a_long_email_fits_a_phone_on_staffs_two_pages(server, width):
+    """A member's email can be long and break nowhere: under his name in
+    Razgovori and in his thread's head it wraps, and so does a thread's
+    title that is his email (no name yet): nothing wider than a phone of
+    360 px (6.12.2026, the owner: "sure, lets add an email")."""
+    from playwright.sync_api import sync_playwright
+
+    named = make_user("vrlo.dugacka.adresa.clana.koja.se.nigdje.ne.lomi@primjer-domene-teretane.test.local")
+    nameless = db.create_user("bez.imena.ali.s.vrlo.dugackom.adresom.koja.se.ne.lomi@primjer-domene.test.local", "",
+                              auth.hash_password("lozinka123")).id
+    db.mark_email_verified("bez.imena.ali.s.vrlo.dugackom.adresom.koja.se.ne.lomi@primjer-domene.test.local")
+    for uid in (named, nameless):
+        db.send_member_message(uid, "Pitanje")
+    make_user("studio@test.local", is_trainer=True)
+    wide = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": width, "height": 800}, has_touch=True)
+        ctx.add_init_script("try { localStorage.setItem('qmt-a2hs', 'installed'); localStorage.setItem('qmt-phone', String(Date.now())) } catch (e) {}")
+        pg = ctx.new_page()
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(server + "/login")
+        form = pg.locator("main form").first
+        form.locator("input[name=email]").fill("studio@test.local")
+        form.locator("input[name=password]").fill("lozinka123")
+        form.locator("button[type=submit]").click()
+        pg.wait_for_load_state()
+        for path in ("/poruke/clanovi", f"/poruke/clan/{named}", f"/poruke/clan/{nameless}"):
+            pg.goto(server + path)
+            assert pg.evaluate(wide) == 0, path
+        pg.goto(server + "/poruke/clanovi")
+        assert pg.locator(".ib-mail").count() == 1 and pg.locator(".ib-mail").first.is_visible()
+        browser.close()
+    assert errors == []

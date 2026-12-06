@@ -99,6 +99,12 @@ the bubble while staff act as a member.
   the bubble on a computer.
 - A thread goes with the member's account (CASCADE); a reply whose writer's account went
   stays, its writer unnamed (SET NULL). The newest `CHAT_SHOWN` (200) are shown.
+- **Staff see whose address a thread is** (6.12.2026, the owner: "sure, lets add an
+  email"): the member's email, muted and small, under his name in Razgovori's row (a line
+  of its own, `.ib-mail`; none for a member with no name, titled by it) and in his
+  thread's head (`.chat-mail`), the owner's mirror of both too; it wraps anywhere, so a
+  long one never widens a phone's page (a thread's title too). Never on a member's own
+  chat.
 - The member's words are slots (`poruke.*`, `docs/copy.md`); staff's pages are literals.
 
 ## Data, code, tests

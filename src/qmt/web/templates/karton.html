@@ -278,6 +278,10 @@
   .kc-head h2 { margin:0; min-width:0; overflow-wrap:anywhere; }
   .kc-btns { display:flex; gap:9px; flex-wrap:wrap; }
   .kc-empty { font-size:.88rem; color:var(--muted); margin-top:8px; overflow-wrap:anywhere; }
+  /* in place of the upload controls for a member who never had a plan
+     (6.12.2026, db.may_upload): the empty lines' look, but not one of them,
+     so the limitations' Uredi, which hides those, leaves it */
+  .k-noplan { font-size:.88rem; color:var(--muted); margin-top:12px; overflow-wrap:anywhere; }
   :is(.masa, .limits, .photos, .hist) { scroll-margin-top:96px; }
   /* a card's toggle opens ITS form (the card's own .le-edit): since
      25.11.2026 the limitations hold a second block with a form of its
@@ -750,8 +754,11 @@
    documents under it, "Dodaj dokument" beside Uredi (not at ten). The
    trainer reads both, with the pain flag's amber "Ograničenja" in the head
    when the text holds anything or a document is there, so he does not
-   miss it. #}
-{% set can_add_doc = own and docs|length < docs_max %}
+   miss it. Since 6.12.2026 a member who never had a plan adds none (the
+   owner: "1) yes", app._may_upload): no "Dodaj dokument", no block of his
+   (the documents he has stay listed), one line in its place
+   (karton.limits.no_plan, the photos card's too). #}
+{% set can_add_doc = own and may_upload and docs|length < docs_max %}
 <section class="card limits" id="ogranicenja" aria-labelledby="lim-h">
   <div class="kc-head">
     <h2 id="lim-h">{{ c.t("karton.limits.title") }}</h2>
@@ -778,7 +785,7 @@
      none); a row each, newest first, its name a link to the file (a new
      tab: /media, the member and staff only), its chip and its date, the
      member's ✕ (the row, then the file) #}
-  {% if own or docs %}
+  {% if (own and may_upload) or docs %}
   <div class="lim-docs" id="lim-docs">
     <h3>{{ c.t("karton.limits.docs") }}</h3>
     {% if can_add_doc %}
@@ -813,6 +820,7 @@
     {% endif %}
   </div>
   {% endif %}
+  {% if own and not may_upload %}{{ c.opt("karton.limits.no_plan", "p", ' class="k-noplan"') }}{% endif %}
 </section>
 
 {# "Tjelesna kompozicija" ("Tjelesna masa" from 23.11.2026, Amir:
@@ -865,9 +873,12 @@
         <input id="ms-day" type="date" name="day" value="{{ today.isoformat() }}"
                min="{{ first_day.isoformat() }}" max="{{ today.isoformat() }}" required></div>
     </div>
+    {#- a document only from one who may upload (6.12.2026); the hint speaks of one #}
+    {% if may_upload %}
     <div class="field"><label for="ms-doc">Dokument (pdf, jpg, png ili webp, do {{ image_mb }} MB)</label>
       <input id="ms-doc" type="file" name="dokument" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"></div>
     {% if can_edit_copy or copy_text("karton.weight.hint", copy_texts) %}<p class="hint ms-hint">{{ c.t("karton.weight.hint") }}</p>{% endif %}
+    {% endif %}
     <div class="kc-btns">
       <button type="submit" class="btn-sm btn-signal">{{ c.t("karton.weight.save") }}</button>
       <button type="button" class="btn-sm btn-ghost" onclick="qmtToggleForm('masa')">{{ c.t("karton.weight.cancel") }}</button>
@@ -891,13 +902,15 @@
    month first, each thumbnail a link to the whole photo (/media: the member
    and staff only). The member's form files a photo to its month, this one
    or one of the eleven before it; a month that has one gets the new one
-   instead (its button says so for this month), the old file deleted. #}
+   instead (its button says so for this month), the old file deleted.
+   Since 6.12.2026 a member who never had a plan adds none: no button, no
+   form, the limitations' line under the card's own (karton.limits.no_plan). #}
 <section class="card photos" id="napredak" aria-labelledby="napredak-h">
   <div class="kc-head">
     <h2 id="napredak-h">{{ c.t("karton.photos.title") }}</h2>
-    {% if own %}<button type="button" class="act" onclick="qmtToggleForm('napredak')">{{ c.t("karton.photos.replace") if month_has_photo else c.t("karton.photos.add") }}</button>{% endif %}
+    {% if own and may_upload %}<button type="button" class="act" onclick="qmtToggleForm('napredak')">{{ c.t("karton.photos.replace") if month_has_photo else c.t("karton.photos.add") }}</button>{% endif %}
   </div>
-  {% if own %}
+  {% if own and may_upload %}
   <form class="le-edit" method="post" action="/karton/slika" enctype="multipart/form-data">
     <div class="ph-fields">
       <div class="field"><label for="ph-file">Fotografija (jpg, png ili webp, do {{ image_mb }} MB)</label>
@@ -936,6 +949,7 @@
   {% else %}
   {% if can_edit_copy or copy_text("karton.photos.empty", copy_texts) %}<p class="kc-empty">{{ c.t("karton.photos.empty") }}</p>{% endif %}
   {% endif %}
+  {% if own and not may_upload %}{{ c.opt("karton.limits.no_plan", "p", ' class="k-noplan"') }}{% endif %}
 </section>
 
 {# The estimated maxes (23.11.2026, db.estimated_maxes): each exercise's

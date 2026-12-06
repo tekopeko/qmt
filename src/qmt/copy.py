@@ -1208,6 +1208,11 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                      required=True),
     "karton.limits.chip_pdf": Slot("PDF", CAP, "Karton · ograničenja: oznaka PDF"),
     "karton.limits.chip_image": Slot("slika", CAP, "Karton · ograničenja: oznaka slike"),
+    # in place of the upload controls for a member who never had a plan
+    # (6.12.2026, the owner: "1) yes", db.may_upload): one line, in this card
+    # where the documents would be and in the photos card under its own
+    "karton.limits.no_plan": Slot("Dokumente i fotografije možeš dodavati kad imaš članarinu.", CAP,
+                                  "Karton · ograničenja i fotografije: bez članarine nema dodavanja"),
     # "Tjelesna kompozicija" since 25.11.2026 (Amir: "Tjelesna masa tu bi
     # promijenio u tjelesna kompozicija gdje opet mogu dodati pdf ili sliku ili
     # samo upisati ručno masu"; "Tjelesna masa" until then): its entries a
@@ -1877,6 +1882,16 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "auth.verify.hours": Slot("24 sata", CAP, "Provjeri email: 24 sata (podebljano)"),
     "auth.verify.reset_valid": Slot("Link vrijedi", CAP, "Provjeri email · nova lozinka: koliko vrijedi link"),
     "auth.verify.reset_hours": Slot("1 sat", CAP, "Provjeri email · nova lozinka: 1 sat (podebljano)"),
+    # the verification link's page (verify.html, 6.12.2026, the second
+    # security review: a link alone verified the account, whoever's password
+    # it held): the account's password asked beside the link; its label is
+    # the login's (auth.password). auth.confirm.*, as auth.verify.* is the
+    # "Provjeri email" page's
+    "auth.confirm.title": Slot("Potvrdi email", CAP, "Potvrdi email: naslov", required=True),
+    "auth.confirm.lead": Slot("Upiši lozinku iz registracije i potvrdi email.", CAP, "Potvrdi email: uvodna rečenica"),
+    "auth.confirm.submit": Slot("Potvrdi i prijavi se", CAP, "Potvrdi email: gumb Potvrdi i prijavi se", required=True),
+    "auth.confirm.reset": Slot("Ne znaš lozinku?", CAP, "Potvrdi email: Ne znaš lozinku?, prije poveznice"),
+    "auth.confirm.reset_link": Slot("Postavi novu", CAP, "Potvrdi email: poveznica Postavi novu", required=True),
     "auth.modal.title": Slot("Dobrodošli natrag", CAP, "Prozor prijave: naslov", required=True),
     # since 30.11.2026: a line under the title, what a plan's button goes on
     # to ("Nastavljaš na: Reformer", the plan's name code), and, while
@@ -2057,6 +2072,7 @@ _TEXT_RULES = (
         ("Zaboravljena lozinka", ("auth.forgot.", "auth.back_to_login")),
         ("Nova lozinka", ("auth.reset.",)),
         ("Provjeri email", ("auth.verify.",)),
+        ("Potvrdi email", ("auth.confirm.",)),
         ("Prozor prijave", ("auth.modal.",)))),
     ("Aplikacija", None, False, (
         ("Vrata planova", ("app.door.",)),

@@ -15,9 +15,9 @@ has logged in as an account before (KNOWN_COOKIE) is never refused by that
 account's count from everywhere: whoever fills it cannot lock its owner out.
 Since 6.12.2026 (the second security review) its keys hold an email of a
 bounded length (email_key, inbox_key), a key nobody asks about again goes
-(Throttle._sweep), the emails a stranger can make the app send have a cap
-over them all (take_auth_email), and a verification link carries the
-marker of the password its sign-up set, as a reset link does.
+(Throttle._sweep), and the emails a stranger can make the app send have a
+cap over them all (take_auth_email); a verification link verifies only
+with the account's password (app.auth_verify_post), counted as a login.
 
 Only file that imports `bcrypt`.
 """
@@ -129,25 +129,25 @@ def _serializer(salt: str) -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(str(config.SECRET_KEY), salt=salt)
 
 
-def make_verify_token(email: str, password_hash: str | None) -> str:
-    """A verification link's token: the email and, since 6.12.2026 (the
-    second security review), the marker of the password the account has
-    as the link is sent (pw_marker), so a link works only while the
-    account's password is the one its sign-up set: whoever signed up
-    another person's address first cannot keep his own password on it once
-    its owner signs up again (db.restart_signup) and clicks his own link
-    (db.mark_email_verified)."""
-    return _serializer(_VERIFY_SALT).dumps({"e": email.strip().lower(), "m": pw_marker(password_hash)})
+def make_verify_token(email: str) -> str:
+    """A verification link's token: the email alone. It proves the inbox;
+    since 6.12.2026 (the second security review, its second batch) the
+    link's page asks for the account's password too before anything is
+    verified (app.auth_verify_post): a link alone, clicked by whoever got a
+    stranger's sign-up in her inbox or opened by a mail scanner, verified
+    the account with the stranger's password. (A marker of the password in
+    the token, that morning, could not tell those apart.)"""
+    return _serializer(_VERIFY_SALT).dumps(email.strip().lower())
 
 
-def read_verify_token(token: str) -> tuple[str, str] | None:
-    """(email, marker) or None; None for a token of the shape before
-    6.12.2026 too (the email alone: a link that names no password)."""
+def read_verify_token(token: str) -> str | None:
+    """The email a good, unexpired token names, else None (a payload of
+    another shape too: none is ever sent)."""
     try:
-        d = _serializer(_VERIFY_SALT).loads(token, max_age=VERIFY_MAX_AGE_SECONDS)
-        return d["e"], d["m"]
-    except (BadSignature, SignatureExpired, KeyError, TypeError):
+        email = _serializer(_VERIFY_SALT).loads(token, max_age=VERIFY_MAX_AGE_SECONDS)
+    except (BadSignature, SignatureExpired):
         return None
+    return email if isinstance(email, str) else None
 
 
 def pw_marker(password_hash: str | None) -> str:
@@ -374,17 +374,21 @@ def reset_post_limits(addr: str) -> dict[tuple, int]:
 # mojimakrosi sends through too. Over all of them together, the
 # verification, "you have an account" and reset emails (never the
 # reminders nor the owner's notices): AUTH_EMAILS_WINDOW in the window
-# (THROTTLE's) and AUTH_EMAILS_DAY in a day (THROTTLE_DAY, an instance of
-# its own: its window is another). Past either none goes, the page as for
-# one sent, as the limits above do, and the log says so.
+# (THROTTLE_MAIL) and AUTH_EMAILS_DAY in a day (THROTTLE_DAY). Each count
+# is an instance of its own (the window's since the same day's second
+# batch: in THROTTLE ten thousand other keys could push it out of the LRU
+# cap, its count starting again), and the day's window is another. Past
+# either none goes, the page as for one sent, as the limits above do, and
+# the log says so.
 
 AUTH_EMAILS_WINDOW = 100         # such emails in THROTTLE_WINDOW_S, all inboxes together
 AUTH_EMAILS_DAY = 500            # the same in a day
 DAY_S = 24 * 60 * 60
 CAPPED_LOG_S = 60                # the log says the cap holds at most once a minute
+THROTTLE_MAIL = Throttle()
 THROTTLE_DAY = Throttle(window=DAY_S)
 _AUTH_EMAILS = ("auth-emails",)
-_capped_said: list[float | None] = [None]      # when the log last said it, by THROTTLE's clock
+_capped_said: list[float | None] = [None]      # when the log last said it, by THROTTLE_MAIL's clock
 
 
 def take_auth_email() -> bool:
@@ -394,12 +398,12 @@ def take_auth_email() -> bool:
     back when the day's refuses) and a line in the log at most once a
     minute. Each sender asks it after its own limits on the inbox and on
     the address have passed, so an email those refuse never uses this."""
-    at = THROTTLE.take({_AUTH_EMAILS: AUTH_EMAILS_WINDOW})
+    at = THROTTLE_MAIL.take({_AUTH_EMAILS: AUTH_EMAILS_WINDOW})
     if at is None:
         _say_capped("window")
         return False
     if THROTTLE_DAY.take({_AUTH_EMAILS: AUTH_EMAILS_DAY}) is None:
-        THROTTLE.drop([_AUTH_EMAILS], at)
+        THROTTLE_MAIL.drop([_AUTH_EMAILS], at)
         _say_capped("day")
         return False
     return True
@@ -407,9 +411,9 @@ def take_auth_email() -> bool:
 
 def _say_capped(which: str) -> None:
     """`[mail] auth emails capped (window)` (or `(day)`) in the log, at most
-    once a CAPPED_LOG_S by THROTTLE's clock: a flood says it once a minute,
-    not once an email."""
-    now, said = THROTTLE.clock(), _capped_said[0]
+    once a CAPPED_LOG_S by THROTTLE_MAIL's clock: a flood says it once a
+    minute, not once an email."""
+    now, said = THROTTLE_MAIL.clock(), _capped_said[0]
     if said is not None and said <= now < said + CAPPED_LOG_S:
         return
     _capped_said[0] = now

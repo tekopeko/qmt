@@ -98,6 +98,8 @@ MEMBER_TEMPLATES = (
     "_sex_field.html", "upitnik_spol.html", "_chat.html", "_chat_panel.html", "poruke.html",
     # 5.12.2026: the profile's "Obavijesti" script, shared with staff's card (no text of its own)
     "_push_script.html",
+    # 6.12.2026: a verification link's page, which asks for the password
+    "verify.html",
 )
 # The templates only staff reach: they stay as they are (the owner was told so).
 # Since 27.11.2026 (build 3 of the dvoranski treninzi) Amir's templates' list
@@ -430,8 +432,9 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     5.12.2026, the notifications reminder (app.push.*); 304 the same
     evening, the month's legend for its bars (raspored.month.legend_busy);
     308 since 6.12.2026, the sign-up's line on the legal pages
-    (auth.signup.legal_*, four)."""
-    assert len(BUILD) == 308
+    (auth.signup.legal_*, four); 313 the same day, the verification link's
+    page, which asks for the password (auth.confirm.*, five)."""
+    assert len(BUILD) == 313
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

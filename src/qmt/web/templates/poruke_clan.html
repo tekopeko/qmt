@@ -2,6 +2,16 @@
 {% import "_status.html" as st %}
 {% import "_chat.html" as chat with context %}
 {% block title %}Poruke · {{ member.full_name or member.email }} — QMT{% endblock %}
+{% block head %}
+<style>
+  /* the member's email under his name (6.12.2026, the owner: "sure, lets
+     add an email"): muted and small, wrapping anywhere, so a long one
+     never widens a phone's page */
+  .chat-mail { font-size: .8rem; overflow-wrap: anywhere; }
+  /* a member with no name yet is titled by his email: it wraps too */
+  .chat-page > h1 { overflow-wrap: anywhere; }
+</style>
+{% endblock %}
 {% block content %}
 {# One member's thread for staff (3.12.2026): his messages read as it
    opens (not by the owner's opening, 5.12.2026: a line says so), the
@@ -9,7 +19,7 @@
 <nav class="crumbs" aria-label="Putanja"><a href="/poruke/clanovi">Poruke</a><span class="sep">/</span><span class="here">{{ member.full_name or member.email }}</span></nav>
 <div class="chat-page">
   <h1>{{ st.name(member.full_name or member.email, status) }}</h1>
-  <p class="hint">{{ member.email }} · <a class="tlink" href="/karton/{{ member.id }}">Karton →</a></p>
+  <p class="hint chat-mail">{{ member.email }} · <a class="tlink" href="/karton/{{ member.id }}">Karton →</a></p>
   {% if owner_reads %}<p class="hint">Kao vlasnik čitaš bez oznake „pročitano”: treneru poruke ostaju nepročitane, a član ih i dalje može urediti.</p>{% endif %}
   <div class="card chat-card">
     <div class="chat-thread" data-chat-thread>

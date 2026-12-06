@@ -14,6 +14,10 @@
   .ib-link:hover { background: var(--surface-2); }
   .ib-name { font-weight: 700; overflow-wrap: anywhere; }
   .ib-when { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* the member's email under his name (6.12.2026, the owner: "sure, lets
+     add an email"): which account a thread is, when two share a name; a
+     row of its own, so a long one wraps and never widens a phone's page */
+  .ib-mail { grid-column: 1 / -1; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
   /* the newest message, two lines at most (a long word breaks, so nothing runs sideways) */
   .ib-last { grid-column: 1 / -1; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere;
              display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
@@ -67,6 +71,8 @@
     <a class="card ib-link" href="/poruke/clan/{{ r.member.id }}">
       <span class="ib-name">{{ st.name(r.member.full_name or r.member.email, status_of[r.member.id]) }}</span>
       <span class="ib-when"><time datetime="{{ r.last.created_at.isoformat() }}">{{ r.last.created_at.astimezone(tz).strftime("%-d.%-m. %H:%M") }}</time>{% if r.unread %} <span class="ib-new">{{ r.unread }}</span>{% endif %}</span>
+      {%- if r.member.full_name %}
+      <span class="ib-mail">{{ r.member.email }}</span>{% endif %}
       <span class="ib-last">{{ "Ti: " if r.last.from_staff else "" }}{{ r.last.body | replace("\n", " ") }}</span>
     </a>
   </li>

@@ -99,29 +99,38 @@ def create_user(email: str, name: str, password_hash: str, sex: str | None = Non
         return u
 
 
-# a verification link that is no good: a bad or old signature, the shape
-# before 6.12.2026, or another password's than the account's now
+# a verification link that is no good: a bad or expired signature, or an
+# account that is not there (GET /auth/verify, 6.12.2026)
 VERIFY_LINK_BAD = "Link nije valjan ili je istekao — prijavi se za novi."
 
 
-def mark_email_verified(email: str, marker: str | None = None) -> bool | None:
+def mark_email_verified(email: str) -> bool | None:
     """None: no such account. True: NEWLY verified (fire the owner notice).
     False: was already verified (a re-clicked link must not notify again).
     Locked FOR UPDATE so two concurrent clicks can't both read 'newly'.
+    Since 6.12.2026 a verification link verifies through verify_email, the
+    account's password asked beside it (app.auth_verify_post); this one
+    asks nothing (the test suite's own accounts)."""
+    with session_scope() as s:
+        u = s.scalar(select(User).where(func.lower(User.email) == email.strip().lower())
+                     .with_for_update())
+        if u is None:
+            return None
+        newly = not u.email_verified
+        u.email_verified = True
+        return newly
 
-    `marker` (6.12.2026, the second security review) is the verification
-    link's (auth.read_verify_token): the marker of the password its
-    sign-up set. An unverified account whose password is another's now (a
-    later sign-up's: restart_signup, under the same row lock, so a click
-    and a sign-up at once take turns) is not verified: ValueError
-    VERIFY_LINK_BAD. So whoever signs up another person's address first
-    cannot keep his own password on it once its owner signs up and clicks
-    his own link. A verified account is False as before, whatever the
-    link's marker. None checks no marker: a verification no link asked
-    for (the test suite's own accounts); the route always passes its
-    link's."""
-    from . import auth as _auth
 
+def verify_email(email: str, password_hash: str) -> bool | None:
+    """mark_email_verified for the link's page (6.12.2026, the second
+    security review): the account verified only while its password hash is
+    still `password_hash`, the one the page's password was checked against
+    (app.auth_verify_post), under the row lock restart_signup takes. The
+    check is bcrypt's quarter of a second: a sign-up that replaced the
+    password meanwhile would have had the account verified with ITS
+    password, a stranger's who keeps signing the address up; now it stays
+    unverified. True: newly verified; False: it was already; None: no such
+    account, or another password's now."""
     with session_scope() as s:
         u = s.scalar(select(User).where(func.lower(User.email) == email.strip().lower())
                      .with_for_update())
@@ -129,8 +138,8 @@ def mark_email_verified(email: str, marker: str | None = None) -> bool | None:
             return None
         if u.email_verified:
             return False
-        if marker is not None and _auth.pw_marker(u.password_hash) != marker:
-            raise ValueError(VERIFY_LINK_BAD)
+        if u.password_hash != password_hash:
+            return None
         u.email_verified = True
         return True
 
@@ -139,12 +148,13 @@ def restart_signup(user_id: int, password_hash: str, name: str, sex: str | None)
     """A sign-up for an address whose account is not verified (6.12.2026,
     the second security review): the account's password hash, name and
     sex become this sign-up's (`name` as create_user keeps it), so the
-    link it sends is the one that verifies it (mark_email_verified) and the
-    password its owner chose is the account's. Nobody has proven the inbox
-    yet, so the last sign-up's values stand. Under the account's row lock
-    (FOR UPDATE, as mark_email_verified's): a click on a link and a sign-up
-    at once take turns. The account as it is now; None when it is gone or
-    has been verified meanwhile (then nothing changes)."""
+    password its owner chose is the account's: the link's page verifies
+    with it (app.auth_verify_post), and a stranger who signed her address
+    up first cannot. Nobody has proven the inbox yet, so the last sign-up's
+    values stand. Under the account's row lock (FOR UPDATE, as
+    mark_email_verified's): a verification and a sign-up at once take
+    turns. The account as it is now; None when it is gone or has been
+    verified meanwhile (then nothing changes)."""
     if sex is not None and sex not in SEXES:
         raise ValueError(BAD_SEX)
     with session_scope() as s:
@@ -3458,6 +3468,21 @@ TOO_MANY_FILES = f"Najviše {MAX_LIMITATION_FILES} dokumenata."
 MAX_WEIGHT_FILES = 60
 TOO_MANY_WEIGHT_FILES = f"Najviše {MAX_WEIGHT_FILES} dokumenata — obriši neki stariji pa dodaj novi."
 DOC_NAME_MAX = 80                              # characters of a document's name in its list
+# an upload refused to an account that never had a membership (may_upload)
+UPLOADS_NEED_PLAN = "Dokumente i fotografije možeš dodavati kad imaš članarinu."
+
+
+def may_upload(user_id: int) -> bool:
+    """Whether a member may add a file to his karton (6.12.2026, the owner:
+    "1) yes"; the second security review: with sign-up open to anyone,
+    anyone could keep files on the studio's storage): one who has a
+    membership row at all, running or lapsed, a member the studio knows;
+    an account that never had one may not (UPLOADS_NEED_PLAN). Staff
+    always may, on their own karton and on a member's while they act as
+    him, whatever his plans: who staff are and who acts is the app's to
+    say, which asks that first (app._may_upload, app._body_room)."""
+    with session_scope() as s:
+        return s.scalar(select(Membership.id).where(Membership.user_id == user_id).limit(1)) is not None
 
 
 def _checked_file(name: str) -> str:

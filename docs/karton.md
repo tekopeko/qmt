@@ -121,13 +121,27 @@ picker and the history), and his plans once per request (`app._member_plans`).
 
 ## Uploads
 
+- **Who may upload** (6.12.2026, the owner: "1) yes"; sign-up opening to anyone): staff
+  on their own karton and on a member's while they act as him, whatever his plans, and a
+  member who has had a plan, running or lapsed (`db.may_upload`; `app._may_upload` the
+  one rule). An account that never had one is refused by the three routes before
+  anything is stored ("Dokumente i fotografije možeš dodavati kad imaš članarinu.",
+  `db.UPLOADS_NEED_PLAN`); a mass or the height alone stays open to everyone. His karton
+  offers no upload: no "Dodaj dokument" nor its block, no "Dodaj fotografiju" nor its
+  form, no file field in the body card nor its hint; one muted line in their place
+  (`karton.limits.no_plan`), in the limitations card and under the photos card's empty
+  line. The body guard gives the karton's room to such an account alone
+  (`docs/shell.md`, the request guard).
 - Spooled to disk up to the cap (`_spool_upload`, `IMAGE_MB` 15), then:
   - **a photo** (`_shrink_image`): must be JPEG, PNG or WebP by what Pillow finds, not
     by its name (only those decoders ever open an upload: `_IMAGE_DECODERS`); refused
     before anything decodes it over `IMAGE_MAX_PIXELS` (40 MP) for a JPEG ("Slika je
-    prevelika — najviše 40 megapiksela."), since 6.12.2026 over `IMAGE_MAX_PIXELS_RAW`
-    (16 MP) for a PNG or a WebP, which no draft shrinks ("Slika je prevelika — PNG i WebP
-    najviše 16 megapiksela."); turned upright, shrunk to 1600 px on its long side, saved
+    prevelika — najviše 40 megapiksela."), since 6.12.2026 over `IMAGE_MAX_PIXELS_PNG`
+    (16 MP) for a PNG, which no draft shrinks ("Slika je prevelika — PNG najviše 16
+    megapiksela."), and over `IMAGE_MAX_PIXELS_WEBP` (8 MP) for a WebP, whose decoder in
+    Pillow holds full-size buffers of its own beside the image (255 MB measured at 16 MP;
+    "Slika je prevelika — WebP najviše 8 megapiksela."); turned upright, shrunk to 1600 px
+    on its long side, saved
     as a progressive JPEG with no EXIF. Since the same day (the second security review:
     a one-colour PNG of just under 40 MP, a few hundred kB, took about 480 MB of the
     container's 512) it is decoded once and made small first (`_small`; an RGBA image's
