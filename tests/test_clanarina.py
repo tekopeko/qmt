@@ -99,8 +99,10 @@ def _until_next(page: str, start: int, *marks: str) -> str:
 
 
 def section(page: str, heading_id: str) -> str:
-    """One section of the page, by its heading's id, up to the next one."""
-    return _until_next(page, _tag_start(page, f'aria-labelledby="{heading_id}"'), 'class="mc-sec"')
+    """One section of the page, by its heading's id, up to the next one (the
+    plans' has no heading since 7.12.2026: its own id)."""
+    marker = f'aria-labelledby="{heading_id}"'
+    return _until_next(page, _tag_start(page, marker if marker in page else f'id="{heading_id}"'), 'class="mc-sec"')
 
 
 def card(page: str, key: str) -> str:
@@ -126,7 +128,7 @@ def test_members_only_and_the_trainer_has_his_own_page():
     r = guest.get("/moja-clanarina", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/login?next=/moja-clanarina"
     r = trener.get("/moja-clanarina")                                # the trainer and the owner see it too:
-    assert r.status_code == 200 and 'data-copy="clanarina.h.plans"' in r.text   # where the page's texts are edited
+    assert r.status_code == 200 and 'data-copy="clanarina.h.bills"' in r.text   # where the page's texts are edited
     assert r.text.count("Nemaš aktivnu članarinu") == 1              # no membership talk for them: only the
     assert r.text.index("Ovo vidi član bez članarine:") < r.text.index("Nemaš aktivnu članarinu")   # preview
     r = ivan.get("/moja-clanarina")
@@ -156,7 +158,9 @@ def test_cash_member_sees_a_card_per_plan_the_plans_to_add_and_the_ledger():
 
     page = client_for("ivan@test.local").get("/moja-clanarina").text
     mine = section(page, "mcPlans")
-    assert '<h2 id="mcPlans"><span class="t">Tvoji planovi</span></h2>' in mine   # a slot (clanarina.h.plans)
+    # no heading over the cards since 7.12.2026 (the owner: "remove "Tvoji planovi" completely")
+    assert "Tvoji planovi" not in page and '<section class="mc-sec" id="mcPlans" aria-label="Planovi">' in page
+    assert mine.count("<h2") == len(re.findall(r'class="card plan-card ', mine)) and "<h3" not in mine   # each card's name the next heading
     # one card per plan, in PLAN_TYPES order, each saying it is active
     ids = re.findall(r'<section class="card plan-card is-active" id="plan-(\w+)"', mine)
     assert ids == ["grupni", "individualni", "online"]
@@ -230,7 +234,7 @@ def test_a_lapsed_plan_says_so_and_one_due_soon_counts_the_days():
 def test_member_without_a_plan_sees_why_where_the_plans_are_and_an_empty_ledger():
     make_user("sara@test.local")
     page = client_for("sara@test.local").get("/moja-clanarina").text
-    assert 'aria-labelledby="mcPlans"' not in page                     # no "Tvoji planovi"
+    assert 'id="mcPlans"' not in page                                  # no plans' section
     none = text(_until_next(page, _tag_start(page, 'class="card mc-none"'), 'class="mc-sec"'))
     assert "Nemaš aktivnu članarinu — bez nje rezervacija nije moguća." in none
     assert none.endswith("Planovi i cijene su u Cjeniku.")
@@ -440,13 +444,12 @@ def test_the_headings_and_the_plans_names_are_the_owners_text_on_this_page_only(
     make_user("sara@test.local")
     make_user("trener@test.local", is_trainer=True)
     t = client_for("trener@test.local")
-    for key, txt in (("plan.grupni.name", "Grupa"), ("clanarina.h.plans", "Moji paketi"),
+    for key, txt in (("plan.grupni.name", "Grupa"),
                      ("plan.individualni.name", "Jedan na jedan"), ("clanarina.h.bills", "Uplate")):
         assert t.post(f"/copy/{key}", data={"text": txt}).json() == {"ok": True, "text": txt, "default": False}, key
 
     page = client_for("ivan@test.local").get("/moja-clanarina").text
-    assert '<h2 id="mcPlans"><span class="t">Moji paketi</span></h2>' in page
-    assert '<h3 id="pc-grupni"><span class="t">Grupa</span></h3>' in card(page, "grupni")   # his plan's card
+    assert '<h2 id="pc-grupni"><span class="t">Grupa</span></h2>' in card(page, "grupni")   # his plan's card (an h2 since 7.12.2026)
     assert '<h2 id="mcBills"><span class="t">Uplate</span></h2>' in page
     bills = section(page, "mcBills")
     assert "Grupni trening" in bills and "Grupa<" not in bills       # the ledger names the record
@@ -459,8 +462,7 @@ def test_the_headings_and_the_plans_names_are_the_owners_text_on_this_page_only(
     assert 'data-copy="plan.' not in clanarine                       # and are no slot there
     # the editor gets every one to open, each on its page
     editor, prices = t.get("/moja-clanarina").text, t.get("/cjenik").text
-    for key in ("clanarina.h.plans", "clanarina.h.bills"):
-        assert f'data-copy="{key}"' in editor, key
+    assert 'data-copy="clanarina.h.bills"' in editor
     for key in ("cjenik.title", "cjenik.lead", *(f"plan.{p}.name" for p in PLAN_TYPES if p not in ("online", "prehrana"))):
         assert f'data-copy="{key}"' in prices, key
     assert 'data-copy="plan.online.name"' not in prices              # the tiers: their cards' titles
@@ -485,12 +487,12 @@ def test_the_no_plan_card_is_the_owners_text_and_the_editor_sees_it_as_a_preview
     none = _until_next(page, _tag_start(page, 'class="card mc-none"'), 'class="mc-sec"')
     assert '<p><span class="t">Bez plana nema rezervacija.</span></p>' in none
     assert '<p class="hint"><span class="t">Javi se u dvorani.</span></p>' in none
-    assert "Ovo vidi član bez članarine" not in page and 'aria-labelledby="mcPlans"' not in page
+    assert "Ovo vidi član bez članarine" not in page and 'id="mcPlans"' not in page
     assert '<p class="hint"><span class="t">Nema uplata.</span></p>' in section(page, "mcBills")
 
     page = client_for("trener@test.local").get("/moja-clanarina").text
-    plans = section(page, "mcPlans")                                 # heading, caption, the card
-    assert 'data-copy="clanarina.h.plans"' in plans and 'class="plan-cards"' not in plans
+    plans = section(page, "mcPlans")                                 # caption, the card
+    assert 'class="plan-cards"' not in plans
     caption = plans.index('<p class="hint mc-preview">Ovo vidi član bez članarine:</p>')
     preview = plans[plans.index('<div class="card mc-none">'):]
     assert caption < plans.index('<div class="card mc-none">')

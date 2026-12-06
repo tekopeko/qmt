@@ -293,7 +293,7 @@ they came to be is in `roadmap/STATUS.md` and git.
   select takes `height`, never `min-height` (Safari's engine ignores the latter). The add
   form's `sessions` and `tier` selects show only for their plan. The page reads the same
   number of statements for 5 members as for 500.
-- **`/moja-clanarina`** (members only) is a member's own: "Tvoji planovi", a card per plan held (a chip that
+- **`/moja-clanarina`** (members only) is a member's own: a card per plan held (no heading over them since 7.12.2026: the owner had "Tvoji planovi" removed) (a chip that
   says its state: aktivna / dospijeva za N dana / istekla / otkazana, its facts with
   "Produljeno za" while an extended cycle is his, its door into the app, a card
   subscriber's portal); "Računi", the ledger newest first.

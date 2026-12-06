@@ -13,11 +13,14 @@
      of 30.11.2026 (the owner: they "dont really belong there"). ===== */
   .mc-sec + .mc-sec, .mc-none + .mc-sec { margin-top: 34px; }
   .mc-sec > h2 { font-size: 1.05rem; margin-bottom: 12px; }
+  /* the title straight over the plans' cards (7.12.2026: the heading
+     between them went): the gap a title has over its page, as the karton's */
+  main > h1 { margin-bottom: clamp(20px, 3vw, 28px); }
   /* the headings, the no-plan card and the empty ledger's line are the
      owner's text (copy slots): a long word breaks rather than widen the page */
   .mc-sec > h2, .mc-sec > .hint, .mc-none { overflow-wrap: anywhere; }
 
-  /* Tvoji planovi: one column, two from 1000px */
+  /* the plans' cards: one column, two from 1000px */
   .plan-cards { display: grid; gap: 14px; max-width: 1000px; }
   @media (min-width: 1000px) { .plan-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .plan-card { padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0;
@@ -33,7 +36,7 @@
   .pc-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px; }
   .pc-name { min-width: 0; }
   .pc-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
-  .plan-card h3 { margin-top: 2px; font: 700 italic 1.3rem var(--font-display); text-transform: uppercase;
+  .plan-card :is(h2, h3) { margin-top: 2px; font: 700 italic 1.3rem var(--font-display); text-transform: uppercase;
                   letter-spacing: .01em; overflow-wrap: anywhere; text-wrap: balance; }
   .chip { flex: none; display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px;
           font: 700 .78rem var(--font-body); white-space: nowrap; }
@@ -128,8 +131,11 @@
 </div>
 {% endset %}
 {% if plans or can_edit_copy %}
-<section class="mc-sec" aria-labelledby="mcPlans">
-  <h2 id="mcPlans">{{ c.t("clanarina.h.plans") }}</h2>
+{#- no heading over the plans since 7.12.2026 (the owner: "Below "Moja
+   članarina" lets also remove "Tvoji planovi" completely"): the page's title
+   says whose they are, each card names its plan; the section keeps a name
+   for a screen reader #}
+<section class="mc-sec" id="mcPlans" aria-label="Planovi">
   {% if plans %}
   <div class="plan-cards">
   {% for p in plans %}
@@ -140,7 +146,8 @@
       <div class="pc-head">
         <div class="pc-name">
           {{ c.opt("clanarina.plan.kicker", "div", ' class="pc-kicker"') }}
-          <h3 id="pc-{{ p.key }}">{{ c.t("plan." ~ p.key ~ ".name") }}</h3>
+          {#- an h2 since 7.12.2026: with "Tvoji planovi" gone the card's name is the page's next heading #}
+          <h2 id="pc-{{ p.key }}">{{ c.t("plan." ~ p.key ~ ".name") }}</h2>
         </div>
         {# its words a slot (clanarina.chip.<kind>), "dospijeva"'s day after
            it code; the two one span, the chip being a flex box; an emptied

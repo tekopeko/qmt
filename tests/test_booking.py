@@ -1393,7 +1393,7 @@ def test_moja_clanarina_shows_membership_overview_and_billing_history():
 
     c = client_for("ivan@test.local")
     page = c.get("/moja-clanarina").text
-    assert "Tvoji planovi" in page and "Grupni trening" in page
+    assert 'id="mcPlans"' in page and "Grupni trening" in page
     assert '<span class="chip ok"><span class="t">aktivna</span></span>' in page
     assert due.strftime("%-d.%-m.%Y.") in page              # sljedeća uplata
     assert expiry.strftime("%-d.%-m.%Y.") in page           # dospijeće

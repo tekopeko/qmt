@@ -909,12 +909,14 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # The plans' names, texts and prices are /cjenik's (above). Since 25.11.2026 the facts' captions, the chips' words,
     # the ledger's headers and the status box's fixed words are slots too
     # (below); its dates and numbers stay code.
-    "clanarina.h.plans": Slot("Tvoji planovi", CAP, "Članarina: naslov · Tvoji planovi"),
+    # (.h.plans, the heading "Tvoji planovi" over the plans' cards, left the
+    # registry 7.12.2026, the owner: "Below "Moja članarina" lets also remove
+    # "Tvoji planovi" completely")
     # Cjenik's two groups (21.10.2026, here until the night of 30.11.2026:
     # the keys stay, for what is edited), each with its Mjesečno / Godišnje
     # switch: the online plan's three QMove tiers, the gym's plans
     "clanarina.h.bills": Slot("Računi", CAP, "Članarina: naslov · Računi"),
-    # the card a member without a plan sees instead of Tvoji planovi; an
+    # the card a member without a plan sees instead of his plans' cards; an
     # editor sees it too, under a caption, so its two sentences are in reach
     "clanarina.none.title": Slot("Nemaš aktivnu članarinu — bez nje rezervacija nije moguća.", CAP,
                                  "Članarina: bez plana, prva rečenica"),
@@ -2043,7 +2045,7 @@ _TEXT_RULES = (
         ("Prozori za potvrdu", ("gym.confirm.",)))),
     ("Moja članarina", "/moja-clanarina", False, (
         ("Zaglavlje", ("clanarina.h.title",)),
-        ("Tvoji planovi", ("clanarina.h.plans", "clanarina.plan.", "clanarina.chip.", "clanarina.fact.",
+        ("Planovi", ("clanarina.plan.", "clanarina.chip.", "clanarina.fact.",
                            "clanarina.pay.", "clanarina.status.", "clanarina.portal", "clanarina.switch.", "clanarina.to_card.",
                            "clanarina.lapsed.", "clanarina.none.", "clanarina.subscribe")),
         ("Računi", ("clanarina.h.bills", "clanarina.bills.")))),
