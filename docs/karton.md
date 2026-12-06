@@ -78,7 +78,11 @@ termini span both. Its cards, in order:
    "Iz" is the set and its date with no dot between ("45 kg × 6 4.12.2026.", the date
    on the next line when they do not fit one), "online" after them only for a pass: the
    gym is the rule (6.12.2026, the owner: "remove the "dvorana" explanation"). A row's
-   name links to its history.
+   name links to its history. An exercise's name is never cut, split or abbreviated on a
+   page: it is Amir's, as he wrote it (the owner, 6.12.2026: "I wouldnt change any name
+   of the exercise in the database, only bugfix things like typos"; the one rule his
+   names follow since is a space before and after each dash). A phone's layout of this
+   table waits on the branch `maxes-phone-layout` for the designer's CSS.
 7. **"Povijest vježbe"** (`#povijest-vjezbe`): a picker over the exercises this karton
    holds (`db.logged_exercises`), and with `?vjezba=<id>` every time it was done, newest
    first (`db.exercise_history`: the newest ten, `app.HISTORY_SHOWN`, the rest folded).

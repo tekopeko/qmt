@@ -6,7 +6,18 @@ potential code simplifications in the whole repository."
 
 This is the report. STATUS.md says what of it has been fixed and when.
 
-## Where it stands (6.12.2026, before sign-up opens)
+## Where it stands (6.12.2026, night: ready for sign-up to open)
+
+The second security review ran on the evening of 6.12.2026 (STATUS, "the second security
+review and its fixes"): its fixes are live (`65cd400`, `c030bff`), QMT has its own Resend
+key, the box was restarted onto its new kernel, the domain's SPF and DMARC are strict,
+and a Cloudflare rate-limiting rule covers the login, the sign-up and the reset. What is
+left is the owner's word for `SIGNUP_MODE=open`. Of the list below, done since: the
+Cloudflare rate rule; karton uploads only for members who have had a plan. The Resend
+account is on its free plan (100 emails a day, about 50 sign-ups): the owner upgrades if
+more come.
+
+## Where it stood (6.12.2026, before the second review)
 
 The security review of 5.12.2026 (STATUS, "the security review's fixes") closed in the
 app C4 (the origin check on POSTs), the throttles on verification emails and sign-ups,
