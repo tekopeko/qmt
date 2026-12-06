@@ -75,10 +75,15 @@ termini span both. Its cards, in order:
    0.5 kg; an exercise with no weight shows its most reps ("15 reps", "1 rep" since
    6.12.2026, the owner: "Instead of "ponavljanja" lets use "reps""); a set that holds
    seconds never counts. From gym trainings, old logs and finished online passes alike.
-   "Iz" is the set and its date with no dot between ("45 kg × 6 4.12.2026.", the date
-   on the next line when they do not fit one), "online" after them only for a pass: the
-   gym is the rule (6.12.2026, the owner: "remove the "dvorana" explanation"). A row's
-   name links to its history.
+   "Iz" is the set and its date with no dot between ("45 kg × 6 4.12.", the short date:
+   its year only when it is another), "online" after them only for a pass: the gym is
+   the rule (6.12.2026, the owner: "remove the "dvorana" explanation"). A row's name
+   links to its history. **On a phone** (600 px and under) a row is two lines: the name
+   as it is stored, the card's width, and under it the estimate left, the set and the
+   date right, muted; the headings stay for a screen reader (each element says its
+   role). An exercise's name is never cut, split or abbreviated: it is Amir's, as he
+   wrote it (the owner, 6.12.2026: "I wouldnt change any name of the exercise in the
+   database, only bugfix things like typos").
 7. **"Povijest vježbe"** (`#povijest-vjezbe`): a picker over the exercises this karton
    holds (`db.logged_exercises`), and with `?vjezba=<id>` every time it was done, newest
    first (`db.exercise_history`: the newest ten, `app.HISTORY_SHOWN`, the rest folded).

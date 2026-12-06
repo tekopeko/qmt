@@ -244,7 +244,7 @@ def test_staff_have_a_karton_of_their_own():
     page = ca.get("/karton").text
     assert f'id="gt-{log.id}"' in page and f'id="pass-{done.id}"' in page and "Još nema treninga" not in karton_only(page)
     assert sets_lines(page.split(f'id="pass-{done.id}"')[1].split('<div class="log-entry')[0]) == ["Plank: 40 s"]
-    assert maxes_rows(page) == [("Potisak s klupe", "108 kg", f"90 kg × 6 {today.strftime('%-d.%-m.%Y.')}")]
+    assert maxes_rows(page) == [("Potisak s klupe", "108 kg", f"90 kg × 6 {short(today)}")]
     assert '<dd class="ms-val">82,5 kg</dd>' in page and "Staro koljeno." in page
     assert "Nadolazeći termini" not in karton_only(page) and '<section class="upitnik' not in page
 
@@ -903,7 +903,7 @@ def test_the_maxes_never_count_a_set_that_holds_seconds():
     db.finish_pass(log.id, ivan, 6, None, "")
     assert [(m.name, m.kind, m.value) for m in db.estimated_maxes(ivan)] == [("Sklek", "reps", 12)]
     page = client_for("ivan@test.local").get("/karton").text
-    assert maxes_rows(page) == [("Sklek", "12 reps", f"{config.today().strftime('%-d.%-m.%Y.')} online")]
+    assert maxes_rows(page) == [("Sklek", "12 reps", f"{short(config.today())} online")]
 
 
 def maxes_section(page: str) -> str:
@@ -913,7 +913,8 @@ def maxes_section(page: str) -> str:
 def maxes_rows(page: str) -> list[tuple[str, str, str]]:
     """The maxes table's rows as a reader reads them: (Vježba, Procjena, Iz)
     (since 25.11.2026 each name a link to its history, read through)."""
-    rows = re.findall(r'<tr>\s*<th scope="row">(.*?)</th>\s*<td class="mx-val">([^<]*)</td>\s*<td>(.*?)</td>\s*</tr>',
+    rows = re.findall(r'<tr role="row">\s*<th scope="row" role="rowheader">(.*?)</th>\s*<td class="mx-val" role="cell">([^<]*)</td>'
+                      r'\s*<td class="mx-from" role="cell">(.*?)</td>\s*</tr>',
                       maxes_section(page), re.S)
     return [(unescape(re.sub(r"<[^>]+>", "", a)), unescape(b), unescape(re.sub(r"<[^>]+>", "", c))) for a, b, c in rows]
 
@@ -925,7 +926,10 @@ def test_the_karton_shows_the_maxes_to_the_client_and_the_trainer():
     Iz the date alone, "12.11.2026."). Since 6.12.2026 (the owner: "lets not
     use the dot in between 45kg x 6 and 4.12.2026. … and remove the
     "dvorana" explanation below the date") no dot between the set and the
-    date, and the source said only for an online pass.
+    date, and the source said only for an online pass; the date the short
+    one (its year only when it is another), and each element says its role
+    (on a phone a row is a grid of two lines, the name as Amir wrote it the
+    card's width: "adapt this layout that keeps his name untouched").
     With no set logged: "Još nema upisanih vježbi." (the client's and the
     trainer's; since 6.12.2026, the owner: "remove this text and just put
     "jos nema upisanih vjezbi"": the formula's line under the heading went,
@@ -944,14 +948,15 @@ def test_the_karton_shows_the_maxes_to_the_client_and_the_trainer():
     day = date(2026, 11, 12)
     legacy_training(ivan, day, 7, "", sets=[logged(ex["Zgibovi"], "Zgibovi", (9, 0)),
                                                 logged(ex["Potisak s klupe"], "Potisak s klupe", (6, 90), (8, 80))])
-    expected = [("Potisak s klupe", "108 kg", "90 kg × 6 12.11.2026."),
-                ("Zgibovi", "9 reps", "12.11.2026.")]
+    expected = [("Potisak s klupe", "108 kg", f"90 kg × 6 {short(day)}"),       # the short date (6.12.2026): the
+                ("Zgibovi", "9 reps", short(day))]                             # year only when it is another
     for page in (ci.get("/karton").text, ct.get(f"/karton/{ivan}").text):
         assert maxes_rows(page) == expected
         section = bare(maxes_section(page))
-        assert '<span class="mx-set">90 kg × 6</span> <span class="nw">12.11.2026.</span></td>' in section
+        assert f'<span class="mx-set">90 kg × 6</span> <span class="nw">{short(day)}</span></td>' in section
         assert " · " not in section and "dvorana" not in section and "mx-src" not in section
-        assert ('<thead><tr><th scope="col">Vježba</th><th scope="col">Procjena</th><th scope="col">Iz</th></tr></thead>'
+        assert ('<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Vježba</th>'
+                '<th scope="col" role="columnheader">Procjena</th><th scope="col" role="columnheader">Iz</th></tr></thead>'
                 in section and "mx-empty" not in section)
 
 

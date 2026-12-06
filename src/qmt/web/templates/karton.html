@@ -246,6 +246,27 @@
      online passes' "online", muted */
   .maxes .mx-set { display:inline-block; white-space:nowrap; margin-right:.4em; }
   .maxes .mx-src { color:var(--muted); }
+  /* On a phone (6.12.2026, the owner: "On the phone, this looks bad with the
+     line breaks"; of the names, "the name of the exercise as Amir put it
+     there and I would leave it like that … adapt this layout that keeps his
+     name untouched"): three columns left a name a third of the card, four
+     lines of it. A row is two lines there: the name as it is, the card's
+     width; under it the estimate left and where it comes from right, muted.
+     The headings stay for a screen reader, out of sight. The date is the
+     short one everywhere since (pass_date: the year only when it is
+     another). */
+  @media (max-width: 600px) {
+    /* out of sight as base.html's .st-sr is (no 1px box: the audit reads its clipped words as an overflow) */
+    .maxes table { position:relative; }
+    .maxes thead { position:absolute; top:0; right:0; white-space:nowrap; clip-path:inset(50%); pointer-events:none; }
+    .maxes tbody tr { display:grid; grid-template-columns:auto minmax(0, 1fr); column-gap:14px; row-gap:2px;
+                      padding:9px 0; border-top:1px solid var(--line); }
+    .maxes tbody tr:first-child { border-top:0; padding-top:2px; }
+    .maxes tbody :is(th, td) { display:block; padding:0; border-top:0; }
+    .maxes tbody th { grid-column:1 / -1; }
+    .maxes .mx-from { text-align:right; color:var(--muted); }
+    .maxes .mx-from .mx-set { margin-right:.7em; }
+  }
   .maxes .mx-empty { font-size:.88rem; color:var(--muted); overflow-wrap:anywhere; }
 
   /* ===== the karton, part 2 (23.11.2026, Amir: "tjelesna visina, tjelesna
@@ -962,14 +983,17 @@
 <section class="card maxes" aria-labelledby="maxes-h">
   <h2 id="maxes-h">{{ c.t("karton.maxes.title") }}</h2>
   {% if maxes %}
-  <table>
-    <thead><tr><th scope="col">{{ c.t("karton.maxes.col_exercise") }}</th><th scope="col">{{ c.t("karton.maxes.col_value") }}</th><th scope="col">{{ c.t("karton.maxes.col_from") }}</th></tr></thead>
-    <tbody>
+  {#- the roles say what the elements are by themselves: on a phone the rows
+     are laid out as a grid (the style's comment), which takes a table's
+     own meaning from some screen readers #}
+  <table role="table">
+    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{{ c.t("karton.maxes.col_exercise") }}</th><th scope="col" role="columnheader">{{ c.t("karton.maxes.col_value") }}</th><th scope="col" role="columnheader">{{ c.t("karton.maxes.col_from") }}</th></tr></thead>
+    <tbody role="rowgroup">
       {%- for m in maxes %}
-      <tr>
-        <th scope="row"><a class="tlink" href="?vjezba={{ m.exercise_id }}#povijest-vjezbe">{{ m.name }}</a></th>
-        <td class="mx-val">{{ m.value_text }}</td>
-        <td>{% if m.kind == "1rm" %}<span class="mx-set">{{ m.set_text }}</span> {% endif %}<span class="nw">{{ m.on.strftime("%-d.%-m.%Y.") }}</span>{% if m.source != "gym" %} <span class="mx-src">{{ m.source_text }}</span>{% endif %}</td>
+      <tr role="row">
+        <th scope="row" role="rowheader"><a class="tlink" href="?vjezba={{ m.exercise_id }}#povijest-vjezbe">{{ m.name }}</a></th>
+        <td class="mx-val" role="cell">{{ m.value_text }}</td>
+        <td class="mx-from" role="cell">{% if m.kind == "1rm" %}<span class="mx-set">{{ m.set_text }}</span> {% endif %}<span class="nw">{{ pass_date(m.on) }}</span>{% if m.source != "gym" %} <span class="mx-src">{{ m.source_text }}</span>{% endif %}</td>
       </tr>
       {%- endfor %}
     </tbody>
