@@ -276,14 +276,14 @@ def test_the_copied_line_decodes_to_the_tokens_the_page_showed(browser, built, t
     assert page.get_attribute("#wa", "href").startswith("https://wa.me/?text=QMT%20boje%3A%20Vlastite")
     page.click('#chips button[data-s="jucer"]')
     page.click("#copy")
-    page.wait_for_function("() => window.__copied.startsWith('QMT boje: Jučerašnja')")
+    page.wait_for_function("() => window.__copied.startsWith('QMT boje: Stara (prije dizajnerice)')")
     named = page.evaluate("() => window.__copied")
     ctx.close()
     # a phone's browser that refuses the clipboard: the text in a field, chosen
     ctx, page = open_page(browser, built, clipboard="refused")
     page.click("#copy")
     page.wait_for_selector("#out", state="visible")
-    assert page.input_value("#outText").startswith("QMT boje: Bijela (sada)\nKod: ")
+    assert page.input_value("#outText").startswith("QMT boje: Bijela (nova)\nKod: ")
     assert page.evaluate("() => { const f = document.getElementById('outText');"
                          " return document.activeElement === f && f.selectionEnd - f.selectionStart === f.value.length; }")
     ctx.close()
