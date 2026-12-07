@@ -4,6 +4,7 @@
 {%- import "_copy.html" as c with context -%}
 {%- from "_sex_field.html" import sex_field with context -%}
 {%- from "_install.html" import install_steps, install_button with context -%}
+{%- from "_google_button.html" import google_button with context -%}
 {%- import "_status.html" as st -%}
 <!doctype html>
 <html lang="hr" data-theme="dark">
@@ -991,6 +992,32 @@
     .auth-note { margin-bottom: 12px; font-size: .85rem; }
     .auth-legal { margin: 12px 0 0; font-size: .8rem; line-height: 1.5; text-align: center; overflow-wrap: anywhere; }
     .auth .btn { width: 100%; }
+    /* "Nastavi s Googleom" (7.12.2026, _google_button.html): under the
+       login's form and the sign-up's, after the word "ili" between two
+       hairlines. Google's sign-in button as its branding guidelines give it
+       (developers.google.com/identity/branding-guidelines): in the light
+       theme a #FFFFFF fill, a 1px #747775 stroke inside and #1F1F1F words;
+       in the dark theme a #131314 fill, a #8E918F stroke and #E3E3E3 words;
+       the G (Google's gradient mark, its own SVG) 20px, never scaled, 10px before the words,
+       the two centred (Google's "center" alignment), a pill (one of its two
+       shapes, and the app's). These hexes are Google's rule, not the app's
+       tokens: the one button that does not take the theme's colours
+       (tests/test_colours.py). The column's width, 44px at least (a
+       finger's); the words the app's font (the guidelines name Google
+       Sans, which the app does not load) and wrapping, never widening the
+       column; under the pointer Google's state layer, 8% of its dark ink
+       (light) or of white (dark) over the fill. */
+    .g-or { display: flex; align-items: center; gap: 12px; margin: 18px 0 12px; color: var(--muted);
+            font-size: .85rem; text-align: center; }
+    .g-or::before, .g-or::after { content: ""; flex: 1 1 0; border-top: 1px solid var(--line); }
+    .g-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 44px;
+             padding: 10px 12px; border-radius: 999px; border: 1px solid #747775; background: #ffffff; color: #1f1f1f;
+             font: 600 .92rem/1.3 var(--font-body); text-align: center; text-decoration: none; }
+    .g-btn:hover { box-shadow: inset 0 0 0 999px rgba(48, 48, 48, .08); }
+    .g-btn .g-mark { flex: none; width: 20px; height: 20px; }
+    .g-btn .t { min-width: 0; overflow-wrap: anywhere; }
+    [data-theme="dark"] .g-btn { background: #131314; border-color: #8e918f; color: #e3e3e3; }
+    [data-theme="dark"] .g-btn:hover { box-shadow: inset 0 0 0 999px rgba(255, 255, 255, .08); }
 
     /* ===== the chat with the trainer (3.12.2026): a member's bubble at the
        foot of his pages (the owner: "the chat box for users will be a
@@ -1610,9 +1637,10 @@
 </script>
 {% endif %}
 {# auth pages keep only the brand — no competing actions while someone is
-   typing a password (the Stripe/Notion pattern); the logo is the way out #}
+   typing a password (the Stripe/Notion pattern); the logo is the way out.
+   Since 7.12.2026 the sign-up's completion with Google too (/prijava/…) #}
 {% set auth_page = request.url.path in ('/login', '/signup', '/forgot', '/reset', '/verify-sent')
-                   or request.url.path.startswith('/auth/') %}
+                   or request.url.path.startswith(('/auth/', '/prijava/')) %}
 {# A page that is one task, set by the page itself ({% set solo_page = true %}
    at its top: the upitnik, Shape's questionnaire, 26.10.2026), keeps the
    brand alone, centred in a guest's small pill: no tabs, no account menu,
@@ -1906,7 +1934,7 @@
    JS (or a <dialog>) they simply go to /login and /signup. While registration
    is closed the modal is login only: no tabs, no signup pane. #}
 {% set _reg = signup_mode in ('invite', 'open') %}
-{% set _nxt = request.url.path if not request.url.path.startswith(("/login", "/signup", "/forgot", "/reset", "/auth")) else "/" %}
+{% set _nxt = request.url.path if not request.url.path.startswith(("/login", "/signup", "/forgot", "/reset", "/auth", "/prijava")) else "/" %}
 <dialog id="authDlg" class="fb-modal auth auth-card" aria-labelledby="authTitle">
   <div class="fb-box">
     <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
@@ -1950,6 +1978,10 @@
       <p class="hint auth-legal">{{ c.t("auth.signup.legal_a") }} <a class="tlink" href="/uvjeti-koristenja" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_terms") }}</a>. {{ c.t("auth.signup.legal_b") }} <a class="tlink" href="/privatnost" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_privacy") }}</a>.</p>
     </form>
     {% endif %}
+    {# "Nastavi s Googleom" (7.12.2026) under both tabs: a sign-in with
+       Google logs in and signs up alike; where it lands is the window's
+       (the script below keeps it the login's `next`) #}
+    {% if google_login %}{{ google_button(_nxt, "w") }}{% endif %}
   </div>
 </dialog>
 {% endif %}
@@ -2920,6 +2952,11 @@
     var next = d.querySelector('input[name="next"]'), what = d.querySelector(".auth-for");
     if (!next.dataset.page) next.dataset.page = next.value;
     next.value = (link && link.dataset.next) || next.dataset.page;
+    {% if google_login %}
+    // "Nastavi s Googleom" lands where the login does (7.12.2026)
+    var google = d.querySelector("a.g-btn");
+    if (google) google.href = "/prijava/google?next=" + encodeURIComponent(next.value);
+    {% endif %}
     what.querySelector("strong").textContent = (link && link.dataset.for) || "";
     what.hidden = !what.querySelector("strong").textContent;
     d.showModal(); qmtAuthTab(which);

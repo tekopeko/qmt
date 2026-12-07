@@ -189,6 +189,22 @@ def stripe_enabled() -> bool:
     return bool(STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET)
 
 
+# Logging in with Google (7.12.2026, the owner: "I would implement google
+# prijava now as well, yes"): the OAuth client of his Google Cloud project,
+# its id and its secret, in the box's env file (never printed, never in a
+# log). Dormant unless both are set (google_login), as Stripe is: no button
+# anywhere, and its routes answer 404. The one redirect address registered
+# for the client at Google is PUBLIC_BASE_URL + "/prijava/google/povratak"
+# (google.py, the only file that talks to Google).
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+
+
+def google_login() -> bool:
+    """Is "Nastavi s Googleom" switched on: both of the client's values set."""
+    return bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+
+
 # Booking rules. A client may cancel a booking until CANCEL_CUTOFF_HOURS before
 # the termin (4 h, the owner's call of 25.11.2026: "Instead of 12 hours ahead of
 # training for a cancellation, lets allow 4 hours"; 12 h from 17.10.2026;

@@ -102,6 +102,9 @@ MEMBER_TEMPLATES = (
     "verify.html",
     # 7.12.2026: the install steps, the banner's and the profile's card's one source
     "_install.html",
+    # 7.12.2026: logging in with Google, its button (the login's page and
+    # window, the sign-up's page) and the sign-up's completion page
+    "_google_button.html", "google_dovrsi.html",
 )
 # The templates only staff reach: they stay as they are (the owner was told so).
 # Since 27.11.2026 (build 3 of the dvoranski treninzi) Amir's templates' list
@@ -439,8 +442,12 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     page, which asks for the password (auth.confirm.*, five); 333 since
     7.12.2026, a member's termini in his own calendar: the profile's card
     and what his calendar shows of a termin (profil.kalendar.*, nineteen)
-    and the next termin's way to the card (raspored.next.calendar)."""
-    assert len(BUILD) == 333
+    and the next termin's way to the card (raspored.next.calendar); 338
+    the same day, logging in with Google (auth.google.*, four: the word
+    over its button, the button, the failure, the completion page's line)
+    and the profile's line for an account with no password
+    (profil.account.google)."""
+    assert len(BUILD) == 338
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

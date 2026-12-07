@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_copy.html" as c with context %}
 {% from "_sex_field.html" import sex_field with context %}
+{% from "_google_button.html" import google_button with context %}
 {% block title %}Registracija — QMT{% endblock %}
 {% block content %}
 <div style="max-width:400px; margin: 8vh auto 0;">
@@ -20,6 +21,9 @@
     <button type="submit" class="btn-signal" style="width:100%; padding:12px;">{{ c.t("auth.signup.submit") }}</button>
     <p class="hint" style="margin-top:12px; font-size:.82rem;">{{ c.t("auth.signup.legal_a") }} <a class="tlink" href="/uvjeti-koristenja" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_terms") }}</a>. {{ c.t("auth.signup.legal_b") }} <a class="tlink" href="/privatnost" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_privacy") }}</a>.</p>
   </form>
+  {# "Nastavi s Googleom" (7.12.2026), while it is on and a sign-up may be made:
+     a new address goes on to the sign-up's completion page #}
+  {% if google_login %}{{ google_button(uid="s") }}{% endif %}
   {% endif %}
   <p class="hint" style="margin-top:16px;">{{ c.t("auth.signup.have_account") }} <a class="tlink" href="/login">{{ c.t("auth.signup.login_link") }}</a>.</p>
 </div>

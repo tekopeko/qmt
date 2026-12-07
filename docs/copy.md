@@ -145,7 +145,9 @@ true**: the 4 h cancellation, the 4 weeks ahead, the grace week, termini lasting
 the processors (Scaleway, Cloudflare, Resend, the push services, Google's fonts,
 Stripe), the backups, and since 7.12.2026 what a member's calendar link lets the
 calendar service he adds it to read (his termini's title, time and the studio's address;
-`docs/booking.md`); a change to any of these changes the text (a test reads the
+`docs/booking.md`) and what a sign-in with Google tells us and Google (his address and
+name; that he uses the app; never his Google password: `docs/shell.md`); a change to
+any of these changes the text (a test reads the
 numbers from config). Never the account number nor an OIB in them. The confirmation of
 an online tier links the first two; the sign-up (page and window, `auth.signup.legal_*`)
 the first and the third; the landing's foot (`footer.terms`, `footer.privacy`) and the

@@ -204,6 +204,11 @@ SIGNUPS_ADDR = 20                # sign-ups from one address
 # 6.12.2026, the second security review: a used reset link's signature stays
 # good for its hour, and each post of it cost a password's hash with no limit
 RESET_POSTS_ADDR = 10            # new passwords posted from one address (POST /reset)
+# 7.12.2026, logging in with Google: each start (GET /prijava/google) makes a
+# session's state and sends the browser to Google, and each return trades a
+# code at Google's token endpoint. A whole class at the studio signs in on
+# one Wi-Fi address, some twice: room for that, not for a loop
+GOOGLE_STARTS_ADDR = 60          # sign-ins with Google started from one address
 KNOWN_LIMIT = 10 ** 9            # a known device's limit on its account's count from anywhere: counted, never refused
 THROTTLE_MAX_KEYS = 10_000       # the most keys kept at once: past it the least recently used go
 THROTTLE_SWEEP_S = 60            # how often take() drops every key whose times have all left the window
@@ -371,6 +376,12 @@ def reset_post_limits(addr: str) -> dict[tuple, int]:
     """A new password's post's count (POST /reset): the address it comes
     from (RESET_POSTS_ADDR)."""
     return {("reset-post", addr): RESET_POSTS_ADDR}
+
+
+def google_limits(addr: str) -> dict[tuple, int]:
+    """A sign-in with Google's count, taken as it starts (GET
+    /prijava/google): the address it comes from (GOOGLE_STARTS_ADDR)."""
+    return {("google-addr", addr): GOOGLE_STARTS_ADDR}
 
 
 # ---------- every email a stranger can make the app send (6.12.2026) ----------

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_copy.html" as c with context %}
+{% from "_sex_field.html" import sex_field with context %}
+{% block title %}Registracija — QMT{% endblock %}
+{% block content %}
+{# The sign-up's completion for a new address from Google (7.12.2026,
+   GET /prijava/google/dovrsi; docs/shell.md): the sign-up page's look and
+   its words, its fields but the email (Google's, said here) and the
+   password (none: he signs in with Google), the names as Google gave them,
+   "Spol" as every sign-up asks it, the sign-up's button and its line on the
+   legal pages. The server asks what /signup asks. #}
+<div style="max-width:400px; margin: 8vh auto 0;">
+  <h1>{{ c.t("auth.signup.title") }}</h1>
+  <p class="hint" style="margin-bottom:22px; overflow-wrap:anywhere;">{{ c.t("auth.google.as") }} <strong>{{ email }}</strong>.</p>
+  <form method="post" action="/prijava/google/dovrsi">
+    <div class="field"><label for="g-name">{{ c.t("auth.signup.name") }}</label><input id="g-name" type="text" name="name" autocomplete="given-name" maxlength="{{ name_max }}" value="{{ given }}"></div>
+    <div class="field"><label for="g-last">{{ c.t("profil.form.last") }}</label><input id="g-last" type="text" name="last_name" autocomplete="family-name" maxlength="{{ name_max }}" value="{{ family }}"></div>
+    {{ sex_field("g-sex") }}
+    <button type="submit" class="btn-signal" style="width:100%; padding:12px;">{{ c.t("auth.signup.submit") }}</button>
+    <p class="hint" style="margin-top:12px; font-size:.82rem;">{{ c.t("auth.signup.legal_a") }} <a class="tlink" href="/uvjeti-koristenja" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_terms") }}</a>. {{ c.t("auth.signup.legal_b") }} <a class="tlink" href="/privatnost" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_privacy") }}</a>.</p>
+  </form>
+</div>
+{% endblock %}

@@ -12,6 +12,7 @@ pages, the service worker, or anything that must hold on every screen. The look 
 | `GET/POST /login`, `POST /logout` | guest / any | the login (also a modal on every page) |
 | `GET/POST /signup`, `GET/POST /auth/verify` | guest | sign-up; the emailed verification link's page, which asks for the password |
 | `GET/POST /forgot`, `GET/POST /reset` | guest | a new password by an emailed link |
+| `GET /prijava/google`, `GET /prijava/google/povratak`, `GET/POST /prijava/google/dovrsi` | guest | logging in with Google (below; 404 while it is dormant): its start, Google's answer, a new address's completion page |
 | `GET /sw.js`, `GET /healthz` | public | the service worker (root-scoped); the healthcheck |
 | `/static/…` | public | the logo, the icons, the manifest, the gallery |
 
@@ -113,6 +114,69 @@ pages, the service worker, or anything that must hold on every screen. The look 
   password). The forgotten password's page keeps `email`.
 - The login's osvrt prompt (`#fbPrompt`) and what it owes: `docs/gym-training.md`,
   rule 8.
+
+## Logging in with Google (7.12.2026)
+
+The owner: "I would implement google prijava now as well, yes". The Google Cloud
+project and its OAuth client are his: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in
+the box's env file (never printed, never logged), and the one redirect address
+registered for the client at Google is `PUBLIC_BASE_URL` + `/prijava/google/povratak`
+(DEPLOY.md). **Dormant unless both are set** (`config.google_login`), as Stripe is: no
+button anywhere, and its routes answer 404.
+
+- **The button**, "Nastavi s Googleom" under the word "ili" (`_google_button.html`, its
+  words slots `auth.google.*`): under the login's form on `/login` (to its `next`) and
+  in the login window (under both tabs; to the window's `next`, which a plan's button
+  sets), and on `/signup` while a sign-up may be made. Google's own button as its
+  branding guidelines give it (the skill's components.md, `.g-btn`).
+- **The flow**, OpenID Connect's authorization code, server side; `google.py` is the
+  only file that talks to Google (its two hosts, `google.HOSTS`; httpx, no SDK, no JWT
+  library). `GET /prijava/google` keeps a state and a nonce (`secrets.token_urlsafe`)
+  in the session with `next` (`_safe_next`, the login's rule) for 10 minutes, and sends
+  the browser to Google (`scope=openid email profile`, `prompt=select_account`); at
+  most 60 starts from one address in 15 minutes (`auth.GOOGLE_STARTS_ADDR`). Google
+  sends it back to `/prijava/google/povratak`, where the session's sign-in is taken out
+  at once (used once), its state compared in constant time, the code traded at the
+  token endpoint (`google.exchange`) and the id_token's claims checked
+  (`google.claims`: the issuer Google's, the audience our client, not expired, our
+  nonce, a subject, an address Google has verified). The token's signature is not
+  verified: it comes from Google's token endpoint over TLS, as the answer to a request
+  our client secret authenticated, which Google's documentation accepts for this flow.
+  **Every failure is one sentence on `/login`** ("Prijava Googleom nije uspjela.
+  Pokušaj ponovno.", `auth.google.failed`), nobody signed in; the log says its kind
+  (`[google] sign-in failed: ClaimsError`), never a value.
+- **Whose account**, in this order (`db.google_account`, under the account's row lock):
+  1. the account linked to Google's subject (`users.google_sub`, migration
+     `d52f8e1ba3c4`), whatever address Google says now;
+  2. else the account of the address, matched exactly as a login matches one (no Gmail
+     dots or "+" folded), linked now. **One the app had not verified becomes verified
+     and its password is cancelled** (NULL; every session of the old password ends with
+     its marker): whoever set that password never proved the address was his, and a
+     stranger who signed up a member's address before her would otherwise keep a way
+     in. A verified account keeps its password. One already linked to another Google
+     account: refused, the one sentence;
+  3. else a new address: **`/signup`'s own rules** (`config.signup_mode`: closed, its
+     page; invite, `ALLOWED_EMAILS` alone, its sentence; open), answered as `/signup`
+     answers. Let in, no account yet: the Google identity waits in the session for 15
+     minutes, and `/prijava/google/dovrsi` (the sign-up page's look) says "Prijavljuješ
+     se Google računom <email>." and asks what the sign-up asks but the email and the
+     password: the first and last name as Google gave them, "Spol", the sign-up's line
+     on the legal pages; the server asks what `/signup` asks. Its post makes the account
+     (`db.create_google_user`: verified, linked, no password), tells the owner as a
+     confirmed sign-up does (no verification email), and signs him in where a confirmed
+     sign-up lands (the profile's first step while his date of birth is missing). Two
+     posts at once make one account: the second meets the unique rules and signs in to
+     it.
+- **Signing in** is exactly POST `/login`'s success (`app._sign_in`, one helper for
+  both: the session, `next`, the known device's cookie), for members, staff and the
+  owner alike: Google has verified the address, the same trust as a password reset by
+  email. While staff act as a member it is what the login is: a new identity, the
+  view as a member ending with the old one.
+- **An account with no password** (made by Google, or cancelled by rule 2): POST
+  `/login` refuses any password as a wrong one (no hint that the account is Google's);
+  "Zaboravljena lozinka" sets one as for anyone; the profile's Račun card says so
+  (`profil.account.google`). It goes with the account when staff delete it.
+- The privacy notice says what Google tells us (`docs/copy.md`, the legal texts).
 
 ## The top bar
 
@@ -298,7 +362,8 @@ on another page: a training may be half written there.
 `base.html` (styles, the bar, every shared script), `_dizajn.css` (the designer's layer), `error.html`, `login.html`,
 `signup.html`, `forgot.html`, `reset.html`, `verify_sent.html`, `verify.html`, `static/sw.js`,
 `static/manifest.webmanifest`, `_install.html` (the install banner's steps, the profile's
-too). `auth.py`, `mailer.py`, app.py's "auth", "the error
+too), `_google_button.html` and `google_dovrsi.html` (logging in with Google). `auth.py`,
+`mailer.py`, `google.py`, app.py's "auth", "logging in with Google", "the error
 pages", `_SecurityHeaders`, `_ctx`. Tests: `tests/test_auth_email.py`, `test_nav.py`,
-`test_one_send.py`, `test_headers.py`, `test_status.py`; the banner's order and the
-phone reminder `test_kao.py`, the notifications reminder `test_push.py`.
+`test_one_send.py`, `test_headers.py`, `test_status.py`, `test_google.py`; the banner's
+order and the phone reminder `test_kao.py`, the notifications reminder `test_push.py`.

@@ -208,9 +208,12 @@ announcement photos are the exception: `/slika/{name}`, `docs/copy.md`).
 
 Ime, Prezime (120 characters each), Datum rođenja (1900 to today), **Spol**,
 Mobitel (40 characters; the phone reminder's link focuses it:
-`#p-phone`). Under it the Račun card (the email, "Registriran/a od …") and a member's
-link to `/moja-clanarina`. The email and the password are not changed here (a password:
-"forgot password"). The height is the karton's.
+`#p-phone`). Under it the Račun card (the email, "Registriran/a od …"; since 7.12.2026,
+for an account with no password, made by a sign-in with Google or cancelled by its
+first one, "Prijavljuješ se Googleom. Lozinku možeš postaviti preko „Zaboravljena
+lozinka“ na stranici za prijavu.", `profil.account.google`: `docs/shell.md`) and a
+member's link to `/moja-clanarina`. The email and the password are not changed here (a
+password: "forgot password"). The height is the karton's.
 
 **The install steps** (`#install`, 7.12.2026, the owner: "I would use 2. and 3. from your
 suggested changes for an installation popup", 3. being "Put the install steps on Profil as

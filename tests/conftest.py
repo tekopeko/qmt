@@ -6,9 +6,11 @@ import os
 # here, before anything imports qmt, each to empty: load_dotenv never
 # overrides a variable that is set, even to "" (tests/test_auth_email.py's
 # test_the_suite_sees_no_live_key holds it). The modules' own R2 fixtures
-# stay as they were.
+# stay as they were. Since 7.12.2026 Google's two too: the login with
+# Google is dormant in the suite, and a test switches it on by setting
+# config's values (tests/test_google.py).
 for _key in ("RESEND_API_KEY", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET",
-             "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"):
+             "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
     os.environ[_key] = ""
 
 import pytest

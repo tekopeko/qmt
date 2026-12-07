@@ -224,11 +224,27 @@ def test_the_places_without_variables_hold_the_tokens_greys():
     assert m.SHADOW == LIGHT["shadow"].replace(", ", ",")
 
 
+# Google's own colours (7.12.2026, logging in with Google): its "G" mark, the
+# gradient "super G" its sign-in branding guidelines require
+# (developers.google.com/identity/branding-guidelines: the mark unmodified),
+# as Google's own button SVG draws it: its mask's fill, its four blurred
+# ellipses' fills and the stops of its conic gradient, in the one template
+# that draws the button. Google's rule, not the app's palette: no token holds
+# them, no theme changes them, and no other template may use them. (The
+# button's own fill, stroke and words, Google's values too, are greys and white.)
+GOOGLE_G = {"_google_button.html": {
+    "#3186FF", "#E94FFF", "#FF4641", "#FF5B8B",
+    "rgba(0, 165, 183, 1)", "rgba(108, 196, 0, 1)", "rgba(14, 188, 95, 1)", "rgba(253, 70, 65, 1)",
+    "rgba(255, 106, 43, 1)", "rgba(255, 204, 0, 1)", "rgba(255, 211, 20, 1)", "rgba(255, 70, 65, 1)",
+    "rgba(49, 134, 255, 1)"}}
+
+
 def test_no_page_has_a_colour_of_its_own():
     """Outside base.html's two blocks of tokens a template writes greys,
     black and white alone (the dark bar, what lies over a photo): a red, a
     green, a gold or an indigo is a token, so it changes everywhere at
-    once."""
+    once. Since 7.12.2026 an SVG's own colour (fill="#…", stroke="#…") is
+    read too, and Google's "G" is the one exception (GOOGLE_G)."""
     tokens = [BASE[BASE.index(':root, [data-theme="light"] {'):BASE.index("/* Compat aliases")]]
     found = []
     # (and the designer's layer, _dizajn.css, since 7.12.2026: a template too)
@@ -239,5 +255,13 @@ def test_no_page_has_a_colour_of_its_own():
         text = re.sub(r"\{#.*?#\}|/\*.*?\*/", "", text, flags=re.S)
         literals = re.findall(r"[:\s,(](#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))(?=[\s;,)\"'])", text)
         literals += re.findall(r"rgba?\([0-9][^)]*\)", text)
-        found += [f"{path.name}: {v}" for v in literals if max(rgb(v)) - min(rgb(v)) > 8]
+        literals += re.findall(r'\b(?:fill|stroke)="(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))"', text)
+        found += [f"{path.name}: {v}" for v in literals
+                  if max(rgb(v)) - min(rgb(v)) > 8 and v not in GOOGLE_G.get(path.name, ())]
     assert not found, found
+    # the exception holds exactly what the mark draws with: a colour it no
+    # longer uses goes from the list
+    google = re.sub(r"\{#.*?#\}", "", (ROOT / "web" / "templates" / "_google_button.html").read_text(encoding="utf-8"),
+                    flags=re.S)
+    drawn = set(re.findall(r'fill="(#[0-9A-Fa-f]{6})"', google)) | set(re.findall(r"rgba?\([0-9][^)]*\)", google))
+    assert drawn == GOOGLE_G["_google_button.html"]

@@ -197,6 +197,77 @@ def reset_password(email: str, password_hash: str, expected_marker: str) -> bool
         return True
 
 
+# ---------- signing in with Google (7.12.2026; google.py talks to Google) ----------
+#
+# The owner: "I would implement google prijava now as well, yes". Whose
+# account a sign-in with Google is (google_account): 1. the account linked to
+# Google's subject; 2. else the account of the address Google has verified,
+# linked now; 3. else none: a new address, which the sign-up's rules let in or
+# not, and whose account is made after its completion page
+# (create_google_user). Google has verified the address: the same trust as a
+# password reset by email, so staff and the owner sign in this way too.
+
+class GoogleConflict(Exception):
+    """The address's account is linked to another Google account already:
+    refused (app.py says the one failure sentence)."""
+
+
+def google_account(sub: str, email: str) -> tuple[User | None, bool]:
+    """The account a sign-in with Google opens, and whether this sign-in
+    verified it (its first verification: app.py tells the owner, as a
+    verification link's first use does). In the order above: the account
+    linked to `sub`; else the account of `email`, matched as every login
+    matches an address (its case aside, else exactly: no Gmail dots or
+    "+" folded), linked to `sub` now. One the app had not verified becomes
+    verified (Google has verified the address) and its password is
+    cancelled (NULL): whoever set it never proved the address was his (a
+    stranger who signed up a member's address before her), and every session
+    with the old password ends with its marker (app._session_user). A
+    verified one keeps its password. One linked to another Google account:
+    GoogleConflict, nothing changed. (None, False): no account, a new
+    address.
+
+    Locks: the account's row alone, FOR UPDATE (the row lock a sign-up and
+    a verification take: restart_signup, verify_email), read afresh under
+    it; so two sign-ins at once link it once, the second finding it linked
+    to its own subject."""
+    with session_scope() as s:
+        u = s.scalar(select(User).where(User.google_sub == sub))
+        if u is not None:
+            return u, False
+        u = s.scalar(select(User).where(func.lower(User.email) == email.strip().lower())
+                     .with_for_update().execution_options(populate_existing=True))
+        if u is None:
+            return None, False
+        if u.google_sub is not None and u.google_sub != sub:
+            raise GoogleConflict()
+        newly = not u.email_verified
+        if newly:
+            u.email_verified = True
+            u.password_hash = None
+        u.google_sub = sub
+        return u, newly
+
+
+def create_google_user(email: str, sub: str, name: str, last_name: str, sex: str) -> User:
+    """A new account from a sign-in with Google (rule 3, after its
+    completion page, app.py): the address Google verified (verified here
+    too), linked to `sub`, no password (POST /login refuses it as a wrong
+    one; "Zaboravljena lozinka" sets one), its names as typed there (as
+    update_profile keeps them) and its sex (models.SEXES' key, else
+    ValueError BAD_SEX). Never staff (as create_user). Two at once make one:
+    the address's and the subject's unique rules refuse the second, an
+    IntegrityError the caller answers (it signs in to the one made)."""
+    if sex not in SEXES:
+        raise ValueError(BAD_SEX)
+    with session_scope() as s:
+        u = User(email=email.strip().lower(), name=name.strip() or None, last_name=last_name.strip() or None,
+                 password_hash=None, sex=sex, email_verified=True, google_sub=sub)
+        s.add(u)
+        s.flush()
+        return u
+
+
 HEIGHT_LIMITS = (100, 250)       # cm, "Visina (cm)": the profile's from 23.11.2026, the karton's since 26.11.2026
 BAD_HEIGHT = "Neispravna visina."
 

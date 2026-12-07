@@ -24,12 +24,13 @@ from contextlib import asynccontextmanager
 from jinja2 import pass_context
 from markupsafe import Markup
 
-from sqlalchemy.exc import DataError
+from sqlalchemy.exc import DataError, IntegrityError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import auth, config, copy, db, grammar, kalendar, mailer, payments, push, reminders, storage, upitnik, uplatnica
+from .. import (auth, config, copy, db, google, grammar, kalendar, mailer, payments, push, reminders, storage, upitnik,
+                uplatnica)
 from ..models import (FEELING_LABELS, GROUP_MAX, GROUP_MIN, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_ABBR,
                       PAKETI, PAY_PLANS, PLAN_LABELS, PLAN_TYPES, PRICE_KEYS, SECTIONS, SESSION_KINDS, SEX_UNSAID, SEXES, SLOT_PLANS,
                       SLOTS_MAX, price_key,
@@ -698,6 +699,7 @@ _PAGE_KINDS = (
     ("member", r"/moja-clanarina|/poruke(/nit)?"),
     ("shared", r"/|/raspored|/cjenik|/prehrana|/nutricionizam|/profil"),
     ("shared", r"/(login|signup|forgot|reset|auth/verify)"),
+    ("shared", r"/prijava/google(/povratak|/dovrsi)?"),             # logging in with Google (7.12.2026)
     ("shared", r"/uplata/[^/]+(/podaci|/kod\.png)?|/pretplata/[^/]+|/uvjeti-koristenja|/ugovor-o-pretplati|/privatnost"),
     ("shared", r"/(slika|media)/[^/]+|/sw\.js|/healthz|/kalendar/[^/]+\.ics"),   # no page: the view stays
 )
@@ -843,6 +845,9 @@ def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **ext
             "plan_links": PLAN_LINKS,
             "signup_open": config.signup_open(),
             "signup_mode": config.signup_mode(),
+            # "Nastavi s Googleom" on the login and the sign-up (7.12.2026):
+            # while Google's two values are set (config.google_login)
+            "google_login": config.google_login(),
             # in-place editable copy: the edited texts (a route that has read
             # them already passes its dict), and whether this viewer may edit
             "copy_texts": db.copy_texts() if copy_texts is None else copy_texts,
@@ -943,7 +948,15 @@ def login(request: Request, email: str = Form(...), password: str = Form(...),
     if not u.email_verified:
         # correct password but unproven inbox: re-issue the link instead of a dead end
         return _send_verification(request, u.email, u.name, u.sex)
-    auth.THROTTLE.forget(auth.login_pair(email, addr))
+    return _sign_in(request, u, dest)
+
+
+def _sign_in(request: Request, u, dest: str):
+    """A sign-in's success (POST /login's right password; since 7.12.2026
+    a sign-in with Google too, one helper for both): this email's failed
+    logins from this address forgotten (auth.login_pair), the session and
+    where it lands (_logged_in), the known device's cookie (_known)."""
+    auth.THROTTLE.forget(auth.login_pair(u.email, _client_addr(request)))
     return _known(_logged_in(request, u, dest), u.email)
 
 
@@ -1005,16 +1018,15 @@ def signup(request: Request, background: BackgroundTasks, name: str = Form(""), 
     (_account_exists)."""
     if config.signup_mode() == "closed":
         # the page itself says registration is closed; nothing is created
-        return RedirectResponse("/signup", status_code=303)
+        return RedirectResponse(SIGNUP_CLOSED, status_code=303)
     email = email.strip().lower()
     if not auth.email_ok(email):                      # its column's 320 characters too
-        return RedirectResponse("/signup?error=Neispravna+email+adresa.", status_code=303)
+        return RedirectResponse(SIGNUP_BAD_EMAIL, status_code=303)
     # the name's column, as /profil (29.11.2026: past it the broad except below said "Račun već postoji")
     if len(name.strip()) > PROFILE_NAME_MAX:
         return RedirectResponse(f"/signup?error=Najviše+{PROFILE_NAME_MAX}+znakova.", status_code=303)
     if not config.email_allowed(email):
-        return RedirectResponse(
-            "/signup?error=Registracija+je+samo+uz+poziv+trenera.", status_code=303)
+        return RedirectResponse(SIGNUP_NOT_INVITED, status_code=303)
     if not auth.password_ok(password):
         return RedirectResponse("/signup?error=Lozinka+mora+imati+barem+8+znakova.", status_code=303)
     try:
@@ -1045,6 +1057,12 @@ def signup(request: Request, background: BackgroundTasks, name: str = Form(""), 
 
 # past the sign-ups' throttle (auth.signup_limits)
 SIGNUP_THROTTLED = "Previše pokušaja registracije. Pokušaj ponovno za 15 minuta."
+# a sign-up's refusals of the address, each its way back (7.12.2026: a new
+# address from Google meets the same ones, _google_signup_refusal): closed,
+# the page says so; an address that is none; one not invited
+SIGNUP_CLOSED = "/signup"
+SIGNUP_BAD_EMAIL = "/signup?error=Neispravna+email+adresa."
+SIGNUP_NOT_INVITED = "/signup?error=Registracija+je+samo+uz+poziv+trenera."
 
 
 def _verify_page(request: Request, email: str, dev_link: str | None = None):
@@ -3187,6 +3205,234 @@ def reset(request: Request, token: str = Form(...), password: str = Form(...)):
     return RedirectResponse("/login?ok=Lozinka+je+promijenjena+—+prijavi+se.", status_code=303)
 
 
+# ---------- logging in with Google (7.12.2026) ----------
+#
+# The owner: "I would implement google prijava now as well, yes". The Google
+# Cloud project is his; its client's id and secret are config's, and without
+# both the feature is dormant (config.google_login): no button, and these
+# routes answer 404. OpenID Connect's authorization-code flow (google.py, the
+# only file that talks to Google): GET /prijava/google keeps a state and a
+# nonce in the session for GOOGLE_FLOW_SECONDS and sends the browser to
+# Google; Google sends it back to /prijava/google/povratak, the one address
+# registered at Google, where the state is checked (once) and the code traded
+# for the id_token, whose claims are checked. Whose account it is:
+# db.google_account (the subject's account, else the address's, linked now;
+# docs/shell.md says why one never verified loses its password), else a new
+# address, which /signup's own rules let in or not; let in, the Google
+# identity waits in the session for GOOGLE_PENDING_SECONDS while the
+# completion page (/prijava/google/dovrsi) asks what a sign-up asks but the
+# email and the password. A sign-in is POST /login's success (_sign_in).
+# Every failure is one sentence on /login (auth.google.failed), and the log
+# says the failure's kind, never a value (no code, token, address or id).
+
+GOOGLE_FLOW_SECONDS = 10 * 60           # a sign-in's state and nonce, kept in the session
+GOOGLE_PENDING_SECONDS = 15 * 60        # a new address's Google identity, until its completion page is sent
+
+
+def _google_on() -> None:
+    """The feature's routes answer 404 while it is dormant (config.google_login)."""
+    if not config.google_login():
+        raise HTTPException(status_code=404)
+
+
+def _google_failed(reason: str):
+    """Back to /login with the one sentence of every failure
+    (auth.google.failed, as edited), the log saying its kind alone
+    (`reason`: a fixed word or an exception's type, never a value)."""
+    from urllib.parse import quote
+
+    print(f"[google] sign-in failed: {reason}")
+    sentence = db.copy_texts().get("auth.google.failed") or copy.SLOTS["auth.google.failed"].default
+    return RedirectResponse("/login?error=" + quote(sentence), status_code=303)
+
+
+def _google_flow_ok(flow, state: str) -> bool:
+    """Whether the session's sign-in (`g_flow`) is this answer's: there, not
+    older than GOOGLE_FLOW_SECONDS, its state the one Google sent back
+    (compared in constant time)."""
+    if not isinstance(flow, dict) or not isinstance(state, str) or not state or not state.isascii():
+        return False
+    kept, at = flow.get("state"), flow.get("at")
+    if not isinstance(kept, str) or not isinstance(flow.get("nonce"), str) or not isinstance(flow.get("next"), str):
+        return False
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or not 0 <= _clock() - at <= GOOGLE_FLOW_SECONDS:
+        return False
+    import secrets
+
+    return secrets.compare_digest(state.encode(), kept.encode())
+
+
+def _google_pending(request: Request) -> dict | None:
+    """A new address's Google identity waiting in the session for its
+    completion page (`g_pending`: sub, email, given, family, at), else None:
+    none, or older than GOOGLE_PENDING_SECONDS (then it goes)."""
+    p = request.session.get("g_pending")
+    if (isinstance(p, dict) and all(isinstance(p.get(k), str) for k in ("sub", "email", "given", "family"))
+            and not isinstance(p.get("at"), bool) and isinstance(p.get("at"), (int, float))
+            and 0 <= _clock() - p["at"] <= GOOGLE_PENDING_SECONDS):
+        return p
+    request.session.pop("g_pending", None)
+    return None
+
+
+def _google_signup_refusal(email: str):
+    """/signup's own rules for a new address (config.signup_mode: closed,
+    invite with ALLOWED_EMAILS, open; and an address that is none), each
+    refusal answered as /signup answers it, on /signup; None when it may
+    sign up."""
+    if config.signup_mode() == "closed":
+        return RedirectResponse(SIGNUP_CLOSED, status_code=303)
+    if not auth.email_ok(email):
+        return RedirectResponse(SIGNUP_BAD_EMAIL, status_code=303)
+    if not config.email_allowed(email):
+        return RedirectResponse(SIGNUP_NOT_INVITED, status_code=303)
+    return None
+
+
+def _tell_owner(u) -> None:
+    """The owner told of a new member, as a verification link's first use
+    tells him (auth_verify_post): never of his own account, and a failed
+    send never stops the sign-in."""
+    if config.OWNER_EMAIL and u.email.strip().lower() != config.OWNER_EMAIL:
+        try:
+            mailer.send_new_user_notice(config.OWNER_EMAIL, u.email, u.full_name)
+        except Exception:
+            pass
+
+
+@app.get("/prijava/google")
+def google_start(request: Request, next: str | None = None):
+    """"Nastavi s Googleom": a state and a nonce (secrets.token_urlsafe)
+    kept in the session (`g_flow`) with `next` (a path of this site alone:
+    _safe_next, the login's rule) and the time, then Google's page
+    (google.auth_url). At most auth.GOOGLE_STARTS_ADDR (60) from one
+    address in 15 minutes (auth.google_limits): past it the one failure
+    sentence, nothing kept."""
+    _google_on()
+    if auth.THROTTLE.take(auth.google_limits(_client_addr(request))) is None:
+        return _google_failed("throttled")
+    import secrets
+
+    state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    request.session["g_flow"] = {"state": state, "nonce": nonce, "next": _safe_next(next), "at": int(_clock())}
+    return RedirectResponse(google.auth_url(state, nonce), status_code=303)
+
+
+@app.get("/prijava/google/povratak")
+def google_back(request: Request, code: str = "", state: str = "", error: str = ""):
+    """Google's answer, at the one address registered for the client. The
+    session's sign-in is taken out at once (used once: a second answer for
+    it finds none); Google's `error` (the user said no) or no code, a state
+    not the session's or one too old, a code the token endpoint does not
+    trade (google.exchange), an id_token whose claims fail (google.claims):
+    each the one failure sentence on /login, nobody signed in. Then whose
+    account it is (_google_sign_in)."""
+    _google_on()
+    flow = request.session.pop("g_flow", None)
+    if error or not code:
+        return _google_failed("google")
+    if not _google_flow_ok(flow, state):
+        return _google_failed("state")
+    try:
+        who = google.claims(google.exchange(code), flow["nonce"], datetime.now(config.TZ))
+    except google.GoogleError as e:
+        return _google_failed(type(e).__name__)
+    return _google_sign_in(request, who, flow["next"])
+
+
+def _google_sign_in(request: Request, who: dict[str, str], dest: str):
+    """A Google identity whose claims passed: its account signed in
+    (db.google_account: the subject's, else the address's, linked now; one
+    it verified tells the owner, as a first verification does), landing at
+    `dest`; an account linked to another Google account refused (the one
+    sentence). A new address: /signup's rules (_google_signup_refusal), then
+    its identity kept for the completion page."""
+    try:
+        u, newly = db.google_account(who["sub"], who["email"])
+    except (db.GoogleConflict, IntegrityError) as e:
+        return _google_failed(type(e).__name__)
+    if u is not None:
+        request.session.pop("g_pending", None)
+        if newly:
+            _tell_owner(u)
+        return _sign_in(request, u, dest)
+    refusal = _google_signup_refusal(who["email"])
+    if refusal is not None:
+        return refusal
+    request.session["g_pending"] = {"sub": who["sub"], "email": who["email"],
+                                    "given": who["given_name"][:PROFILE_NAME_MAX],
+                                    "family": who["family_name"][:PROFILE_NAME_MAX], "at": int(_clock())}
+    return RedirectResponse("/prijava/google/dovrsi", status_code=303)
+
+
+@app.get("/prijava/google/dovrsi", response_class=HTMLResponse)
+def google_finish_page(request: Request):
+    """The sign-up's completion for a new address from Google, in the
+    sign-up's look: "Prijavljuješ se Google računom <email>.", then what the
+    sign-up asks but the email and the password (the first name, the last
+    name, both as Google gave them, and "Spol"), the sign-up's button and its
+    line on the legal pages. No identity waiting (or an old one): the one
+    failure sentence."""
+    _google_on()
+    pending = _google_pending(request)
+    if pending is None:
+        return _google_failed("pending")
+    return templates.TemplateResponse(request, "google_dovrsi.html", _ctx(
+        request, None, email=pending["email"], given=pending["given"], family=pending["family"],
+        name_max=PROFILE_NAME_MAX))
+
+
+@app.post("/prijava/google/dovrsi")
+def google_finish(request: Request, name: str = Form(""), last_name: str = Form(""), sex: str = Form("")):
+    """The completion page sent: /signup's rules again (its mode may have
+    changed), each refusal as /signup says it (the address's on /signup,
+    the identity dropped; the names' length, "Spol" and the sign-ups'
+    throttle back on this page); then the account (db.create_google_user:
+    verified, linked, no password), the owner told as of a confirmed
+    sign-up (no verification email: Google has verified the address), and
+    the member signed in where a confirmed sign-up lands (_sign_in to "/",
+    so a profile without its date of birth goes to its first-login step).
+    Two posts at once make one account: the second meets the unique rules
+    and signs in to the one the first made (db.google_account)."""
+    from urllib.parse import quote
+
+    _google_on()
+    pending = _google_pending(request)
+    if pending is None:
+        return _google_failed("pending")
+    email = pending["email"]
+    refusal = _google_signup_refusal(email)
+    if refusal is not None:
+        request.session.pop("g_pending", None)
+        return refusal
+    back = "/prijava/google/dovrsi?error="
+    if len(name.strip()) > PROFILE_NAME_MAX or len(last_name.strip()) > PROFILE_NAME_MAX:
+        return RedirectResponse(back + quote(f"Najviše {PROFILE_NAME_MAX} znakova."), status_code=303)
+    try:
+        chosen = db.read_sex(sex)
+        if chosen is None:
+            raise ValueError(db.NO_SEX)
+    except ValueError as e:
+        return RedirectResponse(back + quote(str(e)), status_code=303)
+    if auth.THROTTLE.take(auth.signup_limits(_client_addr(request))) is None:
+        return RedirectResponse(back + quote(SIGNUP_THROTTLED), status_code=303)
+    try:
+        u, newly = db.create_google_user(email, pending["sub"], name, last_name, chosen), True
+    except IntegrityError:
+        try:
+            u, newly = db.google_account(pending["sub"], email)
+        except (db.GoogleConflict, IntegrityError) as e:
+            request.session.pop("g_pending", None)
+            return _google_failed(type(e).__name__)
+        if u is None:
+            request.session.pop("g_pending", None)
+            return _google_failed("taken")
+    request.session.pop("g_pending", None)
+    if newly:
+        _tell_owner(u)
+    return _sign_in(request, u, "/")
+
+
 # ---------- trainer admin ----------
 
 def _require_trainer(request: Request):
@@ -3308,7 +3554,9 @@ def _with_flash(request: Request, text: str) -> str:
 
 
 def _clock() -> float:
-    """Now, as the idle limit counts it (epoch seconds)."""
+    """Now, as the idle limit counts it (epoch seconds); since 7.12.2026 the
+    sign-in with Google's times in the session too (GOOGLE_FLOW_SECONDS,
+    GOOGLE_PENDING_SECONDS)."""
     import time
 
     return time.time()
@@ -3859,7 +4107,11 @@ def profil_page(request: Request):
     return templates.TemplateResponse(request, "profil.html", _ctx(
         request, user, first_login="dopuni" in request.query_params, tz=config.TZ, sexes=SEXES,
         name_max=PROFILE_NAME_MAX, phone_max=PROFILE_PHONE_MAX, push_key=key,
-        push_preview=_actor(request) is not None, calendar=calendar))
+        push_preview=_actor(request) is not None, calendar=calendar,
+        # an account with no password (7.12.2026: made by a sign-in with
+        # Google, or one whose password its first such sign-in cancelled):
+        # the Račun card says how he sets one
+        no_password=user.password_hash is None))
 
 
 # ---------- push notifications (30.11.2026) ----------

@@ -446,7 +446,7 @@ PRAVNO_PRIVATNOST = (
     '– Google, Apple, Mozilla ili Microsoft, ovisno o tvom pregledniku: dostava obavijesti na uređaj, ako ih uključiš;\n'
     '– Stripe: plaćanje putem interneta, kada bude uključeno.\n'
     'Stranica učitava fontove s poslužitelja tvrtke Google, koja pritom vidi tvoju IP adresu.\n'
-    'Ako u profilu uključiš kalendar, tvoje rezervirane termine (naziv termina, vrijeme i adresu dvorane) preko tajne poveznice može čitati kalendarska usluga u koju je dodaš, na primjer Google ili Apple kalendar; poveznicu u profilu možeš u svakom trenutku isključiti ili zamijeniti novom.\n'
+    'Ako u profilu uključiš kalendar, tvoje rezervirane termine (naziv termina, vrijeme i adresu dvorane) preko tajne poveznice može čitati kalendarska usluga u koju je dodaš, na primjer Google ili Apple kalendar; poveznicu u profilu možeš u svakom trenutku isključiti ili zamijeniti novom. Ako se prijaviš Google računom, Google nam javlja tvoju e-adresu i ime i saznaje da koristiš ovu aplikaciju; tvoju Google lozinku nikad ne vidimo.\n'
     'Neki od tih pružatelja imaju sjedište u SAD-u. Kad se podaci prenose izvan Europskog gospodarskog prostora, prijenos se temelji na zaštitnim mjerama iz Opće uredbe, kao što su Okvir EU-a i SAD-a za privatnost podataka ili standardne ugovorne klauzule Europske komisije.\n'
     'Tvoje podatke ne prodajemo i ne dajemo drugima, osim kad nas na to obvezuje zakon.\n'
     '\n'
@@ -1816,6 +1816,11 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "profil.form.save": Slot("Spremi podatke", CAP, "Profil: gumb Spremi podatke", required=True),
     "profil.account.title": Slot("Račun", CAP, "Profil · račun: naslov", required=True),
     "profil.account.since": Slot("Registriran/a od", CAP, "Profil · račun: Registriran/a od, prije datuma"),
+    # (7.12.2026) an account with no password (made by a sign-in with
+    # Google, or one whose password Google's first sign-in cancelled): how
+    # he gets one
+    "profil.account.google": Slot("Prijavljuješ se Googleom. Lozinku možeš postaviti preko „Zaboravljena lozinka“ "
+                                  "na stranici za prijavu.", CAP, "Profil · račun: prijava Googleom, bez lozinke"),
     # notifications (30.11.2026): the card, one of its states at a time
     "profil.push.title": Slot("Obavijesti", CAP, "Profil · obavijesti: naslov", required=True),
     "profil.push.lead": Slot("Na ovaj uređaj: kad ti trener odgovori ili pošalje obavijest, dan prije treninga i kad "
@@ -1950,6 +1955,18 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "auth.modal.ask": Slot("Nemaš račun? Javi nam se:", CAP, "Prijava: tko nema račun, prije telefona (prozor i stranica)",
                            required=True),
     "auth.modal.title_signup": Slot("Otvori račun", CAP, "Prozor prijave: naslov na kartici Registracija", required=True),
+    # logging in with Google (7.12.2026, while it is switched on:
+    # config.google_login): the word over its button and the button (the
+    # login's page and window, the sign-up's page), the one sentence of every
+    # failure (on /login), and the sign-up's completion page's line before
+    # the Google account's address
+    "auth.google.or": Slot("ili", CAP, "Prijava · Google: riječ iznad gumba (stranice i prozor)"),
+    "auth.google.go": Slot("Nastavi s Googleom", CAP, "Prijava · Google: gumb Nastavi s Googleom (stranice i prozor)",
+                           required=True),
+    "auth.google.failed": Slot("Prijava Googleom nije uspjela. Pokušaj ponovno.", CAP,
+                               "Prijava · Google: kad prijava Googleom ne uspije", required=True),
+    "auth.google.as": Slot("Prijavljuješ se Google računom", CAP,
+                           "Registracija · Google: prije adrese Google računa (dovršetak registracije)"),
     # ---- the app's own pieces: a plan's door (PLAN_LINKS' pages: the
     # button an owner of the plan gets on /moja-clanarina and on the
     # landing), base.html's error alert's link, the install banner, the
@@ -2122,7 +2139,8 @@ _TEXT_RULES = (
         ("Nova lozinka", ("auth.reset.",)),
         ("Provjeri email", ("auth.verify.",)),
         ("Potvrdi email", ("auth.confirm.",)),
-        ("Prozor prijave", ("auth.modal.",)))),
+        ("Prozor prijave", ("auth.modal.",)),
+        ("Prijava Googleom", ("auth.google.",)))),
     ("Aplikacija", None, False, (
         ("Vrata planova", ("app.door.",)),
         ("Poruka bez članarine", ("app.alert.",)),

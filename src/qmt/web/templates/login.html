@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_copy.html" as c with context %}
+{% from "_google_button.html" import google_button with context %}
 {% block title %}Prijava — QMT{% endblock %}
 {% block content %}
 {# the login on a page: where a wrong password comes back to, and the way in
@@ -15,6 +16,8 @@
       <input type="hidden" name="next" value="{{ next or '/' }}">
       {% with pre = "page", focus = true %}{% include "_login_fields.html" %}{% endwith %}
     </form>
+    {# "Nastavi s Googleom" (7.12.2026), while it is on: landing where the login does #}
+    {% if google_login %}{{ google_button(next or "/", "p") }}{% endif %}
     {% if signup_mode in ('invite', 'open') %}
     <p class="auth-foot"><span>{{ c.t("auth.login.no_account") }} <a class="tlink" href="/signup">{{ c.t("auth.login.signup_link") }}</a>{% if not signup_open %} {{ c.t("auth.login.invite_only") }}{% endif %}.</span></p>
     {% else %}

@@ -100,6 +100,8 @@
   <h2>{{ c.t("profil.account.title") }}</h2>
   <p class="mail">{{ user.email }}</p>
   <p class="hint">{{ c.t("profil.account.since") }} {{ user.created_at.astimezone(tz).strftime("%-d.%-m.%Y.") }}</p>
+  {# an account with no password (7.12.2026, logging in with Google): how he sets one #}
+  {% if no_password %}{{ c.opt("profil.account.google", "p", ' class="hint"') }}{% endif %}
 </div>
 
 {% if push_key or push_preview %}

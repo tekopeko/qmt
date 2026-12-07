@@ -225,6 +225,15 @@ class User(Base):
     # characters), replaced by "Novi link", NULL while it is off; it goes
     # with the account. Never in a log nor a flash.
     calendar_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    # His Google account, by its subject (7.12.2026, migration d52f8e1ba3c4;
+    # the owner: "I would implement google prijava now as well, yes"): the
+    # id Google gives the account in every sign-in, which never changes when
+    # its address does. Set when he first signs in with Google (an account
+    # of his address linked, or one made by it: db.google_account,
+    # db.create_google_user), NULL for an account that never did. One
+    # account a Google account (unique). An account made by Google has no
+    # password (password_hash NULL) until "Zaboravljena lozinka" sets one.
+    google_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     @property

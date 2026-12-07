@@ -428,6 +428,8 @@ KINDS = {
     "/pretplata/{tier}": "shared", "/uvjeti-koristenja": "shared", "/ugovor-o-pretplati": "shared",
     "/privatnost": "shared",                                                    # 6.12.2026
     "/kalendar/{token}.ics": "shared",              # 7.12.2026: a member's calendar, which no bar draws
+    "/prijava/google": "shared", "/prijava/google/povratak": "shared",          # 7.12.2026: logging in with Google
+    "/prijava/google/dovrsi": "shared",
     "/clanarine/podaci": "admin",
     "/moja-clanarina": "member", "/cjenik": "shared",
     "/poruke": "member", "/poruke/nit": "member", "/poruke/clanovi": "admin", "/poruke/clan/{member_id}": "admin",
