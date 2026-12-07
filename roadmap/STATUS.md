@@ -1,5 +1,15 @@
 # Where the last session left off — 7.12.2026 (QMT on qmtraining.eu).
 
+## 7.12.2026, 12:25 — LIVE: the designer's design and the trainer's three requests (33953a1; Fable 5.2)
+
+The owner, with the batch still in work: "When you get to the final version with all changes implemented, deploy it please". `master` = `dizajn-1` = production = `33953a1` (a fast-forward; the branch stays as the record).
+
+- **What went live at once**: the designer's design (her tokens and layer, her colours as she wrote them with their named exceptions, 19px text), the calendars' forest green, today's red ring, the date field as the app's calendar, the raspored's week in the month's look with its legend, the legend for every reader, an uplata's dates typed, `/korisnici` for staff with its search and "Obriši". Each has its entry below.
+- **Before it**: the whole suite on this tree, `1109 passed`; the whole audit, `new findings: 0  (+12 in baseline)`; and a rehearsal on a fresh copy of production (`scripts/live_copy.sh`): the migration ran on it, then the main pages as each of the two staff accounts, every member's karton as staff, and his own pages as each of the 19 verified members (sessions made locally, status codes alone read): 282 requests, none failed.
+- **The deploy**: dump `/opt/backups/qmt-pre-dizajn-20261207T112421.sql.gz` (41 tables, complete); `alembic` `e5a9c3d1b746` → `b981ce74a23b` (two nullable columns on `payments`); every other count and hash as before (21 accounts, none unconfirmed); healthy at the first try, no 5xx; the front page carries the layer, `qmt-v5` the worker.
+- **For the trainer**: an uplata entered before today with the wrong dates is undone ("Poništi zadnju uplatu") and entered again with them; Korisnici is in his menu.
+- **Open**: the owner looks at today's ring (dark red on the dark card, about 1.9:1); the designer's next template is built from `master` now (`scripts/dizajn/build.py`), and her preview should gain the week view as a page; the worker's notes under "Left open" below.
+
 ## 7.12.2026, morning — twenty sign-ups an address, not five (Fable 5.2; LIVE on its own, the design waits on `dizajn-1`)
 
 The owner, of the risk found the morning after sign-up opened (five members came inside ten minutes, none refused; on the studio's Wi-Fi they are one address, and the sixth in 15 minutes is told to wait): "we can implement this".
