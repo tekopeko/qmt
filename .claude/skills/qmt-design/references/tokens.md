@@ -24,7 +24,7 @@ _Regenerated 2026-12-07 by scripts/extract_tokens.py_
 | `--good-ink` | `#16200a` | `#121a05` | text ON the green fill: dark, the Oil Green is light |
 | `--good-fill` | `#819238` | `#819238` | the green fill of a button (the Oil Green) |
 | `--good-fill-hover` | `#9fb24c` | `#9fb24c` | that fill under the pointer: LIGHTER, its ink is dark (dev, 7.12.2026: the hover was --good-strong, in her set a dark text green, 1.59:1 under the dark ink) |
-| `--good-deep` | `#5f7025` | `#5f7025` | the calendars' deep green FILL (Raspored: a plan runs; Karton: a training written) under a white number (4.86:1) |
+| `--good-deep` | `#2f6b3a` | `#2f6b3a` | the calendars' deep green FILL (Raspored: a plan runs; Karton: a training written) under a white number (5.67:1). The owner's forest green (7.12.2026, his picker's "Šumska": "the green color in the calendars to šumska … but leave the green color on other uses like the one the designer chose"); her #5f7025 until then |
 | `--good-strong` | `#384308` | `#9fb24c` | a stronger green: the active status |
 | `--warn` | `#5f3700` | `#e7b166` | gold: absence, caution ("Nisam bio/la", pain); warmer, so it never reads as the olive green (dev, 7.12.2026: her #6e4000 a shade darker, its hue kept: 4.06:1 on its tint over the page, 4.72 now) |
 | `--warn-soft` | `rgba(95, 55, 0, .13)` | `rgba(231, 177, 102, .15)` | its tint |
