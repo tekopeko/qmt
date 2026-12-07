@@ -83,7 +83,7 @@ ANON = ["/", "/cjenik", "/login", "/signup", "/forgot", "/prehrana", "/uvjeti-ko
 # (being set up), by its overview's rows. "/dvoranski" (27.11.2026, build 2:
 # the tab Dvoranski treninzi) ivan's open termini, his form and his last
 # trainings; the owner's (staff's own: none open, his form, none held).
-CLIENT = ["/", "/raspored", "/raspored?ok=Rezervirano+%E2%9C%93", "/raspored?view=month", "/karton", "/dvoranski",
+CLIENT = ["/", "/raspored", "/raspored?ok=Rezervirano+%E2%9C%93", "/raspored?view=month", "/raspored?view=week", "/karton", "/dvoranski",
           "gym:filled", "gym:osvrt", "gym:open", "gym:krug", "gym:stanica", "gym:setup", "/moja-clanarina", "/prehrana",
           "/profil", "/treninzi", "trening:1", "dan:1", "kreni:1", "krug:1", "kraj:1", "/upitnik", "/upitnik?od=1",
           "/vodic", "/uplata/reformer?n=5", "/uplata/grupni", "/pretplata/start?razdoblje=month", "/pretplata/start", "/cjenik",
@@ -116,7 +116,7 @@ CLIENT = ["/", "/raspored", "/raspored?ok=Rezervirano+%E2%9C%93", "/raspored?vie
 # tabs as staff have them: the front page and the raspored in it (shared:
 # the member view's calendar), staff's own karton and tab with no search,
 # /treninzi the list by razina, Moja članarina.
-OWNER = ["/", "/raspored", "/raspored?view=month", "/kartoni", "/dvoranski/clanovi", "/dvoranski/predlosci", "gymtpl:Kružni trening",
+OWNER = ["/", "/raspored", "/raspored?view=month", "/raspored?view=week", "/kartoni", "/dvoranski/clanovi", "/dvoranski/predlosci", "gymtpl:Kružni trening",
          "/admin", "/clanarine", "/clanarine/podaci", "/korisnici", "/statistika", "/programi", "/treninzi/vjezbe", "vjezba:Goblet čučanj",
          "dan:1:uredi", "predlozak:uredi", "predlozak:dan", "/profil", "/tekstovi", "/kao", "/kao/zapisi",
          "/poruke/clanovi",                                       # the trainer's inbox (3.12.2026)

@@ -2524,9 +2524,18 @@ def test_the_two_views_are_icons_for_clients_and_staff_alike():
         assert strip and not [s for s in strip if s & {"covered", "grace"}], view
         assert [x["day"] for x in cells if "today" in x["classes"]] == [today], view
         assert all(x["href"] == f"/raspored?week={x['day'] - timedelta(days=x['day'].weekday())}&day={x['day']}" for x in cells)
+        # every word of the legend, staff's too, though their own month has no tint and no dot
+        # (7.12.2026, the owner, who saw their two words: "Can we add the same legend from this
+        # image, even if the user does not have a subscription")
         legend = page[page.index('<div class="month-legend'):]
         legend = legend[:legend.index("</div>")]
-        assert "sw-today" in legend and "sw-mine" not in legend and "sw-covered" not in legend, view
+        order = [legend.index(sw) for sw in ("sw-covered", "sw-grace", "sw-mine", "sw-busy", "sw-today")]
+        assert order == sorted(order), view
+        # and the week has its own (the same day: "Lets also add a legend under the week view"): in
+        # the phone's strip and under the interval, the month's words without its bar
+        legends = re.findall(r'<div class="month-legend[^"]*hint">(.*?)</div>', tr.get("/raspored?view=week").text, re.S)
+        assert len(legends) == 2 and all("sw-busy" not in found for found in legends), view
+        assert all(sw in found for found in legends for sw in ("sw-covered", "sw-grace", "sw-mine", "sw-today")), view
         assert "month-note" not in page[page.index("<main"):] and 'class="hint gate-line"' not in page, view
 
 

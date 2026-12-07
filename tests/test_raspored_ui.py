@@ -594,7 +594,7 @@ HEAD = r"""() => {
           month: box('.view-switch a[data-view="month"]'), range: box('.week-head .range'), buttons: box('.week-head .week-nav'),
           span: box('.span-nav .span'), prev: box('.span-nav .go:first-child'), next: box('.span-nav .go:last-child'),
           bar: box('.span-nav'),
-          days: box('.day-strip'), first: box('.day-strip button:first-child'), last: box('.day-strip button:last-child'),
+          days: box('.day-strip'), first: box('.day-strip button:first-of-type'), last: box('.day-strip button:last-of-type'),   // the strip's last child is its legend (7.12.2026)
           grid: box('.month'), card: box('.next-termin'), main: innerWidth,
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
 }"""

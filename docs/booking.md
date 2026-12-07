@@ -140,6 +140,12 @@ they came to be is in `roadmap/STATUS.md` and git.
   fill. The script shows the strip on a phone alone and hides it as the width grows,
   so the line is the card's top only while the strip is seen; without JS, in an empty
   week and from 861 px the line stays on the page as before.
+  **The legend** (the month's, a swatch a word, each word a slot) is every reader's since
+  7.12.2026, staff's too, whose own month has no tint and no dot (the owner: "Can we add
+  the same legend from this image, even if the user does not have a subscription"), and
+  the week has it as well ("Lets also add a legend under the week view"): under the
+  days in the phone's card, and from 861 px a line under the interval, both without the
+  bar's word.
 - **One head at every width** (30.11.2026): the title with two icons at its right end
   (the week, the month; no words, their names are aria-labels), then, under a member's
   next-termin card and right above the days, the interval centred between its two arrows

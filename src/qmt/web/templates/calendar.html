@@ -401,6 +401,16 @@
   .month-legend > span { display: inline-flex; align-items: center; gap: 7px; }
   .month-legend .sw { flex: none; width: 16px; height: 16px; border-radius: 5px; }
   .month-legend .sw-mine { width: 6px; height: 6px; border-radius: 50%; margin: 0 5px; }
+  /* the week's (7.12.2026): a phone's in the week's card under its days,
+     across the strip's seven columns; from 861px a line of its own under
+     the interval, over the columns it explains (under them it would be a
+     screen away), where a booking is its row's bar, not a dot */
+  .day-strip > .month-legend { grid-column: 1 / -1; margin-top: 8px; }
+  .week-legend { display: none; }
+  @media (min-width: 861px) {
+    .week-legend { display: flex; justify-content: center; margin: -6px 0 16px; padding: 0; border-top: 0; }
+    .week-legend .sw-mine { width: 3px; height: 16px; border-radius: 2px; margin: 0 6px; }
+  }
   .month-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
                 max-width: 480px; margin: 12px auto 0; }
   @media (min-width: 861px) { .month-note { max-width: 820px; } }
@@ -457,6 +467,26 @@
 {%- if href %}<a class="go" href="{{ href }}" aria-label="{{ label }}" title="{{ label }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ points }}"/></svg></a>
 {%- else %}<span class="go"></span>{% endif %}
 {% endmacro %}
+{# the calendars' legend: a swatch a word; a word emptied takes its swatch
+   with it (none left, no legend). The month's (5.12.2026), and since
+   7.12.2026 the week's too (the owner: "Lets also add a legend under the
+   week view"), the same words, so one slot may stand twice on the page (the
+   editor writes every copy of it) #}
+{% macro legend(entries, cls="") %}
+{% set said = namespace(any=false) %}{% for key, _ in entries %}{% if copy_on(key) %}{% set said.any = true %}{% endif %}{% endfor %}
+{% if said.any %}
+<div class="month-legend{% if cls %} {{ cls }}{% endif %} hint">
+  {% for key, sw in entries %}{% if copy_on(key) %}
+  <span{% if can_edit_copy %} data-opt{% endif %}><span class="sw {{ sw }}" aria-hidden="true"></span>{{ c.t(key) }}</span>
+  {% endif %}{% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
+{# what a day can say, in the legend's order; the week's has no bar #}
+{% set LEGEND = (("raspored.month.legend_covered", "sw-covered"), ("raspored.month.legend_grace", "sw-grace"),
+                 ("raspored.month.legend_mine", "sw-mine"), ("raspored.month.legend_busy", "sw-busy"),
+                 ("raspored.month.legend_today", "sw-today")) %}
+{% set WEEK_LEGEND = (LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[4]) %}
 {# a day's plan as its class and its words (a screen reader's: code) #}
 {% set tints = {"active": ("covered", "članarina aktivna"), "grace": ("grace", "uplata dospijeva")} %}
 {% set ARROW_LEFT, ARROW_RIGHT = "M14.5 5.5 8 12l6.5 6.5", "M9.5 5.5 16 12l-6.5 6.5" %}
@@ -555,20 +585,10 @@
     {%- endfor %}
   </div>
   {% endfor %}
-  {# a legend's word emptied: its swatch goes with it (none left, no
-     legend); staff's month has no tint and no dot, so today's alone #}
-  {% set legend = (("raspored.month.legend_busy", "sw-busy"), ("raspored.month.legend_today", "sw-today")) if can_edit_copy else
-                  (("raspored.month.legend_covered", "sw-covered"), ("raspored.month.legend_grace", "sw-grace"),
-                   ("raspored.month.legend_mine", "sw-mine"), ("raspored.month.legend_busy", "sw-busy"),
-                   ("raspored.month.legend_today", "sw-today")) %}
-  {% set said = namespace(any=false) %}{% for key, _ in legend %}{% if copy_on(key) %}{% set said.any = true %}{% endif %}{% endfor %}
-  {% if said.any %}
-  <div class="month-legend hint">
-    {% for key, sw in legend %}{% if copy_on(key) %}
-    <span{% if can_edit_copy %} data-opt{% endif %}><span class="sw {{ sw }}" aria-hidden="true"></span>{{ c.t(key) }}</span>
-    {% endif %}{% endfor %}
-  </div>
-  {% endif %}
+  {# every word for everyone since 7.12.2026 (the owner, who saw staff's
+     two, their month having no tint and no dot: "Can we add the same legend
+     from this image, even if the user does not have a subscription") #}
+  {{ legend(LEGEND) }}
 </div>
 {% if can_edit_copy %}
 {% elif valid_until %}
@@ -599,8 +619,10 @@
           aria-pressed="{{ 'true' if day.date == selected_day else 'false' }}"{% if day.is_today %} aria-current="date"{% endif %}
           aria-label="{{ weekdays_short[day.date.weekday()] }} {{ day.date.strftime('%-d.%-m.') }}{% if day.covered %}, {{ tints[day.covered][1] }}{% endif %}"><span class="wd">{{ weekdays_short[day.date.weekday()] }}</span><span class="dcell"><span class="dn">{{ day.date.day }}</span><span class="dot"></span></span></button>
   {% endfor %}
+  {{ legend(WEEK_LEGEND) }}
 </nav>
 {% endif %}
+{{ legend(WEEK_LEGEND, "week-legend") }}
 {% if beyond_window %}
   {# a client past the booking window (a month's day, a typed ?week=): nothing to book yet #}
   <p class="hint" style="padding: 30px 0 10px;">{{ c.t("raspored.week.beyond") }} {{ weeks_ahead }} unaprijed.</p>

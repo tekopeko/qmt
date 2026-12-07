@@ -382,7 +382,6 @@ DOCS = {
     "--good": "zelena kao tekst: 'imaš to', uspjeh, popunjeno",
     "--good-ink": "tekst NA zelenom gumbu",
     "--good-fill": "zelena ispuna gumba",
-    "--good-fill-hover": "ta ispuna pod mišem (SVJETLIJA: tekst na njoj je taman)",
     "--good-strong": "jača zelena (status 'aktivan')",
     "--warn": "zlatna: izostanak, oprez ('Nisam bio/la', bolovi)",
     "--warn-soft": "njezina blaga podloga",
@@ -392,7 +391,6 @@ DOCS = {
     "--st-none": "status člana: nikad nije imao članarinu",
     "--admin": "boja trenera (indigo) kao tekst",
     "--admin-soft": "njezina blaga podloga (gumbi za ulaz u račun člana)",
-    "--admin-soft-hover": "ta podloga pod mišem (malo jača)",
     "--admin-fill": "indigo ispuna",
     "--admin-ink": "tekst na indigo ispuni",
     "--shadow": "meka sjena (kartice, izbornici)",
@@ -432,7 +430,6 @@ DOCS = {
     "--card-warn-soft": "njezina blaga podloga",
     "--card-admin": "indigo kao tekst u kartici",
     "--card-admin-soft": "njegova blaga podloga",
-    "--card-admin-soft-hover": "ta podloga pod mišem",
 }
 TYPE_DOCS = {
     "--font-display": "font naslova (uvijek VELIKIM slovima)",

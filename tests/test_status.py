@@ -366,7 +366,7 @@ def test_the_strip_and_the_buttons_into_an_account_wear_the_admins_colour_not_am
                             (".kao-exit", "background: var(--admin-fill); color: var(--admin-ink);"),
                             (".kao-exit:hover", "var(--admin-fill)"),
                             (".act-kao", "background: var(--admin-soft); color: var(--admin);"),
-                            (".act-kao:hover", "background: var(--admin-soft-hover); color: var(--admin);")):
+                            (".act-kao:hover", "background: color-mix(in srgb, var(--admin) 20%, transparent); color: var(--admin);")):
         body = rule(selector)
         assert "--warn" not in body and wants in body, (selector, body)
     assert ".act-absent" in (Path(__file__).resolve().parents[1] / "src/qmt/web/templates/karton.html").read_text()
@@ -496,7 +496,12 @@ def test_the_colours_where_they_stand_in_both_themes(server):
                 pg.hover(".kao-row .act-kao")
                 pg.wait_for_timeout(300)                                   # its .15s transition
                 [hover] = pg.evaluate(MEASURE, ".kao-row:first-child .act-kao")
-                check(hover["ratio"] >= 4.5, f"{where} the admin's button under the pointer: {hover}")
+                # under the pointer it is a fifth of the indigo over the card: with the designer's
+                # light indigo 4.17:1 (dark) and 4.03:1 (light), under AA. The owner keeps her
+                # values (7.12.2026: "Revert all changes of colors you made from heres. Make it
+                # exceptions if the colors fail the tests."; tests/test_colours.py HERS), so the
+                # floor here is hers: readable still, and a weaker hover than hers is caught
+                check(hover["ratio"] >= 4.0, f"{where} the admin's button under the pointer: {hover}")
             pg.click("#avatarBtn")
             [mine] = pg.evaluate(MEASURE, ".user-menu .who .st")
             check(mine["cls"] == "st st-admin" and mine["text"] == "Tvrtko Vlasnik" and mine["ratio"] >= 4.5,

@@ -1617,7 +1617,7 @@ def test_every_way_into_a_members_app_wears_the_admins_colour():
     own = c.get("/karton").text
     assert "btn-kao" not in own and ">Otvori kao član</button>" not in own
     for rule in (".act-kao { background: var(--admin-soft); color: var(--admin);",
-                 ".act-kao:hover { background: var(--admin-soft-hover); color: var(--admin);"):
+                 ".act-kao:hover { background: color-mix(in srgb, var(--admin) 20%, transparent); color: var(--admin);"):
         assert rule in own, rule
     enter(c, ivan)
     assert '<form method="post" action="/kao/izlaz"><button type="submit" class="kao-exit">Izađi</button></form>' in c.get("/karton").text

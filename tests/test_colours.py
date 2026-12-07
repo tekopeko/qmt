@@ -74,9 +74,44 @@ def test_the_set_is_the_one_the_owner_chose():
     Green and the warm gold as the dark theme's text, her indigo's fill;
     the calm red #c8403a and its three until then."""
     assert LIGHT["accent-fill"] == DARK["accent-fill"] == "#a62c37"
-    assert (DARK["good"], DARK["warn"]) == ("#a9bb57", "#e7b166")     # her gold #e3a650 a shade lighter: AA on its tint
+    assert (DARK["good"], DARK["warn"]) == ("#a9bb57", "#e3a650")     # her gold as she wrote it (HERS, below)
     assert LIGHT["admin-fill"] == DARK["admin-fill"] == "#5d61a3"
     assert set(LIGHT) == set(DARK)                        # no colour in one theme alone
+
+
+# The designer's own values that are under 4.5:1 where the app puts them, kept
+# as she wrote them. For half of 7.12.2026 three of her inks were a shade
+# stronger and two hovers had tokens of their own, so that every line here
+# passed; the owner, shown them beside hers: "Revert all changes of colors you
+# made from heres. Make it exceptions if the colors fail the tests." Each line
+# is the check's own words with its ratio: a value of hers that changes leaves
+# its line unmatched, or adds one, and the test says which.
+#   - the gold and the dark theme's indigo, each on its own tint;
+#   - the buttons into a member's account under the pointer (.act-kao:hover:
+#     a fifth of the indigo over what is under it), staff's alone;
+#   - the dark ink on --good-strong, the green buttons' hover: on the light
+#     PAGE that token is her dark text green, but both such buttons stand in a
+#     card (the landing's "your plan", a training's ticked set), where it is
+#     the light --card-good-strong (checked below, passes); the line stays so
+#     a green button put on the page is not a surprise.
+HERS = {
+    # the gold on its tint: the light page's, the dark theme's and a card's inset rows
+    "light: --warn on --warn-soft over --bg is 4.06:1",
+    "dark: --warn on --warn-soft over --surface-2 is 4.25:1",
+    "light: --card-warn on --card-warn-soft over --card-surface-2 is 4.25:1",
+    "dark: --card-warn on --card-warn-soft over --card-surface-2 is 4.25:1",
+    # the light indigo (the dark theme's, a card's) on its tint over an inset row
+    "dark: --admin on --admin-soft over --surface-2 is 4.17:1",
+    "light: --card-admin on --card-admin-soft over --card-surface-2 is 4.17:1",
+    "dark: --card-admin on --card-admin-soft over --card-surface-2 is 4.17:1",
+    # the buttons into a member's account under the pointer
+    "light: --admin on .act-kao:hover over --bg is 3.73:1",
+    "dark: --admin on .act-kao:hover over --surface is 4.17:1",
+    "light: --card-admin on .act-kao:hover over --card-bg is 4.03:1",
+    "dark: --card-admin on .act-kao:hover over --card-bg is 4.17:1",
+    # a green button's hover on the light PAGE (none stands there)
+    "light: --good-ink on --good-strong is 1.59:1",
+}
 
 
 def test_every_colour_used_as_text_is_readable_in_both_themes():
@@ -86,7 +121,8 @@ def test_every_colour_used_as_text_is_readable_in_both_themes():
     new inks (the headings' grey, the alert's), and inside a card: in the
     light theme a card is dark blue (--card-bg), its text the inner set,
     each on the card's three grounds, and the number on the calendars'
-    deep green; in the dark theme the inner set is the page's own."""
+    deep green; in the dark theme the inner set is the page's own. What is
+    under it is exactly HERS, the designer's values the owner keeps."""
     low = []
     for theme, t in (("light", LIGHT), ("dark", DARK)):
         greys = {g: value(t, g) for g in ("bg", "surface", "surface-2")}
@@ -95,6 +131,10 @@ def test_every_colour_used_as_text_is_readable_in_both_themes():
             ratio = contrast(rgb(value(t, ink)), ground)
             if ratio < 4.5:
                 low.append(f"{theme}: --{ink} {what} is {ratio:.2f}:1")
+
+        def fifth(ink: str, ground: str):
+            """color-mix(in srgb, <ink> 20%, transparent) over a ground: .act-kao:hover's."""
+            return tuple(c * .2 + g * .8 for c, g in zip(rgb(value(t, ink)), rgb(value(t, ground))))
 
         for ink in ("text", "muted", "title-soft", "accent", "accent-strong", "accent-tint-ink", "alert-ink",
                     "good", "good-strong", "warn", "admin"):
@@ -106,19 +146,22 @@ def test_every_colour_used_as_text_is_readable_in_both_themes():
         # the admin's button under the pointer (.act-kao:hover): it stands on
         # the page or on a card, never on an inset row
         for name in ("bg", "surface"):
-            need(f"on --admin-soft-hover over --{name}", "admin", over(value(t, "admin-soft-hover"), greys[name]))
-        need("on --card-admin-soft-hover over --card-bg", "card-admin",
-             over(value(t, "card-admin-soft-hover"), value(t, "card-bg")))
+            need(f"on .act-kao:hover over --{name}", "admin", fifth("admin", name))
+        need("on .act-kao:hover over --card-bg", "card-admin", fifth("card-admin", "card-bg"))
         for ink, fill in (("accent-ink", "accent-fill"), ("accent-ink", "accent-fill-hover"),
-                          ("good-ink", "good-fill"), ("good-ink", "good-fill-hover"), ("admin-ink", "admin-fill")):
+                          ("good-ink", "good-fill"), ("good-ink", "good-strong"), ("good-ink", "card-good-strong"),
+                          ("admin-ink", "admin-fill")):
             need(f"on --{fill}", ink, rgb(value(t, fill)))
         # the card inside (her KARTICA IZNUTRA)
         for ink in ("card-text", "card-muted", "card-title-soft", "card-good", "card-good-strong", "card-warn",
                     "card-admin"):
             for ground in ("card-bg", "card-surface", "card-surface-2"):
                 need(f"on --{ground}", ink, rgb(value(t, ground)))
+        for ink, tint in (("card-warn", "card-warn-soft"), ("card-admin", "card-admin-soft")):
+            for ground in ("card-bg", "card-surface", "card-surface-2"):
+                need(f"on --{tint} over --{ground}", ink, over(value(t, tint), value(t, ground)))
         need("on --good-deep", "card-text", rgb(value(t, "good-deep")))   # her layer: the calendars' number on it
-    assert not low, low
+    assert sorted(low) == sorted(HERS), (sorted(set(low) - HERS), sorted(HERS - set(low)))
 
 
 def test_an_email_and_the_offline_page_hold_the_same_red():

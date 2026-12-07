@@ -88,11 +88,10 @@
       --good: #434f0e;                                     /* green as text: "you have this", success, filled (the Oil Green, dark) */
       --good-ink: #16200a;                                 /* text ON the green fill: dark, the Oil Green is light */
       --good-fill: #819238;                                /* the green fill of a button (the Oil Green) */
-      --good-fill-hover: #9fb24c;                          /* that fill under the pointer: LIGHTER, its ink is dark (dev, 7.12.2026: the hover was --good-strong, in her set a dark text green, 1.59:1 under the dark ink) */
       --good-deep: #2f6b3a;                                /* the calendars' deep green FILL (Raspored: a plan runs; Karton: a training written) under a white number (5.67:1). The owner's forest green (7.12.2026, his picker's "Šumska": "the green color in the calendars to šumska … but leave the green color on other uses like the one the designer chose"); her #5f7025 until then */
       --good-strong: #384308;                              /* a stronger green: the active status */
-      --warn: #5f3700;                                     /* gold: absence, caution ("Nisam bio/la", pain); warmer, so it never reads as the olive green (dev, 7.12.2026: her #6e4000 a shade darker, its hue kept: 4.06:1 on its tint over the page, 4.72 now) */
-      --warn-soft: rgba(95, 55, 0, .13);                   /* its tint */
+      --warn: #6e4000;                                     /* gold: absence, caution ("Nisam bio/la", pain); warmer, so it never reads as the olive green. Hers as she wrote it (the owner, 7.12.2026: "Revert all changes of colors you made from heres. Make it exceptions if the colors fail the tests."; a shade darker for half a day): 4.06:1 on its tint over the page, under AA, tests/test_colours.py HERS */
+      --warn-soft: rgba(110, 64, 0, .13);                  /* its tint */
       /* a member's status in one colour (28.11.2026, build 3 of the admin
          view): his name's, AA on the three greys of both themes; lapsed is
          the alert's ink, beside her red mark (7.12.2026) */
@@ -105,7 +104,6 @@
          account, the strip's "Izađi" */
       --admin: #404484;                                    /* the admin's indigo, as text */
       --admin-soft: #dfe1f1;                               /* its tint (the buttons into a member's account): solid and light, so its text passes on the blue page too */
-      --admin-soft-hover: #cfd2ea;                         /* that tint under the pointer: solid too (dev, 7.12.2026: a fifth of the indigo over the blue page was 3.73:1) */
       --admin-fill: #5d61a3;                               /* the indigo fill */
       --admin-ink: #ffffff;                                /* text ON the admin's fill */
       --shadow: 0 1px 2px rgba(18, 53, 78, .10), 0 8px 24px rgba(18, 53, 78, .12);   /* the soft shadow (cards, menus), in the dark blue's tone */
@@ -151,11 +149,10 @@
       --card-accent-dim-hover: rgba(166, 44, 55, .50);     /* that ground under the pointer (a little stronger) */
       --card-good: #a9bb57;                                /* green as text in a card */
       --card-good-strong: #9fb24c;                         /* the stronger green in a card */
-      --card-warn: #e7b166;                                /* gold in a card (the dark theme's, as nudged there) */
-      --card-warn-soft: rgba(231, 177, 102, .15);          /* its tint */
-      --card-admin: #b3b7ed;                               /* indigo as text in a card (the dark theme's, as nudged there) */
-      --card-admin-soft: rgba(179, 183, 237, .14);         /* its tint */
-      --card-admin-soft-hover: rgba(179, 183, 237, .18);   /* that tint under the pointer (.18: at .20 the indigo was 4.4:1 on the card's blue) */
+      --card-warn: #e3a650;                                /* gold in a card (hers, the dark theme's) */
+      --card-warn-soft: rgba(227, 166, 80, .15);           /* its tint */
+      --card-admin: #a7abea;                               /* indigo as text in a card (hers, the dark theme's) */
+      --card-admin-soft: rgba(167, 171, 234, .14);         /* its tint */
     }
     [data-theme="dark"] {
       --bg: #0e2738;                                       /* the page: the dark blue, deepened */
@@ -179,18 +176,16 @@
       --good: #a9bb57;                                     /* green as text: "you have this", success, filled (a light Oil Green) */
       --good-ink: #121a05;                                 /* text ON the green fill */
       --good-fill: #819238;                                /* the green fill of a button (the Oil Green) */
-      --good-fill-hover: #9fb24c;                          /* that fill under the pointer: lighter, its ink is dark */
       --good-deep: #2f6b3a;                                /* the calendars' deep green FILL, under a white number (5.67:1): the owner's forest green, as in the light theme */
       --good-strong: #9fb24c;                              /* a stronger green: the active status */
-      --warn: #e7b166;                                     /* gold: absence, caution ("Nisam bio/la", pain); warmer, so it never reads as the green (dev, 7.12.2026: her #e3a650 a shade lighter, its hue kept: 4.25:1 on its tint over the inset grey, 4.59 now) */
-      --warn-soft: rgba(231, 177, 102, .15);               /* its tint */
+      --warn: #e3a650;                                     /* gold: absence, caution ("Nisam bio/la", pain); warmer, so it never reads as the green. Hers as she wrote it (the owner, 7.12.2026, the light theme's note): 4.25:1 on its tint over the inset grey, under AA, tests/test_colours.py HERS */
+      --warn-soft: rgba(227, 166, 80, .15);                /* its tint */
       --st-active: var(--good);                            /* a member's status: a plan of his runs */
       --st-grace: var(--warn);                             /* a payment of his is due, the grace week */
       --st-lapsed: var(--alert-ink);                       /* he had a plan and none runs */
       --st-none: var(--muted);                             /* he never had a plan */
-      --admin: #b3b7ed;                                    /* the admin's indigo as text: light, for the dark ground (dev, 7.12.2026: her #a7abea a shade lighter, its hue kept: 4.17:1 on its tint over the inset grey and under the pointer on a card, 4.6 and 4.55 now) */
-      --admin-soft: rgba(179, 183, 237, .14);              /* its tint (the buttons into a member's account) */
-      --admin-soft-hover: rgba(179, 183, 237, .20);        /* that tint under the pointer: a little stronger */
+      --admin: #a7abea;                                    /* the admin's indigo as text: light, for the dark ground. Hers as she wrote it (the owner, 7.12.2026, the light theme's note): 4.17:1 on its tint over the inset grey, under AA, tests/test_colours.py HERS */
+      --admin-soft: rgba(167, 171, 234, .14);              /* its tint (the buttons into a member's account) */
       /* the fill under white ink: the text's light indigo is too light
          for it, a deeper one */
       --admin-fill: #5d61a3;                               /* the indigo fill */
@@ -231,7 +226,6 @@
       --card-warn-soft: var(--warn-soft);
       --card-admin: var(--admin);
       --card-admin-soft: var(--admin-soft);
-      --card-admin-soft-hover: var(--admin-soft-hover);
     }
     /* Compat aliases — older templates use the original token names. Then
        the type and the radii, both themes (the designer's section 3,
@@ -669,13 +663,15 @@
        (/kao's "Otvori →", Kartoni's "Otvori karton →", the admin's
        Dvoranski treninzi's "Otvori treninge →", a roster's "Kao član →",
        the read-only karton's "Otvori kao član"): --admin on --admin-soft
-       with a 40% hairline, the hover a deeper tint (--admin-soft-hover since
-       7.12.2026, a token a theme: a fifth of the indigo over the designer's
-       blue page was under AA), never a flood, its background declared so a
-       <button> and an <a> look the same. ===== */
+       with a 40% hairline, the hover a deeper tint (a fifth of the indigo
+       over what is under it: under AA on the designer's blue page and with
+       her light indigo, 3.7:1 at the least; a token a theme held it over AA
+       for half of 7.12.2026, until the owner had every colour moved from
+       hers put back), never a flood, its background declared so a <button>
+       and an <a> look the same. ===== */
     .act-kao { background: var(--admin-soft); color: var(--admin);
                border-color: color-mix(in srgb, var(--admin) 40%, transparent); }
-    .act-kao:hover { background: var(--admin-soft-hover); color: var(--admin);
+    .act-kao:hover { background: color-mix(in srgb, var(--admin) 20%, transparent); color: var(--admin);
                      border-color: var(--admin); }
     /* ===== a member's name in his status's colour (28.11.2026, build 3 of
        the admin view; the owner: "Whenever a user is displayed, his name
@@ -1463,7 +1459,7 @@
                font: 700 1.05rem/1 var(--font-body); }
     .pl-done:hover { background: var(--surface-2); color: var(--text); transform: none; }
     .pl-done[aria-pressed="true"] { background: var(--good-fill); color: var(--good-ink); border-color: transparent; }
-    .pl-done[aria-pressed="true"]:hover { background: var(--good-fill-hover); color: var(--good-ink); }
+    .pl-done[aria-pressed="true"]:hover { background: var(--good-strong); color: var(--good-ink); }
     .pl-sets tr.is-done > th { color: var(--good); }
     /* the ✓ column's words for a screen reader ("Odrađena serija"), never
        shown. Not the usual 1px box: its text overflows that box, which the

@@ -23,18 +23,16 @@ _Regenerated 2026-12-07 by scripts/extract_tokens.py_
 | `--good` | `#434f0e` | `#a9bb57` | green as text: "you have this", success, filled (the Oil Green, dark) |
 | `--good-ink` | `#16200a` | `#121a05` | text ON the green fill: dark, the Oil Green is light |
 | `--good-fill` | `#819238` | `#819238` | the green fill of a button (the Oil Green) |
-| `--good-fill-hover` | `#9fb24c` | `#9fb24c` | that fill under the pointer: LIGHTER, its ink is dark (dev, 7.12.2026: the hover was --good-strong, in her set a dark text green, 1.59:1 under the dark ink) |
 | `--good-deep` | `#2f6b3a` | `#2f6b3a` | the calendars' deep green FILL (Raspored: a plan runs; Karton: a training written) under a white number (5.67:1). The owner's forest green (7.12.2026, his picker's "Šumska": "the green color in the calendars to šumska … but leave the green color on other uses like the one the designer chose"); her #5f7025 until then |
 | `--good-strong` | `#384308` | `#9fb24c` | a stronger green: the active status |
-| `--warn` | `#5f3700` | `#e7b166` | gold: absence, caution ("Nisam bio/la", pain); warmer, so it never reads as the olive green (dev, 7.12.2026: her #6e4000 a shade darker, its hue kept: 4.06:1 on its tint over the page, 4.72 now) |
-| `--warn-soft` | `rgba(95, 55, 0, .13)` | `rgba(231, 177, 102, .15)` | its tint |
+| `--warn` | `#6e4000` | `#e3a650` | gold: absence, caution ("Nisam bio/la", pain); warmer, so it never reads as the olive green. Hers as she wrote it (the owner, 7.12.2026: "Revert all changes of colors you made from heres. Make it exceptions if the colors fail the tests."; a shade darker for half a day): 4.06:1 on its tint over the page, under AA, tests/test_colours.py HERS |
+| `--warn-soft` | `rgba(110, 64, 0, .13)` | `rgba(227, 166, 80, .15)` | its tint |
 | `--st-active` | `var(--good-strong)` | `var(--good)` | a plan of his runs: green |
 | `--st-grace` | `var(--warn)` | `var(--warn)` | a payment of his is due, the grace week: gold |
 | `--st-lapsed` | `var(--alert-ink)` | `var(--alert-ink)` | he had a plan and none runs |
 | `--st-none` | `var(--muted)` | `var(--muted)` | he never had a plan: grey |
-| `--admin` | `#404484` | `#b3b7ed` | the admin's indigo, as text |
-| `--admin-soft` | `#dfe1f1` | `rgba(179, 183, 237, .14)` | its tint (the buttons into a member's account): solid and light, so its text passes on the blue page too |
-| `--admin-soft-hover` | `#cfd2ea` | `rgba(179, 183, 237, .20)` | that tint under the pointer: solid too (dev, 7.12.2026: a fifth of the indigo over the blue page was 3.73:1) |
+| `--admin` | `#404484` | `#a7abea` | the admin's indigo, as text |
+| `--admin-soft` | `#dfe1f1` | `rgba(167, 171, 234, .14)` | its tint (the buttons into a member's account): solid and light, so its text passes on the blue page too |
 | `--admin-fill` | `#5d61a3` | `#5d61a3` | the indigo fill |
 | `--admin-ink` | `#ffffff` | `#ffffff` | text ON the admin's fill |
 | `--shadow` | `0 1px 2px rgba(18, 53, 78, .10), 0 8px 24px rgba(18, 53, 78, .12)` | `0 1px 2px rgba(2, 9, 14, .45), 0 8px 24px rgba(2, 9, 14, .40)` | the soft shadow (cards, menus), in the dark blue's tone |
@@ -64,11 +62,10 @@ _Regenerated 2026-12-07 by scripts/extract_tokens.py_
 | `--card-accent-dim-hover` | `rgba(166, 44, 55, .50)` | `var(--accent-dim-hover)` | that ground under the pointer (a little stronger) |
 | `--card-good` | `#a9bb57` | `var(--good)` | green as text in a card |
 | `--card-good-strong` | `#9fb24c` | `var(--good-strong)` | the stronger green in a card |
-| `--card-warn` | `#e7b166` | `var(--warn)` | gold in a card (the dark theme's, as nudged there) |
-| `--card-warn-soft` | `rgba(231, 177, 102, .15)` | `var(--warn-soft)` | its tint |
-| `--card-admin` | `#b3b7ed` | `var(--admin)` | indigo as text in a card (the dark theme's, as nudged there) |
-| `--card-admin-soft` | `rgba(179, 183, 237, .14)` | `var(--admin-soft)` | its tint |
-| `--card-admin-soft-hover` | `rgba(179, 183, 237, .18)` | `var(--admin-soft-hover)` | that tint under the pointer (.18: at .20 the indigo was 4.4:1 on the card's blue) |
+| `--card-warn` | `#e3a650` | `var(--warn)` | gold in a card (hers, the dark theme's) |
+| `--card-warn-soft` | `rgba(227, 166, 80, .15)` | `var(--warn-soft)` | its tint |
+| `--card-admin` | `#a7abea` | `var(--admin)` | indigo as text in a card (hers, the dark theme's) |
+| `--card-admin-soft` | `rgba(167, 171, 234, .14)` | `var(--admin-soft)` | its tint |
 
 ## Fonts and the text's size
 

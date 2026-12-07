@@ -146,7 +146,6 @@ h3 {
   --warn-soft: var(--card-warn-soft);
   --admin: var(--card-admin);
   --admin-soft: var(--card-admin-soft);
-  --admin-soft-hover: var(--card-admin-soft-hover);   /* (dev, 7.12.2026) the tint under the pointer, base.html's token */
   --st-active: var(--good);
   --st-grace: var(--warn);
   --st-lapsed: var(--alert-ink);
@@ -336,7 +335,9 @@ label {
      dana iznad nje je svijetao i masan.
    - Dan bez termina: sivi, tanji broj (na zelenoj ispuni ostaje bijel,
      kao vikend u mjesecu).
-   - Bez trake popunjenosti i bez legende (one su u mjesecu).
+   - Bez trake popunjenosti. Legenda je ispod dana, u istoj kartici (iste
+     riječi i oznake kao u mjesecu, bez popunjenosti); na računalu je u
+     jednom redu ispod tjedna, iznad stupaca.
    - Stupci dana (računalo; na mobitelu kartica odabranog dana): zaglavlje
      dana s aktivnom članarinom je tamnozeleno s bijelim slovima (kao
      kockica u mjesecu), a okvir stupca običan; dan kad uplata dospijeva
