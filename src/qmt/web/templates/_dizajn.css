@@ -23,6 +23,10 @@
      reader still reads a table where her narrow card lays its rows out as
      a grid;
    - today's ring in the calendars: the owner's red, 2px (below);
+   - the raspored's week (her "Raspored, tjedni prikaz", written without
+     seeing it: her preview could not switch to it): rewritten to the
+     month's look, its bar and its days one card on a phone (the owner,
+     7.12.2026; below);
    - each other change says so where it is, "(dev, …)". ===== */
 
 /* Gornja traka (plutajuća pilula, tamna u obje teme) */
@@ -114,9 +118,14 @@ h3 {
    i traka s mjesecom iznad mjesečnog kalendara u rasporedu (.span-nav).
    For the developer: re-scopes the colour tokens inside cards, dialogs and
    menus to --card-*; in the dark theme those equal the page tokens, so
-   nothing changes there. */
+   nothing changes there. (dev, 7.12.2026) And the week's card on a phone,
+   its bar while the strip of days under it is shown and the strip itself
+   (the week's section below). The strip is shown on a phone alone (the
+   page's script keeps its hidden to the width), so the bar's entry never
+   reaches the desktop's bar. */
 .card, .auth-card, .day-col, .upitnik, .fb-modal, .menu, .log-entry,
-.q-step:not(:has(> .vodic)), .span-nav:has(+ .month) {
+.q-step:not(:has(> .vodic)), .span-nav:has(+ .month),
+.span-nav:has(+ .day-strip:not([hidden])), .day-strip {
   color-scheme: dark;
   --bg: var(--card-ground);
   --surface: var(--card-surface);
@@ -233,8 +242,12 @@ label {
      tamnocrveni prsten, vidi niže)
    - dani iz susjednog mjeseca: samo sivi broj, bez ispune i okvira.
    Traka popunjenosti ostaje ispod broja (na zelenoj ispuni je svijetla).
-   Kvadratići u legendi izgledaju isto kao dani. */
-.span-nav:has(+ .month) {
+   Kvadratići u legendi izgledaju isto kao dani.
+   (dev, 7.12.2026) The week's card on a phone takes these same rules: its
+   bar while the strip under it is shown (the card's top), the strip (the
+   card's body, as the month's grid) and each day's cell (.dcell) as a day
+   of the month; what is the week's alone is in its section below. */
+.span-nav:has(+ .month), .span-nav:has(+ .day-strip:not([hidden])) {
   box-sizing: border-box;
   margin: 0 auto;
   padding: 10px 8px 6px;
@@ -251,13 +264,13 @@ label {
     padding: 18px 18px 10px;
   }
 }
-.span-nav + .month {
+.span-nav + .month, .span-nav + .day-strip {
   padding-top: 0;
   border-top: 0;
   border-radius: 0 0 var(--card-radius) var(--card-radius);
   clip-path: inset(0 -40px -40px -40px);   /* bez sjene na spoju s trakom iznad */
 }
-.month.card .mday {
+.month.card .mday, .day-strip .dcell {
   box-sizing: border-box;
   font-weight: 600;
 }
@@ -266,12 +279,13 @@ label {
     font-size: 1.45rem;         /* na računalu brojevi dana malo veći (bilo 1.1rem); na mobitelu ostaju isti */
   }
 }
-.month.card .mday.covered:not(.other) {
+.month.card .mday.covered:not(.other), .day-strip .covered .dcell {
   padding: 3px;
   background: var(--good-deep) content-box;
   color: var(--card-text);
 }
-.month.card .mday.covered.mine:not(.other) .dot {
+.month.card .mday.covered.mine:not(.other) .dot,
+.day-strip .covered.has-mine:not([aria-pressed="true"]) .dot {
   box-shadow: 0 0 0 1.5px var(--card-text);   /* tamnocrvena točkica bi se na tamnozelenoj izgubila */
 }
 .month.card .mday.covered:not(.other) .mbar {
@@ -280,7 +294,7 @@ label {
 .month.card .mday.covered:not(.other) .mbar > span {
   background: color-mix(in srgb, currentColor 70%, transparent);
 }
-.month.card .mday.grace:not(.other) {
+.month.card .mday.grace:not(.other), .day-strip .grace .dcell {
   background: none;
   border: 2px dashed var(--warn);
 }
@@ -293,7 +307,7 @@ label {
    a dark red color which is used everywhere instead of white to be more
    noticeable") today ringed in --accent-fill, 2px, in every calendar; her
    light ring until then */
-.month.card .mday.today {
+.month.card .mday.today, .day-strip button.today .dcell {
   box-shadow: inset 0 0 0 2px var(--accent-fill);
 }
 .month-legend .sw-covered {
@@ -308,31 +322,87 @@ label {
   box-shadow: inset 0 0 0 2px var(--accent-fill);     /* (the owner's red ring, above) */
 }
 
-/* Raspored, tjedni prikaz: iste boje kao mjesečni kalendar, samo je zeleni
-   okvir u svjetlijoj zelenoj (--good): tanka tamnozelena crta na tamnoplavoj
-   jedva bi se vidjela.
-   - Traka s danima (mobitel): dan s aktivnom članarinom ima puni zeleni
-     okvir, dan kad uplata dospijeva isprekidani zlatni. Danas zadržava
-     crveni okvir, a odabrani dan crvenu ispunu, kao i dosad.
-   - Stupci dana (širi ekran; na mobitelu stupac odabranog dana): okvir
-     stupca je puni zeleni odnosno isprekidani zlatni. Današnji stupac
-     zadržava crveno zaglavlje.
-   Tjednog prikaza nema u pregledu (Raspored je u njemu mjesečni), pa je
-   ovo provjereno na probnom primjeru sa stvarnim klasama aplikacije. */
-@media (max-width: 860px) {
-  .day-strip .covered:not(.today):not([aria-pressed="true"]) {
-    border: 2px solid var(--good);
-  }
-  .day-strip .grace:not(.today):not([aria-pressed="true"]) {
-    border: 2px dashed var(--warn);
-  }
+/* Raspored, tjedni prikaz: izgleda kao mjesečni kalendar.
+   - Mobitel: traka s tjednom i strelicama i red s danima ispod nje jedna
+     su kartica, kao mjesečni kalendar: traka je vrh kartice (tamne okrugle
+     strelice, tjedan u sredini), a dani su jedan red mjeseca (kratki naziv
+     dana iznad kockice s brojem i točkicom). Kockica ima iste oznake kao
+     dan u mjesecu: članarina aktivna puna tamnozelena ispuna i bijeli
+     broj, uplata dospijeva isprekidani zlatni okvir, danas tamnocrveni
+     prsten, tvoja rezervacija crvena točkica.
+   - Odabrani dan (njegovi termini su ispod kartice): tamnocrvena ispuna i
+     bijeli broj, kao odabrani odgovor u upitniku; ispuna je malo uvučena
+     od ruba, kao zelena, pa se prsten današnjeg dana vidi oko nje. Naziv
+     dana iznad nje je svijetao i masan.
+   - Dan bez termina: sivi, tanji broj (na zelenoj ispuni ostaje bijel,
+     kao vikend u mjesecu).
+   - Bez trake popunjenosti i bez legende (one su u mjesecu).
+   - Stupci dana (računalo; na mobitelu kartica odabranog dana): zaglavlje
+     dana s aktivnom članarinom je tamnozeleno s bijelim slovima (kao
+     kockica u mjesecu), a okvir stupca običan; dan kad uplata dospijeva
+     ima isprekidani zlatni okvir; današnji stupac ima tamnocrveni okvir
+     umjesto crvenog zaglavlja (zaglavlje mu je kao ostalim danima).
+   Bez skripte, u tjednu bez termina i na računalu traka s tjednom ostaje
+   na pozadini stranice, kao i dosad.
+   (the owner, 7.12.2026: "We also need to redesign the weekly layout of
+   the calendar. The html given to the designer didnt have this, the
+   button switching to the weekly layout was not working so she didnt
+   redesign it but we can adjust it to the deisgn of the calendar in the
+   monthly layout") (dev) Her rules here were written blind, a green edge
+   on the strip's light chips and on the columns. Now the strip is one row
+   of the month (calendar.html: .dcell is a day's cell) and takes the
+   month's rules above; the bar over it is the card's top while the strip
+   is shown. The chosen day is the red fill, as her note kept it and as
+   her questionnaire marks a chosen answer, drawn in as the green is. A
+   covered day's column head is the month's green cell, the column keeps
+   the card's edge; the grace week keeps her dashed gold edge; today is
+   the owner's red ring of every calendar (above) as the column's edge,
+   not the red head of calendar.html: a head takes its day's ground, the
+   normal one unless covered (the month's grace day has no fill). The edge
+   is a border, not an inset shadow: the head's fill would paint over
+   one. Scoped to .week: "Moje rezervacije" (.mine-week) keeps its look. */
+.day-strip {
+  background: var(--card-bg);
+  border: var(--card-edge-w) var(--card-edge-style) var(--card-line);
+  box-shadow: var(--card-ring) var(--card-line), var(--card-soft);
 }
-.week .day-col.covered:not(.today) {
-  border-color: var(--good);
+.day-strip button[aria-pressed="true"] .dcell {
+  padding: 3px;
+  background: var(--accent-fill) content-box;
+  color: var(--accent-ink);
+}
+.day-strip button[aria-pressed="true"] .wd {
+  color: var(--text);
+  font-weight: 700;
+}
+.day-strip .is-empty:not(.covered, [aria-pressed="true"]) .dcell {
+  font-weight: 400;
+}
+/* (dev, 7.12.2026) the focus ring inside the button: the card's seam
+   (clip-path above) cuts what is drawn above the strip */
+.day-strip button:focus-visible {
+  outline-offset: -2px;
+}
+.week .day-col.covered .day-head {
+  background: var(--good-deep);
+}
+.week .day-col.covered .day-head, .week .day-col.covered .day-head .num {
+  color: var(--card-text);
+}
+.week .day-col:is(.grace, .today):not(.covered) .day-head {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.week .day-col:is(.grace, .today):not(.covered) .day-head .num {
+  color: var(--muted);
 }
 .week .day-col.grace:not(.today) {
   border-color: var(--warn);
   border-style: dashed;
+}
+.week .day-col.today {
+  border-color: var(--accent-fill);
+  border-style: solid;
 }
 
 /* Karton, Dnevnik treninga (kalendar): jače, jarkije oznake, a kvadratići u
@@ -429,17 +499,10 @@ label {
 .offer li::before, .v-sec li::before,
 .hero .kicker::before, .event .when::before,
 .dots button[aria-current="true"]::before,
-.mday.mine .dot, .month-legend .sw-mine {
+.mday.mine .dot, .month-legend .sw-mine, .day-strip .has-mine .dot {
   background: var(--accent-fill);
 }
 @media (max-width: 860px) {
-  .day-strip .has-mine .dot {
-    background: var(--accent-fill);
-  }
-  .day-strip .today:not([aria-pressed="true"]) {
-    border-color: var(--accent-fill);
-    box-shadow: inset 0 0 0 1px var(--accent-fill);
-  }
   .week.one-day .sess-row.mine {
     box-shadow: inset 3px 0 0 var(--accent-fill);
   }

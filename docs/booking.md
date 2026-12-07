@@ -133,7 +133,13 @@ they came to be is in `roadmap/STATUS.md` and git.
   sideways swipe moves a day; each termin is one 56 px row whose title is clamped to one
   line; a row with an action opens the bottom sheet `#sheet` ("Rezerviraj", with the
   weekly-repeat checkbox on templated slots, or "Otkaži rezervaciju"). Without JS the
-  phone keeps the agenda of cards.
+  phone keeps the agenda of cards. **Since 7.12.2026 the week looks like the month**
+  (the owner: "we can adjust it to the deisgn of the calendar in the monthly layout"):
+  the interval's line and the strip are one card, the line its top, the strip one row
+  of the month (each day its weekday over the month's cell), the chosen day the red
+  fill. The script shows the strip on a phone alone and hides it as the width grows,
+  so the line is the card's top only while the strip is seen; without JS, in an empty
+  week and from 861 px the line stays on the page as before.
 - **One head at every width** (30.11.2026): the title with two icons at its right end
   (the week, the month; no words, their names are aria-labels), then, under a member's
   next-termin card and right above the days, the interval centred between its two arrows
@@ -153,14 +159,17 @@ they came to be is in `roadmap/STATUS.md` and git.
   completely"). A past day's bar is fainter. The month makes the window's termini with
   `db.materialize_weeks`, one statement for its weeks.
 - **The plan's colours**, in the month (other months' days too, lighter), on the phone's
-  strip and on the desktop's column heads (today keeps its red): green on each day a gym
+  strip and on the desktop's columns: green on each day a gym
   plan of his has paid for, amber where only a grace week covers it
   (`models.covered_days`); his bookings are dotted. Staff's are the days alone. Since
   7.12.2026 (the designer's layer) the month's covered day is a deep green fill under a
-  white number and a grace day a dashed gold ring, the strip's and the columns' a green
-  edge and a dashed gold one; today, in the month too, is ringed in the red used
-  everywhere, 2px (the owner: "In the calendar "danas" should be encircled in a dark red
-  color").
+  white number and a grace day a dashed gold ring, the strip's days the same (they are
+  the month's cells); today, in the month too, is ringed in the red used everywhere, 2px
+  (the owner: "In the calendar "danas" should be encircled in a dark red color"), on the
+  strip whether chosen or not. The desktop's columns: a covered day's head the deep
+  green, a grace day's column a dashed gold edge, today's column a red edge (no longer
+  a red head; "Moje rezervacije" keeps its red head); a phone's card of the chosen
+  day, whose head the strip replaces, takes its column's edge.
   **Every paid month keeps its colour** after a renewal: `db.paid_spans` works out the
   past from the live uplate and extensions recorded since the membership's row was made,
   each by the rule that set the real dates, and **only where they end exactly on today's

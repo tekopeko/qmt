@@ -187,41 +187,26 @@
      desktop never shows the strip or a row: its grid is unchanged. */
   .day-strip, .sess-row { display: none; }
   @media (max-width: 860px) {
-    /* seven days share the width: 44px each at most (390px), less at 360px */
-    .day-strip { display: flex; gap: 6px; justify-content: space-between; margin: 0 0 14px; }
+    /* the week as one row of the month (7.12.2026): its box (.month's),
+       its seven equal columns (.mhead's grid and gap), and each day a
+       button holding its weekday (the month's weekday row) over its cell
+       (.dcell, the month's day: the number and the dot); those rules are
+       the month's, shared below, so are its plan's tints, today's ring and
+       a booking's dot. The button is the tap target, the weekday and the
+       cell together, with no ground or edge of its own: the cell says the
+       day's state. */
+    .day-strip { display: grid; margin-bottom: 14px; }
     .day-strip button {
-      flex: 1 1 0; min-width: 0; max-width: 44px; height: 52px; padding: 0;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-      background: var(--surface); color: var(--text); border: 1px solid var(--line);
+      min-width: 0; padding: 0; display: flex; flex-direction: column; align-items: stretch;   /* the cell the column's width */
+      justify-content: flex-start; gap: 4px; background: none; color: var(--text); border: 0;
       border-radius: var(--r-md); box-shadow: none; font: inherit;
     }
-    .day-strip button:hover { background: var(--surface-2); transform: none; }
-    .day-strip .wd { font: 600 .72rem var(--font-body); text-transform: uppercase; letter-spacing: .04em;
-                     line-height: 1.1; color: var(--muted); }
-    .day-strip .dn { font: 700 1rem var(--font-body); line-height: 1.2; font-variant-numeric: tabular-nums; }
-    .day-strip .dot { width: 6px; height: 6px; border-radius: 50%; margin-top: 2px; }
-    .day-strip .has-mine .dot { background: var(--accent); }           /* a booking of mine that day */
-    /* no termini: muted, still a day to pick. The fade is on the label, not
-       the button, so today's ring keeps its full strength */
-    .day-strip .is-empty .dn { color: var(--muted); }
-    /* the member's plan on that day (30.11.2026, models.covered_days; the
-       month's tints): paid green, the grace week amber, with an edge of the
-       same colour, the weekday in --text (muted is under AA on the tint).
-       The chosen day keeps its red. */
-    .day-strip .covered { --tint: var(--good); }
-    .day-strip .grace { --tint: var(--warn); }
-    .day-strip :is(.covered, .grace) { background: color-mix(in srgb, var(--tint) 16%, var(--surface));
-                                       border-color: color-mix(in srgb, var(--tint) 38%, var(--line)); }
-    .day-strip :is(.covered, .grace) .wd { color: var(--text); }
-    .day-strip :is(.covered, .grace):hover { background: color-mix(in srgb, var(--tint) 24%, var(--surface)); }
-    .day-strip .is-empty:not([aria-pressed="true"]) > span { opacity: .6; }
-    .day-strip .today:not([aria-pressed="true"]) {                     /* today: a 2px accent ring */
-      border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-    .day-strip button[aria-pressed="true"],
-    .day-strip button[aria-pressed="true"]:hover { background: var(--accent-fill); border-color: transparent; }
-    .day-strip [aria-pressed="true"] .wd,
-    .day-strip [aria-pressed="true"] .dn { color: var(--accent-ink); }
-    .day-strip [aria-pressed="true"].has-mine .dot { background: var(--accent-ink); }
+    .day-strip button:hover { background: none; transform: none; }   /* the cell answers a mouse (below) */
+    /* no termini: a muted number, still a day to pick */
+    .day-strip .is-empty .dcell { color: var(--muted); }
+    /* the chosen day: the red fill under the white number and dot */
+    .day-strip button[aria-pressed="true"] .dcell { background: var(--accent-fill); color: var(--accent-ink); }
+    .day-strip button[aria-pressed="true"].has-mine .dot { background: var(--accent-ink); }
 
     .week.one-day .day-col:not(.is-on) { display: none; }
     .week.one-day .day-head { display: none; }                         /* the strip says the day */
@@ -341,11 +326,14 @@
      another month's too since that night ("should also be in green even
      though those dates are not the dates of the month in focus"), lighter,
      so it stays behind and its muted number over AA; my bookings the
-     strip's dot, today the strip's ring. ===== */
+     strip's dot, today the strip's ring. Since 7.12.2026 the phone's week
+     strip is one row of this grid, its rules shared here (.day-strip: its
+     box, grid and weekdays; .dcell: a day's cell, its tints, ring and
+     hover; its dot), so the two calendars cannot drift apart. ===== */
   /* as wide as its arrows' line above it, centred with it on a tablet;
      from 861px a wide card with tall days, the arrows staying where the
      week's are */
-  .month { max-width: 480px; margin-inline: auto; padding: 10px 8px 12px; }
+  .month, .day-strip { max-width: 480px; margin-inline: auto; padding: 10px 8px 12px; }
   @media (min-width: 861px) {
     .month { max-width: 820px; padding: 18px 18px 16px; }
     .month .mhead, .month .mweek { gap: 8px; }
@@ -355,15 +343,17 @@
     .month .mhead span { font-size: .8rem; }
     .month .mhead { margin-bottom: 10px; }
   }
-  .mhead, .mweek { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .mhead, .mweek, .day-strip { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .mhead, .mweek { display: grid; }                 /* the strip's: a phone's alone (above) */
   .mhead { margin-bottom: 4px; }
-  .mhead span { text-align: center; font: 600 .72rem var(--font-body); letter-spacing: .04em;
-                text-transform: uppercase; color: var(--muted); }
+  .mhead span, .day-strip .wd { text-align: center; font: 600 .72rem var(--font-body); letter-spacing: .04em;
+                                text-transform: uppercase; color: var(--muted); }
   .mweek + .mweek { margin-top: 4px; }
-  .mday { height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-          gap: 2px; border-radius: var(--r-md); color: var(--text); text-decoration: none;
-          font: 700 .95rem var(--font-body); line-height: 1.1; font-variant-numeric: tabular-nums; }
-  .mday .dot { width: 6px; height: 6px; border-radius: 50%; }
+  .mday, .day-strip .dcell { height: 44px; display: flex; flex-direction: column; align-items: center;
+                             justify-content: center; gap: 2px; border-radius: var(--r-md); color: var(--text);
+                             text-decoration: none; font: 700 .95rem var(--font-body); line-height: 1.1;
+                             font-variant-numeric: tabular-nums; }
+  .mday .dot, .day-strip .dot { width: 6px; height: 6px; border-radius: 50%; }
   /* each day's termini (5.12.2026, the owner: "it looks kind of empty on
      these numbers"; his choice, "Busy bar"): a thin bar under the number
      that fills as the day's places are taken (a track alone: termini, all
@@ -384,21 +374,28 @@
   .mday.other { color: var(--muted); font-weight: 400; }
   /* the numbers on a tint are --text: 18% reads as a colour and they stay
      far over AA (12% until 30.11.2026, for past days' muted numbers) */
-  .mday.covered, .month-legend .sw-covered { background: color-mix(in srgb, var(--good) 18%, transparent); }
-  .mday.grace, .month-legend .sw-grace { background: color-mix(in srgb, var(--warn) 18%, transparent); }
+  .mday.covered, .month-legend .sw-covered,
+  .day-strip .covered .dcell { background: color-mix(in srgb, var(--good) 18%, transparent); }
+  .mday.grace, .month-legend .sw-grace,
+  .day-strip .grace .dcell { background: color-mix(in srgb, var(--warn) 18%, transparent); }
   .mday.other.covered { background: color-mix(in srgb, var(--good) 10%, transparent); }
   .mday.other.grace { background: color-mix(in srgb, var(--warn) 10%, transparent); }
-  .mday.mine .dot, .month-legend .sw-mine { background: var(--accent); }
+  .mday.mine .dot, .month-legend .sw-mine, .day-strip .has-mine .dot { background: var(--accent); }
   /* a mouse's hover rings the cell: a deeper tint would take the muted
-     numbers under AA */
+     numbers under AA (a strip's cell while the pointer is anywhere on its
+     button, its weekday too) */
   @media (hover: hover) {
-    .mday:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent); }
+    .mday:hover, .day-strip button:hover .dcell {
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent); }
   }
   /* today: the red used everywhere, 2px (7.12.2026, the owner: "In the
      calendar "danas" should be encircled in a dark red color which is used
      everywhere instead of white"; --accent until then, which is the
-     text's white on a dark ground since the designer's palette) */
-  .mday.today, .month-legend .sw-today { box-shadow: inset 0 0 0 2px var(--accent-fill); }
+     text's white on a dark ground since the designer's palette). After
+     the hover, and the strip's as strong as its hover's, so a mouse never
+     takes today's ring away */
+  .mday.today, .month-legend .sw-today,
+  .day-strip button.today .dcell { box-shadow: inset 0 0 0 2px var(--accent-fill); }
   .month-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; padding: 10px 6px 0;
                   border-top: 1px solid var(--line); }
   .month-legend > span { display: inline-flex; align-items: center; gap: 7px; }
@@ -592,13 +589,15 @@
 {% set week_empty = days | map(attribute="sessions") | map("length") | sum == 0 %}
 {% if not week_empty %}
 {# phones: the week as seven days to pick from (hidden until the script runs:
-   without it the phone shows every day, and a strip would do nothing) #}
+   without it the phone shows every day, and a strip would do nothing). Each
+   day its weekday over its cell (.dcell: the number and the dot), one row of
+   the month (7.12.2026) #}
 <nav class="day-strip" aria-label="Dani u tjednu" hidden>
   {% for day in days %}
   <button type="button" data-day="{{ day.date.isoformat() }}"
           class="{% if day.is_today %}today{% endif %}{% if not day.sessions %} is-empty{% endif %}{% if day.has_mine %} has-mine{% endif %}{% if day.covered %} {{ tints[day.covered][0] }}{% endif %}"
           aria-pressed="{{ 'true' if day.date == selected_day else 'false' }}"{% if day.is_today %} aria-current="date"{% endif %}
-          aria-label="{{ weekdays_short[day.date.weekday()] }} {{ day.date.strftime('%-d.%-m.') }}{% if day.covered %}, {{ tints[day.covered][1] }}{% endif %}"><span class="wd">{{ weekdays_short[day.date.weekday()] }}</span><span class="dn">{{ day.date.day }}</span><span class="dot"></span></button>
+          aria-label="{{ weekdays_short[day.date.weekday()] }} {{ day.date.strftime('%-d.%-m.') }}{% if day.covered %}, {{ tints[day.covered][1] }}{% endif %}"><span class="wd">{{ weekdays_short[day.date.weekday()] }}</span><span class="dcell"><span class="dn">{{ day.date.day }}</span><span class="dot"></span></span></button>
   {% endfor %}
 </nav>
 {% endif %}
@@ -857,7 +856,14 @@
     }, {passive: true});
     show(week.getAttribute("data-selected"), false);
     week.classList.add("one-day");
-    strip.hidden = false;
+    // seen on a phone alone (the CSS lays it out ≤860px), so its hidden
+    // follows the width and says whether it is seen: the bar above it is
+    // the week's card's top only while it is (7.12.2026, the designer's
+    // layer), and the desktop's bar, which a selector cannot tell from a
+    // phone's, stays as it was
+    function fit() { strip.hidden = !!phone && !phone.matches; }
+    fit();
+    if (phone) phone.addEventListener("change", fit);
   })();
 
   // The sheet: a row that has something to do opens it, filled from the

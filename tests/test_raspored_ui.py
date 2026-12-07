@@ -20,6 +20,11 @@ period's tint is AA in both themes, a tap on a day opens its week on that
 day, and the week's leads back; staff alike. Since that night the desktop
 has the same head, icons and arrows, and the month (the owner: "the same
 thing for the desktop version").
+
+The week in the month's look (7.12.2026, the designer's layer): on a phone
+the week's bar and its strip of days are one card, each day a cell of the
+month, the chosen one the red fill, today's ring on its cell; the desktop's
+column heads a paid day's green, today's column a red edge.
 """
 
 from __future__ import annotations
@@ -370,21 +375,27 @@ TINT = r"""() => {
     return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
   const kind = c => (c.classList.contains('other') ? 'other ' : '')
     + (['covered', 'grace'].find(k => c.classList.contains(k)) || '');
-  // a month's cells; or a week's chips, the chosen one (red) aside, the weekday's and the number's ratio
+  // a month's cells; or a week's days, the chosen one (red) aside, the weekday's and the number's ratio.
+  // A day's look is its cell's fill and its edge (a week's day's cell: .dcell, the month's since
+  // 7.12.2026), an edge's colour only where there is one
   return [...document.querySelectorAll('.month .mday, .day-strip button[aria-pressed="false"]')].map(c => {
     const words = c.matches('.mday') ? [c] : [...c.querySelectorAll('.wd, .dn')].filter(() => !c.classList.contains('is-empty'));
+    const look = getComputedStyle(c.matches('.mday') ? c : c.querySelector('.dcell'));
     return {n: c.textContent.trim(), kind: kind(c), ratio: Math.min(99, ...words.map(w => +ratio(w).toFixed(2))),
-            color: getComputedStyle(c).color, weight: getComputedStyle(c).fontWeight, bg: getComputedStyle(c).backgroundColor,
-            edge: getComputedStyle(c).borderTopStyle + ' ' + getComputedStyle(c).borderTopColor}; });
+            color: getComputedStyle(c).color, weight: getComputedStyle(c).fontWeight, bg: look.backgroundColor,
+            edge: look.borderTopStyle === 'none' ? 'none' : look.borderTopStyle + ' ' + look.borderTopColor}; });
 }"""
 
 
-# the desktop's column heads (today's red one aside): their kind, the lowest
-# contrast of their words, their colour (TINT's arithmetic)
+# the desktop's column heads (today's aside): their kind, the lowest
+# contrast of their words, their colour (TINT's arithmetic) and their
+# column's edge (7.12.2026: a grace day says it with its column's dashed
+# gold edge over the plain head)
 HEADS = TINT.split("  // a month's cells;")[0] + r"""
   return [...document.querySelectorAll('.week .day-col:not(.today)')].map(c => {
     const h = c.querySelector('.day-head'), words = [...h.querySelectorAll('.short, .num')];
-    return {kind: kind(c), ratio: Math.min(...words.map(w => +ratio(w).toFixed(2))), bg: getComputedStyle(h).backgroundColor}; });
+    return {kind: kind(c), ratio: Math.min(...words.map(w => +ratio(w).toFixed(2))), bg: getComputedStyle(h).backgroundColor,
+            edge: getComputedStyle(c).borderTopStyle + ' ' + getComputedStyle(c).borderTopColor}; });
 }"""
 
 
@@ -477,7 +488,10 @@ def test_phone_switches_to_the_month_and_back(server):
         # designer's layer (7.12.2026) the month's own: a paid day a deep
         # green fill, a due one a dashed gold ring and no fill, a plain one
         # neither (a look each: its fill and its edge), its numbers at 600;
-        # another month's day its number alone, whatever it holds
+        # another month's day its number alone, whatever it holds. Since
+        # the same day the week's days are the month's cells: their look
+        # their fill and their edge too (its light chips each had a ground
+        # of their own until then)
         for theme in ("dark", "light"):
             ctx, pg, errs = phone(390, theme)
             days, chips = [], []
@@ -497,7 +511,7 @@ def test_phone_switches_to_the_month_and_back(server):
                 # month's day of the three grids): each kind there one
                 # colour of its own, the kinds absent asked of no one.
                 for of in ("", "other ") if what == "month" else ("",):
-                    by = {k: {d["bg"] + (" " + d["edge"] if what == "month" else "") for d in seen if d["kind"] == of + k}
+                    by = {k: {d["bg"] + " " + d["edge"] for d in seen if d["kind"] == of + k}
                           for k in ("covered", "grace", "")}
                     if of:
                         by = {k: v for k, v in by.items() if v}
@@ -526,7 +540,10 @@ def test_phone_switches_to_the_month_and_back(server):
         ctx.close()
 
         # the desktop has the same icons and month (that night), its days
-        # taller, and the week's column heads carry the tints, each AA
+        # taller, and the week's columns carry the plan, each head AA: since
+        # 7.12.2026 a paid day's head the month's green, a due day's column
+        # a dashed gold edge (its head the plain one), so a kind's look is
+        # its head and its column's edge
         ctx = browser.new_context(viewport={"width": 1280, "height": 900})
         pg = ctx.new_page()
         pg.goto(server + "/login")
@@ -548,7 +565,7 @@ def test_phone_switches_to_the_month_and_back(server):
                 if [h["kind"] for h in heads] != want or any(h["ratio"] < 4.5 for h in heads):
                     problems.append(f"[1280px {theme} {week}] the column heads: {heads}, expected {want}")
                 for h in heads:
-                    by.setdefault(h["kind"], set()).add(h["bg"])
+                    by.setdefault(h["kind"], set()).add(h["bg"] + " " + h["edge"])
             if any(len(v) != 1 for v in by.values()) or len(set().union(*by.values())) != len(by):
                 problems.append(f"[1280px {theme}] the heads' colours: {by}")
         tap(pg, '.view-switch a[data-view="month"]')
@@ -597,7 +614,10 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
     the interval and its arrows in one place in both views. Since the
     designer's layer (7.12.2026) the month's line is its card's top, as wide
     as the grid, the arrows inside it: in the month they stand at the card's
-    inner edges, at 1280px where its card is (the icons still in one place)."""
+    inner edges, at 1280px where its card is (the icons still in one place).
+    The same day the phone's week took that look: its line and its strip one
+    card, the icons ending at its edge, the arrows still at the strip's two
+    ends."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
 
@@ -643,8 +663,14 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
 
             h = look("/raspored?view=week")
             check(not h["overflow"] and h["range"] is None and h["buttons"] is None, f"{where} the desktop's head: {h}")
+            # (7.12.2026) the week's bar and its strip one card, as the month's:
+            # the icons end where it does, its arrows inside it (and level with
+            # the strip's two ends, below)
             check(bool(h["views"]) and abs(h["views"]["y"] - h["title"]["y"]) <= 4 and h["views"]["l"] > h["title"]["r"]
-                  and abs(h["views"]["r"] - h["last"]["r"]) <= 1 and h["views"]["text"] == "", f"{where} the icons: {h['views']}")
+                  and abs(h["views"]["r"] - h["bar"]["r"]) <= 1 and h["views"]["text"] == "", f"{where} the icons: {h['views']}")
+            check(abs(h["bar"]["l"] - h["days"]["l"]) <= 1 and abs(h["bar"]["r"] - h["days"]["r"]) <= 1
+                  and abs(h["bar"]["b"] - h["days"]["t"]) <= 1 and h["bar"]["l"] < h["prev"]["l"] and h["next"]["r"] < h["bar"]["r"],
+                  f"{where} the week's bar and strip are not one card: {h['bar']} {h['days']}")
             check(min(h["week"]["w"], h["week"]["h"], h["month"]["w"], h["month"]["h"]) >= 40, f"{where} the icons' size: {h['week']}")
             check(h["span"]["text"] == said(mon) and abs(h["span"]["x"] - w / 2) <= 1, f"{where} the interval: {h['span']}")
             check(min(h[k][s] for k in ("prev", "next") for s in ("w", "h")) >= 44
@@ -698,6 +724,133 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
                   f"[{email} 1280px] the month's arrows are not its card's top: {month}")
             check(seen["month"]["grid"]["w"] >= 700, f"[{email} 1280px] the month: {seen['month']['grid']}")
             ctx.close()
+        browser.close()
+    print("\n".join(problems))
+    assert not problems, f"{len(problems)} problems, listed above"
+
+
+# ---------- the week in the month's look (7.12.2026) ----------
+
+# the phone's week: whether its strip is seen, the grounds of its bar and its
+# strip, the card's own, the green and the red (each token as computed, on a
+# probe), the two boxes, and each day's cell: its fill, drawn in from its
+# edge or not, its ring, and its weekday's weight
+CARD = r"""() => {
+  const g = el => getComputedStyle(el);
+  const token = v => { const p = document.createElement('i'); p.style.background = v; document.body.appendChild(p);
+    const c = g(p).backgroundColor; p.remove(); return c; };
+  const box = el => { const r = el.getBoundingClientRect(); return {l: r.left, r: r.right, t: r.top, b: r.bottom}; };
+  const nav = document.querySelector('.span-nav.week-span'), strip = document.querySelector('.day-strip');
+  return {
+    shown: !strip.hidden && g(strip).display !== 'none', nav: g(nav).backgroundColor, strip: g(strip).backgroundColor,
+    card: token('var(--card-bg)'), green: token('var(--good-deep)'), red: token('var(--accent-fill)'),
+    bar: box(nav), days: box(strip),
+    cells: Object.fromEntries([...strip.querySelectorAll('button[data-day]')].map(b => {
+      const c = g(b.querySelector('.dcell'));
+      return [b.dataset.day, {pressed: b.getAttribute('aria-pressed') === 'true', fill: c.backgroundColor,
+              drawn_in: c.backgroundClip === 'content-box' && parseFloat(c.paddingTop) >= 3, ring: c.boxShadow,
+              weekday: g(b.querySelector('.wd')).fontWeight}]; })),
+  };
+}"""
+
+
+def test_the_phone_week_is_the_months_card(server):
+    """The owner (7.12.2026), of the week the designer never saw: "we can
+    adjust it to the deisgn of the calendar in the monthly layout". At
+    390px, in both themes: the week's bar and its strip of days are one
+    card, the month's (one ground, the card's; the bar's foot the strip's
+    top, as wide); a paid day's cell is the month's deep green fill; the
+    chosen day's is the red fill in its place, drawn in from the cell's
+    edge, so today's red ring, on its cell whether chosen or not, shows
+    around it; its weekday bold. A tap moves the red fill and leaves the
+    ring. Where the strip is not seen, the bar stays on the page as it was:
+    the same page widened to 1280px (and back), and a phone with no
+    script."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    from qmt.models import Membership
+
+    uid = make_user("ivan@test.local", plans=("grupni",))
+    today = config.today()
+    with db.session_scope() as s:            # paid until 10 days on: the cycle began about 20 days ago,
+        m = s.scalar(db.select(Membership).where(Membership.user_id == uid))   # so every day of this
+        m.next_payment = today + timedelta(days=10)                             # week is paid for
+    for wd in range(7):                       # a termin every day: the week has its strip
+        db.add_template("Grupni trening", wd, 18 * 60, 60, 8, None)
+    mon = today - timedelta(days=today.weekday())
+    other = mon + timedelta(days=(today.weekday() + 3) % 7)                  # another day of this week
+    week = [str(mon + timedelta(days=i)) for i in range(7)]
+    problems = []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    def login(pg, theme: str | None) -> None:
+        pg.goto(server + "/login")
+        if theme:
+            pg.evaluate("t => { localStorage.setItem('qmt-a2hs', 'installed'); localStorage.setItem('qmt-phone', String(Date.now())); "
+                        "localStorage.setItem('qmt-theme', t); }", theme)
+        pg.fill("main input[name=email]", "ivan@test.local"); pg.fill("main input[name=password]", "lozinka123")
+        pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
+        pg.goto(f"{server}/raspored?week={mon}&day={today}"); pg.wait_for_load_state("networkidle")
+
+    def strip_is(pg, hidden: bool) -> None:
+        """The script follows the width at the next frame: wait for it (a
+        miss is the check's to report)."""
+        try:
+            pg.wait_for_function(f"() => document.querySelector('.day-strip').hidden === {str(hidden).lower()}", timeout=5000)
+        except Exception:
+            pass
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for theme in ("light", "dark"):
+            where = f"[390px {theme}]"
+            ctx = browser.new_context(viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True)
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e, where=where: problems.append(f"{where} js: {e}"))
+            login(pg, theme)
+
+            c = pg.evaluate(CARD)
+            check(c["shown"] and c["nav"] == c["strip"] == c["card"] != "rgba(0, 0, 0, 0)", f"{where} not one ground: {c}")
+            check(abs(c["bar"]["b"] - c["days"]["t"]) <= 1 and abs(c["bar"]["l"] - c["days"]["l"]) <= 1
+                  and abs(c["bar"]["r"] - c["days"]["r"]) <= 1, f"{where} the bar and the strip apart: {c['bar']} {c['days']}")
+            cells = c["cells"]
+            check(sorted(cells) == week, f"{where} the strip's days: {sorted(cells)}")
+            mine = cells.get(str(today), {})
+            check(mine.get("pressed") and mine["fill"] == c["red"] and mine["drawn_in"] and c["red"] in mine["ring"]
+                  and "inset" in mine["ring"] and mine["weekday"] == "700", f"{where} today, chosen: {mine}")
+            for day, cell in cells.items():
+                if day != str(today):
+                    check(not cell["pressed"] and cell["fill"] == c["green"] and cell["drawn_in"] and cell["ring"] == "none"
+                          and cell["weekday"] == "600", f"{where} a paid day ({day}): {cell}")
+
+            pg.click(f'.day-strip button[data-day="{other}"]')                 # a tap on another day
+            cells = pg.evaluate(CARD)["cells"]
+            tapped, mine = cells[str(other)], cells[str(today)]
+            check(tapped["pressed"] and tapped["fill"] == c["red"] and tapped["drawn_in"], f"{where} the day tapped: {tapped}")
+            check(not mine["pressed"] and mine["fill"] == c["green"] and c["red"] in mine["ring"] and "inset" in mine["ring"],
+                  f"{where} today, no longer chosen: {mine}")
+
+            pg.set_viewport_size({"width": 1280, "height": 900})               # widened: the desktop's bar
+            strip_is(pg, True)
+            w = pg.evaluate(CARD)
+            check(not w["shown"] and w["nav"] == "rgba(0, 0, 0, 0)", f"[1280px {theme}] the bar: {w['nav']}, strip seen {w['shown']}")
+            pg.set_viewport_size({"width": 390, "height": 800})                # and a phone again
+            strip_is(pg, False)
+            w = pg.evaluate(CARD)
+            check(w["shown"] and w["nav"] == c["card"], f"{where} back from 1280px: {w['nav']}, strip seen {w['shown']}")
+            ctx.close()
+
+        # no script: no strip, the bar on the page
+        ctx = browser.new_context(viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True,
+                                  java_script_enabled=False)
+        pg = ctx.new_page()
+        login(pg, None)
+        w = pg.evaluate(CARD)
+        check(not w["shown"] and w["nav"] == "rgba(0, 0, 0, 0)", f"[390px, no script] the bar: {w['nav']}, strip seen {w['shown']}")
+        ctx.close()
         browser.close()
     print("\n".join(problems))
     assert not problems, f"{len(problems)} problems, listed above"

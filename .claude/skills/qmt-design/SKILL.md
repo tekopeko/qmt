@@ -100,8 +100,11 @@ and `--shadow`; no hard shadow. **A card's inside is the inner set** (`--card-te
 her layer points the page's tokens at it (`--text: var(--card-text)`, `--surface:
 var(--card-surface)`, `--accent: var(--card-accent)`, …, `color-scheme: dark`) on every
 card-like box: `.card`, `.auth-card`, `.day-col`, `.upitnik`, `.fb-modal`, `.menu`,
-`.log-entry`, a question's `.q-step` (not the guide's) and the raspored's month bar
-(`.span-nav:has(+ .month)`). So a rule inside a card keeps saying `--text`,
+`.log-entry`, a question's `.q-step` (not the guide's), the raspored's month bar
+(`.span-nav:has(+ .month)`) and its week's card on a phone, the bar over a seen strip
+and the strip (`.span-nav:has(+ .day-strip:not([hidden]))`, `.day-strip`: the script
+keeps the strip `hidden` off a phone, so the bar's entry never reaches the desktop's
+bar). So a rule inside a card keeps saying `--text`,
 `--surface`, `--accent` and gets the card's; in the dark theme the inner set is the
 page's own. A new card-like box that is not a `.card` joins that list, or its text is
 dark on dark in the light theme. A row that scrolls one card per view keeps the card's
@@ -118,7 +121,8 @@ every page's own styles (a page's head block comes after base.html's), which is 
 preview applied them and how many of them win (in the head, not at the body's end, so a
 slow phone never paints a page without it). It restyles the bar, the menus and
 dialogs, the headings' grey and weight, the cards' inside, the calendars (the month's
-bar as the card's top, a covered day a deep green fill, a due day a dashed gold ring),
+bar as the card's top, a covered day a deep green fill, a due day a dashed gold ring;
+the week's the same, a phone's strip one row of the month under its bar),
 the diary's entries as cards, the maxes table (a grid of two lines in a narrow card),
 the questionnaire's steps as cards and its chosen answer in the red fill, the 1–10 scale
 as one bar of ten cells, every red mark in `--accent-fill`, and the error marks (a red
