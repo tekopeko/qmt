@@ -32,5 +32,10 @@ createdb qmt_dizajn
 # the dump is Postgres 18's; its \restrict lines are a newer psql's
 gunzip -c "$TMP/dump.sql.gz" | grep -v '^\\restrict\|^\\unrestrict' | psql -q -X qmt_dizajn >/dev/null 2>"$TMP/restore.log" || true
 psql -X -q -v ON_ERROR_STOP=1 -v owner="$OWNER" qmt_dizajn -f "$HERE/anonimiziraj.sql"
+# the newest dump may be older than the code (7.12.2026: taken before a
+# deploy's migration): the copy is brought to this checkout's schema, or
+# build.py's pages would ask for a column it lacks
+(cd "$HERE/../.." && DATABASE_URL="postgresql+psycopg:///qmt_dizajn" R2_ACCOUNT_ID= R2_ACCESS_KEY_ID= R2_SECRET_ACCESS_KEY= R2_BUCKET= RESEND_API_KEY= .venv/bin/alembic upgrade head >/dev/null 2>&1) \
+    || { echo "the copy could not be brought to the code's schema (alembic upgrade head)" >&2; exit 1; }
 psql -X -q qmt_dizajn -c 'vacuum full'
 echo "qmt_dizajn: $(psql -At qmt_dizajn -c 'select count(*) from users') accounts, from $(basename "$DUMP")"

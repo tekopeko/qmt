@@ -6,10 +6,14 @@ example for Filip Maric … You can also give me a template which will be
 easier for us to implement back into our app."
 
     sh scripts/dizajn/kopija.sh <box ip>    # production's content, demo people only
-    python scripts/dizajn/build.py          # writes data/dizajn/ (--baza qmt: the dev seed)
+    python scripts/dizajn/build.py          # writes data/dizajn/za-dizajnericu/ (--baza qmt: the dev seed)
 
-Three files, all for her (the third, UPUTE-ZA-CLAUDE.md, the brief her
-Claude session reads first, copied as it is from this folder):
+Three files, all for her, in a folder of their own that she opens in VS
+Code (7.12.2026, the owner, of the second round: "Give me a CLAUDE.md file
+as well so she can just paste the three files in her folder"). The third
+is the brief her Claude Code session loads by itself, CLAUDE.md, written
+out from this folder's UPUTE-ZA-CLAUDE.md (kept under that name here: a
+CLAUDE.md in this repo would be read by the developer's own sessions):
 
 - qmt-dizajn.html: every page of the app as it renders today, from a
   LOCAL database: by default qmt_dizajn, kopija.sh's copy of production
@@ -22,7 +26,11 @@ Claude session reads first, copied as it is from this folder):
   one at a time in a frame, with a page list, a theme switch, a width
   switch (360 / 390 / 768 / 1280) and the template applied live. Links
   between the pages work, nothing is sent (fetch, forms and the service
-  worker are stubbed). The pages' shared <style> and <script> blocks are
+  worker are stubbed). The raspored's week is a page of its own since
+  7.12.2026, a member's and the trainer's, and the two views' switch
+  leads between them (shell.html's route): in the first bundle that
+  switch led back to the month, so she never saw the week ("the button
+  switching to the weekly layout was not working"). The pages' shared <style> and <script> blocks are
   stored once (DATA.blocks) and put back when a page is shown.
 - qmt-predlozak.css: the template she fills: base.html's token blocks as
   they are today (each token a line, said in Croatian what it colours),
@@ -66,14 +74,14 @@ for _key in ("RESEND_API_KEY", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_A
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
-OUT = ROOT / "data" / "dizajn"
+OUT = ROOT / "data" / "dizajn" / "za-dizajnericu"
 HERE = Path(__file__).resolve().parent
 
 FILIP = "filip.maric.demo@example.com"
 TEST_IBAN = "HR1210010051863000160"
 PASSWORD = "lozinka123"          # the dev database's demo value (seed_demo's)
 TRAINER_PASSWORD = "trener123"   # the dev trainer's (seed_demo's)
-VERSION = "6.12.2026"
+VERSION = "7.12.2026"
 
 
 DATABASES = ("qmt_dizajn", "qmt")
@@ -162,7 +170,8 @@ def prepare(i: dict) -> None:
 def pages(i: dict) -> list[tuple[str, str | None, list[tuple[str, str]], list[str]]]:
     """(group, account or None for the guest, [(address, title), …], the
     POSTs made after the login) in the order the list shows them."""
-    member = [("/", "Početna"), ("/raspored", "Raspored"), ("/karton", "Karton"),
+    member = [("/", "Početna"), ("/raspored", "Raspored · mjesec"), ("/raspored?view=week", "Raspored · tjedan"),
+              ("/karton", "Karton"),
               *([(f"/karton?vjezba={i['ex']}", "Karton · povijest vježbe")] if i["ex"] else []),
               ("/dvoranski", "Dvoranski treninzi"),
               (f"/dvoranski/trening/{i['done']}", "Trening u dvorani · odrađen"),
@@ -177,7 +186,8 @@ def pages(i: dict) -> list[tuple[str, str | None, list[tuple[str, str]], list[st
         # (the player's step needs a pass of his started, which the copy's
         # demo member cannot always start: the day page is the online side's last)
         online += [(f"/treninzi/{i['prog']}", "Program"), (f"/treninzi/{i['prog']}/dan/{i['day']}", "Dan programa")]
-    admin = [("/admin", "Termini"), *([(f"/admin/session/{i['upcoming']}", "Termin")] if i["upcoming"] else []),
+    admin = [("/raspored", "Raspored · mjesec (trener)"), ("/raspored?view=week", "Raspored · tjedan (trener)"),
+             ("/admin", "Termini"), *([(f"/admin/session/{i['upcoming']}", "Termin")] if i["upcoming"] else []),
              ("/kartoni", "Kartoni"), (f"/karton/{i['filip']}", "Karton člana (pogled trenera)"),
              ("/dvoranski/clanovi", "Dvoranski treninzi · članovi"), ("/dvoranski/predlosci", "Predlošci treninga"),
              (f"/dvoranski/predlosci/{i['template']}", "Predložak treninga"),
@@ -484,6 +494,7 @@ def template() -> str:
             + "\n/* ===== 5. BILJEŠKE =====\n"
             + "   Što CSS-om ne ide (raspored, novi elementi, drugačiji tekst): opiši po\n"
             + "   stranici, slobodno sa slikama u zasebnim datotekama.\n\n"
+            + "   Kontrast, namjerne iznimke (par boja, omjer, zašto; vidi CLAUDE.md, pravilo 4):\n\n"
             + "   Općenito:\n\n"
             + "".join(f"   {g}:\n\n" for g in ("Početna", "Raspored", "Karton", "Dvoranski treninzi",
                                                "Moja članarina i uplata", "Cjenik", "Poruke", "Profil",
@@ -515,8 +526,10 @@ def main() -> None:
     (OUT / "qmt-dizajn.html").write_text(html)
     (OUT / "qmt-predlozak.css").write_text(css)
     # the brief for her Claude session (6.12.2026, the owner: "Shuold we also
-    # create an md file for the designer's claude session?"): as it is
-    (OUT / "UPUTE-ZA-CLAUDE.md").write_text((HERE / "UPUTE-ZA-CLAUDE.md").read_text())
+    # create an md file for the designer's claude session?"), as it is, under
+    # the name Claude Code loads by itself (7.12.2026: "Give me a CLAUDE.md
+    # file as well so she can just paste the three files in her folder")
+    (OUT / "CLAUDE.md").write_text((HERE / "UPUTE-ZA-CLAUDE.md").read_text())
     print(f"{count} pages, {len(data['blocks'])} shared blocks, "
           f"{(OUT / 'qmt-dizajn.html').stat().st_size / 1e6:.1f} MB → {OUT}")
 

@@ -123,7 +123,7 @@
     <li>Lijevo su sve stranice aplikacije: kako ih vidi član <b>Filip Marić</b> (demo član s gotovo svim značajkama), gost, online dio (još nije objavljen) i trener. Poveznice unutar stranica rade; obrasci se ne šalju.</li>
     <li>Gore biraš temu (svijetla / tamna) i širinu: <b>390 i 360 su mobiteli</b>, glavni uređaji članova; 1280 je računalo.</li>
     <li><b>Predložak</b> otvara CSS predložak uz pregled: boje, fontovi, oblici kartica i gumba. Svaka promjena se odmah vidi na svakoj stranici. <b>Prikaži izvorno</b> pokazuje današnji izgled za usporedbu.</li>
-    <li>Predložak možeš mijenjati i sa svojim Claudeom. Drži sve tri datoteke u istoj mapi: pregled tada čita <b>qmt-predlozak.css</b> iz te mape, pa kad se vratiš u Chrome, promjena se vidi sama (gore desno piše „čita qmt-predlozak.css”). Pravila su u zaglavlju predloška i u UPUTE-ZA-CLAUDE.md.</li>
+    <li>Predložak možeš mijenjati i sa svojim Claudeom. Drži sve tri datoteke u istoj mapi: pregled tada čita <b>qmt-predlozak.css</b> iz te mape, pa kad se vratiš u Chrome, promjena se vidi sama (gore desno piše „čita qmt-predlozak.css”). Pravila su u zaglavlju predloška i u CLAUDE.md (Claude Code u VS Codeu čita je sam).</li>
     <li>Kad si gotova: <b>Preuzmi predložak</b> i pošalji nam qmt-predlozak.css. Ono što CSS ne može (drugačiji raspored, novi elementi) opiši u dijelu 5 predloška i dodaj slike ili mockupe.</li>
   </ol>
   <p style="color:#6c6a66;font-size:13px">Sadržaj (tekstovi, najave, cijene, raspored, vježbe) je kao na živoj stranici na dan izrade pregleda; sve osobe su izmišljene (demo računi). Nijedna radnja ovdje ne mijenja aplikaciju.</p>
@@ -233,6 +233,11 @@
     var u;
     try { u = new URL(href, "https://qmtraining.eu" + current().path); } catch (e) { toast("Neispravna poveznica."); return; }
     var full = u.pathname + u.search, order = [state.g];
+    // the raspored's two views (7.12.2026): the switch's and the arrows' links name a week or a
+    // month by its date, which is no page here; each leads to that view's one page
+    if (u.pathname === "/raspored" && u.search) {
+      full = /[?&]view=month/.test(u.search) ? "/raspored" : /[?&](week|view=week)/.test(u.search) ? "/raspored?view=week" : full;
+    }
     DATA.groups.forEach(function (_, i) { if (i !== state.g) order.push(i); });
     for (var pass = 0; pass < 2; pass++) {
       for (var k = 0; k < order.length; k++) {

@@ -289,14 +289,21 @@ The owner hired a graphic designer; she works on her own Claude session.
 local `qmt_dizajn` with every real person taken out (the live content, demo
 people: the first bundle, built from the dev seed, showed texts the live site
 never had, and the owner noticed at once); then `python scripts/dizajn/build.py`
-(local databases only; it blanks the live keys) writes
-`data/dizajn/qmt-dizajn.html`, every page as Filip Marić (the demo member), a
+(local databases only; it blanks the live keys) writes three files into
+`data/dizajn/za-dizajnericu/`, the folder she opens in VS Code (7.12.2026, the
+second round; `data/dizajn/` itself until then):
+`qmt-dizajn.html`, every page as Filip Marić (the demo member), a
 guest, a demo member's online side and the trainer see it, one at a
-time, theme and width switches, the template applied live, and
-`data/dizajn/UPUTE-ZA-CLAUDE.md`, the brief her Claude session reads first
-(`scripts/dizajn/`'s, as it is: what QMT is, the rules a template must keep, the
-components, what to send back), and
-`data/dizajn/qmt-predlozak.css`, the template she fills: sections 1–3 are
+time, theme and width switches, the template applied live (the raspored's week a
+page of its own since the second round, the two views' switch leading between
+them: in the first it led back to the month and she never saw the week);
+`CLAUDE.md`, the brief her Claude Code session loads by itself
+(`scripts/dizajn/UPUTE-ZA-CLAUDE.md`, as it is, kept under that name in this repo
+so our own sessions do not load it: what QMT is, where the round stands, the
+colour families, the rules a template must keep, the components, what to send
+back; **contrast is measured and she decides**: a pair she keeps under the limit
+is listed in section 5 and applied as she wrote it); and
+`qmt-predlozak.css`, the template she fills: sections 1–3 are
 base.html's token blocks with the same selectors (said in Croatian: build.py's
 `DOCS`, a new token's words added there), 4 the design layer as it is
 (`_dizajn.css`, her rules of the round before; empty rules for the main components

@@ -7,11 +7,13 @@
    zaobljenja i sjene su "tokeni" (--ime: vrijednost); svaka stranica ih
    čita, pa jedna promjena ovdje mijenja cijelu aplikaciju.
 
-   1. Drži sve tri datoteke u istoj mapi i otvori qmt-dizajn.html u
-      Chromeu. Lijevo su sve stranice, gore tema (svijetla / tamna) i
-      širina (mobitel / računalo).
-   2. Ovu datoteku mijenjate ti i tvoj Claude (upute niže). Pregled je čita
-      iz mape: kad se vratiš u Chrome, promjena se vidi sama (ili Cmd+R).
+   1. Drži sve tri datoteke u istoj mapi (qmt-dizajn.html, qmt-predlozak.css,
+      CLAUDE.md), otvori tu mapu u VS Codeu, a qmt-dizajn.html u Chromeu.
+      Lijevo su sve stranice, gore tema (svijetla / tamna) i širina
+      (mobitel / računalo).
+   2. Ovu datoteku mijenjate ti i tvoj Claude (on sam čita CLAUDE.md iz
+      mape). Pregled je čita iz mape: kad se vratiš u Chrome, promjena se
+      vidi sama (ili Cmd+R).
    3. Kad si gotova: pošalji nam ovu datoteku, qmt-predlozak.css.
       Za veće promjene (novi raspored, novi elementi) dodaj bilješke u 5.
       i slike ili mockupe kao zasebne datoteke.
@@ -33,11 +35,10 @@
      one breaks pages). A new token goes into BOTH section 1 and section 2.
    - Colours live only in sections 1–2. Rules in section 4 use var(--…).
      Never a colour that only works in one theme.
-   - Contrast: --text, --muted, --accent, --accent-strong, --good,
-     --good-strong, --warn, --st-*, --admin must stay at 4.5:1 or more on
-     --bg, --surface and --surface-2, in both themes; --accent-ink on
-     --accent-fill, --good-ink on --good-fill, --admin-ink on --admin-fill
-     too. The app's tests check this.
+   - Contrast: measure it after every colour change (CLAUDE.md, rule 4,
+     lists the pairs) and show her what is under 4.5:1. A pair she keeps
+     on purpose goes into section 5 under "Kontrast, namjerne iznimke"
+     with its ratio; her colour is then applied as she wrote it.
    - Section 4 may use any selector the pages have (the preview's DOM is
      the app's real markup). Do not depend on changing the HTML; describe
      structural ideas in section 5 instead.
@@ -47,5 +48,5 @@
    - Preview: keep this file next to qmt-dizajn.html (one folder); the
      preview reads it from there every time Chrome comes to the front (or on
      Cmd+R). Edit only this file; never read or edit the html (megabytes of
-     generated page data). The full brief: UPUTE-ZA-CLAUDE.md.
+     generated page data). The full brief: CLAUDE.md.
    ========================================================================== */
