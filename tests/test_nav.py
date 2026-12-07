@@ -764,9 +764,10 @@ def test_the_admin_bar_its_menus_and_its_drawer_in_a_browser(server):
     rows, Statistika last, a hairline before each next group, inside the
     window, scrolling inside itself, the page's row current; the edit pill
     out of the open drawer's way; Trenutne članarine tapped leads there,
-    marked. A client at 390 and 1280px: his row, the whole wordmark at
-    1280px, the drawer's plain list, no editor on /upitnik?uredi=1. No page
-    errors."""
+    marked. A client at 390 and 1280px: his row, "QMT" at both (the whole
+    wordmark at 1280px until the designer's 19px text, 7.12.2026: beside his
+    eight tabs it has no room), the drawer's plain list, no editor on
+    /upitnik?uredi=1. No page errors."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     make_user("trener@test.local", is_trainer=True)                   # the owner, a trainer too
@@ -864,7 +865,10 @@ def test_the_admin_bar_its_menus_and_its_drawer_in_a_browser(server):
             where = f"[ivan {w}px]"
             bar = pg.evaluate(PILL)
             problems += [f"{where} {p}" for p in bar["problems"]]
-            if bar["wordmark"] != ("full" if w == 1280 else "QMT"):
+            # "QMT" at both (the whole name at 1280px until 7.12.2026: at the
+            # designer's 19px text it needs 321px, and his eight tabs leave it
+            # 273 in the 1100px pill)
+            if bar["wordmark"] != "QMT":
                 problems.append(f"{where} the wordmark shows {bar['wordmark']}")
             if w == 390:
                 pg.tap(".nav-burger")
@@ -990,8 +994,10 @@ def test_the_bars_room_from_901px_the_admin_bar_a_row_and_a_bar_of_eight_the_dra
     A bar of eight, the owner's member view's (switched with POST /pogled),
     is the ☰ drawer up to 959px (the ☰ shown, the tabs not in the bar; the
     drawer opened shows the member's row, inside the window) and the bar
-    from 960px, at the same widths and themes, and from 1200px the studio's
-    name is whole beside its eight tabs. A client's bar of eight the
+    from 960px, at the same widths and themes (from 1200px the studio's
+    name was whole beside its eight tabs until 7.12.2026: at the designer's
+    19px text the name needs 321px and eight tabs leave it 273-289px of the
+    1100px pill, so "QMT", the bar's rule). A client's bar of eight the
     same at 959 and 960px; a client's bar of seven (a gym plan, no online
     plan) keeps the 900px fold: at 901px a row. No page errors."""
     pytest.importorskip("playwright")
@@ -1036,9 +1042,6 @@ def test_the_bars_room_from_901px_the_admin_bar_a_row_and_a_bar_of_eight_the_dra
                         measure(pg, where, ADMIN_TABS, False)
                     else:
                         measure(pg, where, MEMBER_LABELS, w < EIGHT_FOLD, MEMBER_LABELS)
-                        mark = pg.evaluate(PILL)["wordmark"]
-                        if w >= 1200 and mark != "full":
-                            problems.append(f"{where} the studio's name is cut to {mark}")
                     if pg.evaluate("document.documentElement.getAttribute('data-theme')") != theme:
                         problems.append(f"{where} the page is not in the {theme} theme")
             problems += [f"[owner {theme}] {e}" for e in errors]

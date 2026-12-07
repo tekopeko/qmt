@@ -25,7 +25,8 @@
    This file is the design template of QMT, a Croatian gym's booking app
    (FastAPI + Jinja; every page reads these CSS custom properties). The
    developer pastes sections 1–3 over the app's token blocks as they are
-   and moves section 4's rules into the app's stylesheets, so:
+   and section 4 over the app's design layer (_dizajn.css, the last style
+   on every page: section 4 is that layer as the app has it now), so:
 
    - Edit values, add tokens, fill rules. Keep the selectors of sections
      1–3 exactly as they are; keep every token name the app has (renaming

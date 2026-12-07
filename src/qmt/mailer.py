@@ -21,11 +21,14 @@ import re
 from . import config, grammar
 
 # the email's colours: none can read a CSS variable, so the tokens' values
-# (base.html's light theme; tests/test_colours.py holds RED to --accent-fill)
-RED = "#c8403a"           # the button's fill: --accent-fill
-RED_TEXT = "#c13934"      # the kicker: --accent
-INK, MUTED = "#1c1c1e", "#6b6b70"
-GROUND, CARD, INSET, LINE, EDGE = "#f7f7f5", "#ffffff", "#efefec", "#e5e5e1", "#a9a9a2"
+# (base.html's light theme, the designer's since 7.12.2026: the Carmine's
+# button on her blue-grey ground; tests/test_colours.py holds each to its token)
+RED = "#a62c37"           # the button's fill: --accent-fill
+RED_TEXT = "#8a2330"      # the kicker: --accent
+INK, MUTED = "#1a272e", "#3c4a52"
+GROUND, CARD, INSET, LINE, EDGE = "#b8c2ca", "#ffffff", "#eef1f3", "#dee3e6", "#42596a"
+# the card's soft shadow: the light theme's --shadow, in the dark blue's tone
+SHADOW = "0 1px 2px rgba(18,53,78,.10),0 8px 24px rgba(18,53,78,.12)"
 FONT = "Inter,Arial,Helvetica,sans-serif"
 
 
@@ -119,7 +122,7 @@ def _page(*, kicker: str, heading: str, name: str | None, body: str, link: tuple
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
 <tr><td align="center" style="padding:0 0 18px"><a href="{base}"><img src="{base}/static/logo.png" width="68" height="68" alt="QMT"
  style="display:block;border:0;border-radius:50%;background-color:{CARD}"></a></td></tr>
-<tr><td style="background-color:{CARD};border:2px solid {EDGE};border-radius:20px;box-shadow:0 1px 2px rgba(20,20,22,.05),0 8px 24px rgba(20,20,22,.06);padding:30px 28px 28px">
+<tr><td style="background-color:{CARD};border:2px solid {EDGE};border-radius:20px;box-shadow:{SHADOW};padding:30px 28px 28px">
 <p style="margin:0 0 6px;font:700 12px/1.4 {FONT};letter-spacing:.12em;text-transform:uppercase;color:{RED_TEXT}">{kicker}</p>
 <h1 style="margin:0 0 18px;font:italic 700 26px/1.15 'PT Sans',Arial,sans-serif;text-transform:uppercase;color:{INK}">
 {heading}

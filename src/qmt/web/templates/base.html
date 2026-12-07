@@ -18,7 +18,9 @@
   <link rel="icon" href="/static/logo.png">
   {# ===== PWA: installable on Android and iOS ===== #}
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <meta name="theme-color" content="#161618">
+  {# the bar's dark blue (--bar-bg, solid), as the manifest's theme_color:
+     a meta cannot read a variable (the token block's comment) #}
+  <meta name="theme-color" content="#12354e">
   {# iOS ignores the manifest for home-screen installs and needs these instead #}
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=2">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,60 +28,90 @@
   <meta name="apple-mobile-web-app-title" content="QMT">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=PT+Sans:ital,wght@0,700;1,700&family=Inter:wght@400;500;600;700;800&display=swap">
+  {# the designer's two (7.12.2026): Barlow for the text, Barlow Condensed
+     for the headings, each with č ć đ š ž in every weight the app uses
+     (PT Sans 700 and Inter until then) #}
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap">
   <style>
-    /* ===== QMT design tokens — after the logo (red #ff0000, grey #666666) =====
-       The colours are softer than the logo's on purpose (1.12.2026, the owner:
-       "They are too bright. We need a softer tones of red, green and all
-       colors"; he chose, on a page of six sets, "the calm red with matched
-       other colors palette"). The red is the calm red #c8403a; the other
-       three are what stands at 90, 180 and 270 degrees from it on the
-       painter's (red, yellow, blue) wheel: a gold, a green and an indigo, the
-       four jobs the app's colours had. They are of one strength (OKLCH chroma
-       .095, about half the red's .173), so the red leads. Each is made lighter
-       or darker only as far as its text needs: every ink is 4.5:1 or better
-       on the three greys and where it stands on its own tint, in both themes
-       (tests/test_colours.py). A colour is changed here alone, but for two
-       places that cannot read a variable and hold the red as a hex: mailer.py's
-       button and sw.js's offline page.
-       Modern surface language: rounded controls, soft depth, light + dark themes
-       (toggle top-right, saved in localStorage as 'qmt-theme'). */
+    /* ===== QMT design tokens: the designer's template (7.12.2026) =====
+       The owner hired a graphic designer. Her template (qmt-predlozak.css,
+       which scripts/dizajn/build.py makes from this file) came back filled:
+       its sections 1-3 are the three blocks below as she wrote them, her
+       words said in English; its section 4 is _dizajn.css, the last style
+       of every page (included at the end of the body).
+       The palette is Sanzo Wada's combination 245 (A Dictionary of Color
+       Combinations): Dark Tyrian Blue #12354e, Slate #34454c, Oil Green
+       #819238 and Carmine Red #a62c37. The page's ground is the dark blue
+       thinned with white in the light theme (30% over white) and deepened
+       in the dark one; the greys come from the Slate, the green from the
+       Oil Green, the red is the Carmine. Where a colour is text it is made
+       darker or lighter only as far as 4.5:1 needs, its hue kept: every ink
+       is AA on the three greys and where it stands on its own tint, in both
+       themes, the card's inner set too (tests/test_colours.py).
+       Red TEXT on a dark ground is white (her rule): the Carmine on the
+       dark blue is about 1.9:1 and cannot be read, so in the dark theme and
+       inside a dark card the "red" words (--accent, --accent-tint-ink,
+       --alert-ink) are the text's white; the red stays for what is not
+       text: fills, dots, edges, rings, bars of progress (her layer). On the
+       light page the red text stays a dark red.
+       Cards are dark in the light theme too (her choice): a blue-grey page
+       and dark-blue cards, dialogs and menus with light text. Their inside
+       reads the --card-* inner set (her KARTICA IZNUTRA); one rule of her
+       layer re-scopes the page's tokens to it inside every card-like box.
+       In the dark theme the inner set is the page's own, so nothing changes
+       there.
+       A colour is changed here alone, but for the places that cannot read a
+       variable and hold it as a hex: mailer.py's (the light theme's; the
+       button's Carmine), sw.js's offline page (the dark theme's ground,
+       text and grey, the Carmine's button), the PWA's theme-color (the meta
+       above: the bar's blue) and the manifest (the bar's blue, the dark
+       ground).
+       Light + dark themes (the account menu's toggle, saved in localStorage
+       as 'qmt-theme'). ===== */
     :root, [data-theme="light"] {
-      --bg: #f7f7f5;
-      --surface: #ffffff;
-      --surface-2: #efefec;
-      --line: #e5e5e1;
-      --text: #1c1c1e;
-      --muted: #6b6b70;
-      --accent: #c13934;                                   /* the calm red as text */
-      --accent-fill: #c8403a;                              /* the calm red: a solid fill under white ink (4.94:1) */
-      --accent-fill-hover: #b72e2b;
-      --accent-strong: #b8302d;
-      --accent-tint-ink: #b8302d;                          /* accent-coloured text ON --accent-dim: plain --accent is under AA there on the inset grey */
-      --accent-ink: #ffffff;
-      --accent-dim: rgba(193, 57, 52, .09);
-      --good: #33784e;                                     /* filled-spots green, readable on light */
-      --good-ink: #ffffff;                                 /* text ON green */
-      --good-fill: #3e8258;                                /* solid green button */
-      --good-strong: #296f46;
-      --warn: #6e5f0d;                                     /* gold (the amber's job): absence, caution — the karton's flags and "Nisam bio/la", /clanarine's trust note (base's since 29.10.2026) */
-      --warn-soft: rgba(110, 95, 13, .13);                 /* its tint */
+      --bg: #b8c2ca;                                       /* the page: the dark blue at 30% over white (her softer #c1cad1 is 26%, a stronger #b3bec6 32%; both pass) */
+      --surface: #ffffff;                                  /* the ground of inputs and of boxes on the page (inside a card: --card-surface) */
+      --surface-2: #eef1f3;                                /* the inset grey: chips, rows, a secondary button's ground */
+      --line: #dee3e6;                                     /* hairlines and edges: dividers, an input's edge */
+      --text: #1a272e;                                     /* the text: a very dark Slate */
+      --title-soft: #34454c;                               /* the headings' grey, the whole app (the Slate): her layer's heading rule */
+      --muted: #3c4a52;                                    /* secondary text: notes, dates, descriptions (Slate) */
+      --accent: #8a2330;                                   /* red as TEXT: links, words picked out (the Carmine darkened for the blue-grey ground) */
+      --accent-fill: #a62c37;                              /* red as a FILL: the main button, under white ink (the Carmine) */
+      --accent-fill-hover: #8c2330;                        /* that fill under the pointer */
+      --accent-strong: #7a1d29;                            /* a stronger red: a link's hover, the lapsed status */
+      --accent-tint-ink: #7a1d29;                          /* red text ON --accent-dim (chips, quiet buttons): the stronger red keeps AA on the tint */
+      --alert-ink: var(--accent-strong);                   /* an error's words, a lapsed plan's and a full termin's state: beside her dark-red mark (her layer) */
+      --accent-ink: #ffffff;                               /* text ON the red fill */
+      --accent-dim: rgba(166, 44, 55, .10);                /* the soft red ground: quiet buttons, what is chosen */
+      --accent-dim-hover: rgba(166, 44, 55, .18);          /* that ground under the pointer: a little stronger, never a solid red */
+      --good: #434f0e;                                     /* green as text: "you have this", success, filled (the Oil Green, dark) */
+      --good-ink: #16200a;                                 /* text ON the green fill: dark, the Oil Green is light */
+      --good-fill: #819238;                                /* the green fill of a button (the Oil Green) */
+      --good-fill-hover: #9fb24c;                          /* that fill under the pointer: LIGHTER, its ink is dark (dev, 7.12.2026: the hover was --good-strong, in her set a dark text green, 1.59:1 under the dark ink) */
+      --good-deep: #5f7025;                                /* the calendars' deep green FILL (Raspored: a plan runs; Karton: a training written) under a white number (4.86:1) */
+      --good-strong: #384308;                              /* a stronger green: the active status */
+      --warn: #5f3700;                                     /* gold: absence, caution ("Nisam bio/la", pain); warmer, so it never reads as the olive green (dev, 7.12.2026: her #6e4000 a shade darker, its hue kept: 4.06:1 on its tint over the page, 4.72 now) */
+      --warn-soft: rgba(95, 55, 0, .13);                   /* its tint */
       /* a member's status in one colour (28.11.2026, build 3 of the admin
-         view): his name's, AA on the three greys of both themes. Here
-         active is the strong green and lapsed the strong red */
+         view): his name's, AA on the three greys of both themes; lapsed is
+         the alert's ink, beside her red mark (7.12.2026) */
       --st-active: var(--good-strong);                     /* a plan of his runs: green */
       --st-grace: var(--warn);                             /* a payment of his is due, the grace week: gold */
-      --st-lapsed: var(--accent-strong);                   /* he had a plan and none runs: red */
+      --st-lapsed: var(--alert-ink);                       /* he had a plan and none runs */
       --st-none: var(--muted);                             /* he never had a plan: grey */
       /* the admin's own colour (28.11.2026), an indigo unlike the four: a
          staff account's avatar and name, every way into a member's
          account, the strip's "Izađi" */
-      --admin: #5a5e9a;                                    /* the admin's indigo, as text: AA on the three greys and on its tint */
-      --admin-soft: rgba(90, 94, 154, .10);                /* its tint (the buttons into a member's account) */
-      --admin-fill: #6d71af;                               /* solid indigo under --admin-ink (4.53:1) */
+      --admin: #404484;                                    /* the admin's indigo, as text */
+      --admin-soft: #dfe1f1;                               /* its tint (the buttons into a member's account): solid and light, so its text passes on the blue page too */
+      --admin-soft-hover: #cfd2ea;                         /* that tint under the pointer: solid too (dev, 7.12.2026: a fifth of the indigo over the blue page was 3.73:1) */
+      --admin-fill: #5d61a3;                               /* the indigo fill */
       --admin-ink: #ffffff;                                /* text ON the admin's fill */
-      --shadow: 0 1px 2px rgba(20, 20, 22, .05), 0 8px 24px rgba(20, 20, 22, .06);
-      --shadow-btn: 0 2px 10px rgba(200, 64, 58, .18);
+      --shadow: 0 1px 2px rgba(18, 53, 78, .10), 0 8px 24px rgba(18, 53, 78, .12);   /* the soft shadow (cards, menus), in the dark blue's tone */
+      --shadow-btn: 0 2px 10px rgba(166, 44, 55, .24);     /* the glow under the main red button */
+      --bar-bg: rgba(18, 53, 78, .94);                     /* THE TOP BAR's ground: the dark blue, nearly solid (her layer's .topbar) */
+      --bar-menu-bg: rgba(18, 53, 78, .97);                /* the bar's drawer on a phone (the ☰'s), the bar's colours */
       /* ===== THE CARD'S DESIGN, light theme: this block alone (5.12.2026,
          the owner: "Can we make it in the code so that its simple to
          replace? In this format as in the artifact?"). The bench page "QMT
@@ -88,73 +120,134 @@
          else changes. Every .card reads them (base.html's .card rule);
          a card in a state (a plan he holds, the featured one) recolours
          --card-edge, so its line and its hard shadow take it together.
-         The owner's pick of 6.12.2026 (back from the offset shadow of the
-         5th): "Okvir · 2 px · #a9a9a2 · zaobljenost 20 px · sjena: da". ===== */
-      --card-bg: var(--surface);          /* the card's ground */
+         The designer's (7.12.2026): the palette's dark blue, a 2px edge in
+         the dark theme's Slate, 20px corners, the soft shadow; the cards,
+         dialogs and menus of the light theme are dark ===== */
+      --card-bg: #12354e;                 /* the ground of a CARD, a dialog, a menu: the palette's dark blue (its text light: the inner set below) */
       --card-radius: 20px;                /* its corners */
-      --card-line: #a9a9a2;               /* its edge's colour */
+      --card-line: #42596a;               /* its edge's colour (the dark theme's) */
       --card-edge-w: 2px;                 /* the edge's thickness, every side */
       --card-edge-top-w: 2px;             /* …the top's, which may be thicker */
       --card-edge-style: solid;           /* solid, dashed or double */
       --card-ring: 0 0 0;                 /* a shadow in the edge's colour: "4px 4px 0" offset, "inset 0 0 0 2px" a ring, "0 0 0" none */
       --card-soft: var(--shadow);         /* a soft shadow besides: var(--shadow), or "0 0 #0000" none */
+      /* THE CARD INSIDE (her KARTICA IZNUTRA, 7.12.2026): the colours that
+         hold inside a card, a dialog and a menu, a dark ground with light
+         text as in the dark theme; her layer's card rule points the page's
+         tokens at these inside every card-like box. AA as the page's are
+         (tests/test_colours.py) */
+      --card-text: #eef2f3;                                /* the text in a card */
+      --card-title-soft: #b3c1c7;                          /* a grey heading in a card */
+      --card-muted: #a3b2b9;                               /* secondary text in a card */
+      --card-ground: #0e2738;                              /* the deepest ground in a card */
+      --card-surface: #0e2738;                             /* inputs and secondary buttons in a card: sunk, darker than the card */
+      --card-surface-2: #1f3b4e;                           /* chips and rows in a card */
+      --card-divider: #2b475a;                             /* hairlines in a card, an input's edge */
+      --card-accent: var(--card-text);                     /* "red" text in a card is WHITE: links, small headings (the dark red would not read on the dark card) */
+      --card-accent-strong: #ff9ba0;                       /* a light red in a card: no longer used for text (the app has the token, so it stays) */
+      --card-accent-tint-ink: var(--card-text);            /* text on the dark-red tint in a card (chips, quiet buttons): white */
+      --card-alert-ink: var(--card-text);                  /* an error, a lapsed or a full state in a card: white, beside the dark-red mark */
+      --card-accent-dim: rgba(166, 44, 55, .35);           /* the soft red ground in a card (a dark Carmine, as the button) */
+      --card-accent-dim-hover: rgba(166, 44, 55, .50);     /* that ground under the pointer (a little stronger) */
+      --card-good: #a9bb57;                                /* green as text in a card */
+      --card-good-strong: #9fb24c;                         /* the stronger green in a card */
+      --card-warn: #e7b166;                                /* gold in a card (the dark theme's, as nudged there) */
+      --card-warn-soft: rgba(231, 177, 102, .15);          /* its tint */
+      --card-admin: #b3b7ed;                               /* indigo as text in a card (the dark theme's, as nudged there) */
+      --card-admin-soft: rgba(179, 183, 237, .14);         /* its tint */
+      --card-admin-soft-hover: rgba(179, 183, 237, .18);   /* that tint under the pointer (.18: at .20 the indigo was 4.4:1 on the card's blue) */
     }
     [data-theme="dark"] {
-      --bg: #101012;
-      --surface: #1a1a1d;
-      --surface-2: #232327;
-      --line: #2c2c31;
-      --text: #f4f4f2;
-      --muted: #9a9aa0;
-      --accent: #ea5f56;                                   /* a lighter red for text on dark */
-      /* the lighter red is for TEXT on dark; under white ink it is under AA,
-         so filled controls keep the light theme's red, and a hover deepens it
-         (the bright red a hover had until 1.12.2026 was 3.6:1 under white) */
-      --accent-fill: #c8403a;
-      --accent-fill-hover: #b72e2b;
-      --accent-strong: #f5695f;
-      --accent-tint-ink: #fa6e63;
-      --accent-ink: #ffffff;
-      --accent-dim: rgba(234, 95, 86, .14);
-      --good: #63a77b;                                     /* the matched green */
-      --good-ink: #0c2016;                                 /* dark ink ON green */
-      --good-fill: #63a77b;
-      --good-strong: #5a9e72;
-      --warn: #c4b56c;                                     /* the matched gold */
-      --warn-soft: rgba(196, 181, 108, .15);
-      --st-active: var(--good);
-      --st-grace: var(--warn);
-      --st-lapsed: var(--accent-strong);                   /* plain --accent is 4.31 on the inset grey */
-      --st-none: var(--muted);
-      --admin: #959adb;                                    /* light indigo for text on dark */
-      --admin-soft: rgba(149, 154, 219, .14);
-      /* the fill under white ink: the text's light indigo is too light for
-         it, a deeper one is 4.53:1 */
-      --admin-fill: #6d71af;
-      --admin-ink: #ffffff;
-      --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
+      --bg: #0e2738;                                       /* the page: the dark blue, deepened */
+      --surface: #163245;                                  /* the ground of cards, menus, inputs */
+      --surface-2: #1f3b4e;                                /* the inset grey: chips, rows, a secondary button's ground */
+      --line: #2b475a;                                     /* hairlines and edges: dividers, an input's edge */
+      --text: #eef2f3;                                     /* the text */
+      --title-soft: #b3c1c7;                               /* the headings' grey, the whole app (a light Slate) */
+      --muted: #a3b2b9;                                    /* secondary text: notes, dates, descriptions (a light Slate) */
+      --accent: var(--text);                               /* "red" text is WHITE in the dark theme: links, small headings (the block's comment: the dark red would not read on the dark ground) */
+      /* the red fill is the light theme's (white ink on it is AA in both),
+         and a hover deepens it */
+      --accent-fill: #a62c37;                              /* the main button's red fill, under white ink (the Carmine) */
+      --accent-fill-hover: #8c2330;                        /* that fill under the pointer */
+      --accent-strong: #ff9ba0;                            /* a light red: no longer used for text (the app has the token, so it stays) */
+      --accent-tint-ink: var(--text);                      /* text on the dark-red tint (chips, quiet buttons): white */
+      --alert-ink: var(--text);                            /* an error's words, a lapsed or a full state: white, beside the dark-red mark (her layer) */
+      --accent-ink: #ffffff;                               /* text ON the red fill */
+      --accent-dim: rgba(166, 44, 55, .35);                /* the soft red ground (quiet buttons, what is chosen): a dark Carmine, as the button */
+      --accent-dim-hover: rgba(166, 44, 55, .50);          /* that ground under the pointer: a little stronger, never a solid red */
+      --good: #a9bb57;                                     /* green as text: "you have this", success, filled (a light Oil Green) */
+      --good-ink: #121a05;                                 /* text ON the green fill */
+      --good-fill: #819238;                                /* the green fill of a button (the Oil Green) */
+      --good-fill-hover: #9fb24c;                          /* that fill under the pointer: lighter, its ink is dark */
+      --good-deep: #5f7025;                                /* the calendars' deep green FILL, under a white number (4.86:1) */
+      --good-strong: #9fb24c;                              /* a stronger green: the active status */
+      --warn: #e7b166;                                     /* gold: absence, caution ("Nisam bio/la", pain); warmer, so it never reads as the green (dev, 7.12.2026: her #e3a650 a shade lighter, its hue kept: 4.25:1 on its tint over the inset grey, 4.59 now) */
+      --warn-soft: rgba(231, 177, 102, .15);               /* its tint */
+      --st-active: var(--good);                            /* a member's status: a plan of his runs */
+      --st-grace: var(--warn);                             /* a payment of his is due, the grace week */
+      --st-lapsed: var(--alert-ink);                       /* he had a plan and none runs */
+      --st-none: var(--muted);                             /* he never had a plan */
+      --admin: #b3b7ed;                                    /* the admin's indigo as text: light, for the dark ground (dev, 7.12.2026: her #a7abea a shade lighter, its hue kept: 4.17:1 on its tint over the inset grey and under the pointer on a card, 4.6 and 4.55 now) */
+      --admin-soft: rgba(179, 183, 237, .14);              /* its tint (the buttons into a member's account) */
+      --admin-soft-hover: rgba(179, 183, 237, .20);        /* that tint under the pointer: a little stronger */
+      /* the fill under white ink: the text's light indigo is too light
+         for it, a deeper one */
+      --admin-fill: #5d61a3;                               /* the indigo fill */
+      --admin-ink: #ffffff;                                /* text ON the admin's fill */
+      --shadow: 0 1px 2px rgba(2, 9, 14, .45), 0 8px 24px rgba(2, 9, 14, .40);   /* the soft shadow (cards, menus) */
+      --bar-bg: rgba(18, 53, 78, .94);                     /* THE TOP BAR's ground: the dark blue, nearly solid */
+      --bar-menu-bg: rgba(18, 53, 78, .97);                /* the bar's drawer on a phone (the ☰'s) */
       /* THE CARD'S DESIGN, dark theme; the light theme's block says what
-         each line does. The owner's pick of 6.12.2026 (back from the offset
-         shadow of the 5th): "Okvir · 2 px · #4d4d55 · zaobljenost 20 px ·
-         sjena: da", the light theme's shape in a grey lighter than the
-         hairline, so the frame shows on the dark ground */
+         each line does. The designer's (7.12.2026): the card's ground the
+         surface, its 2px edge a lighter Slate, so the frame shows on the
+         dark ground */
       --card-bg: var(--surface);
       --card-radius: 20px;
-      --card-line: #4d4d55;
+      --card-line: #42596a;
       --card-edge-w: 2px;
       --card-edge-top-w: 2px;
       --card-edge-style: solid;
       --card-ring: 0 0 0;
       --card-soft: var(--shadow);
-      --shadow-btn: 0 2px 10px rgba(200, 64, 58, .20);
+      --shadow-btn: 0 2px 10px rgba(166, 44, 55, .30);     /* the glow under the main red button */
+      /* THE CARD INSIDE: in the dark theme the page's own colours */
+      --card-text: var(--text);
+      --card-title-soft: var(--title-soft);
+      --card-muted: var(--muted);
+      --card-ground: var(--bg);
+      --card-surface: var(--surface);
+      --card-surface-2: var(--surface-2);
+      --card-divider: var(--line);
+      --card-accent: var(--accent);
+      --card-accent-strong: var(--accent-strong);
+      --card-accent-tint-ink: var(--accent-tint-ink);
+      --card-alert-ink: var(--alert-ink);
+      --card-accent-dim: var(--accent-dim);
+      --card-accent-dim-hover: var(--accent-dim-hover);
+      --card-good: var(--good);
+      --card-good-strong: var(--good-strong);
+      --card-warn: var(--warn);
+      --card-warn-soft: var(--warn-soft);
+      --card-admin: var(--admin);
+      --card-admin-soft: var(--admin-soft);
+      --card-admin-soft-hover: var(--admin-soft-hover);
     }
-    /* Compat aliases — older templates use the original token names. */
+    /* Compat aliases — older templates use the original token names. Then
+       the type and the radii, both themes (the designer's section 3,
+       7.12.2026): Barlow for every text, Barlow Condensed for the headings
+       (always uppercase), both loaded in the <head> (the link above); PT
+       Sans and Inter until then. --text-size is the root's font size (her
+       layer's html rule), so every rem of the app follows it: 19px, up
+       from the browser's 16, as Barlow runs a little smaller and narrower
+       than Inter did. */
     :root, [data-theme="light"], [data-theme="dark"] {
       --ink: var(--text); --ink-2: var(--text); --ground: var(--surface);
       --ground-2: var(--surface-2); --signal: var(--accent);
       --signal-ink: var(--accent-ink); --danger: var(--accent);
-      --font-display: "PT Sans", system-ui, sans-serif;
-      --font-body: "Inter", system-ui, sans-serif;
+      --font-display: "Barlow Condensed", "PT Sans", system-ui, sans-serif;   /* the headings' (always uppercase): narrow, athletic */
+      --font-body: "Barlow", system-ui, sans-serif;                            /* everything else: the same family, a little rounded */
+      --text-size: 19px;                                                       /* the base size of the text: every rem follows it (16px until 7.12.2026) */
       /* radii: xl for photo/feature cards, lg for app cards, md for controls */
       --r-xl: 28px; --r-lg: 20px; --r-md: 12px;
     }
@@ -303,13 +396,15 @@
       font-weight: 700; font-size: .8rem; letter-spacing: .15em;
       text-transform: uppercase; color: #e6e6e3; white-space: nowrap;
     }
-    /* "QMT" unless the slot can hold the whole name: 36 logo + 11 gap + 251
-       wordmark + 8 of air = 306px. A browser without container queries keeps
-       "QMT", which always fits; the clip on .full is for a fallback font that
-       runs wider than the real one. */
+    /* "QMT" unless the slot can hold the whole name: 36 logo + 11 gap + 266
+       wordmark + 8 of air = 321px, 17rem (measured 7.12.2026: the
+       designer's Barlow at the 19px text; Inter's 251px wordmark at 16px
+       made it 19.2rem until then, 365px in her rem). A browser without
+       container queries keeps "QMT", which always fits; the clip on .full is
+       for a fallback font that runs wider than the real one. */
     .brand .full { display: none; min-width: 0; overflow: hidden; }
     .brand .short { letter-spacing: .12em; }
-    @container (min-width: 19.2rem) {
+    @container (min-width: 17rem) {
       .brand .full { display: inline; }
       .brand .short { display: none; }
     }
@@ -574,12 +669,13 @@
        (/kao's "Otvori →", Kartoni's "Otvori karton →", the admin's
        Dvoranski treninzi's "Otvori treninge →", a roster's "Kao član →",
        the read-only karton's "Otvori kao član"): --admin on --admin-soft
-       with a 40% hairline (6.3:1 light, 6.6:1 dark at the least), the hover
-       a deeper tint (5.3:1, 5.7:1), never a flood, its background declared
-       so a <button> and an <a> look the same. ===== */
+       with a 40% hairline, the hover a deeper tint (--admin-soft-hover since
+       7.12.2026, a token a theme: a fifth of the indigo over the designer's
+       blue page was under AA), never a flood, its background declared so a
+       <button> and an <a> look the same. ===== */
     .act-kao { background: var(--admin-soft); color: var(--admin);
                border-color: color-mix(in srgb, var(--admin) 40%, transparent); }
-    .act-kao:hover { background: color-mix(in srgb, var(--admin) 20%, transparent); color: var(--admin);
+    .act-kao:hover { background: var(--admin-soft-hover); color: var(--admin);
                      border-color: var(--admin); }
     /* ===== a member's name in his status's colour (28.11.2026, build 3 of
        the admin view; the owner: "Whenever a user is displayed, his name
@@ -1043,9 +1139,11 @@
     .crumbs a:hover { color: var(--accent); }
     .crumbs .sep { color: var(--muted); opacity: .55; }
     /* the current segment keeps its words ("TRENING 1", "UREĐIVANJE"): the
-       parent link, which wraps, gives way first; only a label past 60% of
-       the row is cut with an ellipsis (2.11.2026: "TRENING…" at 390px) */
-    .crumbs .here { color: var(--text); flex-shrink: 0; max-width: 60%; min-width: 0; white-space: nowrap;
+       parent link, which wraps, gives way first; only a label past 70% of
+       the row is cut with an ellipsis (2.11.2026: "TRENING…" at 390px; 60%
+       until 7.12.2026, when the 19px text cut a programme's "Cijelo tijelo
+       — srednja razina" at 360px) */
+    .crumbs .here { color: var(--text); flex-shrink: 0; max-width: 70%; min-width: 0; white-space: nowrap;
                     overflow: hidden; text-overflow: ellipsis; }
 
     /* ===== the guide through the training (_vodic.html, 29.10.2026): the
@@ -1120,8 +1218,9 @@
     /* "dvoranski" after a programme's title (24.11.2026: a gym programme,
        the trainer's own, which no client sees): staff's /treninzi table, the
        programme's page and its editor, beside the h1. A muted fact, not a
-       state: --muted on --surface-2 (the karton's .chip), a pill, Inter 600
-       .72rem lower-case even inside an uppercase PT Sans h1, never broken */
+       state: --muted on --surface-2 (the karton's .chip), a pill, the body
+       font at 600 .72rem, lower-case even inside an uppercase display h1,
+       never broken */
     .venue-chip { display: inline-block; padding: 2px 9px; border-radius: 999px; background: var(--surface-2);
                   color: var(--muted); font: 600 .72rem/1.5 var(--font-body); letter-spacing: .02em;
                   text-transform: none; white-space: nowrap; vertical-align: middle; }
@@ -1272,6 +1371,65 @@
     .cbx-err { margin-top: 6px; color: var(--accent); font-size: .85rem; font-weight: 600; }
     .cbx-err:empty { display: none; }
 
+    /* ===== a date field as the app's calendar (7.12.2026, qmtDatePicker
+       below; the owner: "Wherever the calendar is used on the page like on
+       some dropdowns, sync the design with the on on raspored and karton").
+       Every input[type=date] but one marked data-native (the profile's
+       birth date: a month grid is the wrong tool for a birthday) becomes a
+       field in the inputs' look (.dp-field: --surface, the hairline, 12px)
+       that says the date as the app writes it ("7.12.2026.", tabular) beside
+       a calendar's line icon; a tap, Enter, Space or ↓ opens under it the
+       Karton diary's calendar (.dp-pop, a card: the month's name between two
+       round arrows, the weekdays, the days 38px, 40px on a coarse pointer):
+       today ringed in the red used everywhere (2px, the calendars' own since
+       the same day), the chosen day filled with it under its ink, a day
+       outside the field's min / max muted and not pickable, the arrows still
+       at the months of min and max. It hangs from the field's left edge and
+       moves in by what it lacks, 12px off the window's edge, so it never
+       opens past it on a 360px phone. The real input stays in the form, the
+       field's box under it, unseen and out of the tab order: it is what the
+       form sends, what a required field's message points at, what a script
+       reads or sets. Without the script, the browser's own field. ===== */
+    input[type="date"] { accent-color: var(--accent-fill); }      /* the browser's own (data-native, no script) */
+    .dp { position: relative; min-width: 0; }
+    .dp-native { position: absolute; inset: 0; height: 100%; opacity: 0; pointer-events: none; }
+    .dp-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+                padding: 10px 13px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface);
+                color: var(--text); box-shadow: none; text-align: left; cursor: pointer;
+                font: 400 .95rem var(--font-body); font-variant-numeric: tabular-nums; transition: border-color .15s; }
+    .dp-field:hover { background: var(--surface); color: var(--text); transform: none;
+                      border-color: color-mix(in srgb, var(--text) 35%, var(--line)); }
+    .dp-field:focus-visible, .dp-field[aria-expanded="true"], .dp-native:focus + .dp-field {
+      outline: none; border-color: var(--accent); }
+    .dp-field:disabled { opacity: .55; cursor: not-allowed; }
+    .dp-text { min-width: 0; min-height: 1.2em; overflow-wrap: anywhere; }
+    .dp-ic { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 1.8;
+             stroke-linecap: round; stroke-linejoin: round; }
+    .dp-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: min(320px, calc(100vw - 24px));
+              padding: 12px 12px 10px; animation: dp-in .12s ease-out; }
+    @keyframes dp-in { from { opacity: 0; transform: translateY(-4px); } }
+    .dp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .dp-title { font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
+    .dp-arrow { flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--line);
+                background: var(--surface); color: var(--text); display: grid; place-items: center; box-shadow: none; }
+    .dp-arrow:hover { background: var(--surface-2); color: var(--text); transform: none; }
+    .dp-arrow:disabled { opacity: .35; cursor: default; background: var(--surface); }
+    .dp-arrow svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
+                    stroke-linecap: round; stroke-linejoin: round; }
+    .dp-wd, .dp-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+    .dp-wd { margin-bottom: 4px; }
+    .dp-wd span { text-align: center; font: 600 .7rem var(--font-body); letter-spacing: .04em; text-transform: uppercase;
+                  color: var(--muted); }
+    .dp-day { min-width: 0; height: 38px; padding: 0; border: 0; border-radius: var(--r-md); background: none;
+              color: var(--text); box-shadow: none; font: 600 .9rem var(--font-body); font-variant-numeric: tabular-nums; }
+    .dp-day:hover { background: none; color: var(--text); transform: none;
+                    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 35%, transparent); }
+    .dp-day.is-today { box-shadow: inset 0 0 0 2px var(--accent-fill); }
+    .dp-day[aria-pressed="true"], .dp-day[aria-pressed="true"]:hover { background: var(--accent-fill); color: var(--accent-ink); }
+    .dp-day:disabled, .dp-day:disabled:hover { color: var(--muted); opacity: .45; cursor: default; background: none; }
+    .dp-day:disabled:not(.is-today) { box-shadow: none; }
+    @media (pointer: coarse) { .dp-day { height: 40px; } }
+
     /* ===== a set log's table (the player's, trening_player.html's until
        23.11.2026, when the karton's exercise log printed the same rows):
        SET · PON. · KG over a row per set, the set's number at the
@@ -1287,8 +1445,10 @@
     /* a header's words are a copy slot (25.11.2026): its box as wide as
        its words, so the columns keep their widths with the page's own (a
        header that could break anywhere let the set's column shrink to a
-       letter), and up to 5em, inside which a long one wraps */
-    .pl-sets thead th > .t { display: inline-block; width: max-content; max-width: 5em; }
+       letter), and up to 4.2em, inside which a long one wraps (5em until
+       7.12.2026: at the designer's 19px text that left a 360px phone's card
+       32px short with long headers; 4.2em is the 58px 5em was at 16px) */
+    .pl-sets thead th > .t { display: inline-block; width: max-content; max-width: 4.2em; }
     .pl-sets td { padding: 0 4px; }
     .pl-sets input { height: 44px; padding: 0 10px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
     /* the ✓ per set (30.10.2026, the player's; base's since 26.11.2026,
@@ -1303,7 +1463,7 @@
                font: 700 1.05rem/1 var(--font-body); }
     .pl-done:hover { background: var(--surface-2); color: var(--text); transform: none; }
     .pl-done[aria-pressed="true"] { background: var(--good-fill); color: var(--good-ink); border-color: transparent; }
-    .pl-done[aria-pressed="true"]:hover { background: var(--good-strong); color: var(--good-ink); }
+    .pl-done[aria-pressed="true"]:hover { background: var(--good-fill-hover); color: var(--good-ink); }
     .pl-sets tr.is-done > th { color: var(--good); }
     /* the ✓ column's words for a screen reader ("Odrađena serija"), never
        shown. Not the usual 1px box: its text overflows that box, which the
@@ -1331,7 +1491,7 @@
        themes, theme-free as the dock), a 640px column's width (16px from
        the screen's edges, 640px at most, centred), 64px, clear of staff's ✎
        pill as the dock is. Left to right: "ODMOR" (the set log's header
-       words, muted on the dark) over the countdown (Inter 800, tabular,
+       words, muted on the dark) over the countdown (the body font at 800, tabular,
        white), a 4px track whose accent fill drains as the rest runs, and
        "Preskoči odmor", a white pill (not "Preskoči": the player's quiet
        "Preskoči →" skips the exercise). At zero the eyebrow says "KRENI" for
@@ -1365,6 +1525,18 @@
     }
   </style>
   {% block head %}{% endblock %}
+  {# The designer's layer (7.12.2026, _dizajn.css: her template's section 4):
+     the last style of the head, after every page's own (the head block
+     above), as her preview applied it, so her rules win by their order as
+     she checked them. In the head, not at the body's end: the page is 250 kB
+     of markup, and on a slow phone a first paint without the layer showed
+     the light theme's dark cards with the page's dark text, at the 16px
+     size. The one style a page prints later is _places.html's
+     (.places-group, in two staff forms), which the layer does not name. Its
+     comments stay in the file (app.py's css_bare); its header says the rest #}
+  <style id="dizajn">
+{% filter css_bare %}{% include "_dizajn.css" %}{% endfilter %}
+  </style>
 </head>
 <body{% if kao %} data-kao="{{ kao.id }}"{% endif %}>
 {% if kao %}
@@ -3131,6 +3303,205 @@
     });
     return found ? hint : "";
   }
+
+  // A date field as the app's calendar (7.12.2026, the owner: "Wherever the
+  // calendar is used on the page like on some dropdowns, sync the design
+  // with the on on raspored and karton"), window.qmtDatePicker(input): its
+  // look and its parts are the style's (.dp). The real input stays in its
+  // form, moved into the .dp box with the field, unseen under it
+  // (.dp-native) and out of the tab order, and is still what the form
+  // sends: its name, its ISO value, its required (the browser's message
+  // points at the field's place), its min and max (no other day can be
+  // picked), its data-focus (a focus given it shows on the field, and ↓,
+  // Enter or Space there open the calendar). A pick sets its value and
+  // sends input and change, as the browser's own would; a value set by a
+  // script (its own value setter, patched on the element) or a fill shows
+  // on the field at once; a form's reset too. The label names the field
+  // (its for moves there; the field reads "<label> <the date>"), the real
+  // input keeps the label's words. Opened, the calendar shows the chosen
+  // day's month (else today's, kept inside min / max), the focus on that
+  // day: ← → a day, ↑ ↓ a week, PageUp / PageDown a month, Home / End the
+  // week's first and last, Enter or Space picks; Escape shuts it and gives
+  // the focus back to the field. A pick, a press outside it and the focus
+  // leaving it shut it too. Month names and weekdays are the calendars'
+  // (the diary's: app.MONTHS, models.WEEKDAYS_SHORT); no words of its own
+  // but the arrows' (the diary's aria-labels). Every input[type=date] of a
+  // page but a data-native one is one, at load.
+  var DP_WORDS = {{ DATE_PICKER | tojson }};
+  function qmtDatePicker(input) {
+    if (!input || input.type !== "date" || input.hasAttribute("data-native") || input.dataset.dp) return null;
+    input.dataset.dp = "1";
+    var VALUE = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    var id = input.id || ("dp" + Math.random().toString(36).slice(2, 8));
+    var label = input.id ? document.querySelector('label[for="' + input.id + '"]') : input.closest("label");
+    var wrap = document.createElement("div"), field = document.createElement("button");
+    var text = document.createElement("span"), pop = document.createElement("div");
+    wrap.className = "dp";
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    input.classList.add("dp-native");
+    input.tabIndex = -1;
+    field.type = "button"; field.className = "dp-field"; field.id = id + "-dp";
+    field.setAttribute("aria-haspopup", "dialog"); field.setAttribute("aria-expanded", "false");
+    field.setAttribute("aria-controls", id + "-dp-pop");
+    field.disabled = input.disabled;
+    text.className = "dp-text"; text.id = id + "-dp-text";
+    field.appendChild(text);
+    field.insertAdjacentHTML("beforeend", '<svg class="dp-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>');
+    pop.className = "card dp-pop"; pop.id = id + "-dp-pop"; pop.hidden = true;
+    pop.setAttribute("role", "dialog");
+    pop.innerHTML = '<div class="dp-head">'
+      + '<button type="button" class="dp-arrow" data-dp-step="-1" aria-label="Prošli mjesec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>'
+      + '<span class="dp-title" aria-live="polite"></span>'
+      + '<button type="button" class="dp-arrow" data-dp-step="1" aria-label="Idući mjesec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>'
+      + '</div><div class="dp-wd" aria-hidden="true"></div><div class="dp-grid"></div>';
+    DP_WORDS.days.forEach(function (d) { var s = document.createElement("span"); s.textContent = d; pop.querySelector(".dp-wd").appendChild(s); });
+    wrap.appendChild(field); wrap.appendChild(pop);
+    if (label) {
+      var named = label.textContent.trim();
+      if (!label.id) label.id = id + "-lbl";
+      label.htmlFor = field.id;
+      field.setAttribute("aria-labelledby", label.id + " " + text.id);
+      pop.setAttribute("aria-labelledby", label.id);
+      if (named) input.setAttribute("aria-label", named);
+    }
+    var grid = pop.querySelector(".dp-grid"), title = pop.querySelector(".dp-title");
+    // (data-dp-step: the diary calendar's own arrows are data-step, a page may hold both)
+    var prev = pop.querySelector('[data-dp-step="-1"]'), next = pop.querySelector('[data-dp-step="1"]');
+    var active = null;                                         // the day the keyboard is on: "YYYY-MM-DD"
+
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    function iso(y, m, d) { return y + "-" + pad(m) + "-" + pad(d); }
+    function parts(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || "") ? [+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10)] : null; }
+    function today() { var t = new Date(); return iso(t.getFullYear(), t.getMonth() + 1, t.getDate()); }
+    function shift(s, days) {                                  // a day some days on, in UTC: no clock change in it
+      var p = parts(s), t = new Date(Date.UTC(p[0], p[1] - 1, p[2] + days));
+      return iso(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
+    }
+    function inMonths(s, n) {                                  // the same day n months on, the month's last if it has none
+      var p = parts(s), m = p[1] - 1 + n, y = p[0] + Math.floor(m / 12);
+      m = ((m % 12) + 12) % 12;
+      return iso(y, m + 1, Math.min(p[2], new Date(Date.UTC(y, m + 1, 0)).getUTCDate()));
+    }
+    function lo() { return parts(input.min) ? input.min : null; }
+    function hi() { return parts(input.max) ? input.max : null; }
+    function clamp(s) { return lo() && s < lo() ? lo() : hi() && s > hi() ? hi() : s; }
+    function words(s) { var p = parts(s); return p ? p[2] + "." + p[1] + "." + p[0] + "." : ""; }
+    function show() { text.textContent = words(VALUE.get.call(input)); }
+    // a value a script sets shows too (a fill, the page's own scripts)
+    Object.defineProperty(input, "value", {
+      configurable: true,
+      get: function () { return VALUE.get.call(this); },
+      set: function (v) { VALUE.set.call(this, v); show(); }
+    });
+    input.addEventListener("input", show);
+    input.addEventListener("change", show);
+    if (input.form) input.form.addEventListener("reset", function () { setTimeout(show, 0); });
+    window.addEventListener("pageshow", show);
+
+    function draw(focus) {
+      var p = parts(active), y = p[0], m = p[1], chosen = VALUE.get.call(input), now = today();
+      title.textContent = DP_WORDS.months[m - 1] + " " + y + ".";
+      prev.disabled = !!lo() && iso(y, m, 1) <= lo();
+      next.disabled = !!hi() && iso(y, m, new Date(Date.UTC(y, m, 0)).getUTCDate()) >= hi();
+      grid.textContent = "";
+      var lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7, days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      for (var i = 0; i < lead; i++) grid.appendChild(document.createElement("span"));
+      for (var d = 1; d <= days; d++) {
+        var day = iso(y, m, d), b = document.createElement("button");
+        b.type = "button"; b.className = "dp-day" + (day === now ? " is-today" : "");
+        b.textContent = d; b.dataset.day = day;
+        b.setAttribute("aria-label", d + ". " + title.textContent);
+        b.setAttribute("aria-pressed", day === chosen ? "true" : "false");
+        if (day === now) b.setAttribute("aria-current", "date");
+        b.disabled = (!!lo() && day < lo()) || (!!hi() && day > hi());
+        b.tabIndex = day === active ? 0 : -1;
+        grid.appendChild(b);
+      }
+      if (focus) { var a = grid.querySelector('[data-day="' + active + '"]'); if (a) a.focus(); }
+    }
+    // hung from the field's left edge, moved in by what it lacks: 12px off the window's edge
+    function fit() {
+      pop.style.left = "0px";
+      var r = pop.getBoundingClientRect(), room = document.documentElement.clientWidth, by = 0;
+      if (r.right > room - 12) by = room - 12 - r.right;
+      if (r.left + by < 12) by = 12 - r.left;
+      if (by) pop.style.left = by + "px";
+    }
+    function open(focus) {
+      if (!pop.hidden || field.disabled) return;
+      var chosen = VALUE.get.call(input);
+      active = clamp(parts(chosen) ? chosen : today());
+      pop.hidden = false;
+      field.setAttribute("aria-expanded", "true");
+      draw(focus);
+      fit();
+    }
+    function close(back) {
+      if (pop.hidden) return;
+      pop.hidden = true;
+      field.setAttribute("aria-expanded", "false");
+      if (back) field.focus();
+    }
+    function pick(day) {
+      VALUE.set.call(input, day);
+      show();
+      input.dispatchEvent(new Event("input", {bubbles: true}));
+      input.dispatchEvent(new Event("change", {bubbles: true}));
+      close(true);
+    }
+    function move(to) {
+      to = clamp(to);
+      var redraw = to.slice(0, 7) !== active.slice(0, 7);
+      active = to;
+      if (redraw) draw(true);
+      else {
+        [].forEach.call(grid.querySelectorAll(".dp-day"), function (b) { b.tabIndex = b.dataset.day === active ? 0 : -1; });
+        var a = grid.querySelector('[data-day="' + active + '"]'); if (a) a.focus();
+      }
+    }
+
+    field.addEventListener("click", function () { if (pop.hidden) open(true); else close(false); });
+    field.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" && pop.hidden) { e.preventDefault(); open(true); }
+    });
+    // the real input focused (a required field's message, data-focus): its keys open the calendar
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") { e.preventDefault(); open(true); }
+    });
+    pop.addEventListener("click", function (e) {
+      var arrow = e.target.closest(".dp-arrow"), day = e.target.closest(".dp-day");
+      if (arrow && !arrow.disabled) {
+        active = clamp(inMonths(active, +arrow.dataset.dpStep));
+        draw(false);
+      } else if (day && !day.disabled) pick(day.dataset.day);
+    });
+    wrap.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !pop.hidden) { e.preventDefault(); e.stopPropagation(); close(true); }
+    });
+    pop.addEventListener("keydown", function (e) {
+      if (!e.target.classList.contains("dp-day")) return;
+      var step = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7}[e.key];
+      var p = parts(active), wd = (new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay() + 6) % 7;
+      if (step) { e.preventDefault(); move(shift(active, step)); }
+      else if (e.key === "PageUp" || e.key === "PageDown") { e.preventDefault(); move(inMonths(active, e.key === "PageUp" ? -1 : 1)); }
+      else if (e.key === "Home" || e.key === "End") { e.preventDefault(); move(shift(active, e.key === "Home" ? -wd : 6 - wd)); }
+      else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (!e.target.disabled) pick(e.target.dataset.day);
+      }
+    });
+    // a press on the calendar keeps the focus where it is (a tap on its title would hand it to the page and shut it)
+    pop.addEventListener("mousedown", function (e) { if (!e.target.closest(".dp-day, .dp-arrow")) e.preventDefault(); });
+    document.addEventListener("pointerdown", function (e) { if (!pop.hidden && !wrap.contains(e.target)) close(false); });
+    wrap.addEventListener("focusout", function (e) {
+      if (!pop.hidden && e.relatedTarget && !wrap.contains(e.relatedTarget)) close(false);
+    });
+    window.addEventListener("resize", function () { if (!pop.hidden) fit(); });
+    show();
+    return {field: field, open: open, close: close};
+  }
+  [].forEach.call(document.querySelectorAll('input[type="date"]:not([data-native])'), qmtDatePicker);
 
   // Mjesečno / Godišnje (.period, _period.html): each switch works the
   // prices of its own group, its closest [data-period-group] (the landing's

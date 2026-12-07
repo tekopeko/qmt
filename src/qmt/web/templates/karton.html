@@ -524,7 +524,11 @@
   .dc-absent, .dc-absent:hover { background:color-mix(in srgb, var(--warn) 26%, transparent); color:var(--text); }
   .dcal-day.dc-next::after { content:""; position:absolute; bottom:5px; left:50%; width:5px; height:5px; margin-left:-2.5px;
                              border-radius:50%; background:var(--muted); }
-  .dcal-day.is-today { box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--text) 55%, transparent); }
+  /* today ringed in the red used everywhere, 2px (7.12.2026, the owner: "In
+     the calendar "danas" should be encircled in a dark red color which is
+     used everywhere instead of white to be more noticeable"; a thin ring
+     of the text's colour until then) */
+  .dcal-day.is-today { box-shadow:inset 0 0 0 2px var(--accent-fill); }
   .dcal-day[aria-pressed="true"], .dcal-day[aria-pressed="true"]:hover { box-shadow:inset 0 0 0 2px var(--text); }
   .dcal-legend { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:10px; padding-top:8px; border-top:1px solid var(--line);
                  font-size:.8rem; }
@@ -962,14 +966,17 @@
 <section class="card maxes" aria-labelledby="maxes-h">
   <h2 id="maxes-h">{{ c.t("karton.maxes.title") }}</h2>
   {% if maxes %}
-  <table>
-    <thead><tr><th scope="col">{{ c.t("karton.maxes.col_exercise") }}</th><th scope="col">{{ c.t("karton.maxes.col_value") }}</th><th scope="col">{{ c.t("karton.maxes.col_from") }}</th></tr></thead>
-    <tbody>
+  {#- the roles say what the elements are by themselves (7.12.2026): in a
+     narrow card the designer's layer lays the rows out as a grid, which
+     takes a table's own meaning from some screen readers #}
+  <table role="table">
+    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{{ c.t("karton.maxes.col_exercise") }}</th><th scope="col" role="columnheader">{{ c.t("karton.maxes.col_value") }}</th><th scope="col" role="columnheader">{{ c.t("karton.maxes.col_from") }}</th></tr></thead>
+    <tbody role="rowgroup">
       {%- for m in maxes %}
-      <tr>
-        <th scope="row"><a class="tlink" href="?vjezba={{ m.exercise_id }}#povijest-vjezbe">{{ m.name }}</a></th>
-        <td class="mx-val">{{ m.value_text }}</td>
-        <td>{% if m.kind == "1rm" %}<span class="mx-set">{{ m.set_text }}</span> {% endif %}<span class="nw">{{ m.on.strftime("%-d.%-m.%Y.") }}</span>{% if m.source != "gym" %} <span class="mx-src">{{ m.source_text }}</span>{% endif %}</td>
+      <tr role="row">
+        <th scope="row" role="rowheader"><a class="tlink" href="?vjezba={{ m.exercise_id }}#povijest-vjezbe">{{ m.name }}</a></th>
+        <td class="mx-val" role="cell">{{ m.value_text }}</td>
+        <td role="cell">{% if m.kind == "1rm" %}<span class="mx-set">{{ m.set_text }}</span> {% endif %}<span class="nw">{{ m.on.strftime("%-d.%-m.%Y.") }}</span>{% if m.source != "gym" %} <span class="mx-src">{{ m.source_text }}</span>{% endif %}</td>
       </tr>
       {%- endfor %}
     </tbody>

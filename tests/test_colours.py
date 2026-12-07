@@ -3,10 +3,13 @@
 The owner, 1.12.2026: "They are too bright. We need a softer tones of red,
 green and all colors […] Are the colors in the code hardcoded at random
 places or do we have a colors file?", and of six sets on a page of his own
-"the calm red with matched other colors palette". Here: the set he chose,
-that every colour used as text is readable (WCAG AA, 4.5:1) where the app
-puts it, in both themes, that the two places which cannot read a CSS
-variable hold the same red, and that no page has a colour of its own.
+"the calm red with matched other colors palette". Since 7.12.2026 the set
+is the designer's (her template's sections 1-2: Sanzo Wada's combination
+245, the Carmine for what is filled), and the light theme's cards are dark:
+inside them the --card-* inner set holds. Here: her set, that every colour
+used as text is readable (WCAG AA, 4.5:1) where the app puts it, in both
+themes and inside a card, that the places which cannot read a CSS variable
+hold the same red, and that no page has a colour of its own.
 """
 from __future__ import annotations
 
@@ -29,6 +32,16 @@ LIGHT = block(':root, [data-theme="light"] {')
 DARK = block('[data-theme="dark"] {\n      --bg')
 
 
+def value(theme: dict[str, str], name: str) -> str:
+    """A token's value with its var() followed, in its own block: the
+    designer's dark theme says the "red" text is the text's white
+    (--accent: var(--text)), the light one the alert's ink is the strong red."""
+    v = theme[name]
+    while v.startswith("var(--"):
+        v = theme[v[len("var(--"):-1]]
+    return v
+
+
 def rgb(value: str) -> tuple[float, float, float]:
     if value.startswith("#"):
         h = value[1:] if len(value) == 7 else "".join(c * 2 for c in value[1:4])
@@ -37,7 +50,10 @@ def rgb(value: str) -> tuple[float, float, float]:
 
 
 def over(tint: str, ground: str) -> tuple[float, ...]:
-    """An rgba() tint as it looks on a ground."""
+    """An rgba() tint as it looks on a ground; a solid one (a hex: the
+    designer's light --admin-soft) as it is."""
+    if tint.startswith("#"):
+        return rgb(tint)
     *channels, alpha = (float(n) for n in re.findall(NUMBER, tint))
     return tuple(c * alpha + g * (1 - alpha) for c, g in zip(channels, rgb(ground)))
 
@@ -53,36 +69,55 @@ def contrast(a, b) -> float:
 
 
 def test_the_set_is_the_one_the_owner_chose():
-    """The calm red for what is filled, in both themes, and the three that
-    match it as the dark theme's text."""
-    assert LIGHT["accent-fill"] == DARK["accent-fill"] == "#c8403a"
-    assert (DARK["good"], DARK["warn"]) == ("#63a77b", "#c4b56c")
-    assert LIGHT["admin-fill"] == DARK["admin-fill"] == "#6d71af"
+    """The designer's (7.12.2026, which the owner asked to have on the
+    page): the Carmine for what is filled, in both themes, the light Oil
+    Green and the warm gold as the dark theme's text, her indigo's fill;
+    the calm red #c8403a and its three until then."""
+    assert LIGHT["accent-fill"] == DARK["accent-fill"] == "#a62c37"
+    assert (DARK["good"], DARK["warn"]) == ("#a9bb57", "#e7b166")     # her gold #e3a650 a shade lighter: AA on its tint
+    assert LIGHT["admin-fill"] == DARK["admin-fill"] == "#5d61a3"
     assert set(LIGHT) == set(DARK)                        # no colour in one theme alone
 
 
 def test_every_colour_used_as_text_is_readable_in_both_themes():
     """4.5:1 or better: each text colour on the three greys, the ones that
     stand on their own tint there too, and a filled control's words on it,
-    at rest and under the pointer."""
+    at rest and under the pointer. Since 7.12.2026 also the designer's two
+    new inks (the headings' grey, the alert's), and inside a card: in the
+    light theme a card is dark blue (--card-bg), its text the inner set,
+    each on the card's three grounds, and the number on the calendars'
+    deep green; in the dark theme the inner set is the page's own."""
     low = []
     for theme, t in (("light", LIGHT), ("dark", DARK)):
-        greys = {g: t[g] for g in ("bg", "surface", "surface-2")}
+        greys = {g: value(t, g) for g in ("bg", "surface", "surface-2")}
 
         def need(what: str, ink: str, ground) -> None:
-            ratio = contrast(rgb(t[ink]), ground)
+            ratio = contrast(rgb(value(t, ink)), ground)
             if ratio < 4.5:
                 low.append(f"{theme}: --{ink} {what} is {ratio:.2f}:1")
 
-        for ink in ("text", "muted", "accent", "accent-strong", "accent-tint-ink", "good", "good-strong", "warn", "admin"):
+        for ink in ("text", "muted", "title-soft", "accent", "accent-strong", "accent-tint-ink", "alert-ink",
+                    "good", "good-strong", "warn", "admin"):
             for name, grey in greys.items():
                 need(f"on --{name}", ink, rgb(grey))
         for ink, tint in (("accent-tint-ink", "accent-dim"), ("warn", "warn-soft"), ("admin", "admin-soft")):
             for name, grey in greys.items():
-                need(f"on --{tint} over --{name}", ink, over(t[tint], grey))
+                need(f"on --{tint} over --{name}", ink, over(value(t, tint), grey))
+        # the admin's button under the pointer (.act-kao:hover): it stands on
+        # the page or on a card, never on an inset row
+        for name in ("bg", "surface"):
+            need(f"on --admin-soft-hover over --{name}", "admin", over(value(t, "admin-soft-hover"), greys[name]))
+        need("on --card-admin-soft-hover over --card-bg", "card-admin",
+             over(value(t, "card-admin-soft-hover"), value(t, "card-bg")))
         for ink, fill in (("accent-ink", "accent-fill"), ("accent-ink", "accent-fill-hover"),
-                          ("good-ink", "good-fill"), ("good-ink", "good-strong"), ("admin-ink", "admin-fill")):
-            need(f"on --{fill}", ink, rgb(t[fill]))
+                          ("good-ink", "good-fill"), ("good-ink", "good-fill-hover"), ("admin-ink", "admin-fill")):
+            need(f"on --{fill}", ink, rgb(value(t, fill)))
+        # the card inside (her KARTICA IZNUTRA)
+        for ink in ("card-text", "card-muted", "card-title-soft", "card-good", "card-good-strong", "card-warn",
+                    "card-admin"):
+            for ground in ("card-bg", "card-surface", "card-surface-2"):
+                need(f"on --{ground}", ink, rgb(value(t, ground)))
+        need("on --good-deep", "card-text", rgb(value(t, "good-deep")))   # her layer: the calendars' number on it
     assert not low, low
 
 
@@ -111,7 +146,8 @@ def test_no_page_has_a_colour_of_its_own():
     once."""
     tokens = [BASE[BASE.index(':root, [data-theme="light"] {'):BASE.index("/* Compat aliases")]]
     found = []
-    for path in sorted((ROOT / "web" / "templates").glob("*.html")):
+    # (and the designer's layer, _dizajn.css, since 7.12.2026: a template too)
+    for path in sorted((ROOT / "web" / "templates").glob("*.html")) + [ROOT / "web" / "templates" / "_dizajn.css"]:
         text = path.read_text(encoding="utf-8")
         if path.name == "base.html":
             text = text.replace(tokens[0], "")

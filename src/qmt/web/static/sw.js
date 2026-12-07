@@ -12,7 +12,7 @@
  * each message shows one (a browser takes the permission away from an app
  * that gets one and shows nothing), and a tap opens the page it is about.
  */
-const VERSION = "qmt-v4";   // v4 (30.11.2026): notifications (push, notificationclick); v3 (29.11.2026): only a good answer is cached (an error page was kept for good), and the manifest's second shortcut is Dvoranski treninzi; v2: the icons changed (18.10.2026, white ground, the mark inside the safe zone); ?v=2 on their URLs steps past Cloudflare's 4 h cache of the old files
+const VERSION = "qmt-v5";   // v5 (7.12.2026): the designer's palette (the offline page's colours, the manifest's); v4 (30.11.2026): notifications (push, notificationclick); v3 (29.11.2026): only a good answer is cached (an error page was kept for good), and the manifest's second shortcut is Dvoranski treninzi; v2: the icons changed (18.10.2026, white ground, the mark inside the safe zone); ?v=2 on their URLs steps past Cloudflare's 4 h cache of the old files
 const STATIC = `${VERSION}-static`;
 const STATIC_ASSETS = [
   "/static/icons/icon-192.png?v=2",
@@ -21,12 +21,15 @@ const STATIC_ASSETS = [
   "/static/manifest.webmanifest",
 ];
 
+// the offline notice: the dark theme's ground, text and grey and the
+// Carmine's button as hexes (it cannot read base.html's variables; the
+// designer's palette since 7.12.2026; tests/test_colours.py holds the red)
 const OFFLINE_HTML = `<!doctype html><html lang="hr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Bez veze — QMT</title>
-<style>body{background:#101012;color:#f4f4f2;font-family:system-ui,sans-serif;display:flex;
+<style>body{background:#0e2738;color:#eef2f3;font-family:system-ui,sans-serif;display:flex;
 min-height:100vh;align-items:center;justify-content:center;margin:0;padding:24px;text-align:center}
-div{max-width:22rem}h1{font-size:1.2rem;margin:0 0 .5rem}p{color:#9a9aa0;font-size:.9rem;line-height:1.5}
-button{margin-top:1rem;background:#c8403a;color:#fff;border:0;border-radius:12px;padding:.6rem 1.2rem;
+div{max-width:22rem}h1{font-size:1.2rem;margin:0 0 .5rem}p{color:#a3b2b9;font-size:.9rem;line-height:1.5}
+button{margin-top:1rem;background:#a62c37;color:#fff;border:0;border-radius:12px;padding:.6rem 1.2rem;
 font-weight:600;font-size:.9rem;cursor:pointer}</style></head><body><div>
 <h1>Nema internetske veze</h1>
 <p>Za raspored i treninge treba veza. Provjeri mrežu pa pokušaj ponovno.</p>

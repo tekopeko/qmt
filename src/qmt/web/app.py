@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from contextlib import asynccontextmanager
 from jinja2 import pass_context
+from markupsafe import Markup
 
 from sqlalchemy.exc import DataError
 from starlette.concurrency import run_in_threadpool
@@ -348,6 +349,12 @@ templates.env.globals["prices_public"] = config.prices_public
 # a programme as the library's pages name it, "Booty build (napredna razina)"
 # (vjezba.html: the programmes that hold an exercise)
 templates.env.filters["program_name"] = db.program_name
+# the designer's layer as a page carries it (7.12.2026, base.html's <style
+# id="dizajn">, the end of the head): its rules without their comments, which
+# are her notes in Croatian for her next round (the file keeps them), never
+# a page's words: a member's page says nothing of "Ispuni osvrt" in its
+# source that it does not show
+templates.env.filters["css_bare"] = lambda css: Markup(re.sub(r"\n\s*\n", "\n", re.sub(r"/\*.*?\*/", "", css, flags=re.S)))
 
 
 def _with_group(text, request: Request | None = None):
@@ -429,6 +436,10 @@ WEEKDAYS = ["Ponedjeljak", "Utorak", "Srijeda", "Četvrtak", "Petak", "Subota", 
 # the month view's label, "Listopad 2026." (the nominative: it stands alone)
 MONTHS = ["siječanj", "veljača", "ožujak", "travanj", "svibanj", "lipanj",
           "srpanj", "kolovoz", "rujan", "listopad", "studeni", "prosinac"]
+# the words of base.html's calendar of a date field (qmtDatePicker,
+# 7.12.2026): the calendars' own, the diary's month names ("Prosinac
+# 2026.") and the weekdays every calendar heads its days with
+templates.env.globals["DATE_PICKER"] = {"months": [m.capitalize() for m in MONTHS], "days": WEEKDAYS_SHORT}
 
 # Where an ACTIVE plan takes you — every "aktivna članarina" state is a door,
 # not a label. (path, the copy slot of the button's words: app.door.*, the

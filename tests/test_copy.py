@@ -4126,8 +4126,12 @@ def test_layout_holds_with_long_texts_and_line_breaks(server):
                 tap(a, "main form.go button[type=submit]")
             tap(a, "button.pl-done")                                        # ✓: the rest bar
             measure(a, "a step, its rest bar", "#plRest")
+            # the rest skipped at every width (since 7.12.2026: at the 19px text
+            # the bar, its two texts of 300 letters, stands over most of a
+            # desktop's screen and takes the click meant for ← Natrag)
+            a.click("#plRest .pl-rest-skip")
             if w < 1000:
-                a.click("#plRest .pl-rest-skip"); measure(a, "a step, the dock", ".pl-dock")
+                measure(a, "a step, the dock", ".pl-dock")
             tap(a, "main .pl-line a.act-quiet")                             # ← Natrag: the leave dialog
             measure(a, "a step's leave dialog", "#leaveDlg"); a.keyboard.press("Escape")
             for k in (3, 4):

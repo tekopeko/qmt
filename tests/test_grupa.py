@@ -504,7 +504,7 @@ def test_the_forms_and_the_editors_reminder_in_a_browser(server):
     shown = """() => [...document.querySelectorAll('[data-places]')].map(b => {
       const i = b.querySelector('input'), g = b.querySelector('.places-group'), vis = x => x.getClientRects().length > 0;
       return [b.closest('form').elements.kind.value, vis(i), i.disabled, vis(g) ? g.textContent.trim() : '',
-              Math.abs((vis(g) ? g : i).offsetHeight - 41) <= 2] })"""
+              Math.abs((vis(g) ? g : i).offsetHeight - 44) <= 2] })"""     # a field's height (41 at the 16px text until 7.12.2026)
     size, problems = "9 · Veličina grupe", []
     buttons = "() => [...document.querySelectorAll('#copyBar button')].filter(x => x.getClientRects().length).map(x => x.textContent)"
     wide = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"

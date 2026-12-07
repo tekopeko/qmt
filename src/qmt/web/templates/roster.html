@@ -56,7 +56,10 @@
     <input type="hidden" name="undo" value="1">
     <button type="submit" class="btn-ghost">Vrati termin</button>
   {% else %}
-    <button type="submit" style="border-color:var(--danger); background:var(--danger);">Otkaži termin</button>
+    {# the app's own filled button (7.12.2026, the designer's note: an
+       inline var(--danger), the red for TEXT, was under AA under white in
+       the dark theme) #}
+    <button type="submit" class="btn">Otkaži termin</button>
   {% endif %}
 </form>
 {% endblock %}

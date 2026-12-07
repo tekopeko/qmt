@@ -55,7 +55,9 @@
     <div class="field"><label for="p-last">{{ c.t("profil.form.last") }}</label>
       <input id="p-last" type="text" name="last_name" value="{{ user.last_name or '' }}" maxlength="{{ name_max }}" required></div>
     <div class="field"><label for="p-born">{{ c.t("profil.form.born") }}</label>
-      <input id="p-born" type="date" name="birth_date"
+      {#- the browser's own field (7.12.2026, data-native: base.html's calendar
+         is a month grid, the wrong tool for a birthday) #}
+      <input id="p-born" type="date" name="birth_date" data-native
              value="{{ user.birth_date.isoformat() if user.birth_date else '' }}"></div>
     {#- "Spol": the slash forms of what he reads and the questionnaire read it (_sex_field.html) #}
     {{ sex_field("p-sex", user.sex) }}

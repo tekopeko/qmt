@@ -374,7 +374,8 @@ TINT = r"""() => {
   return [...document.querySelectorAll('.month .mday, .day-strip button[aria-pressed="false"]')].map(c => {
     const words = c.matches('.mday') ? [c] : [...c.querySelectorAll('.wd, .dn')].filter(() => !c.classList.contains('is-empty'));
     return {n: c.textContent.trim(), kind: kind(c), ratio: Math.min(99, ...words.map(w => +ratio(w).toFixed(2))),
-            color: getComputedStyle(c).color, weight: getComputedStyle(c).fontWeight, bg: getComputedStyle(c).backgroundColor}; });
+            color: getComputedStyle(c).color, weight: getComputedStyle(c).fontWeight, bg: getComputedStyle(c).backgroundColor,
+            edge: getComputedStyle(c).borderTopStyle + ' ' + getComputedStyle(c).borderTopColor}; });
 }"""
 
 
@@ -472,7 +473,11 @@ def test_phone_switches_to_the_month_and_back(server):
         # both themes, the month and the week: paid days and the grace week
         # each a colour of its own (30.11.2026), every word on them AA; the
         # month's own days in one ink at 700, another month's in a fainter
-        # one at 400, its tints lighter (that night) and AA too
+        # one at 400, its tints lighter (that night) and AA too. Since the
+        # designer's layer (7.12.2026) the month's own: a paid day a deep
+        # green fill, a due one a dashed gold ring and no fill, a plain one
+        # neither (a look each: its fill and its edge), its numbers at 600;
+        # another month's day its number alone, whatever it holds
         for theme in ("dark", "light"):
             ctx, pg, errs = phone(390, theme)
             days, chips = [], []
@@ -492,10 +497,11 @@ def test_phone_switches_to_the_month_and_back(server):
                 # month's day of the three grids): each kind there one
                 # colour of its own, the kinds absent asked of no one.
                 for of in ("", "other ") if what == "month" else ("",):
-                    by = {k: {d["bg"] for d in seen if d["kind"] == of + k} for k in ("covered", "grace", "")}
+                    by = {k: {d["bg"] + (" " + d["edge"] if what == "month" else "") for d in seen if d["kind"] == of + k}
+                          for k in ("covered", "grace", "")}
                     if of:
                         by = {k: v for k, v in by.items() if v}
-                    if not all(len(v) == 1 for v in by.values()) or len(set().union(*by.values())) != (len(by) if of else 3):
+                    if not all(len(v) == 1 for v in by.values()) or len(set().union(*by.values())) != (1 if of else 3):
                         problems.append(f"[390px {theme} {what} {of}] paid, due and plain days are not three colours: {by}")
                 if what == "month" and {d["bg"] for d in seen if d["kind"] == "covered"} & {
                         d["bg"] for d in seen if d["kind"] == "other covered"}:
@@ -506,7 +512,7 @@ def test_phone_switches_to_the_month_and_back(server):
                 print(f"[390px {theme} {what}] lowest on a tint: {min(d['ratio'] for d in seen if d['kind'].split(' ')[-1])}")
             own = {(d["color"], d["weight"]) for d in days if not d["kind"].startswith("other")}
             other = {(d["color"], d["weight"]) for d in days if d["kind"].startswith("other")}
-            if len(own) != 1 or len(other) != 1 or own & other or {w for _, w in own} != {"700"} or {w for _, w in other} != {"400"}:
+            if len(own) != 1 or len(other) != 1 or own & other or {w for _, w in own} != {"600"} or {w for _, w in other} != {"400"}:
                 problems.append(f"[390px {theme}] the month's days {own}, another month's {other}")
             problems += [f"[390px {theme}] js: {e}" for e in errs]
             ctx.close()
@@ -570,6 +576,7 @@ HEAD = r"""() => {
   return {title: box('.week-head h1'), views: box('.view-switch'), week: box('.view-switch a[data-view="week"]'),
           month: box('.view-switch a[data-view="month"]'), range: box('.week-head .range'), buttons: box('.week-head .week-nav'),
           span: box('.span-nav .span'), prev: box('.span-nav .go:first-child'), next: box('.span-nav .go:last-child'),
+          bar: box('.span-nav'),
           days: box('.day-strip'), first: box('.day-strip button:first-child'), last: box('.day-strip button:last-child'),
           grid: box('.month'), card: box('.next-termin'), main: innerWidth,
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
@@ -587,7 +594,10 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
     arrows at the strip's two ends, every target 40px at least, the arrows
     44; the arrows walk the weeks and the months; a member's last week
     keeps the middle with no arrow on. At 1280px the same since that night,
-    the interval and its arrows in one place in both views."""
+    the interval and its arrows in one place in both views. Since the
+    designer's layer (7.12.2026) the month's line is its card's top, as wide
+    as the grid, the arrows inside it: in the month they stand at the card's
+    inner edges, at 1280px where its card is (the icons still in one place)."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
 
@@ -654,7 +664,8 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
             # the month: the same line over the grid, a day back to its week
             h = look(tap='.view-switch a[data-view="month"]')
             check(h["grid"] is not None and h["days"] is None and not h["overflow"] and abs(h["span"]["x"] - w / 2) <= 1
-                  and abs(h["prev"]["l"] - h["grid"]["l"]) <= 1 and abs(h["next"]["r"] - h["grid"]["r"]) <= 1
+                  and abs(h["bar"]["l"] - h["grid"]["l"]) <= 1 and abs(h["bar"]["r"] - h["grid"]["r"]) <= 1
+                  and abs(h["bar"]["b"] - h["grid"]["t"]) <= 1 and h["bar"]["l"] < h["prev"]["l"] and h["next"]["r"] < h["bar"]["r"]
                   and h["prev"]["b"] < h["grid"]["t"] and h["buttons"] is None, f"{where} the month: {h}")
             shown = h["span"]["text"]
             check(look(tap=".span-nav .go:last-child")["span"]["text"] != shown
@@ -680,7 +691,11 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
                       and abs(h["span"]["x"] - 640) <= 1 and not h["overflow"], f"[{email} 1280px {view}] the head: {h}")
             check(seen["week"]["span"]["text"] == said(mon), f"[{email} 1280px] the interval: {seen['week']['span']}")
             check(all(abs(seen["week"][k]["l"] - seen["month"][k]["l"]) <= 1 and abs(seen["week"][k]["t"] - seen["month"][k]["t"]) <= 1
-                      for k in ("prev", "next", "views")), f"[{email} 1280px] the arrows or icons jump between the views: {seen}")
+                      for k in ("views",)), f"[{email} 1280px] the icons jump between the views: {seen}")
+            month = seen["month"]                                                # the designer's card top (7.12.2026)
+            check(abs(month["bar"]["l"] - month["grid"]["l"]) <= 1 and abs(month["bar"]["r"] - month["grid"]["r"]) <= 1
+                  and month["bar"]["l"] < month["prev"]["l"] and month["next"]["r"] < month["bar"]["r"],
+                  f"[{email} 1280px] the month's arrows are not its card's top: {month}")
             check(seen["month"]["grid"]["w"] >= 700, f"[{email} 1280px] the month: {seen['month']['grid']}")
             ctx.close()
         browser.close()

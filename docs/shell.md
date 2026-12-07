@@ -113,8 +113,8 @@ pages, the service worker, or anything that must hold on every screen. The look 
 
 ## The top bar
 
-- A floating dark pill, **one row at every width**: brand left, tabs middle, avatar
-  right. A guest's is the small centred one (brand · Prijava · Cjenik · Kontakt; no Cjenik
+- A floating dark-blue pill (`--bar-bg`, the designer's, 7.12.2026), **one row at every
+  width**: brand left, tabs middle, avatar right. A guest's is the small centred one (brand · Prijava · Cjenik · Kontakt; no Cjenik
   while `PUBLIC_PRICES=off`). A one-task page
   (the questionnaire for a member: `solo_page`) gets the brand alone.
 - **A member's row**: Početna · Raspored · Karton · Dvoranski treninzi (while a gym plan
@@ -122,11 +122,13 @@ pages, the service worker, or anything that must hold on every screen. The look 
   članarina · Cjenik · Prehrana, so six to eight. A staff account's bars: `docs/staff.md`.
 - **The folds are measured, not guessed.** Tabs tighten at ≤ 1200 px and fold into the ☰
   drawer at ≤ 900 px; seven fit from 901 px. Eight run tight (8 px a side, so the studio's
-  name fits beside them; measured in Chromium and WebKit) and would have 10 px to spare at
+  name fit beside them until the designer's 19px text, 7.12.2026: since, "QMT" beside
+  eight; measured in Chromium and WebKit) and would have 10 px to spare at
   901 px, less than the 24 the bar keeps for other browsers' letter widths, so they fold
-  at 960 px (`.nav-8`; `tests/test_nav.py`: `EIGHT_FOLD`). The wordmark shows
-  in full only where the room allows (a container query on `.brand-slot`, never a window
-  breakpoint), else "QMT".
+  at 960 px (`.nav-8`; `tests/test_nav.py`: `EIGHT_FOLD`, which holds at the 19px text
+  too). The wordmark shows
+  in full only where the room allows (a container query on `.brand-slot`, 17rem, never a
+  window breakpoint), else "QMT".
 - **Menus** (`.menu`: the account menu, the admin bar's three; one script): a click opens
   one, another click, a press outside (a `pointerdown`: WebKit on a touch screen sends no
   click for a tap on a plain element) or Escape shuts it. **The drawer** shuts at ☰, at a
@@ -145,14 +147,29 @@ pages, the service worker, or anything that must hold on every screen. The look 
   Trenutne članarine, Korisnici, a roster, the acting record, the karton's and the tab's
   titles while staff see them, the strip, the account menu's head; never in an attribute,
   a crumb or a flash.
-- Amber means a payment is due, the karton's flags, "Nisam bio/la", the trust note. The
+- Gold means a payment is due, the karton's flags, "Nisam bio/la", the trust note. The
   brand's red stays the brand's (actions, the current state); red = lapsed is the
-  avatar's and the name's alone. Every way into a member's account wears the admin's
-  tint.
+  avatar's fill alone, the name says it in `--alert-ink` beside the designer's red dot
+  (7.12.2026). Every way into a member's account wears the admin's tint.
+- **Since 7.12.2026 the palette, the fonts and the text's size are the designer's**
+  (her template's sections 1–3 are base.html's three token blocks; Barlow and Barlow
+  Condensed by base.html's `<link>`; `--text-size` 19px, so every rem is a fifth larger
+  than before). Red text on a dark ground is white, and the light theme's cards,
+  dialogs and menus are dark blue with the `--card-*` inner set inside: the skill says
+  how. A colour that cannot be a variable is a hex kept equal to its token: mailer.py's
+  (the light theme's), sw.js's offline page (the dark theme's, the Carmine's button),
+  the `theme-color` meta and the manifest (the bar's blue `#12354e`, the dark ground
+  `#0e2738`).
 - Never style with a raw hex that works in one theme.
 
 ## Pieces every page gets from base.html
 
+- **The designer's layer** (`_dizajn.css`, 7.12.2026): her component rules in
+  `<style id="dizajn">`, the last style of the `<head>`, after every page's own head
+  block (as her preview applied them; in the head, so no page paints once without it).
+  A style a page prints in its body comes after the layer: keep such a style clear of
+  the layer's selectors. What it restyles and how a next round goes in: the
+  `qmt-design` skill.
 - **The confirm dialog**: a form with `data-confirm` (and `-title`, `-cta`) asks before
   it posts. Removing anything a user wrote asks first. No native `confirm()`.
 - **One send per form**: a form that posts goes once from its page. The first submit
@@ -176,6 +193,13 @@ pages, the service worker, or anything that must hold on every screen. The look 
   training's.
 - **The pickers and filters**: `qmtCombobox` (the library's picker), `qmtFold` (case and
   Croatian letters folded for every as-you-type filter), `qmtToggleForm`.
+- **The date fields** (`qmtDatePicker`, 7.12.2026, the owner: "sync the design with the
+  one on raspored and karton"): every `input[type=date]` of a page but a `data-native`
+  one is the app's calendar, the Karton diary's look, opened under the field; the real
+  input stays in the form, unseen, and is what is sent (its name, the ISO day,
+  `required`, `min` / `max`). The profile's birth date is the browser's own
+  (`data-native`: a month grid is the wrong tool for a birthday). How it behaves: the
+  skill's components.md.
 - **The acting marker** on every form and fetch while staff act as a member
   (`docs/staff.md`).
 
@@ -221,7 +245,8 @@ staff session alone (`_is_staff` of the session's own account, read in the threa
 
 A manifest, icons and a root-scoped service worker (`static/sw.js`, served at `/sw.js`).
 The worker never caches HTML or `/media`; it caches `/static/` cache-first, good answers
-only. **Bump its `VERSION` when a cached asset changes.**
+only. **Bump its `VERSION` when a cached asset changes** (`v5`, 7.12.2026: the manifest's
+colours and the offline page's, the designer's palette).
 
 Since `v4` (30.11.2026) it also shows the members' notifications (`docs/booking.md`,
 Reminders). **Every message shows one**, one it cannot read too: a browser takes the
@@ -249,7 +274,7 @@ on another page: a training may be half written there.
 
 ## Code and tests
 
-`base.html` (styles, the bar, every shared script), `error.html`, `login.html`,
+`base.html` (styles, the bar, every shared script), `_dizajn.css` (the designer's layer), `error.html`, `login.html`,
 `signup.html`, `forgot.html`, `reset.html`, `verify_sent.html`, `verify.html`, `static/sw.js`,
 `static/manifest.webmanifest`. `auth.py`, `mailer.py`, app.py's "auth", "the error
 pages", `_SecurityHeaders`, `_ctx`. Tests: `tests/test_auth_email.py`, `test_nav.py`,

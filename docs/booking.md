@@ -155,7 +155,12 @@ they came to be is in `roadmap/STATUS.md` and git.
 - **The plan's colours**, in the month (other months' days too, lighter), on the phone's
   strip and on the desktop's column heads (today keeps its red): green on each day a gym
   plan of his has paid for, amber where only a grace week covers it
-  (`models.covered_days`); his bookings are dotted. Staff's are the days alone.
+  (`models.covered_days`); his bookings are dotted. Staff's are the days alone. Since
+  7.12.2026 (the designer's layer) the month's covered day is a deep green fill under a
+  white number and a grace day a dashed gold ring, the strip's and the columns' a green
+  edge and a dashed gold one; today, in the month too, is ringed in the red used
+  everywhere, 2px (the owner: "In the calendar "danas" should be encircled in a dark red
+  color").
   **Every paid month keeps its colour** after a renewal: `db.paid_spans` works out the
   past from the live uplate and extensions recorded since the membership's row was made,
   each by the rule that set the real dates, and **only where they end exactly on today's

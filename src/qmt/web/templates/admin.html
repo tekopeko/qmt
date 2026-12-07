@@ -110,7 +110,9 @@
     <select id="o-kind" name="kind">
       {% for k in kinds %}<option value="{{ k }}" {% if k == "individualni" %}selected{% endif %}>{{ kind_labels[k] }}</option>{% endfor %}
     </select></div>
-  <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:12px;">
+  {# two equal columns (minmax since 7.12.2026: at the 19px text the date
+     field's own width took the room the group's size needs at 360px) #}
+  <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px;">
     <div class="field"><label for="o-day">Datum</label><input id="o-day" type="date" name="day" required></div>
     <div class="field"><label for="o-time">Početak</label><input id="o-time" type="time" name="time" value="09:00" required></div>
     <div class="field"><label for="o-dur">Trajanje (min)</label><input id="o-dur" type="number" name="duration_min" value="60" min="15" step="5"></div>

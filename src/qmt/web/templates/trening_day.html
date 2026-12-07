@@ -72,6 +72,11 @@
   .dx-slot { display: flex; flex-direction: column; justify-content: center; min-height: 56px;
              padding: 12px 14px 12px 18px; color: var(--muted); background: none; box-shadow: none;
              border-style: dashed; }
+  /* with no fill it stands on the page, not in a card (7.12.2026): the
+     page's text tokens back, which the designer's layer points at a card's
+     dark inside (light words, 1.6:1 on the light page) */
+  .dx-list > .card.dx-slot { --text: inherit; --muted: inherit; --accent: inherit; color: var(--muted);
+                             color-scheme: inherit; }
   /* Povijest (30.10.2026): the viewer's last five passes of the day, newest
      first, a card each: one line of facts (the day, how many of its
      exercises, how long, napor, osjećaj; tabular), the comment under it,

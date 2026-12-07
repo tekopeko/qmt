@@ -26,11 +26,13 @@ Claude session reads first, copied as it is from this folder):
   stored once (DATA.blocks) and put back when a page is shown.
 - qmt-predlozak.css: the template she fills: base.html's token blocks as
   they are today (each token a line, said in Croatian what it colours),
-  the fonts and the radii, empty rules for the main components (the app's
-  own selectors), and a block for notes on what CSS cannot say. The same
+  the fonts, the text's size and the radii, then section 4, the app's
+  design layer as it is (templates/_dizajn.css: her own component rules of
+  the round before, since 7.12.2026; empty rules for the main components
+  until then), and a block for notes on what CSS cannot say. The same
   text is the editable block at the top of the html; what she sends back
-  is that block, which goes 1:1 into base.html's theme blocks and the
-  component rules.
+  is that block, which goes 1:1 into base.html's theme blocks and
+  _dizajn.css.
 
 Local only: it refuses any database but qmt_dizajn and the dev one, each
 through the local socket with no password, and blanks the live keys
@@ -380,6 +382,7 @@ DOCS = {
     "--good": "zelena kao tekst: 'imaš to', uspjeh, popunjeno",
     "--good-ink": "tekst NA zelenom gumbu",
     "--good-fill": "zelena ispuna gumba",
+    "--good-fill-hover": "ta ispuna pod mišem (SVJETLIJA: tekst na njoj je taman)",
     "--good-strong": "jača zelena (status 'aktivan')",
     "--warn": "zlatna: izostanak, oprez ('Nisam bio/la', bolovi)",
     "--warn-soft": "njezina blaga podloga",
@@ -389,6 +392,7 @@ DOCS = {
     "--st-none": "status člana: nikad nije imao članarinu",
     "--admin": "boja trenera (indigo) kao tekst",
     "--admin-soft": "njezina blaga podloga (gumbi za ulaz u račun člana)",
+    "--admin-soft-hover": "ta podloga pod mišem (malo jača)",
     "--admin-fill": "indigo ispuna",
     "--admin-ink": "tekst na indigo ispuni",
     "--shadow": "meka sjena (kartice, izbornici)",
@@ -401,41 +405,51 @@ DOCS = {
     "--card-edge-style": "KARTICA: solid, dashed ili double",
     "--card-ring": "KARTICA: tvrda sjena u boji ruba, npr. '4px 4px 0'; '0 0 0' = bez",
     "--card-soft": "KARTICA: meka sjena; var(--shadow) ili '0 0 #0000' = bez",
+    # the designer's own (7.12.2026), in her words
+    "--title-soft": "sivi naslovi u cijeloj aplikaciji",
+    "--alert-ink": "tekst greške i stanja 'istekla', 'popunjeno' (uz tamnocrvenu oznaku, vidi dio 4)",
+    "--accent-dim-hover": "ta podloga pod mišem (malo jača, nikad puna crvena)",
+    "--good-deep": "tamnozelena ISPUNA u kalendarima (Raspored: članarina aktivna; Karton: trening upisan), "
+                   "pod bijelim brojem",
+    "--bar-bg": "GORNJA TRAKA: pozadina",
+    "--bar-menu-bg": "GORNJA TRAKA: izbornik koji se otvori na mobitelu",
+    "--card-text": "glavni tekst u kartici",
+    "--card-title-soft": "sivi naslov u kartici",
+    "--card-muted": "sporedni tekst u kartici",
+    "--card-ground": "najdublja podloga u kartici",
+    "--card-surface": "polja za unos i sporedni gumbi u kartici",
+    "--card-surface-2": "oznake (chips) i retci u kartici",
+    "--card-divider": "tanke linije u kartici, rub polja",
+    "--card-accent": "crvena kao tekst u kartici",
+    "--card-accent-strong": "jača crvena u kartici",
+    "--card-accent-tint-ink": "crveni tekst na blagoj crvenoj podlozi u kartici",
+    "--card-alert-ink": "greška, 'istekla', 'popunjeno' u kartici",
+    "--card-accent-dim": "blaga crvena podloga u kartici",
+    "--card-accent-dim-hover": "ta podloga pod mišem",
+    "--card-good": "zelena kao tekst u kartici",
+    "--card-good-strong": "jača zelena u kartici",
+    "--card-warn": "zlatna u kartici",
+    "--card-warn-soft": "njezina blaga podloga",
+    "--card-admin": "indigo kao tekst u kartici",
+    "--card-admin-soft": "njegova blaga podloga",
+    "--card-admin-soft-hover": "ta podloga pod mišem",
 }
 TYPE_DOCS = {
     "--font-display": "font naslova (uvijek VELIKIM slovima)",
     "--font-body": "font svega ostalog",
+    "--text-size": "osnovna veličina teksta; sve veličine slova u aplikaciji rastu s njom",
     "--r-xl": "zaobljenost velikih kartica s fotografijom",
     "--r-lg": "zaobljenost kartica aplikacije",
     "--r-md": "zaobljenost gumba i polja",
 }
-COMPONENTS = (
-    ("Gornja traka (plutajuća pilula, tamna u obje teme)", ".topbar"),
-    ("Kartice izbornika u traci; .on je otvorena stranica", ".nav > a, .nav .navbtn"),
-    ("Krug s inicijalima (desno u traci); boja = status člana", ".avatar"),
-    ("Naslov stranice", "h1"),
-    ("Naslov odjeljka ili kartice", "h2"),
-    ("Manji naslov", "h3"),
-    ("Sporedni tekst ispod naslova i u karticama", ".hint"),
-    ("Kartica (oblik je u --card-* gore; ovdje unutarnji razmak i sl.)", ".card"),
-    ("Glavni gumb (jedan po ekranu)", "button, .btn"),
-    ("Glavni gumb unutar kartice, manji, bez sjaja", ".btn-sm"),
-    ("Sporedni gumb uz glavni", ".btn-ghost"),
-    ("Tihi crvenkasti gumb u retku tablice", ".btn-quiet"),
-    ("Sivi gumb-pilula u retku: Uredi, Otvori, Ispuni osvrt", ".act"),
-    ("Najtiši gumb u retku: Obriši, Poništi", ".act.act-quiet"),
-    ("Poveznica unutar rečenice", ".tlink"),
-    ("Polja za unos", "input, select, textarea"),
-    ("Oznaka iznad polja", "label"),
-    ("Mala oznaka (npr. stanje na kartici)", ".chip"),
-    ("Poruka o grešci; .ok je poruka o uspjehu", ".alert"),
-    ("Prozor za potvrdu (npr. 'Obrisati unos?')", ".fb-modal"),
-)
 
 
 def template() -> str:
     """qmt-predlozak.css: base.html's token blocks as they are, said in
-    Croatian, then the component rules (empty), then the notes."""
+    Croatian, then the component rules: since 7.12.2026 the app's design
+    layer, templates/_dizajn.css, as it is (her rules of the round before,
+    so the next round starts from them; empty rules for the main
+    components until then), then the notes."""
     base = (ROOT / "src/qmt/web/templates/base.html").read_text()
 
     def block(head: str) -> list[tuple[str, str]]:
@@ -452,7 +466,7 @@ def template() -> str:
     light, dark = block(':root, [data-theme="light"]'), block('[data-theme="dark"]')
     both = [p for p in block(':root, [data-theme="light"], [data-theme="dark"]')
             if p[0] in TYPE_DOCS]
-    comps = "\n\n".join(f"/* {what} */\n{sel} {{\n}}" for what, sel in COMPONENTS)
+    layer = (ROOT / "src/qmt/web/templates/_dizajn.css").read_text()
     shell = (HERE / "predlozak_glava.css").read_text()
     return (shell.replace("{VERSION}", VERSION)
             + "\n/* ===== 1. BOJE I OBLICI — SVIJETLA TEMA ===== */\n"
@@ -464,10 +478,12 @@ def template() -> str:
             + "   pa ga upiši ovdje. */\n"
             + ':root, [data-theme="light"], [data-theme="dark"] {\n' + lines(both, TYPE_DOCS) + "\n}\n"
             + "\n/* ===== 4. KOMPONENTE =====\n"
-            + "   Prazna pravila: upiši samo ono što mijenjaš. Boje uvijek kao var(--token);\n"
-            + "   nova boja = novi token u 1. I u 2. Možeš dodati pravilo za bilo koji\n"
-            + "   selektor koji vidiš u pregledu (desni klik → Inspect). */\n\n"
-            + comps + "\n"
+            + "   Tvoja pravila iz prošlog kruga, kako su u aplikaciji (sloj dizajna,\n"
+            + "   _dizajn.css, zadnji stil na svakoj stranici). Mijenjaj, dodaj ili makni\n"
+            + "   pravilo. Boje uvijek kao var(--token); nova boja = novi token u 1. I u 2.\n"
+            + "   Možeš dodati pravilo za bilo koji selektor koji vidiš u pregledu (desni\n"
+            + "   klik → Inspect). */\n\n"
+            + layer + "\n"
             + "\n/* ===== 5. BILJEŠKE =====\n"
             + "   Što CSS-om ne ide (raspored, novi elementi, drugačiji tekst): opiši po\n"
             + "   stranici, slobodno sa slikama u zasebnim datotekama.\n\n"

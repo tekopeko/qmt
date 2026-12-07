@@ -364,7 +364,8 @@
   #dvorana.is-off, .gym-grid > .offer.is-off { display: none; }
   body.editing #dvorana.is-off { display: block; }
   body.editing .gym-grid > .offer.is-off { display: flex; }
-  body.editing .offer.is-off > :not(.ed-pills), body.editing .offer.is-off .ed-gym-x > button { opacity: .55; }
+  body.editing .offer.is-off > :not(.ed-pills, .offer-body), body.editing .offer.is-off > .offer-body > *,
+  body.editing .offer.is-off .ed-gym-x > button { opacity: .55; }   /* (.offer-body has no box of its own: its children dim) */
   /* the editor's pills on a gym card, its first line in edit mode: the
      switch and "Obriši karticu" side by side (base.html styles both) */
   .offer .ed-pills { display: none; }
@@ -421,6 +422,33 @@
     .offer-grid .offer .price { min-height: calc(2.1rem + 8px + 1.1rem); align-content: flex-start; }
     .offer-grid:has(.price:not([hidden]) > .base) > .offer .price { min-height: calc(2.1rem + 8px + 1.1rem + 10px + 1.04rem); }
   }
+  /* .offer-body (7.12.2026): the box around what a card says (its name, its
+     line, its bullets), which lays nothing out by itself: its children are
+     the card's own, as before, in every row but the tiers' wide one. */
+  .offer-body { display: contents; }
+  /* The tiers from 900px: three rows shared by the three cards (7.12.2026):
+     what a card says, its price, its button. Until then a card's foot was
+     pinned to its bottom and the price stood on the button, so the prices
+     were level only while the three buttons were one height; at the
+     designer's 19px text the held tier's longer button ("✓ … →") takes a
+     second line where "Odaberi plan →" takes one, and its price stood a
+     line higher. Now each row is as tall as its tallest card's part: the
+     prices end on one line (the bottom of their row, as before) and the
+     buttons start on one, whatever their words. The foot keeps its box (its
+     26px over the price), the button the 16px the foot's gap gave it. A
+     browser without subgrid keeps the pinned foot. */
+  @supports (grid-template-rows: subgrid) {
+    @media (min-width: 900px) {
+      .offer-grid { row-gap: 0; }
+      .offer-grid > .offer { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid;
+                             grid-row: span 3; row-gap: 0; }
+      .offer-grid > .offer > .offer-body { display: flex; flex-direction: column; min-width: 0; grid-row: 1; }
+      .offer-grid > .offer > .foot { grid-row: 2 / span 2; display: grid; grid-template-columns: minmax(0, 1fr);
+                                     grid-template-rows: subgrid; row-gap: 0; justify-items: start; margin-top: 0; }
+      .offer-grid > .offer > .foot > .price { grid-row: 1; align-self: end; }
+      .offer-grid > .offer > .foot > :not(.price) { grid-row: 2; align-self: start; margin-top: 16px; }
+    }
+  }
   @media (max-width: 420px) { .offer .price b { font-size: 1.8rem; } }
   .offer .price.quiet { font: 600 .9rem/2.1rem var(--font-body); color: var(--muted); }
   /* A gym card's other plans' prices (Individualno's), one muted line under
@@ -453,7 +481,7 @@
   .offer .cta:hover { background: color-mix(in srgb, var(--text) 10%, var(--surface-2));
                       border-color: color-mix(in srgb, var(--text) 40%, transparent); color: var(--text); }
   .offer .owned { background: var(--good-fill); color: var(--good-ink); border: 1px solid transparent; box-shadow: none; }
-  .offer .owned:hover { background: var(--good-strong); color: var(--good-ink); }
+  .offer .owned:hover { background: var(--good-fill-hover); color: var(--good-ink); }
 
   /* gallery: the same photo-card shape as the stage */
   .gal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
@@ -756,10 +784,13 @@
         {% if featured %}{{ c.opt("landing.offer.featured", "span", ' class="featured-tag"') }}{% endif %}{% if card is not none and can_edit_copy %}<div class="ed-pills"><button type="button" class="ed-flag" data-copy="{{ slot }}.show" data-label="Kartica {{ n }}: {{ GYM['show'].label }}"
                 aria-pressed="{{ 'true' if card.shown else 'false' }}">{{ "Prikazano" if card.shown else "Skriveno" }}</button>
           <form method="post" action="/dvorana/{{ card.id }}/obrisi" class="ed-gym-x"><button type="submit" aria-label="Obriši karticu">Obriši karticu</button></form></div>{% endif %}
+        {#- what the card says, in one box (7.12.2026: .offer-body, which lays nothing out by itself; the tiers' row gives it a row of its own, the style's "three rows shared") #}
+        <div class="offer-body">
         <h3>{% if card is not none %}{{ gym_field(slot, card, n, "title") }}{% else %}{{ c.t(slot ~ ".title") }}{% endif %}</h3>
         <p class="lead">{% if card is not none %}{{ gym_field(slot, card, n, "lead") }}{% else %}{{ c.t(slot ~ ".lead") }}{% endif %}</p>
         {% if card is not none %}{{ c.field_points(slot ~ ".points", card.point_items, "Kartica " ~ n ~ ": " ~ GYM["points"].label, GYM["points"]) }}{{ c.field_lines(slot ~ ".extra", card.extra_items, "Kartica " ~ n ~ ": " ~ GYM["extra"].label, GYM["extra"]) }}
         {%- else %}{{ c.points(slot ~ ".points") }}{{ c.lines(slot ~ ".extra") }}{% endif %}
+        </div>
         <div class="foot">
           {% if not show_prices %}<div class="price quiet">{{ c.t("landing.offer.no_prices") }}</div>
           {% else %}

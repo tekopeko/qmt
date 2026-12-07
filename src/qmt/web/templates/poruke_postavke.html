@@ -28,7 +28,9 @@
                 font: 500 .95rem var(--font-body); text-transform: none; letter-spacing: 0; color: var(--text); cursor: pointer; }
   .hours .day input { flex: none; width: 18px; height: 18px; padding: 0; accent-color: var(--accent); }
   .hours .span { display: flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
-  .hours input[type="time"] { width: 7.4em; padding: 8px 10px; font-variant-numeric: tabular-nums; }
+  /* 6em (7.4em until 7.12.2026): at the 19px text about the 112px they had
+     at 16px, so a row's two times and the ✕'s room fit 360px */
+  .hours input[type="time"] { width: 6em; padding: 8px 10px; font-variant-numeric: tabular-nums; }
   .hours input[type="time"]:disabled { opacity: .45; }
   /* a day's shifts (the second since that evening, the owner: "two shifts
      like 7-11 and 15-20"): one under the other at the row's right; the

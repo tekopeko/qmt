@@ -394,7 +394,11 @@
   @media (hover: hover) {
     .mday:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent); }
   }
-  .mday.today, .month-legend .sw-today { box-shadow: inset 0 0 0 2px var(--accent); }
+  /* today: the red used everywhere, 2px (7.12.2026, the owner: "In the
+     calendar "danas" should be encircled in a dark red color which is used
+     everywhere instead of white"; --accent until then, which is the
+     text's white on a dark ground since the designer's palette) */
+  .mday.today, .month-legend .sw-today { box-shadow: inset 0 0 0 2px var(--accent-fill); }
   .month-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; padding: 10px 6px 0;
                   border-top: 1px solid var(--line); }
   .month-legend > span { display: inline-flex; align-items: center; gap: 7px; }

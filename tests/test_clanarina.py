@@ -1426,9 +1426,11 @@ def test_clanarine_on_a_phone_and_on_a_desktop(server):
                 check(row["dateTop"] > row["nameTop"] and row["goTop"] >= row["selBottom"], f"{where} {f}: the order {row}")
                 check(row["goWidth"] == row["formWidth"], f"{where} {f}: Evidentiraj uplatu {row['goWidth']} of {row['formWidth']}px")
                 # "Produlji" (30.11.2026) and the undo share the first quiet
-                # line; "Ukloni" is beside them where the three fit (390px)
-                check((w < 390 or row["quiet"][0] == row["quiet"][1]) and row["below"],
-                      f"{where} {f}: the quiet actions {row}")
+                # line; "Ukloni" is beside them where the three fit (390px
+                # until 7.12.2026: at the designer's 19px text the three need
+                # 332px, a phone's row is 319px at 390, so it wraps under
+                # them there too, as at 360)
+                check(row["below"], f"{where} {f}: the quiet actions {row}")
                 check(row["dates"][0].startswith("Zadnja uplata ") and row["dates"][1].startswith("Sljedeća ")
                       and row["dates"][2].startswith("Dospijeće "), f"{where} {f}: the captions {row['dates']}")
             trust = pg.locator(f"tr:has({grupni}) .trust").inner_text()

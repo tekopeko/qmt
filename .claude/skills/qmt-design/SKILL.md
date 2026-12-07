@@ -35,34 +35,51 @@ Two references live next to this file. Read them when you touch the relevant are
 
 ## The system in one screen
 
-**Type.** Two families, loaded once in `base.html`: **PT Sans 700** for display
-(`--font-display`, always uppercase — `h1`–`h3` inherit this), **Inter** for
-everything else (`--font-body`, weights 400–800). Body 16px / 1.55. Page titles
-1.7–2rem, section titles 1.05rem, card titles 1.02rem, hints .82–.92rem. Numbers
-that line up (dates, times, prices, counts) get `font-variant-numeric: tabular-nums`.
+**Type** (the designer's, 7.12.2026). One family in two cuts, loaded once by
+`base.html`'s `<link>`: **Barlow Condensed** 600–800 for display (`--font-display`,
+always uppercase — `h1`–`h3` inherit this), **Barlow** 400–800 for everything else
+(`--font-body`); PT Sans and Inter until then. The root's size is `--text-size`, 19px
+(her layer's `html` rule; Barlow runs smaller and narrower than Inter), so every rem
+is a fifth larger than the browser's 16: body 19px / 1.55. Page titles 1.6–2rem,
+section titles 1.05rem, card titles 1.02rem, hints .82–.92rem. Headings on the page
+are `--title-soft` grey and bold; inside a card, a dialog, a menu, a diary entry or a
+question they keep the card's light text at 600 (her layer). No italics (her layer
+straightens the offers', events', plans' and payment's titles). Numbers that line up
+(dates, times, prices, counts) get `font-variant-numeric: tabular-nums`. Text a fifth
+larger breaks layouts that were tight at 16px: the fix is the page's own (a wrap, a
+smaller gap, a row that stacks), never a smaller text.
 
 **Colour.** Named tokens only — never a raw hex that works in one theme
 (`tests/test_colours.py` fails for a colour outside base.html's tokens, and for one that
-is under AA). The palette is deliberately small, and since 1.12.2026 **soft**: the owner
-found the old one too bright and chose the calm red (#c8403a) with the gold, green and
-indigo that match it (the square on the painter's wheel), all three about half as strong,
-so the red leads. No glow but the hero's:
+is under AA). Since 7.12.2026 the palette is the designer's: Sanzo Wada's combination
+245, a dark blue (Dark Tyrian Blue #12354e), a slate (#34454c), an olive green (Oil
+Green #819238) and the Carmine red (#a62c37); where one is text it is darker or lighter
+only as far as 4.5:1 needs. The light theme is a blue-grey page (the blue at 30% over
+white) with **dark-blue cards**; the dark theme the blue deepened. The red leads. **Red
+text on a dark ground is white** (the Carmine on the dark blue is about 1.9:1): in the
+dark theme and inside every dark card `--accent`, `--accent-tint-ink` and `--alert-ink`
+are the text's white, and the red is for what is not text — fills, dots, edges, rings,
+progress bars — always `--accent-fill`. No glow but the hero's:
 
 | role | token | use |
 |---|---|---|
-| page / card / inset | `--bg` / `--surface` / `--surface-2` | three greys, no more |
+| page / box on the page / inset | `--bg` / `--surface` / `--surface-2` | three greys, no more (a card's own: below) |
 | hairline | `--line` | every border and divider |
-| text / secondary | `--text` / `--muted` | there is no third text colour |
-| brand | `--accent` (text) · `--accent-fill` (button fill) · `--accent-dim` (tint) | **the one loud colour — spend it on actions and the current state, never on decoration**; since 28.11.2026 also a member's lapsed status, on his avatar and his name alone (below) |
-| brand, on its own tint | `--accent-tint-ink` | accent-coloured text sitting ON `--accent-dim` (`.btn-quiet`, `.tag-11`, the featured chip): plain `--accent` measures 4.0–4.3:1 there, under AA |
-| positive state | `--good` (text) · `--good-fill` / `--good-ink` (button) | "you have this", success |
-| absence / caution | `--warn` (text) · `--warn-soft` (tint) | gold (until 1.12.2026 amber): the karton's flags and "Nisam bio/la", /clanarine's trust note (base tokens since 29.10.2026); since 28.11.2026 also a member's payment due (his grace week). No longer "someone else's account" (the strip, the buttons into a member's app: the admin's, below) |
-| a member's status | `--st-active` · `--st-grace` · `--st-lapsed` · `--st-none` | his name's colour wherever he is shown and his avatar's fill (28.11.2026, build 3 of the admin view; `_status.html`'s `span.st`, the avatar's `st-<status>`): green a plan runs, amber a payment is due, red he had one and none runs, grey he never had one. Aliases, AA on all three greys in both themes: light `--good-strong` / `--warn` / `--accent-strong` / `--muted` (the strong ones clear the inset grey with more room), dark `--good` / `--warn` / `--accent-strong` / `--muted`. Never a word beside the name: a screen reader's words alone |
-| the admin | `--admin` (text) · `--admin-soft` (tint) · `--admin-fill` / `--admin-ink` (fill) | **the one hue of its own, an indigo unlike the four**: a staff account's avatar in the admin view and its name, every way into a member's account (`.act-kao`, the tint), the "Gledaš kao" strip's "Izađi" (the fill). Light `--admin` #5a5e9a / its tint at 10% / #6d71af under white; dark #959adb / its tint at 14% / #6d71af under white |
+| text / secondary / headings | `--text` / `--muted` / `--title-soft` | headings on the page are `--title-soft` (her layer's heading rule); no other text colour |
+| brand | `--accent` (text: a dark red on the light page, white on dark) · `--accent-fill` (fill, ring, dot, edge) · `--accent-dim` / `--accent-dim-hover` (tint, its hover) | **the one loud colour — spend it on actions and the current state, never on decoration**; since 28.11.2026 also a member's lapsed status, on his avatar (the fill) |
+| brand, on its own tint | `--accent-tint-ink` | text sitting ON `--accent-dim` (`.btn-quiet`, `.tag-11`, the featured chip, a chosen tab); the strong red on the light page, white on dark |
+| an alert | `--alert-ink` | an error's words, "istekla", "popunjeno", a lapsed name (`--st-lapsed`): the strong red on the light page, white on dark, always beside her dark-red mark (a filled "!" circle before an error, a dot before a state: her layer) |
+| positive state | `--good` (text) · `--good-fill` / `--good-ink` (button; `--good-fill-hover` under the pointer, lighter) · `--good-deep` (the calendars' fill under a white number) | "you have this", success; a day a plan covers (Raspored), a training written (Karton) |
+| absence / caution | `--warn` (text) · `--warn-soft` (tint) | gold: the karton's flags and "Nisam bio/la", /clanarine's trust note; a member's payment due (his grace week), a dashed gold ring in the calendars |
+| a member's status | `--st-active` · `--st-grace` · `--st-lapsed` · `--st-none` | his name's colour wherever he is shown and his avatar's fill (28.11.2026, build 3 of the admin view; `_status.html`'s `span.st`, the avatar's `st-<status>`): green a plan runs, gold a payment is due, the alert's ink (and her red dot) he had one and none runs, grey he never had one. Aliases: light `--good-strong` / `--warn` / `--alert-ink` / `--muted`, dark `--good` / `--warn` / `--alert-ink` / `--muted`. Never a word beside the name: a screen reader's words alone |
+| the admin | `--admin` (text) · `--admin-soft` (tint, `--admin-soft-hover` under the pointer) · `--admin-fill` / `--admin-ink` (fill) | **the one hue of its own, an indigo unlike the four**: a staff account's avatar in the admin view and its name, every way into a member's account (`.act-kao`, the tint), the "Gledaš kao" strip's "Izađi" (the fill). Light `--admin` #404484 / a solid light tint #dfe1f1 / #5d61a3 under white; dark #a7abea / its tint at 14% / #5d61a3 under white |
+| the card's inside | `--card-text` · `--card-title-soft` · `--card-muted` · `--card-ground` · `--card-surface` · `--card-surface-2` · `--card-divider` · `--card-accent` … `--card-admin-soft` | her KARTICA IZNUTRA: the colours inside a card, a dialog and a menu (Shape, below). Light: light text on the dark blue, sunk inputs, white "red" words; dark: the page's own |
+| the bar | `--bar-bg` · `--bar-menu-bg` | the top bar's dark blue and its ☰ drawer's, both themes |
 
 The bar and the "Gledaš kao" strip are dark in both themes: what stands on
 them (the avatar, the strip's words and name, "Izađi") carries
-`data-theme="dark"`, the dark theme's tokens whatever the page's.
+`data-theme="dark"`, the dark theme's tokens whatever the page's. (The strip and
+the rest bar keep their near-black: her template did not touch them.)
 
 Both themes are first-class: every token has a dark and a light value, the page
 pre-paints the saved theme, and a design that only looks right in one is wrong.
@@ -76,13 +93,39 @@ topbar is a floating dark-glass pill on every screen. **A card's look is the the
 `--card-*` block in base.html and nothing else** (5.12.2026, the owner: "make it in
 the code so that its simple to replace"): its ground, corners, edge colour, edge
 widths (the top's apart), edge style, a ring or hard shadow in the edge's colour, and
-a soft shadow. Today (6.12.2026, the bench's "Okvir"): a 2px edge, #a9a9a2 light
-and #4d4d55 dark, 20px corners and `--shadow`; no hard shadow. A row that scrolls one
-card per view keeps the card's shadow out of the next view (the announcements' gap
-is the gutter + 32px). The owner's bench page ("QMT card borders", an
-artifact) prints the block for any design: paste it over the light block. A new card
-uses `.card`; a card-like box that cannot (the raspored's `.day-col`, the karton's
-`.upitnik`) reads the same variables; a feature card is `calc(var(--card-radius) + 8px)`.
+a soft shadow. Today (7.12.2026, the designer's): in the light theme the palette's dark
+blue (#12354e), in the dark one the surface (#163245), a 2px #42596a edge, 20px corners
+and `--shadow`; no hard shadow. **A card's inside is the inner set** (`--card-text`,
+`--card-muted`, `--card-surface`, `--card-accent`, …, her KARTICA IZNUTRA): one rule of
+her layer points the page's tokens at it (`--text: var(--card-text)`, `--surface:
+var(--card-surface)`, `--accent: var(--card-accent)`, …, `color-scheme: dark`) on every
+card-like box: `.card`, `.auth-card`, `.day-col`, `.upitnik`, `.fb-modal`, `.menu`,
+`.log-entry`, a question's `.q-step` (not the guide's) and the raspored's month bar
+(`.span-nav:has(+ .month)`). So a rule inside a card keeps saying `--text`,
+`--surface`, `--accent` and gets the card's; in the dark theme the inner set is the
+page's own. A new card-like box that is not a `.card` joins that list, or its text is
+dark on dark in the light theme. A row that scrolls one card per view keeps the card's
+shadow out of the next view (the announcements' gap is the gutter + 32px). The owner's
+bench page ("QMT card borders", an artifact) prints the shape's block for any design:
+paste it over the light block. A new card uses `.card`; a card-like box that cannot (the
+raspored's `.day-col`, the karton's `.upitnik`) reads the same variables; a feature card
+is `calc(var(--card-radius) + 8px)`.
+
+**The designer's layer** (`templates/_dizajn.css`, 7.12.2026): her template's section
+4, her component rules as she wrote them (her Croatian comments with them), which
+`base.html` includes in `<style id="dizajn">` as the last style of the `<head>`: after
+every page's own styles (a page's head block comes after base.html's), which is how her
+preview applied them and how many of them win (in the head, not at the body's end, so a
+slow phone never paints a page without it). It restyles the bar, the menus and
+dialogs, the headings' grey and weight, the cards' inside, the calendars (the month's
+bar as the card's top, a covered day a deep green fill, a due day a dashed gold ring),
+the diary's entries as cards, the maxes table (a grid of two lines in a narrow card),
+the questionnaire's steps as cards and its chosen answer in the red fill, the 1–10 scale
+as one bar of ten cells, every red mark in `--accent-fill`, and the error marks (a red
+"!" circle, a red dot). Read it before restyling any of those: a page rule loses to it
+unless its selector is stronger, and a change to one of her rules is made in the layer
+(it goes back to her) with a "(dev, …)" note. Its header lists what differs from what
+she sent.
 The red glow (`--shadow-btn`) is the **hero's voice only** — a small button inside
 a card or table row carries no glow. State on a card is its **edge recoloured**
 (`--card-edge: color-mix(in srgb, var(--good) 45%, var(--card-line))`, so its line and
@@ -250,13 +293,22 @@ time, theme and width switches, the template applied live, and
 (`scripts/dizajn/`'s, as it is: what QMT is, the rules a template must keep, the
 components, what to send back), and
 `data/dizajn/qmt-predlozak.css`, the template she fills: sections 1–3 are
-base.html's token blocks with the same selectors (said in Croatian), 4 empty
-rules for the main components (the app's selectors), 5 her notes. Rebuild it
-after a design change so the next round starts from the app as it is.
+base.html's token blocks with the same selectors (said in Croatian: build.py's
+`DOCS`, a new token's words added there), 4 the design layer as it is
+(`_dizajn.css`, her rules of the round before; empty rules for the main components
+until 7.12.2026), 5 her notes. The preview drops a page's own layer while the
+template is on, so a rule she takes out is out there too. Rebuild it after a design
+change so the next round starts from the app as it is.
 
-What she sends back goes in like this: sections 1–3 over base.html's light,
-dark and type/radius blocks (keep the reasons in the comments; a new token in
-both themes), section 4's rules into base.html or the page that owns the
-selector, section 5 as work items for the owner to decide. Then the usual:
-`tests/test_colours.py` (contrast), the audit, both themes, a 390 px
-screenshot, `extract_tokens.py`, images to the owner before anything ships.
+What she sends back goes in like this (her first round, 7.12.2026): sections 1–3
+over base.html's light, dark and type/radius blocks as she wrote them (her comments
+said in English, the reasons kept; a new token in both themes; the compat aliases
+stay), section 4 over `_dizajn.css` as it is (its header kept and brought up to date:
+what differs from what she sent; a font she imports goes into base.html's `<link>`
+instead; an `!important` patch for a page's markup is a fix to that markup instead),
+section 5 as work items for the owner to decide; a contrast exception she asks for in
+a comment goes to the owner, never into a test. Then the usual: `tests/test_colours.py`
+(contrast; a value of hers that fails is reported, not changed), the audit (with
+`--text-size` changed, the overflow it finds is fixed in the page that owns it, never
+by a smaller text), both themes, a 390 px screenshot, `extract_tokens.py`, images to
+the owner before anything ships.

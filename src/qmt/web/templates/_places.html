@@ -17,8 +17,9 @@
 
 {% macro places_script() -%}
 <style>
-  /* as tall as the field it stands for, so the row keeps its line */
-  .places-group { display: flex; align-items: center; gap: 6px; min-height: 41px; font-variant-numeric: tabular-nums; }
+  /* as tall as the field it stands for, so the row keeps its line (44px
+     since 7.12.2026: a field's height at the designer's 19px text; 41 at 16) */
+  .places-group { display: flex; align-items: center; gap: 6px; min-height: 44px; font-variant-numeric: tabular-nums; }
   .places-group[hidden] { display: none; }
 </style>
 <script>

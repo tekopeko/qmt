@@ -2710,7 +2710,8 @@ def test_a_rating_lowers_the_load_on_a_phone(server):
     """At 390px, touch (25.11.2026: the owner's "if its 9 or 10 out of 10
     difficulty, then it gets slightly reduced by a certain percentage"):
     ivan does Goblet čučanj (3 × 10, 20 kg planned), sees the rating under
-    the set log (ten round buttons, five and five, none chosen), rates it 9
+    the set log (ten buttons, five and five, none chosen; since 7.12.2026
+    the designer's one bar of cells, each a fifth of it), rates it 9
     and saves, finishes the training; starts again: the KG comes lower (18
     in every row) and the card says so under the dose, "Prošli put (D): 10
     × 20 kg, težina 9 — malo lakše: 18 kg."; the day's Povijest says
@@ -2753,7 +2754,8 @@ def test_a_rating_lowers_the_load_on_a_phone(server):
         tops = pg.evaluate("() => [...document.querySelectorAll('.pl-rate .sc > span')].map(s => Math.round(s.getBoundingClientRect().top))")
         sizes = pg.evaluate("() => [...document.querySelectorAll('.pl-rate .sc > span')].map(s => Math.round(s.getBoundingClientRect().width))")
         check(len(tops) == 10 and len(set(tops[:5])) == 1 and len(set(tops[5:])) == 1 and tops[5] > tops[0]
-              and set(sizes) == {40}, f"the rating's buttons: rows {tops}, sizes {sizes}")
+              and min(sizes) >= 40 and max(sizes) - min(sizes) <= 1,       # the designer's cells (40px round until 7.12.2026)
+              f"the rating's buttons: rows {tops}, sizes {sizes}")
         check(pg.evaluate("() => document.querySelectorAll('.pl-rate input:checked').length") == 0, "a rating chosen at load")
         check(pg.evaluate(OVERFLOW) == 0, f"the step with the rating overflows by {pg.evaluate(OVERFLOW)}px")
         pg.locator(".pl-rate label.sc").nth(8).tap()                        # 9

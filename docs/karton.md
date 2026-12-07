@@ -81,8 +81,12 @@ termini span both. Its cards, in order:
    name links to its history. An exercise's name is never cut, split or abbreviated on a
    page: it is Amir's, as he wrote it (the owner, 6.12.2026: "I wouldnt change any name
    of the exercise in the database, only bugfix things like typos"; the one rule his
-   names follow since is a space before and after each dash). A phone's layout of this
-   table waits on the branch `maxes-phone-layout` for the designer's CSS.
+   names follow since is a space before and after each dash). Its layout is the
+   designer's (7.12.2026, her layer): fixed columns, the set and the date side by side,
+   the dates one under the other; in a card narrower than 32rem (a phone, half a wide
+   screen) a row is two lines, the name the card's width and under it the estimate and
+   "Iz"; the headings hidden but for the editor. Each element says its role, so a screen
+   reader still reads a table where the rows are a grid.
 7. **"Povijest vježbe"** (`#povijest-vjezbe`): a picker over the exercises this karton
    holds (`db.logged_exercises`), and with `?vjezba=<id>` every time it was done, newest
    first (`db.exercise_history`: the newest ten, `app.HISTORY_SHOWN`, the rest folded).
@@ -103,6 +107,10 @@ termini span both. Its cards, in order:
    names; the rows under it are the month's (`data-day`), a tap on a marked day that day's
    alone, "Cijeli mjesec" the month again; its arrows from the earliest month with a row
    to this month or the latest termin ahead. Without a script, no calendar and every row.
+   Since 7.12.2026 (the designer's layer) the marks are fills: a training written the
+   deep green under a white number, one owed the red, "Nisam bio/la" a dashed gold ring;
+   today is ringed in the red used everywhere, 2px (the owner: "In the calendar "danas"
+   should be encircled in a dark red color which is used everywhere instead of white").
    From 1000px the rows stand right of it, narrower under it, the calendar centred (the
    owner: "We can put the list of training to the right of the calendar. If it doesnt
    fit lets at least center the calendar"). The trainer's view of a karton has it too.

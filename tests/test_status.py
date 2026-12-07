@@ -366,7 +366,7 @@ def test_the_strip_and_the_buttons_into_an_account_wear_the_admins_colour_not_am
                             (".kao-exit", "background: var(--admin-fill); color: var(--admin-ink);"),
                             (".kao-exit:hover", "var(--admin-fill)"),
                             (".act-kao", "background: var(--admin-soft); color: var(--admin);"),
-                            (".act-kao:hover", "color-mix(in srgb, var(--admin) 20%, transparent); color: var(--admin);")):
+                            (".act-kao:hover", "background: var(--admin-soft-hover); color: var(--admin);")):
         body = rule(selector)
         assert "--warn" not in body and wants in body, (selector, body)
     assert ".act-absent" in (Path(__file__).resolve().parents[1] / "src/qmt/web/templates/karton.html").read_text()

@@ -181,12 +181,15 @@
   .q-ed-line .q-ed-if { display: block; }
   .q-ed-line .q-ed-if.void, .q-ed-line .q-ed-if.muted { color: var(--warn); font-weight: 600; }
   /* in edit mode a conditional question sits under the one it is asked
-     after: 16px in a level, behind a hairline at its left, so a chain
-     reads as a chain (data-depth, drawn to the fourth level) */
-  body.editing .quiz .q-step[data-depth] { padding-left: 15px; border-left: 1px solid var(--line); }
-  body.editing .quiz .q-step[data-depth="2"] { margin-left: 16px; }
-  body.editing .quiz .q-step[data-depth="3"] { margin-left: 32px; }
-  body.editing .quiz .q-step[data-depth="4"] { margin-left: 48px; }
+     after: 16px in a level, so a chain reads as a chain (data-depth, drawn
+     to the fourth level). Since the designer's layer made every question a
+     card (7.12.2026) the card itself moves in, its edge and its inset kept:
+     a hairline at its left, inside the card's edge, read as a broken edge,
+     and its 16px fell short of the card's own 20px inset */
+  body.editing .quiz .q-step[data-depth="1"] { margin-left: 16px; }
+  body.editing .quiz .q-step[data-depth="2"] { margin-left: 32px; }
+  body.editing .quiz .q-step[data-depth="3"] { margin-left: 48px; }
+  body.editing .quiz .q-step[data-depth="4"] { margin-left: 64px; }
   body.editing .q-sum { display: block; margin-top: 18px; }
   .q-sum p { font-size: .88rem; overflow-wrap: anywhere; }
   .q-sum > p:first-child { color: var(--muted); }

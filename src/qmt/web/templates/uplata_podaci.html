@@ -21,7 +21,10 @@
   .pd-prices tbody th { padding-bottom: 0; }
   .pd-prices td { width: 8.5rem; padding: 5px 0 5px 10px; }
   .pd-prices input { min-height: 44px; text-align: right; font-variant-numeric: tabular-nums; }
-  @media (max-width: 420px) { .pd-prices td { width: 5.6rem; padding-left: 6px; } .pd-prices input { padding: 8px 10px; } }
+  /* on a phone the two number fields narrower (4.7rem since 7.12.2026: the
+     89px they had at the 16px text), so a service's longest word,
+     "Kineziterapija", keeps its line beside them at 360px */
+  @media (max-width: 420px) { .pd-prices td { width: 4.7rem; padding-left: 6px; } .pd-prices input { padding: 8px 10px; } }
   .pd-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px; }
 </style>
 {% endblock %}

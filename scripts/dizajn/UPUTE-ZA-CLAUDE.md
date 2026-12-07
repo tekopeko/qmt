@@ -25,16 +25,18 @@ keep it within the rules below, so it can be applied as is.
   them.*
 - **The UI is Croatian** and stays exactly as it is (the trainer edits the texts in the
   app himself).
-- **The brand:** the logo is red on near-black. Today: headings in *PT Sans* bold,
-  always uppercase; everything else in *Inter*; warm light greys in the light theme,
-  near-black in the dark one; **one** loud colour, the red. Cards have a 2 px frame
-  and 20 px corners. The top bar is a dark floating pill in both themes.
+- **The brand:** the logo is red on near-black. Today (the designer's first round,
+  7.12.2026): headings in *Barlow Condensed*, always uppercase; everything else in
+  *Barlow*, 19 px; Sanzo Wada's combination 245 (a dark blue, a slate, an olive green,
+  the carmine red): a blue-grey page with dark-blue cards in the light theme, a deep
+  blue in the dark one; **one** loud colour, the red. Cards have a 2 px frame and
+  20 px corners. The top bar is a dark-blue floating pill in both themes.
 
 ## The files
 
 | File | What it is | What you do with it |
 |---|---|---|
-| `qmt-predlozak.css` | **The template.** Sections 1–2: every colour and shape token, light and dark theme. 3: fonts and corner radii. 4: empty rules for the main components. 5: notes. | **Edit this, and only this.** It is the deliverable. |
+| `qmt-predlozak.css` | **The template.** Sections 1–2: every colour and shape token, light and dark theme. 3: fonts, the text's size and corner radii. 4: the component rules, the app's design layer as it is (her rules of the round before). 5: notes. | **Edit this, and only this.** It is the deliverable. |
 | `qmt-dizajn.html` | **The preview**: every page of the app (member, guest, online, trainer), one at a time, theme and width switches. When `qmt-predlozak.css` lies in the same folder, the preview reads it from there (top right it says „čita qmt-predlozak.css”). | She opens it in Chrome. **Never edit or read it**: it is megabytes of generated page data. |
 | `UPUTE-ZA-CLAUDE.md` | This brief. | Read it first. |
 
@@ -54,9 +56,11 @@ Change a token and every page that uses it changes. So:
 1. **Start with the tokens** (sections 1–3). Most of a new look is here: the palette,
    the card's shape (`--card-*`), shadows, fonts, radii.
 2. **Then section 4**, for what tokens cannot say: the top bar's shape, the buttons'
-   form, headings' size or case, inputs. Use the app's real selectors (section 4 lists
-   the main ones; any selector seen in the preview's DOM is valid: right-click →
-   Inspect).
+   form, headings' size or case, inputs. It holds the rules of the round before as the
+   app has them (the app's design layer, applied after every page's own styles, as the
+   preview applies it): change, add or remove rules there. Use the app's real
+   selectors (the table below names the main ones; any selector seen in the preview's
+   DOM is valid: right-click → Inspect).
 3. **Section 5, the notes**, for what CSS cannot do: a different layout, a new element,
    a component that should work differently. Per page, in words; she adds mockups as
    separate images.

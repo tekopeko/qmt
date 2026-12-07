@@ -214,10 +214,11 @@ def test_a_client_goes_through_the_questionnaire_one_screen_at_a_time(server):
             press(pg, phone, "#step-q2 .opt", 1); wait_for(pg, "step-q3")
             press(pg, phone, "#step-q3 .q-back"); wait_for(pg, "step-q2")
             row = pg.evaluate("""() => { const r = document.querySelector('#step-q2 .opt:has(input:checked)');
-              return r && [r.textContent.trim(), getComputedStyle(r).backgroundColor === getComputedStyle(document.body).color,
+              // the chosen row filled with the red used everywhere (the designer's, 7.12.2026; the text's colour until then)
+              return r && [r.textContent.trim(), getComputedStyle(r).backgroundColor === getComputedStyle(document.body.appendChild(Object.assign(document.createElement('i'), {style: 'color: var(--accent-fill)'}))).color,
                            getComputedStyle(r, '::after').content]; }""")
             check(row is not None and row[0] == q2[1] and row[1] and "✓" in row[2],
-                  f"back on q2 its answer is not kept, inverted with a ✓: {row}")
+                  f"back on q2 its answer is not kept, filled with a ✓: {row}")
             press(pg, phone, "#step-q2 .opt", 1); wait_for(pg, "step-q3")       # the same answer again goes on
             press(pg, phone, "#step-q3 .opt", 2); wait_for(pg, "step-q4")
             press(pg, phone, "#step-q4 .opt", 2); wait_for(pg, "step-q5")
@@ -348,16 +349,17 @@ def test_a_tap_goes_on_whatever_its_click_says_and_space_only_marks(server):
 
 # ---------- the trainer's edit mode ----------
 
-# every step shown, one under the other, each one's content 16px in a
-# level under the question it is asked after (data-depth: 27.10.2026)
+# every step shown, one under the other, each one 16px in a level under
+# the question it is asked after (data-depth: 27.10.2026). Since the
+# designer's layer (7.12.2026) a question is a card whose content starts
+# inside it and the guide no card: the steps' boxes are what stand 16px in
+# a level (their content until then)
 STACKED = r"""() => {
   const steps = [...document.querySelectorAll('.q-step')], out = [];
   steps.forEach((s, i) => { if (getComputedStyle(s).display === 'none') out.push(`${s.id} hidden`);
     if (i && s.getBoundingClientRect().top < steps[i - 1].getBoundingClientRect().bottom - 1) out.push(`${s.id} not under ${steps[i - 1].id}`); });
-  const lefts = new Set(steps.map(s => { const cs = getComputedStyle(s);
-    return Math.round(s.getBoundingClientRect().left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft)
-                      - 16 * (+s.dataset.depth || 0)); }));
-  if (lefts.size !== 1) out.push(`the steps' content does not start 16px in a level: ${[...lefts]}`);
+  const lefts = new Set(steps.map(s => Math.round(s.getBoundingClientRect().left - 16 * (+s.dataset.depth || 0))));
+  if (lefts.size !== 1) out.push(`the steps do not stand 16px in a level: ${[...lefts]}`);
   if (!document.querySelector('#step-q14 .q-preview') || getComputedStyle(document.querySelector('#step-q14 .q-preview')).display === 'none')
     out.push('the pain sentence is not under q14');
   if (getComputedStyle(document.querySelector('.q-bar')).display !== 'none') out.push('the bar shows in edit mode');
@@ -667,7 +669,8 @@ def test_the_trainer_builds_a_question_and_a_client_never_meets_it_once_deleted(
 def test_a_client_ticks_several_options_and_goes_on_with_dalje(server):
     """The gym owner's equipment question as a multi (Više odgovora), first
     in the questionnaire: its rows are a choice's, letters and all, and
-    several are chosen (each inverted with its ✓); a tap moves nothing on;
+    several are chosen (each in the red fill with its ✓, the designer's
+    since 7.12.2026: inverted until then); a tap moves nothing on;
     Dalje waits for a tick (aria-disabled: a press does nothing), then goes
     on; Nazad keeps the ticks. The saved upitnik stores the options ticked,
     a list. On a phone (390, touch) and a desktop (1280)."""
@@ -706,7 +709,7 @@ def test_a_client_ticks_several_options_and_goes_on_with_dalje(server):
             press(pg, phone, f"#{step} .opt", 1); press(pg, phone, f"#{step} .opt", 3); pg.wait_for_timeout(600)
             check(shown(pg) == [step], "a tick went on by itself")
             rows = pg.evaluate(f"""() => [...document.querySelectorAll('#{step} .opt')].map(r => [r.querySelector('input').checked,
-              getComputedStyle(r).backgroundColor === getComputedStyle(document.body).color, getComputedStyle(r, '::after').content.includes('✓'),
+              getComputedStyle(r).backgroundColor === getComputedStyle(document.body.appendChild(Object.assign(document.createElement('i'), {{style: 'color: var(--accent-fill)'}}))).color, getComputedStyle(r, '::after').content.includes('✓'),
               getComputedStyle(r, '::before').content.includes('"')])""")
             check([r[:3] for r in rows] == [[i in (1, 3)] * 3 for i in range(6)], f"the rows' state: {rows}")
             check(waits() == "false", "Dalje still waits after two ticks")

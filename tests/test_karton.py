@@ -913,7 +913,8 @@ def maxes_section(page: str) -> str:
 def maxes_rows(page: str) -> list[tuple[str, str, str]]:
     """The maxes table's rows as a reader reads them: (Vježba, Procjena, Iz)
     (since 25.11.2026 each name a link to its history, read through)."""
-    rows = re.findall(r'<tr>\s*<th scope="row">(.*?)</th>\s*<td class="mx-val">([^<]*)</td>\s*<td>(.*?)</td>\s*</tr>',
+    rows = re.findall(r'<tr role="row">\s*<th scope="row" role="rowheader">(.*?)</th>\s*<td class="mx-val" role="cell">([^<]*)</td>'
+                      r'\s*<td role="cell">(.*?)</td>\s*</tr>',
                       maxes_section(page), re.S)
     return [(unescape(re.sub(r"<[^>]+>", "", a)), unescape(b), unescape(re.sub(r"<[^>]+>", "", c))) for a, b, c in rows]
 
@@ -925,7 +926,10 @@ def test_the_karton_shows_the_maxes_to_the_client_and_the_trainer():
     Iz the date alone, "12.11.2026."). Since 6.12.2026 (the owner: "lets not
     use the dot in between 45kg x 6 and 4.12.2026. … and remove the
     "dvorana" explanation below the date") no dot between the set and the
-    date, and the source said only for an online pass.
+    date, and the source said only for an online pass. Since 7.12.2026
+    each element says its role (in a narrow card the designer's layer lays
+    a row out as a grid, which takes a table's own meaning from some screen
+    readers).
     With no set logged: "Još nema upisanih vježbi." (the client's and the
     trainer's; since 6.12.2026, the owner: "remove this text and just put
     "jos nema upisanih vjezbi"": the formula's line under the heading went,
@@ -939,7 +943,7 @@ def test_the_karton_shows_the_maxes_to_the_client_and_the_trainer():
         section, empty = bare(maxes_section(page)), "Još nema upisanih vježbi."
         assert '<h2 id="maxes-h">Procijenjeni maksimumi</h2>' in section and "mx-hint" not in section
         assert "Epley" not in section and "serija" not in section
-        assert f'<p class="mx-empty">{empty}</p>' in section and "<table>" not in section
+        assert f'<p class="mx-empty">{empty}</p>' in section and "<table" not in section
         assert page.index('<section class="upitnik') < page.index('class="card maxes"') < page.index('<h2 id="osvrti">')
     day = date(2026, 11, 12)
     legacy_training(ivan, day, 7, "", sets=[logged(ex["Zgibovi"], "Zgibovi", (9, 0)),
@@ -951,7 +955,8 @@ def test_the_karton_shows_the_maxes_to_the_client_and_the_trainer():
         section = bare(maxes_section(page))
         assert '<span class="mx-set">90 kg × 6</span> <span class="nw">12.11.2026.</span></td>' in section
         assert " · " not in section and "dvorana" not in section and "mx-src" not in section
-        assert ('<thead><tr><th scope="col">Vježba</th><th scope="col">Procjena</th><th scope="col">Iz</th></tr></thead>'
+        assert ('<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Vježba</th>'
+                '<th scope="col" role="columnheader">Procjena</th><th scope="col" role="columnheader">Iz</th></tr></thead>'
                 in section and "mx-empty" not in section)
 
 
@@ -2946,6 +2951,142 @@ def _lies_wrong(at: dict, heads: list[str], w: int) -> list[str]:
     if abs(diary["left"] - left) > 1 or abs(diary["right"] - right) > 1:
         out.append(f"the diary ({diary['left']:.0f}–{diary['right']:.0f}) is not the columns' width")
     return out
+
+
+
+# the date field's calendar (base.html's qmtDatePicker): the field, its
+# popover and the real input, as a reader and a test see them
+DP_STATE = """id => {
+  const input = document.getElementById(id), field = document.getElementById(id + '-dp'),
+        pop = document.getElementById(id + '-dp-pop');
+  const r = pop.getBoundingClientRect();
+  return {value: input.value, type: input.type, name: input.name, required: input.required, tab: input.tabIndex,
+          text: field.querySelector('.dp-text').textContent, expanded: field.getAttribute('aria-expanded'),
+          open: !pop.hidden, title: pop.querySelector('.dp-title').textContent,
+          prev: pop.querySelector('[data-dp-step="-1"]').disabled, next: pop.querySelector('[data-dp-step="1"]').disabled,
+          chosen: [...pop.querySelectorAll('.dp-day[aria-pressed="true"]')].map(b => b.dataset.day),
+          today: [...pop.querySelectorAll('.dp-day.is-today')].map(b => b.dataset.day),
+          off: [...pop.querySelectorAll('.dp-day:disabled')].map(b => b.dataset.day),
+          focus: document.activeElement === field ? 'field' : (document.activeElement.dataset || {}).day || document.activeElement.tagName,
+          box: [r.left, r.right], overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          labelFor: (document.querySelector('label#' + id + '-lbl') || {}).htmlFor || null};
+}"""
+
+
+def test_a_date_field_is_the_apps_calendar(server):
+    """The owner, 7.12.2026: "Wherever the calendar is used on the page like
+    on some dropdowns, sync the design with the on on raspored and karton".
+    The karton's weight form on a 390px phone: its Datum is the app's field,
+    "d.m.yyyy." (today), the real input still in the form (type date, its
+    name, required, out of the tab order) and the label naming the field. A
+    tap opens the calendar on this month (today ringed and chosen, the next
+    month's arrow off and every day after today off: the field's max); the
+    previous month's arrow, its 15th tapped: the field says it, the input
+    holds it, the calendar is shut and the focus back on the field; Spremi
+    posts it (the weight's day). The keyboard: ↓ opens it on the chosen
+    day, → a day, PageDown a month (kept at today, the max), Enter picks;
+    Escape shuts it, the focus on the field. A min set on the input (the
+    10th of last month) holds: the days before it off, the arrow back off
+    on its month. At 360px the calendar opens inside the window, the page
+    no wider. The profile's birth date stays the browser's own. No page
+    errors."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    ivan = make_user("ivan@test.local")
+    today = config.today()
+    first = today.replace(day=1)
+    last_month = (first - timedelta(days=1)).replace(day=15)
+    from qmt.web.app import MONTHS
+    months = [m.capitalize() for m in MONTHS]
+    problems: list[str] = []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    def words(d: date) -> str:
+        return f"{d.day}.{d.month}.{d.year}."
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        ctx, pg, errors = _phone(browser, server, "ivan@test.local")
+        pg.goto(server + "/karton"); pg.wait_for_load_state("networkidle")
+        pg.tap("#masa .kc-head .act")
+        s = pg.evaluate(DP_STATE, "ms-day")
+        check(s["text"] == words(today) and s["value"] == today.isoformat() and s["type"] == "date"
+              and s["name"] == "day" and s["required"] and s["tab"] == -1 and not s["open"]
+              and s["labelFor"] == "ms-day-dp", f"the field as it loads: {s}")
+        # a tap: this month, today ringed and chosen, nothing after today
+        pg.tap("#ms-day-dp")
+        s = pg.evaluate(DP_STATE, "ms-day")
+        after = [(today + timedelta(days=n)).isoformat() for n in range(1, 40)
+                 if (today + timedelta(days=n)).month == today.month]
+        check(s["open"] and s["expanded"] == "true" and s["title"] == f"{months[today.month - 1]} {today.year}."
+              and s["today"] == s["chosen"] == [today.isoformat()] and s["next"] and not s["prev"]
+              and s["off"] == after and s["focus"] == today.isoformat(), f"the calendar opened: {s}")
+        check(s["overflow"] == 0 and s["box"][0] >= 0 and s["box"][1] <= 390, f"the calendar leaves the screen: {s}")
+        # the month before, its 15th
+        pg.tap("#ms-day-dp-pop [data-dp-step='-1']")
+        s = pg.evaluate(DP_STATE, "ms-day")
+        check(s["title"] == f"{months[last_month.month - 1]} {last_month.year}." and not s["next"] and s["off"] == [],
+              f"the month before: {s}")
+        pg.tap(f"#ms-day-dp-pop [data-day='{last_month.isoformat()}']")
+        s = pg.evaluate(DP_STATE, "ms-day")
+        check(not s["open"] and s["expanded"] == "false" and s["text"] == words(last_month)
+              and s["value"] == last_month.isoformat() and s["focus"] == "field", f"after the pick: {s}")
+        # the keyboard: ↓ opens on the chosen day, → a day, PageDown a month, Enter picks
+        pg.keyboard.press("ArrowDown")
+        s = pg.evaluate(DP_STATE, "ms-day")
+        check(s["open"] and s["focus"] == last_month.isoformat(), f"↓ did not open on the chosen day: {s}")
+        pg.keyboard.press("ArrowRight")
+        check(pg.evaluate(DP_STATE, "ms-day")["focus"] == (last_month + timedelta(days=1)).isoformat(), "→ did not move a day")
+        pg.keyboard.press("PageDown")
+        ahead = min(last_month.replace(day=16, month=today.month, year=today.year), today)
+        s = pg.evaluate(DP_STATE, "ms-day")
+        check(s["focus"] == ahead.isoformat() and s["title"] == f"{months[today.month - 1]} {today.year}.",
+              f"PageDown: {s}")
+        pg.keyboard.press("Enter")
+        s = pg.evaluate(DP_STATE, "ms-day")
+        check(not s["open"] and s["value"] == ahead.isoformat() and s["text"] == words(ahead) and s["focus"] == "field",
+              f"Enter did not pick: {s}")
+        pg.keyboard.press("Enter")                                       # the field's own Enter opens it
+        check(pg.evaluate(DP_STATE, "ms-day")["open"], "Enter on the field did not open it")
+        pg.keyboard.press("Escape")
+        s = pg.evaluate(DP_STATE, "ms-day")
+        check(not s["open"] and s["focus"] == "field" and s["value"] == ahead.isoformat(), f"Escape: {s}")
+        # posted: the weight's day is the one picked
+        pg.fill("#ms-kg", "81")
+        with pg.expect_navigation():
+            pg.tap("#masa > form.le-edit button[type=submit]")
+        pg.wait_for_load_state("networkidle")
+        check([(w.measured_on, w.kg) for w in db.weights(ivan)] == [(ahead, Decimal("81"))], f"stored: {db.weights(ivan)}")
+        # a min the input is given: the days before it off, the arrow back off on its month
+        pg.tap("#masa .kc-head .act")
+        low = (first - timedelta(days=1)).replace(day=10)
+        pg.evaluate("d => document.getElementById('ms-day').min = d", low.isoformat())
+        pg.tap("#ms-day-dp")
+        pg.tap("#ms-day-dp-pop [data-dp-step='-1']")
+        s = pg.evaluate(DP_STATE, "ms-day")
+        check(s["prev"] and s["off"] == [low.replace(day=d).isoformat() for d in range(1, 10)], f"the min: {s}")
+        pg.tap(f"#ms-day-dp-pop [data-day='{low.replace(day=5).isoformat()}']", force=True)
+        check(pg.evaluate(DP_STATE, "ms-day")["value"] == today.isoformat(), "a day before the min was picked")
+        # a tap outside shuts it
+        pg.tap("h1")
+        check(not pg.evaluate(DP_STATE, "ms-day")["open"], "a tap outside left it open")
+        # 360px: inside the window
+        pg.set_viewport_size({"width": 360, "height": 780})
+        pg.tap("#ms-day-dp")
+        s = pg.evaluate(DP_STATE, "ms-day")
+        check(s["open"] and s["overflow"] == 0 and s["box"][0] >= 0 and s["box"][1] <= 360, f"at 360px: {s}")
+        # the profile's birth date: the browser's own
+        pg.goto(server + "/profil"); pg.wait_for_load_state("networkidle")
+        check(pg.get_attribute("#p-born", "data-native") is not None and pg.locator("#p-born-dp").count() == 0
+              and pg.evaluate("() => document.getElementById('p-born').type") == "date", "the birth date is not native")
+        problems += errors
+        ctx.close()
+        browser.close()
+    print("\n".join(problems))
+    assert not problems, f"{len(problems)} problems, listed above"
 
 
 def test_the_karton_is_one_column_then_two_in_its_order(server):

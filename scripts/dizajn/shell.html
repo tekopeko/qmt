@@ -199,6 +199,10 @@
     // (the placeholder's pattern spelled apart: a comment opener in a script
     // would change how the browser reads the rest of it)
     var h = page.html.replace(new RegExp("<" + "!--qmtB:(\\d+)--" + ">", "g"), function (m, i) { return DATA.blocks[+i]; });
+    // the page's own design layer (<style id="dizajn">, base.html's) is the
+    // template's section 4 as it was built: with the template on, the
+    // template's alone, so a rule she takes out is out here too
+    if (!state.original) h = h.replace(/<style id="dizajn">[\s\S]*?<\/style>/i, "");
     h = h.replace(/<head>/i, function () { return "<head>" + PRELUDE.replace("__T__", state.theme); });
     var tail = (mode === "file" ? (state.original ? "" : fileLink())
                                 : '<style id="qmt-dizajn-live">' + livecss() + "</style>") + POST;

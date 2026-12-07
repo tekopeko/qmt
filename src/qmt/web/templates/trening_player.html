@@ -110,9 +110,11 @@
   .pl-sets tr.extra > th { color: var(--muted); }
   /* its words are a copy slot (25.11.2026): as wide as they are, as when
      they could not wrap (the set's column takes its width from them: the
-     page's own, "dodatna serija", is 6.8em), up to 8em, inside which a
-     long text wraps */
-  .pl-x { display: block; width: max-content; max-width: 8em; font: 500 .7rem var(--font-body); color: var(--muted); }
+     page's own, "dodatna serija", is 6.2em in the designer's Barlow, 6.8em
+     in Inter), up to 6.7em, inside which a long text wraps (8em until
+     7.12.2026: 6.7em is the 90px 8em was at the 16px text, so a long label
+     keeps the set log inside a 360px card at the 19px text) */
+  .pl-x { display: block; width: max-content; max-width: 6.7em; font: 500 .7rem var(--font-body); color: var(--muted); }
   /* the ✓ per set (30.10.2026; its look base.html's since 26.11.2026, the
      gym training's page ticks its sets too): rendered hidden, the
      script's, as "+" is: without it the log is what it was */
@@ -198,8 +200,12 @@
   /* ===== a phone: the list under the player, and a dark pill at the
      bottom that leads to it (the topbar's glass, theme-free: the bar is
      always dark), clear of the editor's ✎ pill for staff ===== */
-  .pl-dock { position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 45;
-             transform: translateX(-50%); display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px;
+  /* centred between two 16px insets, as wide as its words (left: 50% and a
+     translate until 7.12.2026: that gave a long title half the screen's
+     width, so at the 19px text its lines grew the pill over the whole phone) */
+  .pl-dock { position: fixed; left: 16px; right: 16px; width: fit-content; margin: 0 auto;
+             bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 45;
+             display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px;
              border-radius: 999px; background: rgba(22, 22, 24, .86); color: #fff; border: 1px solid rgba(255, 255, 255, .09);
              box-shadow: 0 10px 30px rgba(0, 0, 0, .35); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
              font: 700 .9rem var(--font-body); font-variant-numeric: tabular-nums; text-decoration: none; white-space: nowrap; }
