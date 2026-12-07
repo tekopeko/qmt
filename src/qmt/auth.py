@@ -192,8 +192,15 @@ RESETS_ADDR = 10                 # reset emails asked for from one address, any 
 # verification email at every right password, a sign-up one at every post,
 # with no limit at all (anyone's inbox flooded, the Resend account with it)
 VERIFY_EMAIL = 2                 # verification (or "you have an account") emails to one inbox
-VERIFY_ADDR = 10                 # such emails asked for from one address, any emails
-SIGNUPS_ADDR = 5                 # sign-ups from one address
+# 7.12.2026, the morning after sign-up opened to anyone: members sign up
+# together in the studio, and its Wi-Fi is one address. Five came inside ten
+# minutes; at 5 an address the sixth is told to wait a quarter of an hour
+# (the owner, of 20: "we can implement this"). The verification emails asked
+# from one address stay above the sign-ups (10 until then, under the new 20):
+# past it a sign-up still makes its account, and its email never goes, the
+# page as for one sent. The room above is the unverified logins' resends.
+VERIFY_ADDR = 30                 # such emails asked for from one address, any emails
+SIGNUPS_ADDR = 20                # sign-ups from one address
 # 6.12.2026, the second security review: a used reset link's signature stays
 # good for its hour, and each post of it cost a password's hash with no limit
 RESET_POSTS_ADDR = 10            # new passwords posted from one address (POST /reset)

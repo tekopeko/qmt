@@ -1073,7 +1073,8 @@ def _send_verification(request: Request, email: str, name: str | None = None, se
     there the link would be world-readable. The email greets the member by
     his first name and says its welcome as his sex reads it (5.12.2026).
     Since the same day at most auth.VERIFY_EMAIL (2) to one address in 15
-    minutes and auth.VERIFY_ADDR (10) asked from one (auth.verify_limits):
+    minutes and auth.VERIFY_ADDR (30 since 7.12.2026, above the sign-ups'
+    20 an address) asked from one (auth.verify_limits):
     past either none goes, the page as for one sent; since 6.12.2026 past
     the cap over every such email either (auth.take_auth_email). A
     sign-up's goes after the answer in production (`background`), so its

@@ -537,22 +537,30 @@ def test_an_unverified_login_resends_its_link_twice_in_fifteen_minutes_at_most(c
     assert len(sent) == 3
 
 
-def test_an_address_signs_up_five_times_in_fifteen_minutes_at_most(clock, monkeypatch):
-    """A sixth sign-up from one address is refused with its sentence, no
-    account made; another address may."""
+def test_an_address_signs_up_twenty_times_in_fifteen_minutes_at_most(clock, monkeypatch):
+    """Twenty sign-ups from one address in 15 minutes (auth.SIGNUPS_ADDR; 5
+    until 7.12.2026: members sign up together on the studio's Wi-Fi, one
+    address), each with its verification email: the emails' count from one
+    address (auth.VERIFY_ADDR) is above the sign-ups', or an account would
+    be made whose email never goes. The next sign-up is refused with its
+    sentence, no account made; another address may."""
     from qmt import mailer
 
-    monkeypatch.setattr(mailer, "send_verification_email", lambda to, link, name=None, sex=None: True)
-    monkeypatch.setattr(config, "signup_mode", lambda: "open")               # as it will be
+    sent = []
+    monkeypatch.setattr(mailer, "send_verification_email", lambda to, link, name=None, sex=None: sent.append(to) or True)
+    monkeypatch.setattr(config, "signup_mode", lambda: "open")               # as it is
+    assert auth.SIGNUPS_ADDR == 20 < auth.VERIFY_ADDR
     c = TestClient(app)
-    for n in range(5):
+    for n in range(auth.SIGNUPS_ADDR):
         assert signup(c, f"m{n}@test.local").status_code == 200
-    r = signup(c, "m5@test.local")
+    assert sent == [f"m{n}@test.local" for n in range(auth.SIGNUPS_ADDR)]    # every one of them has its link
+    r = signup(c, "jos-jedan@test.local")
     assert r.status_code == 303 and "Previše pokušaja registracije" in unquote(r.headers["location"])
-    assert db.get_user_by_email("m5@test.local") is None
-    other = c.post("/signup", data={"name": "Ivan", "email": "m5@test.local", "password": "lozinka123", "sex": "f"},
+    assert db.get_user_by_email("jos-jedan@test.local") is None and len(sent) == auth.SIGNUPS_ADDR
+    other = c.post("/signup", data={"name": "Ivan", "email": "jos-jedan@test.local", "password": "lozinka123", "sex": "f"},
                    headers={"CF-Connecting-IP": "203.0.113.7"}, follow_redirects=False)
-    assert other.status_code == 200 and db.get_user_by_email("m5@test.local") is not None
+    assert other.status_code == 200 and db.get_user_by_email("jos-jedan@test.local") is not None
+    assert sent[-1] == "jos-jedan@test.local"
 
 
 def test_a_sign_up_with_an_address_that_has_an_account_is_answered_as_any(monkeypatch):

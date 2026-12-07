@@ -1,5 +1,12 @@
 # Where the last session left off — 7.12.2026 (QMT on qmtraining.eu).
 
+## 7.12.2026, morning — twenty sign-ups an address, not five (Fable 5.2; LIVE on its own, the design waits on `dizajn-1`)
+
+The owner, of the risk found the morning after sign-up opened (five members came inside ten minutes, none refused; on the studio's Wi-Fi they are one address, and the sixth in 15 minutes is told to wait): "we can implement this".
+
+- `auth.SIGNUPS_ADDR` 5 → 20, and `auth.VERIFY_ADDR` 10 → 30 with it: the verification emails asked from one address must stay above the sign-ups, or a sign-up past the emails' count makes an account whose email never goes, the page as for one sent. The caps over every such email together (100 in the window, 500 a day) and Cloudflare's rule on the auth paths are as they were.
+- `tests/test_auth_email.py::test_an_address_signs_up_twenty_times_in_fifteen_minutes_at_most` (each of the twenty has its link; the next is refused; another address may). The whole suite on this tree: 1079 passed.
+
 ## 7.12.2026, after midnight — sign-up is open; Moja članarina without "Tvoji planovi"; the designer's template came; a green picker and a pitch deck (Fable 5.2, direct)
 
 The owner: "Below "Moja članarina" lets also remove "Tvoji planovi" completely"; "We can open sign up even now, before the morning. Just in the morning report, tell me if it went through"; of the designer's file "I added a html and a css file to data/design-reference. Can we now implement this design to our page?"; "create me an artifact for a color picker to decide which green color to finally use in the app, give me a raspored layout"; of the pitch "You make all the decisions for this presentation pitch and style it neutrally but to match our brand so far".
