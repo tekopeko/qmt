@@ -196,6 +196,22 @@ Mobitel (40 characters; the phone reminder's link focuses it:
 link to `/moja-clanarina`. The email and the password are not changed here (a password:
 "forgot password"). The height is the karton's.
 
+**The install steps** (`#install`, 7.12.2026, the owner: "I would use 2. and 3. from your
+suggested changes for an installation popup", 3. being "Put the install steps on Profil as
+well, so a member who closed the popup, or Amir helping one, can find them any time.
+Today they exist only in the popup."): a card after "Obavijesti" (after Račun on a
+profile with none), in their look, with the install banner's title, lead and steps (its
+slots, `app.install.*`; the steps and the button one partial, `_install.html`). Drawn
+hidden; base.html's script shows it on a phone in a browser tab alone (a coarse pointer,
+not the app on the home screen; nothing without JavaScript): iOS's steps on an iPhone or
+an iPad, else Android's, the browser's install button in their place while it offers
+its prompt. Always there then: no ✕, and the banner's dismissal and its week do not
+hide it. Installed from it (the prompt accepted, or the browser's `appinstalled`), it
+goes and the banner counts as installed; the prompt declined is the banner's dismissal,
+and the card's manual steps come back. For every account with a profile, staff too (no
+banner for them: here the trainer installs the app himself and shows a member where the
+steps are); never while staff act as a member (it is about the device, theirs).
+
 **Spol is asked of everyone** since 3.12.2026 (the owner: "lets make the "Spol" mandatory
 on signup with a third option for users which dont want to give that info"):
 `users.sex` is `f`, `m`, `x` ("Ne želim navesti": `SEX_UNSAID`, its words the slot
@@ -221,8 +237,10 @@ kartona" lists them all, so the texts only a member sees are in reach. The rules
 `ProgressPhoto`, `TrainingLog`, `OnboardingResponse`. `db.py`: the sections "karton",
 "the estimated maxes", "an exercise's history on the karton", "the karton's body facts
 and photos". `app.py`: `_render_karton`, `_diary_rows`, "the karton's body and photos",
-`/media`. Templates: `karton.html`, `profil.html`.
+`/media`. Templates: `karton.html`, `profil.html`, `_install.html` (the install steps,
+the banner's too).
 
 ## Tests
 
-`tests/test_karton.py`, `test_spol.py` (the profile's "Spol" and the grammar).
+`tests/test_karton.py`, `test_spol.py` (the profile's "Spol" and the grammar),
+`test_kao.py` (the install card, with the banner's order).

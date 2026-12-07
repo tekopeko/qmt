@@ -182,16 +182,28 @@ pages, the service worker, or anything that must hold on every screen. The look 
   server refused is sent again from the new page. `data-resend` opts a form out (none
   needs it). Without JavaScript nothing of it.
 - **The install banner** (`#a2hs`): clients on phones, from their second visit, again a
-  week after each dismissal; iOS's steps for an iPhone and an iPad, a real button on
-  Android. Never while staff act as a member.
+  week after each dismissal (its ✕, "U redu", or the browser's prompt declined); iOS's
+  steps for an iPhone and an iPad, a real button on Android. Never while staff act as a
+  member. **It goes first on a phone** (7.12.2026, the owner: "I would use 2. and 3. from
+  your suggested changes for an installation popup"; a member with no phone number had
+  the phone reminder on every load, so the banner never came to him, and on an iPhone
+  notifications work only in the app on the home screen): a load it is due on (a phone
+  in a browser tab, not installed, not dismissed in the last week, the browser's second
+  load or later, and not the profile, whose install card holds the same steps: `_a2hsDue`
+  in base.html's script) shows no other card; on Android from
+  the load's start, though the banner itself waits for the browser's prompt or 2.5 s. Its
+  steps and its button are `_install.html`'s, which the profile's install card prints
+  too (`docs/karton.md`, `/profil`); the browser's prompt is caught once, for both.
 - **The phone reminder** (`#phoneCard`): a member with no phone number; its ✕ keeps it
-  away a week; never on a one-task page, `/profil`, or the gym training's pages.
+  away a week; never on a one-task page, `/profil`, or the gym training's pages, nor on a
+  load the install banner is due on.
 - **The notifications reminder** (`#pushCard`, 5.12.2026, the owner: "ask them to turn on
   notifications every month"): the phone reminder's card for a member whose browser can
   have them and has them not; its "Uključi" switches them on there and then; its ✕, or
   the browser's question closed unanswered, keeps it away a month; the browser's refusal
   for good. Never while staff act as a member nor in a tab's view. One card a load: the
-  phone's, then this one, then the install banner. `docs/booking.md`, Reminders.
+  install banner when it is due (since 7.12.2026), else the phone's, then this one.
+  `docs/booking.md`, Reminders.
 - **The rest bar** (`_rest_bar.html`, `window.qmtRest`): the player's and the gym
   training's.
 - **The pickers and filters**: `qmtCombobox` (the library's picker), `qmtFold` (case and
@@ -279,6 +291,8 @@ on another page: a training may be half written there.
 
 `base.html` (styles, the bar, every shared script), `_dizajn.css` (the designer's layer), `error.html`, `login.html`,
 `signup.html`, `forgot.html`, `reset.html`, `verify_sent.html`, `verify.html`, `static/sw.js`,
-`static/manifest.webmanifest`. `auth.py`, `mailer.py`, app.py's "auth", "the error
+`static/manifest.webmanifest`, `_install.html` (the install banner's steps, the profile's
+too). `auth.py`, `mailer.py`, app.py's "auth", "the error
 pages", `_SecurityHeaders`, `_ctx`. Tests: `tests/test_auth_email.py`, `test_nav.py`,
-`test_one_send.py`, `test_headers.py`, `test_status.py`.
+`test_one_send.py`, `test_headers.py`, `test_status.py`; the banner's order and the
+phone reminder `test_kao.py`, the notifications reminder `test_push.py`.

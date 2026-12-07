@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_copy.html" as c with context %}
 {% from "_sex_field.html" import sex_field with context %}
+{% from "_install.html" import install_steps, install_button with context %}
 {% block title %}Profil — QMT{% endblock %}
 {% block head %}<style>
   /* the way to the member's plans, uplate and računi (/moja-clanarina since
@@ -19,10 +20,17 @@
              color: var(--muted); margin-bottom: 5px; }
   .acct .mail { font-weight: 600; overflow-wrap: anywhere; }
   .acct .hint { font-size: .86rem; margin-top: 2px; }
-  /* Obavijesti (30.11.2026): the card's caption as Račun's */
-  .push { max-width: 560px; padding: 16px 20px; margin-bottom: 26px; }
-  .push h2 { font: 600 .76rem var(--font-body); text-transform: uppercase; letter-spacing: .06em;
-             color: var(--muted); margin-bottom: 5px; }
+  /* Obavijesti (30.11.2026), and since 7.12.2026 the install steps' card
+     (#install): the card's caption as Račun's */
+  .push, .install { max-width: 560px; padding: 16px 20px; margin-bottom: 26px; }
+  .push h2, .install h2 { font: 600 .76rem var(--font-body); text-transform: uppercase; letter-spacing: .06em;
+                          color: var(--muted); margin-bottom: 5px; }
+  /* the install steps as the banner draws them (base.html's .a2hs-steps);
+     the browser's install button in their place, under the lead as
+     Obavijesti's button, a block so no line's strut pads it. /profil#install
+     leads to the card, clear of the floating pill as #p-phone below. */
+  .install { scroll-margin-top: 96px; }
+  .install .btn { display: flex; width: fit-content; max-width: 100%; margin-top: 12px; }
   .push [data-state="off"] { margin-top: 12px; }
   .push-on { margin-top: 10px; font-weight: 600; color: var(--good); }
   .push-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -106,6 +114,28 @@
     <p class="push-say" data-say="failed" hidden>{{ c.t("profil.push.failed") }}</p>
   </div>
   {% endif %}
+</section>
+{% endif %}
+
+{% if not actor %}
+{# the install steps (7.12.2026, the owner: "I would use 2. and 3. from your
+   suggested changes for an installation popup", 3. being Fable's "Put the
+   install steps on Profil as well, so a member who closed the popup, or
+   Amir helping one, can find them any time. Today they exist only in the
+   popup."): the banner's title, lead, steps and button, its slots, the
+   steps and the button _install.html's (one source for both).
+   For every account with a profile, staff too: they get no banner, but
+   the trainer installs the app here himself and shows a member where the
+   steps are. Drawn hidden: base.html's script shows it on a phone in a
+   browser tab alone (not on a computer, not in the installed app, nothing
+   without JavaScript), and there it is always: no ✕, and the banner's
+   dismissal and its week do not hide it; installed from it, it goes.
+   Never while staff act as a member: it is about the device, theirs. #}
+<section class="card install" id="install" aria-labelledby="installTitle" hidden>
+  <h2 id="installTitle">{{ c.t("app.install.title") }}</h2>
+  {{ c.opt("app.install.lead", "p", ' class="hint"') }}
+  {{ install_steps("install") }}
+  {{ install_button("installGo") }}
 </section>
 {% endif %}
 

@@ -100,6 +100,8 @@ MEMBER_TEMPLATES = (
     "_push_script.html",
     # 6.12.2026: a verification link's page, which asks for the password
     "verify.html",
+    # 7.12.2026: the install steps, the banner's and the profile's card's one source
+    "_install.html",
 )
 # The templates only staff reach: they stay as they are (the owner was told so).
 # Since 27.11.2026 (build 3 of the dvoranski treninzi) Amir's templates' list

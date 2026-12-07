@@ -1,0 +1,31 @@
+{# The steps to install the app on a phone (7.12.2026): one source for the
+   install banner's (base.html, #a2hs) and the profile's card (#install),
+   so the two cannot drift. The owner took two of Fable's three proposals
+   that day ("I would use 2. and 3. from your suggested changes for an
+   installation popup"), the third: "Put the install steps on Profil as
+   well, so a member who closed the popup, or Amir helping one, can find
+   them any time. Today they exist only in the popup."
+   Both lists and the button are drawn hidden: base.html's script shows the
+   device's steps, iOS's (`id`Ios) on an iPhone or an iPad, else Android's
+   (`id`Android), and the button (its own id) in their place while the
+   browser offers its install prompt. Their words are the banner's slots
+   (app.install.*). Import it with context, for them. The lines are
+   indented for a call two spaces in (the first one's is the caller's).
+   Use: {% from "_install.html" import install_steps, install_button with context %}
+   … {{ install_steps("a2hs") }} … {{ install_button("a2hsInstall") }} #}
+{% import "_copy.html" as c with context %}
+{% macro install_steps(id) -%}
+  <ol class="a2hs-steps" id="{{ id }}Ios" hidden>
+    <li><span class="n">1</span><span>{{ c.t("app.install.ios_press") }} <b>{{ c.t("app.install.ios_share") }}</b>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
+      {{ c.t("app.install.ios_where") }}</span></li>
+    <li><span class="n">2</span><span>{{ c.t("app.install.pick") }} <b>{{ c.t("app.install.pick_item") }}</b></span></li>
+  </ol>
+  <ol class="a2hs-steps" id="{{ id }}Android" hidden>
+    <li><span class="n">1</span><span>{{ c.t("app.install.android_menu") }} <b>⋮</b></span></li>
+    <li><span class="n">2</span><span>{{ c.t("app.install.pick") }} <b>{{ c.t("app.install.pick_item") }}</b></span></li>
+  </ol>
+{%- endmacro %}
+{% macro install_button(id) -%}
+  <button type="button" id="{{ id }}" class="btn btn-sm" hidden onclick="qmtA2hsInstall()">{{ c.t("app.install.go") }}</button>
+{%- endmacro %}

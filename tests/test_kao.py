@@ -73,8 +73,9 @@ The phone reminder (the owner: "if a user didnt give it, when he opens the
 app a popup reminder should appear similarly how a popup appears as a
 notification to install the app on the phone"): the install banner's card
 for a member with no phone number, on every page but a one-task page and
-/profil, away a week after its ✕, never on the load the install banner
-shows on. The seconds in steps of 5 and the 20 sets are
+/profil, away a week after its ✕, never on a load the install banner is
+due on (since 7.12.2026 the banner goes first on a phone, and its steps
+are on the profile too). The seconds in steps of 5 and the 20 sets are
 tests/test_player.py's and tests/test_karton.py's, the height on the karton
 tests/test_karton.py's.
 
@@ -1550,9 +1551,11 @@ def as_member_reads(page: str) -> str:
     (tests/test_push.py: the card is not drawn and its routes refuse); and
     since 3.12.2026 the chat's bubble and window (his messages are his);
     since 5.12.2026 the notifications reminder (the browser is theirs), and
-    the profile's card a preview."""
+    the profile's card a preview; since 7.12.2026 the profile's install
+    card (the device is theirs)."""
     page = page.split("<body", 1)[0] + page.split('<header class="topbar', 1)[1]
     page = re.sub(r'\n\n<section class="card push" .*?</section>\n', "", page, flags=re.S)
+    page = re.sub(r'\n\n<section class="card install" .*?</section>\n', "", page, flags=re.S)
     page = re.sub(r'\n<script>\n  // The card "Obavijesti":.*?</script>\n', "", page, flags=re.S)
     page = re.sub(r'\s*(?:<div id="pushCard" |<a id="chatFab" |<div id="a2hs" ).*?(?=<dialog id="confirmDlg")', "", page, flags=re.S)
     return re.sub(r'\s*(?=<dialog id="confirmDlg")', "\n", page, count=1)
@@ -1564,7 +1567,8 @@ def test_the_whole_apps_way_in_is_as_before_but_for_the_two_titles():
     the member's own bar, and a page of it is, byte for byte, the page the
     member himself reads but for what was always the view's (the strip, its
     script, the page's marker, the install banner, the profile's
-    "Obavijesti"); past the two areas the view goes on. The two titles name him while staff act as him, either way
+    "Obavijesti" and, since 7.12.2026, its install card); past the two
+    areas the view goes on. The two titles name him while staff act as him, either way
     in ("Karton — Ivan Horvat", "Dvoranski treninzi — Ivan Horvat"); the
     member himself reads "Moj karton" and "Dvoranski treninzi" exactly as
     before, his name in no title of his. A whole app entered after a tab's
@@ -2243,13 +2247,14 @@ CARDS = """() => { const c = document.getElementById('phoneCard'), a = document.
 
 def test_the_phone_reminder_on_a_phone_and_a_desktop(server):
     """At 390px (an iPhone: the install banner shows at load, from the
-    second page on) the card shows at the bottom, the install banner not
-    beside it; its ✕ keeps it away (qmt-phone, when), the install banner
-    takes the next load; six days on it is still away, eight days on back,
-    and the install banner away again. "Upiši broj" goes to the profile,
-    whose phone field has the focus. At 1280px the card is 360px wide at
-    the bottom right, its link the same. A number saved, the card is gone.
-    Nothing scrolls sideways; no page errors."""
+    second page on) the card shows at the bottom on the first load, the
+    install banner not beside it; its ✕ keeps it away (qmt-phone, when),
+    the install banner takes the next load; the banner closed, six days on
+    the card is still away, eight days on back, and the install banner
+    away again. "Upiši broj" goes to the profile, whose phone field has the
+    focus. At 1280px the card is 360px wide at the bottom right, its link
+    the same. A number saved, the card is gone. Nothing scrolls sideways;
+    no page errors."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     make_user("ivan@test.local", "Ivan Horvat", plans=("grupni",))
@@ -2262,7 +2267,12 @@ def test_the_phone_reminder_on_a_phone_and_a_desktop(server):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         ctx, pg, errors = _login(browser, server, "ivan@test.local", 390, ua=IPHONE, keep_phone=True)
-        go(pg, server + "/raspored")                                   # the second page: the install banner could ask
+        # the login's landing, this browser's first load: since 7.12.2026 the
+        # install banner goes first on a phone from the second load on (this
+        # card took every load until then, and the banner never came to a
+        # member with no number: the next test), so the card is measured
+        # here, where the banner never asks
+        pg.wait_for_url(server + "/"); pg.wait_for_load_state("networkidle")
         s = pg.evaluate(CARDS)
         check(s["card"] and not s["a2hs"] and s["left"] == 16 and s["right"] == 374 and s["overflow"] == 0,
               f"[390] the card, not the banner: {s}")
@@ -2272,6 +2282,7 @@ def test_the_phone_reminder_on_a_phone_and_a_desktop(server):
         pg.reload(); pg.wait_for_load_state("networkidle")
         s = pg.evaluate(CARDS)
         check(not s["card"] and s["a2hs"], f"[390] the next load: {s}")
+        pg.tap("#a2hs .a2hs-x")                                        # the banner closed: a week away
         for days, back in ((6, False), (8, True)):
             pg.evaluate(f"() => localStorage.setItem('qmt-phone', String(Date.now() - {days} * 864e5))")
             pg.reload(); pg.wait_for_load_state("networkidle")
@@ -2302,6 +2313,168 @@ def test_the_phone_reminder_on_a_phone_and_a_desktop(server):
         pg.wait_for_load_state("networkidle")
         go(pg, server + "/karton")
         check(not pg.locator("#phoneCard").count(), "[1280] a number saved, the card is still there")
+        problems += [f"[1280] {e}" for e in errors]
+        ctx.close()
+        browser.close()
+    print("\n".join(problems))
+    assert not problems, f"{len(problems)} problems, listed above"
+
+
+# ---------- the install banner first, its steps on the profile (7.12.2026) ----------
+
+def test_the_profile_has_the_install_steps_for_every_account_but_while_acting():
+    """The install steps on Profil (7.12.2026, the owner's 3. of Fable's
+    proposals: "Put the install steps on Profil as well, so a member who
+    closed the popup, or Amir helping one, can find them any time"): a card drawn hidden (its
+    script shows it on a phone in a browser tab), id install, right after
+    "Obavijesti" on a member's profile and after Račun on a staff
+    account's, which has no "Obavijesti"; never while staff act as a
+    member (it is about the device, theirs). Its steps and its button are
+    the install banner's own markup (_install.html, one source), the
+    banner's ids kept."""
+    coach, owner, ivan, ana, sara = people()
+    ci, c = client_for("ivan@test.local"), client_for("coach@test.local")
+    mine, staff, banner = ci.get("/profil").text, c.get("/profil").text, ci.get("/raspored").text
+    head = '<section class="card install" id="install" aria-labelledby="installTitle" hidden>'
+    assert mine.count('id="install"') == staff.count('id="install"') == 1 and head in mine and head in staff
+    assert re.search(r'<section class="card push" [^>]*>.*?</section>\s*<section class="card install"', mine, re.S)
+    assert 'id="push"' not in staff and re.search(r'<div class="card acct">.*?</div>\s*<section class="card install"', staff,
+                                                  re.S)
+    assert all(f'id="{x}"' in banner for x in ("a2hs", "a2hsIos", "a2hsAndroid", "a2hsInstall"))
+
+    def steps(markup: str) -> tuple[str, str]:
+        """The two lists of steps, their ids the device's alone, and the install button, its id left out."""
+        lists = re.search(r'<ol class="a2hs-steps" id="\w+Ios" hidden>.*?</ol>\s*'
+                          r'<ol class="a2hs-steps" id="\w+Android" hidden>.*?</ol>', markup, re.S).group(0)
+        button = re.search(r'<button type="button" id="\w+" class="btn btn-sm" hidden onclick="qmtA2hsInstall\(\)">'
+                           r'.*?</button>', markup).group(0)
+        return re.sub(r'id="(?:a2hs|install)(Ios|Android)"', r'id="\1"', lists), re.sub(r' id="\w+"', "", button)
+    bar = banner[banner.index('<div id="a2hs"'):banner.index('<dialog id="confirmDlg"')]
+    card = mine[mine.index(head):mine.index("</section>", mine.index(head))]
+    assert steps(bar) == steps(card) and "Instaliraj" in steps(card)[1]
+    assert "U redu" in bar and "U redu" not in card and "a2hs-x" not in card       # nothing closes the card
+    enter(c, ivan)                                                       # staff act as him: not drawn
+    acting = c.get("/profil").text
+    assert 'id="push"' in acting and 'id="install"' not in acting and 'class="card install"' not in acting
+
+
+ANDROID = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) "
+           "Chrome/130.0.0.0 Mobile Safari/537.36")
+# the four cards as shown (the install banner, the phone reminder, the
+# notifications reminder, the profile's install card), which of the steps
+# and buttons are, the element before the profile's card (its id or its
+# class), the banner's stored state and the prompts shown
+INSTALL = """() => { const on = id => { const e = document.getElementById(id);
+    return !!e && !e.hidden && e.getBoundingClientRect().width > 0; };
+  const card = document.getElementById('install'), prev = card && card.previousElementSibling;
+  return {a2hs: on('a2hs'), phone: on('phoneCard'), push: on('pushCard'), card: on('install'),
+          ios: on('installIos'), android: on('installAndroid'), go: on('installGo'),
+          a2hsIos: on('a2hsIos'), a2hsAndroid: on('a2hsAndroid'), a2hsGo: on('a2hsInstall'),
+          prev: prev ? prev.id || prev.className : null, stored: localStorage.getItem('qmt-a2hs'),
+          prompted: window.__prompted || 0,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth}; }"""
+# the browser's install prompt, which no headless browser offers: the event
+# as Chrome sends it, its answer `outcome`, its prompt() counted; whether
+# the page caught it (preventDefault: its own button, not the browser's bar)
+PROMPT = """outcome => { const e = new Event('beforeinstallprompt', {cancelable: true});
+  e.prompt = () => { window.__prompted = (window.__prompted || 0) + 1; };
+  e.userChoice = Promise.resolve({outcome});
+  window.dispatchEvent(e); return e.defaultPrevented; }"""
+
+
+def test_on_a_phone_the_install_banner_goes_first_and_the_profile_keeps_its_steps(server):
+    """The owner (7.12.2026), asked why the install popup never came on an
+    iPhone: "I would use 2. and 3. from your suggested changes for an
+    installation popup". 2.: on a phone the install banner goes first. A
+    member with no phone number on an iPhone (390px, touch): the phone
+    reminder on the first load (the banner never asks there), the banner
+    alone from the second, iOS's steps (neither reminder beside it: one
+    card a load); the banner closed, the next load brings the phone
+    reminder. 3.: the install steps on Profil, right after "Obavijesti",
+    shown on a phone in a browser tab whatever the banner's state: iOS's
+    steps on an iPhone, Android's on another phone, and the browser's
+    install button in their place once it offers its prompt, caught once
+    for the banner and the card (declined, the banner is dismissed and the
+    card's steps come back; accepted, the card goes and the banner counts
+    as installed). A trainer's profile has it too, after Račun; a
+    desktop's never. Nothing scrolls sideways; no page errors."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    make_user("ivan@test.local", "Ivan Horvat", plans=("grupni",))
+    make_user("coach@test.local", "Amir Trener", is_trainer=True)
+    problems: list[str] = []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        ctx, pg, errors = _login(browser, server, "ivan@test.local", 390, "light", ua=IPHONE, keep_phone=True)
+        pg.wait_for_url(server + "/"); pg.wait_for_load_state("networkidle")   # the login's landing: the first load
+        s = pg.evaluate(INSTALL)
+        check(s["phone"] and not s["a2hs"] and not s["push"], f"[iPhone] the first load, the phone reminder: {s}")
+        for path in ("/raspored", "/karton"):                                  # the second load, the third
+            go(pg, server + path)
+            s = pg.evaluate(INSTALL)
+            check(s["a2hs"] and s["a2hsIos"] and not s["a2hsAndroid"] and not s["phone"] and not s["push"]
+                  and s["overflow"] == 0, f"[iPhone] {path}, the banner alone: {s}")
+        pg.tap("#a2hs .a2hs-x")
+        go(pg, server + "/raspored")
+        s = pg.evaluate(INSTALL)
+        check(s["phone"] and not s["a2hs"] and (s["stored"] or "").isdigit(),
+              f"[iPhone] the banner closed, the next load: {s}")
+        go(pg, server + "/profil")
+        s = pg.evaluate(INSTALL)
+        check(s["card"] and s["ios"] and not s["android"] and not s["go"] and s["prev"] == "push" and not s["a2hs"]
+              and s["overflow"] == 0, f"[iPhone] /profil, the card after Obavijesti: {s}")
+        problems += [f"[iPhone] {e}" for e in errors]
+        ctx.close()
+
+        ctx, pg, errors = _login(browser, server, "ivan@test.local", 390, "light", ua=ANDROID, keep_phone=True)
+        pg.wait_for_url(server + "/"); pg.wait_for_load_state("networkidle")
+        go(pg, server + "/raspored")                                           # the second load: the banner's
+        caught = pg.evaluate(PROMPT, "dismissed")
+        s = pg.evaluate(INSTALL)
+        check(caught and s["a2hs"] and s["a2hsGo"] and not s["a2hsAndroid"] and not s["phone"],
+              f"[Android] the browser's prompt, the banner's button: {s}")
+        pg.tap("#a2hsInstall")
+        pg.wait_for_function("document.getElementById('a2hs').hidden", timeout=5000)
+        s = pg.evaluate(INSTALL)
+        check(s["prompted"] == 1 and (s["stored"] or "").isdigit(), f"[Android] declined, the banner dismissed: {s}")
+        go(pg, server + "/profil")
+        s = pg.evaluate(INSTALL)
+        check(s["card"] and s["android"] and not s["ios"] and not s["go"] and not s["a2hs"] and s["overflow"] == 0,
+              f"[Android] /profil, Android's steps: {s}")
+        caught = pg.evaluate(PROMPT, "dismissed")
+        s = pg.evaluate(INSTALL)
+        check(caught and s["go"] and not s["android"], f"[Android] the browser's prompt, the card's button: {s}")
+        pg.tap("#installGo")
+        pg.wait_for_function("!document.getElementById('installAndroid').hidden", timeout=5000)
+        s = pg.evaluate(INSTALL)
+        check(s["card"] and not s["go"] and s["prompted"] == 1 and (s["stored"] or "").isdigit(),
+              f"[Android] declined, the steps back: {s}")
+        pg.evaluate(PROMPT, "accepted")
+        pg.tap("#installGo")
+        pg.wait_for_function("document.getElementById('install').hidden", timeout=5000)
+        s = pg.evaluate(INSTALL)
+        check(s["stored"] == "installed" and s["prompted"] == 2, f"[Android] installed from the card: {s}")
+        problems += [f"[Android] {e}" for e in errors]
+        ctx.close()
+
+        ctx, pg, errors = _login(browser, server, "coach@test.local", 390, "light", ua=ANDROID)
+        go(pg, server + "/profil")
+        s = pg.evaluate(INSTALL)
+        check(s["card"] and s["android"] and s["prev"] == "card acct" and s["overflow"] == 0,
+              f"[trainer] /profil, the card after Račun: {s}")
+        problems += [f"[trainer] {e}" for e in errors]
+        ctx.close()
+
+        ctx, pg, errors = _login(browser, server, "ivan@test.local", 1280, keep_phone=True)
+        pg.evaluate("() => localStorage.removeItem('qmt-a2hs')")              # whatever the banner's state
+        go(pg, server + "/profil")
+        s = pg.evaluate(INSTALL)
+        check(not s["card"] and pg.locator("#install").count() == 1 and s["overflow"] == 0, f"[1280] /profil: {s}")
         problems += [f"[1280] {e}" for e in errors]
         ctx.close()
         browser.close()

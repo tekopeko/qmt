@@ -3,6 +3,7 @@
    link) are copy slots since 25.11.2026: auth.*, app.* (copy.py) #}
 {%- import "_copy.html" as c with context -%}
 {%- from "_sex_field.html" import sex_field with context -%}
+{%- from "_install.html" import install_steps, install_button with context -%}
 {%- import "_status.html" as st -%}
 <!doctype html>
 <html lang="hr" data-theme="dark">
@@ -2490,8 +2491,10 @@
    page but a one-task page and the profile (whose field it leads to),
    while acting too (it is about the member), but in a tab's view (since
    27.11.2026: its link would end the view on the staff member's own
-   profile). JS decides whether to show it (not dismissed in the last week)
-   and keeps the install banner off the load it shows on. #}
+   profile). JS decides whether to show it (not dismissed in the last week;
+   since 7.12.2026 not on a load the install banner is due on, which goes
+   first on a phone) and keeps the notifications reminder off the load it
+   shows on. #}
 <div id="phoneCard" class="card phone-card" hidden role="dialog" aria-labelledby="phoneTitle">
   <button type="button" class="phone-x" aria-label="Kasnije" onclick="qmtPhoneLater()">✕</button>
   <div class="phone-head">
@@ -2603,9 +2606,12 @@
 {% if user and not can_edit_copy and not actor and nudges %}
 {# the install banner — a PWA nobody installs is a website. JS decides whether
    to show it (phone, browser tab, not the first page, not dismissed in the
-   last week, not installed, not with the phone reminder). Never while a
-   staff member acts as a member (26.11.2026): it is about the device; nor
-   on a page whose foot is its own (no_nudges: the gym training). #}
+   last week, not installed). Since 7.12.2026 it goes first on a phone: on a
+   load it is due on, the phone reminder and the notifications reminder
+   wait (the script's _a2hsDue). Never while a staff member acts as a member
+   (26.11.2026): it is about the device; nor on a page whose foot is its own
+   (no_nudges: the gym training). Its steps and its button are
+   _install.html's, which the profile's install card prints too. #}
 <div id="a2hs" class="card a2hs" hidden role="dialog" aria-labelledby="a2hsTitle">
   <button type="button" class="a2hs-x" aria-label="Zatvori" onclick="qmtA2hsDismiss()">✕</button>
   <div class="a2hs-head">
@@ -2613,19 +2619,10 @@
     <div><strong>QMT</strong><div id="a2hsTitle" class="hint">{{ c.t("app.install.title") }}</div></div>
   </div>
   {{ c.opt("app.install.lead", "p", ' class="hint a2hs-lead"') }}
-  <ol class="a2hs-steps" id="a2hsIos" hidden>
-    <li><span class="n">1</span><span>{{ c.t("app.install.ios_press") }} <b>{{ c.t("app.install.ios_share") }}</b>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
-      {{ c.t("app.install.ios_where") }}</span></li>
-    <li><span class="n">2</span><span>{{ c.t("app.install.pick") }} <b>{{ c.t("app.install.pick_item") }}</b></span></li>
-  </ol>
-  <ol class="a2hs-steps" id="a2hsAndroid" hidden>
-    <li><span class="n">1</span><span>{{ c.t("app.install.android_menu") }} <b>⋮</b></span></li>
-    <li><span class="n">2</span><span>{{ c.t("app.install.pick") }} <b>{{ c.t("app.install.pick_item") }}</b></span></li>
-  </ol>
+  {{ install_steps("a2hs") }}
   <div class="a2hs-actions">
     <button type="button" class="act act-quiet" onclick="qmtA2hsDismiss()">{{ c.t("app.install.ok") }}</button>
-    <button type="button" id="a2hsInstall" class="btn btn-sm" hidden onclick="qmtA2hsInstall()">{{ c.t("app.install.go") }}</button>
+    {{ install_button("a2hsInstall") }}
   </div>
 </div>
 {% endif %}
@@ -3523,12 +3520,48 @@
     });
   })();
 
+  // ---- the install banner's turn (7.12.2026) ----
+  // Decided before the two reminders below: on a phone the banner goes
+  // first. A member with no number had the phone's card on every load, so
+  // the banner never came, and on an iPhone notifications work only in the
+  // app on the home screen. The owner: "I would use 2. and 3. from your
+  // suggested changes for an installation popup" (2.: on phones, the
+  // install popup before the phone-number card). Still one card a load: on
+  // a load where the banner is due, the phone reminder and the
+  // notifications reminder wait; when it is not, they keep their order.
+  // Due is the banner's own rule: drawn on this page (a member's, never
+  // while staff act as one), a phone (a coarse pointer) in a browser tab
+  // (not launched from the home screen), not installed and not dismissed
+  // in the last week, the second load of this browser or later (qmt-loads,
+  // counted here, once a load). On Android it shows when the browser's
+  // install prompt comes, or 2.5 s on (below): it is due from the load's
+  // start all the same, so the other cards wait there too.
+  var A2HS_AGAIN = 7 * 24 * 3600 * 1000;   // a reminder, not a nag: a week between asks
+  // a phone in a browser tab: where the banner may ask and the profile's install card shows
+  var _a2hsTab = matchMedia("(pointer: coarse)").matches
+    && !(matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
+  var _a2hsDue = (function () {
+    if (!document.getElementById("a2hs")) return false;
+    var dismissed = false, loads = 1;
+    try {
+      var seen = localStorage.getItem("qmt-a2hs"), when = parseInt(seen, 10) || 0;   // "no": long ago
+      dismissed = seen === "installed" || (!!seen && Date.now() - when < A2HS_AGAIN);
+      loads = (parseInt(localStorage.getItem("qmt-loads") || "0", 10) || 0) + 1;
+      localStorage.setItem("qmt-loads", String(loads));
+    } catch (e) {}
+    // (on the profile the install card holds the same steps, always there: the banner over
+    // it would say them twice on one screen)
+    return _a2hsTab && !dismissed && loads >= 2 && !document.getElementById("install");
+  })();
+
   // ---- the phone reminder (26.11.2026) ----
   // A member with no phone number gets the card (rendered hidden, for him
   // alone, never on a one-task page or /profil): on every load, unless its
   // ✕ ("Kasnije") was pressed in the last week (qmt-phone holds when), and
-  // until a number is saved (the page renders no card then). It goes
-  // first: on the load it shows, the install banner waits (_phoneShown).
+  // until a number is saved (the page renders no card then). It waits on a
+  // load where the install banner is due (since 7.12.2026: _a2hsDue,
+  // above); on the load it shows, the notifications reminder waits
+  // (_phoneShown).
   var PHONE_AGAIN = 7 * 24 * 3600 * 1000;
   var _phoneShown = false;
   function qmtPhoneLater() {
@@ -3544,7 +3577,7 @@
       var when = parseInt(localStorage.getItem("qmt-phone"), 10) || 0;
       away = Date.now() - when < PHONE_AGAIN;
     } catch (e) {}
-    if (away) return;
+    if (away || _a2hsDue) return;
     box.hidden = false; _phoneShown = true;
   })();
 
@@ -3557,15 +3590,15 @@
   // refused (refused, the browser asks no more; the profile's card says how
   // to allow them) and not allowed with a subscription. Its ✕ ("Kasnije")
   // keeps it away a month (qmt-push-ask), and so does the browser's
-  // question closed unanswered. One card a load: the phone reminder's
-  // first, then this one, then the install banner (_pushShown).
+  // question closed unanswered. One card a load: the install banner when
+  // it is due (since 7.12.2026, _a2hsDue), else the phone reminder's
+  // first, then this one.
   // "Uključi" asks the browser there and then (an iPhone allows the
   // question only in a press), takes the app's key (POST …/kljuc),
   // subscribes and tells the server, the profile card's way; then says it
   // is done and goes. A failure says where else to switch them on, and
   // leaves no subscription the server has not got.
   var PUSH_AGAIN = 30 * 24 * 3600 * 1000;
-  var _pushShown = false;
   function qmtPushLater() {
     var box = document.getElementById("pushCard");
     if (box) box.hidden = true;
@@ -3573,7 +3606,7 @@
   }
   (function () {
     var box = document.getElementById("pushCard");
-    if (!box || _phoneShown) return;
+    if (!box || _phoneShown || _a2hsDue) return;
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window) || !window.fetch) return;
     if (Notification.permission === "denied") return;
     try {
@@ -3583,7 +3616,7 @@
       navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
         .then(function (sub) { if (!sub) box.hidden = false; }).catch(function () {});
     } else {
-      box.hidden = false; _pushShown = true;
+      box.hidden = false;
     }
     var go = document.getElementById("pushCardGo"), say = box.querySelector(".push-card-say");
     function bytes(t) {
@@ -3635,12 +3668,19 @@
   // was accepted (never again, as before). A launch from the home screen
   // (standalone) is never asked. An old "no", from when one dismissal was
   // for good, counts as dismissed long ago: those phones see it once more,
-  // then the week's rhythm.
-  var A2HS_AGAIN = 7 * 24 * 3600 * 1000;   // a reminder, not a nag: a week between asks
+  // then the week's rhythm. Whether it asks on this load: _a2hsDue, above.
+  // The profile's install card (#install, 7.12.2026) holds the same steps
+  // (_install.html) for every account that has a profile, staff too: shown
+  // on a phone in a browser tab whatever the banner's state (no ✕, no week),
+  // the device's steps at once. The browser's install prompt is the one
+  // for both: accepted from either (or the app installed from the
+  // browser's menu), both go and the banner counts as installed; declined,
+  // the banner is dismissed and the card shows the manual steps again.
   var _a2hsDeferred = null;
   function qmtA2hsDismiss(installed) {
-    var box = document.getElementById("a2hs");
+    var box = document.getElementById("a2hs"), card = document.getElementById("install");
     if (box) box.hidden = true;
+    if (card && installed) card.hidden = true;            // the app is on this phone: nothing left to show
     try { localStorage.setItem("qmt-a2hs", installed ? "installed" : String(Date.now())); } catch (e) {}
   }
   // installed from the browser's own menu (Android), without our button: done asking
@@ -3648,29 +3688,38 @@
   function qmtA2hsInstall() {
     if (!_a2hsDeferred) return;
     _a2hsDeferred.prompt();
-    _a2hsDeferred.userChoice.then(function (c) { qmtA2hsDismiss(c && c.outcome === "accepted"); });
+    _a2hsDeferred.userChoice.then(function (c) {
+      var yes = c && c.outcome === "accepted", go = document.getElementById("installGo");
+      qmtA2hsDismiss(yes);
+      // declined: the prompt is spent (one ask an event), so the card, always
+      // there, offers the browser's menu again
+      if (!yes && go) { go.hidden = true; document.getElementById("installAndroid").hidden = false; }
+    });
   }
   (function () {
-    var box = document.getElementById("a2hs");
-    if (!box) return;
-    var coarse = matchMedia("(pointer: coarse)").matches;
-    var standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-    var dismissed = false, loads = 1;
-    try {
-      var seen = localStorage.getItem("qmt-a2hs"), when = parseInt(seen, 10) || 0;   // "no": long ago
-      dismissed = seen === "installed" || (!!seen && Date.now() - when < A2HS_AGAIN);
-      loads = (parseInt(localStorage.getItem("qmt-loads") || "0", 10) || 0) + 1;
-      localStorage.setItem("qmt-loads", String(loads));
-    } catch (e) {}
-    if (!coarse || standalone || dismissed || loads < 2 || _phoneShown || _pushShown) return;   // the phone's, the notifications' first
+    var box = document.getElementById("a2hs"), card = document.getElementById("install");
+    var shows = !!card && _a2hsTab;                       // the profile's card: a phone in a browser tab
+    if (!_a2hsDue && !shows) return;
     // an iPad says "Macintosh" (iPadOS 13 on), a Mac has no touch points: iOS's steps (29.11.2026)
     var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    // the browser's install prompt comes once a page: caught once, for both
     window.addEventListener("beforeinstallprompt", function (e) {
       e.preventDefault(); _a2hsDeferred = e;              // Chrome/Android: a real install button
-      document.getElementById("a2hsInstall").hidden = false;
-      document.getElementById("a2hsAndroid").hidden = true;
-      box.hidden = false;
+      if (_a2hsDue) {
+        document.getElementById("a2hsInstall").hidden = false;
+        document.getElementById("a2hsAndroid").hidden = true;
+        box.hidden = false;
+      }
+      if (shows) {
+        document.getElementById("installGo").hidden = false;
+        document.getElementById("installAndroid").hidden = true;
+      }
     });
+    if (shows) {
+      document.getElementById(ios ? "installIos" : "installAndroid").hidden = false;
+      card.hidden = false;
+    }
+    if (!_a2hsDue) return;
     if (ios) { document.getElementById("a2hsIos").hidden = false; box.hidden = false; }
     else setTimeout(function () {                         // no native prompt arrived: show the manual steps
       if (!_a2hsDeferred) { document.getElementById("a2hsAndroid").hidden = false; box.hidden = false; }
