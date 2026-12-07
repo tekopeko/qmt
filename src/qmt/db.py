@@ -5902,10 +5902,13 @@ def gym_open_termini(user_id: int, now: datetime | None = None) -> list[Training
 def gym_later_termini(user_id: int, now: datetime | None = None) -> list[TrainingSession]:
     """A member's booked termini whose training is not his to write yet
     (its window opens later: gym_window, the cancel deadline), however far
-    ahead, the termin not canceled, the soonest first: what staff acting as
-    him see after the open ones on the tab (27.11.2026; the owner: "He can
-    see all booked slots by the users, no matter how far ahead they are"),
-    each one theirs to prepare (rule 1: staff write at any time)."""
+    ahead, the termin not canceled, the soonest first, each one staff's to
+    prepare (rule 1: staff write at any time; the owner, 27.11.2026: "He can
+    see all booked slots by the users, no matter how far ahead they are").
+    Staff acting as him saw them after the open ones on the tab until
+    7.12.2026; since then they are rows of his karton's diary for them
+    alone (app._diary_rows; the owner: "The admin can open the training only
+    through the karton calendar and change it there.")."""
     now = now or datetime.now(config.TZ)
     with session_scope() as s:
         rows = list(s.scalars(

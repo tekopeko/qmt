@@ -465,6 +465,13 @@ what each Krug did. A booked termin with none: its
 row's `.le-actions` "Upiši trening" (`.act`, inside the window) beside "Nisam
 bio/la", and under the head its state, `.le-state` (muted .8rem, the online
 pass's `.le-sub` size): "Trening još nije upisan." / "Trening nije upisan.".
+For staff acting as the member alone (7.12.2026: their way into a training not his
+yet, the tab's card until then) a booked termin still ahead is that row too
+(`data-ahead`, its day a tap of the calendar): `.le-actions` "Pripremi trening"
+(`.act`), the row's "Otvori trening" once its training holds a block, no "Nisam
+bio/la", and its `.le-state` when it opens for him, "Članu se otvara u petak 28.11.
+u 14:00."; a training's row of a termin ahead carries that `.le-state` under its
+head.
 **"+ Dodaj trening izvan termina"** (`.log-new`, 26.11.2026) and **"Nadolazeći
 termini"**' way in ("Upiši trening →", `.act.cal-go`, and the `.hint.gym-when`
 under the list) went on 27.11.2026 (build 2 of the dvoranski treninzi): the
@@ -488,9 +495,10 @@ hidden value), a refusal's
 outside a termin still open (`#dv-gt-<id>`: "Trening" in the title's place, its date, what it
 holds, no state line; its time after its date when it has one, and for one staff made against a gym
 plan `.dv-plan`, a muted .88rem line under the date, "Broji se u članarinu: Grupni trening.", since
-28.11.2026) and, for staff acting as the member alone, a later booked termin of his (the state
-line's place says when it opens for him, "Članu se otvara u …"; its button "Pripremi trening" while it holds
-no block); an open termin's `.dv-holds` says its napor once the osvrt is saved. "Zadnji treninzi"
+28.11.2026), and from that evening until 7.12.2026, for staff acting as the member alone, a later booked
+termin of his (the state line's place said when it opens for him, "Članu se otvara u …"; its button
+"Pripremi trening" while it held no block): since, the tab is exactly his list for them and those termini
+are rows of his diary (above); an open termin's `.dv-holds` says its napor once the osvrt is saved. "Zadnji treninzi"
 (`.card.dv-last`, its `.dv-row`s, `.dv-kicker`, `.dv-at`, `.dv-facts`) went then; "Svi tvoji treninzi su u
 kartonu →" (`.act.act-quiet.dv-all`) stands at the page's foot, 26px under the last section. While staff act
 as the member the h1 names him ("Dvoranski treninzi — Ivan Horvat"). A member with no

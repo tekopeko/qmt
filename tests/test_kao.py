@@ -1977,11 +1977,17 @@ def test_a_tabs_view_on_a_phone(server):
     lasts); the drawer's Raspored (Treninzi's row) tapped → the trainer's
     own raspored, the strip gone, the view over. Then the admin's Dvoranski
     treninzi, Ivan's "Otvori treninge →" → Ivan's tab ("Dvoranski treninzi —
-    Ivan Horvat"), a termin of his three days ahead with "Pripremi trening"
-    and when it opens for him; tapped, its training (the chooser, before
-    Ivan's window), "+ Stanica", a station filled (Goblet čučanj, 3 × 10)
-    and started, his; "Izađi" back to the list. Nothing scrolls sideways at
-    390 or 360px; no page errors."""
+    Ivan Horvat"), his list as he has it (7.12.2026, the owner: "Lets show
+    the open trainings in the admin view the same as Filip sees it. The
+    admin can open the training only through the karton calendar and change
+    it there."; a card of his termin three days ahead with "Pripremi
+    trening" until then): no card, his next termin's line. Its foot's link
+    to his karton (the view lasts), its calendar walked to that termin's
+    month and its day tapped: the termin's row alone, "Pripremi trening" and
+    when it opens for him; tapped, its training (the chooser, before Ivan's
+    window), "+ Stanica", a station filled (Goblet čučanj, 3 × 10) and
+    started, his; "Izađi" back to the list. Nothing scrolls sideways at 390
+    or 360px; no page errors."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     make_user("coach@test.local", "Amir Trener", is_trainer=True)
@@ -2047,13 +2053,33 @@ def test_a_tabs_view_on_a_phone(server):
         pick("/dvoranski/clanovi", "Ivan Horvat")
         check(pg.url == server + "/dvoranski" and pg.evaluate(SEEN_H1) == "Dvoranski treninzi — Ivan Horvat"
               and pg.is_visible("div.kao-bar"), f"the list's row: {pg.url}, {pg.evaluate(SEEN_H1)!r}")
-        card = pg.locator(f"#dv-s-{sid}")
-        opens = (start - timedelta(hours=config.CANCEL_CUTOFF_HOURS)).strftime("%-d.%-m. u %H:%M")
-        check(card.is_visible() and card.locator(".dv-go").inner_text() == "Pripremi trening"
-              and opens in card.locator(".dv-state").inner_text(), f"the termin days ahead: {card.inner_text()!r}")
+        tab = pg.locator("main").inner_text()
+        check(not pg.locator(f"#dv-s-{sid}").count() and "Pripremi trening" not in tab
+              and pg.locator(".dv-none").inner_text().startswith("Sljedeći termin: Grupni trening,"),
+              f"his tab, as he has it: {tab!r}")
         wide("his tab")
         with pg.expect_navigation():
-            card.locator(".dv-go").tap()
+            pg.locator(".dv-all").tap()                                     # "Svi tvoji treninzi su u kartonu →"
+        pg.wait_for_load_state("networkidle")
+        check(pg.url.startswith(server + "/karton") and pg.is_visible("div.kao-bar")
+              and keys_of(ctx).get("as_scope") == "tab", f"the tab's link to his karton: {pg.url}, {keys_of(ctx)}")
+        month = web._month_label(start.date()).capitalize()
+        for _ in range(2):                                                  # three days ahead: this month or the next
+            if pg.locator(".dcal-title").inner_text() != month and pg.locator('#dcal [data-step="1"]').is_enabled():
+                pg.locator('#dcal [data-step="1"]').tap()
+        day = pg.locator(f'.dcal-grid button[data-day="{start.date().isoformat()}"]')
+        check(day.count() == 1, f"the termin's day is no tap in {pg.locator('.dcal-title').inner_text()!r}")
+        if day.count():
+            day.tap()
+        card = pg.locator(f"#s-{sid}")
+        opens = (start - timedelta(hours=config.CANCEL_CUTOFF_HOURS)).strftime("%-d.%-m. u %H:%M")
+        rows = pg.evaluate("[...document.querySelectorAll('.log-entry[data-day]')].filter(r => !r.hidden).map(r => r.id)")
+        check(rows == [f"s-{sid}"] and card.is_visible() and card.locator(".le-actions .act").inner_text() == "Pripremi trening"
+              and opens in card.locator(".le-state").inner_text(),
+              f"the termin ahead's row: {rows}, {(card.inner_text() if card.count() else None)!r}")
+        wide("his karton, the termin ahead")
+        with pg.expect_navigation():
+            card.locator(".le-actions .act").tap()
         pg.wait_for_load_state("networkidle")
         made = [t for t in db.gym_trainings(ivan) if t.session_id == sid]
         check(len(made) == 1 and pg.url == f"{server}/dvoranski/trening/{made[0].id}" and pg.is_visible(".gt-chooser"),

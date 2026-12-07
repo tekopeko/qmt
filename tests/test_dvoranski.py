@@ -19,11 +19,15 @@ trainings which Amir can see always and the user 4 hours before the slot when
 the training is confirmed and cant be cancelled"): his booked termini whose
 training he may write now (db.gym_open_termini), his trainings outside a
 termin with no osvrt (made outside a termin dated yesterday or later, let go
-of its termin today or yesterday), and for staff acting as him every later
-booked termin however far ahead (db.gym_later_termini: "He can see all booked
-slots by the users, no matter how far ahead they are"), since 28.11.2026 in
-one order by when they are; none open his next termin or "Nemaš otvorenih
-treninga."; "Trening" (the Karton's form, moved: POST
+of its termin today or yesterday), since 28.11.2026 in one order by when they
+are; none open his next termin or "Nemaš otvorenih treninga."; for staff
+acting as him exactly his list since 7.12.2026 (the owner: "Lets show the
+open trainings in the admin view the same as Filip sees it. The admin can
+open the training only through the karton calendar and change it there.";
+from 27.11.2026 until then every later booked termin of his too,
+db.gym_later_termini: "He can see all booked slots by the users, no matter
+how far ahead they are", which are his karton diary's rows for them since,
+tests/test_karton.py); "Trening" (the Karton's form, moved: POST
 /dvoranski/trening and its refusals, who may make one); the way to the karton
 at the page's foot; the texts (gym.tab.*). Since 28.11.2026 (the owner: "I
 would also like to add an admin privelege where Amir can add a training
@@ -561,59 +565,74 @@ def test_a_training_outside_a_termin_is_open_today_and_yesterday_until_its_osvrt
 
 # ---------- staff acting as a member (27.11.2026, evening) ----------
 
-def opens_text(starts: datetime) -> str:
-    """When a termin's training opens for its member, as staff read it:
-    "Članu se otvara u petak 28.11. u 14:00." (4 h before: the cancel deadline)."""
-    acc = ("ponedjeljak", "utorak", "srijedu", "četvrtak", "petak", "subotu", "nedjelju")
-    at = (starts - timedelta(hours=config.CANCEL_CUTOFF_HOURS)).astimezone(config.TZ)
-    return f"Članu se otvara u {acc[at.weekday()]} {at.day}.{at.month}. u {at:%H:%M}."
-
-
-def test_staff_acting_as_a_member_see_every_booked_termin_however_far_ahead():
-    """The owner: "He can see all booked slots by the users, no matter how
-    far ahead they are". Staff acting as ivan (the whole app, and a tab's
-    view alike) see his open termin as he does, then every later booked
-    termin of his, not canceled, the soonest first (three weeks ahead too),
-    a card each (dv-s-<termin>): its title, its date and time, in the state
-    line's place when it opens for him ("Članu se otvara u … u 14:00."), and
-    ONE button, "Pripremi trening" while it holds no block, "Nastavi trening"
-    once it does, → /dvoranski/termin/<id>, which makes the training before
-    his window (rule 1: staff write at any time). The member himself sees
-    none of the later ones. Canceled termini, another member's: nowhere."""
+def test_staff_acting_as_a_member_see_exactly_his_open_trainings():
+    """The owner, 7.12.2026, looking at a member's tab through "Otvori kao
+    član": "Lets show the open trainings in the admin view the same as Filip
+    sees it. The admin can open the training only through the karton
+    calendar and change it there." That reverses his own of 27.11.2026 ("He
+    can see all booked slots by the users, no matter how far ahead they
+    are"), when staff acting as a member saw here every later booked termin
+    of his, each with "Članu se otvara u …" and "Pripremi trening" (this
+    test asserted that list until then). Since: staff acting as ivan, the
+    whole app and a tab's view alike, get the cards he gets, in his order,
+    each card's markup his (an open termin, one outside a termin), and none
+    of his termini ahead (tomorrow, a week, three weeks), nor their two
+    lines; with nothing open, his empty line (his next termin and when its
+    training opens), word for word. A training staff prepared ahead (rule 1:
+    the address still takes them in, the member not before his window) puts
+    no card here either. Those termini are staff's to open from his karton's
+    diary (tests/test_karton.py)."""
     ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
     make_user("coach@test.local", is_trainer=True, plans=())
-    db.reset_gym_templates()
     at = {k: (now() + delta).replace(second=0, microsecond=0) for k, delta in (
         ("open", timedelta(hours=-1)), ("tomorrow", timedelta(days=1)), ("week", timedelta(days=7)),
         ("far", timedelta(days=21)), ("off", timedelta(days=3)))}
     sids = {k: termin(ivan, v, title=f"Termin {k}") for k, v in at.items()}
     db.set_session_canceled(sids["off"], True)
-    theirs = termin(ana, at["tomorrow"], title="Anin termin")
-    own = [k for k, _ in cards(client_for("ivan@test.local").get("/dvoranski").text)]
-    assert own == [f"dv-s-{sids['open']}"]                                 # the member: his open one alone
+    out = db.add_gym_outside(ivan, config.today())                           # one outside a termin, open
+    station(out, ivan, "Plank", staff=False)
+    termin(ana, at["week"], title="Anin termin")                            # hers: none open, a termin ahead
+    assert [s.id for s in db.gym_later_termini(ivan)] == [sids[k] for k in ("tomorrow", "week", "far")]
     cs = client_for("coach@test.local")
-    assert cs.post(f"/kao/{ivan}", follow_redirects=False).status_code == 303
-    page = cs.get("/dvoranski").text
-    assert [k for k, _ in cards(page)] == [f"dv-s-{sids[k]}" for k in ("open", "tomorrow", "week", "far")]
-    body = dict(cards(page))
-    assert '<span class="t">Upis je otvoren do</span>' in body[f"dv-s-{sids['open']}"]   # as he sees it
-    for key in ("tomorrow", "week", "far"):
-        card, sid = body[f"dv-s-{sids[key]}"], sids[key]
-        assert f"<h3>Termin {key}</h3>" in card and f'<p class="dv-when">{when_text(at[key])}</p>' in card, key
-        assert f'<p class="dv-state">{opens_text(at[key])}</p>' in card, key
-        assert f'<a class="btn btn-sm dv-go" href="/dvoranski/termin/{sid}">Pripremi trening</a>' in card, key
-    assert "Termin off" not in page and "Anin termin" not in page and f'href="/dvoranski/termin/{theirs}"' not in page
-    r = cs.get(f"/dvoranski/termin/{sids['far']}", follow_redirects=False)   # prepared three weeks ahead
+
+    def listed(sec: str) -> list[tuple[str, str]]:
+        """A section's cards: (their id, their markup), in order."""
+        return re.findall(r'<article class="card dv-open" id="([^"]+)">(.*?)</article>', sec, re.S)
+
+    def views(uid: int, email: str) -> list[tuple[str, str]]:
+        """(the member's own "Otvoreni treninzi", staff's while acting as
+        him), for each way in: the whole app, a tab's view."""
+        mine, pairs = section(client_for(email).get("/dvoranski").text, "dv-open-h"), []
+        for way in ("whole app", "tab"):
+            if way == "tab":
+                assert cs.post("/dvoranski/clan", data={"clan": str(uid)}, follow_redirects=False).status_code == 303
+            else:
+                assert cs.post(f"/kao/{uid}", follow_redirects=False).status_code == 303
+            page = cs.get("/dvoranski").text
+            assert f'data-kao="{uid}"' in page, way
+            pairs.append((mine, section(page, "dv-open-h")))
+            cs.post("/kao/izlaz", headers={"X-QMT-Kao": str(uid)})
+        return pairs
+
+    for mine, staffs in views(ivan, "ivan@test.local"):
+        assert listed(staffs) == listed(mine) and staffs == mine           # his cards, his order, his markup
+        assert sorted(k for k, _ in listed(staffs)) == sorted([f"dv-s-{sids['open']}", f"dv-gt-{out}"])
+        for key in ("tomorrow", "week", "far", "off"):
+            assert f"Termin {key}" not in staffs and f'/dvoranski/termin/{sids[key]}"' not in staffs, key
+        assert "Članu se otvara" not in staffs and "Pripremi trening" not in staffs
+    for mine, staffs in views(ana, "ana@test.local"):                     # nothing open: his empty line
+        assert staffs == mine and listed(staffs) == [] and "Sljedeći termin:" in mine and "Anin termin" in mine
+    r = client_for("ivan@test.local").get(f"/dvoranski/termin/{sids['tomorrow']}", follow_redirects=False)
+    assert location(r) == "/karton?error=Trening se otvara 4 h prije termina."   # the member: not before his window
+    cs.post(f"/kao/{ivan}")
+    r = cs.get(f"/dvoranski/termin/{sids['far']}", follow_redirects=False)   # staff: by its address, three weeks ahead
     [made] = [t for t in db.gym_trainings(ivan) if t.session_id == sids["far"]]
     assert location(r) == f"/dvoranski/trening/{made.id}"
     assert "Za člana je upis zatvoren; uređuješ kao trener." in cs.get(location(r)).text
     station(made.id, ivan, "Goblet čučanj")
-    card = dict(cards(cs.get("/dvoranski").text))[f"dv-s-{sids['far']}"]
-    assert ('<a class="btn btn-sm dv-go" href="/dvoranski/termin/'
-            f'{sids["far"]}"><span class="t">Nastavi trening</span></a>') in card and '<p class="dv-holds">1 vježba</p>' in card
-    r = client_for("ivan@test.local").get(f"/dvoranski/termin/{sids['tomorrow']}", follow_redirects=False)
-    assert location(r) == "/karton?error=Trening se otvara 4 h prije termina."   # the member: not before his window
-    assert [k for k, _ in cards(client_for("ivan@test.local").get("/dvoranski").text)] == [f"dv-s-{sids['open']}"]
+    staffs = section(cs.get("/dvoranski").text, "dv-open-h")
+    assert staffs == section(client_for("ivan@test.local").get("/dvoranski").text, "dv-open-h")
+    assert f'/dvoranski/termin/{sids["far"]}"' not in staffs and "Termin far" not in staffs
 
 
 def test_a_member_with_no_gym_plan_gets_the_gate_for_staff_too():

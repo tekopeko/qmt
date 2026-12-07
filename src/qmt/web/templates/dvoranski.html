@@ -18,11 +18,13 @@
    a termin dated yesterday or later, since 28.11.2026 a day staff planned ahead too, its time
    after its date when it has one; let go of its termin today or yesterday: "Trening izvan
    termina" where it has no title of its own; one staff made against a gym plan of his says
-   so, "Broji se u članarinu: Grupni trening."); and for staff acting as him a card per later
-   booked termin, however far ahead (when it opens for him in its state line's place,
-   "Pripremi trening" while it holds no block: staff's own words); since 28.11.2026 every card
-   in one order, by when it is. None, one muted line: the next termin and when its training
-   opens, or "Nemaš otvorenih treninga." and its link to the raspored. "Trening izvan
+   so, "Broji se u članarinu: Grupni trening."); since 28.11.2026 every card in one order, by
+   when it is. Staff acting as him see exactly his list since 7.12.2026 (the owner: "Lets
+   show the open trainings in the admin view the same as Filip sees it. The admin can open
+   the training only through the karton calendar and change it there."): a card per later
+   booked termin of his, "Pripremi trening", was theirs here from 27.11.2026 and is a row of
+   his karton's diary since (karton.html). None, one muted line: the next termin and when its
+   training opens, or "Nemaš otvorenih treninga." and its link to the raspored. "Trening izvan
    termina": the Karton's form of 26.11.2026, moved (Datum, today by default, never after it,
    not before 2020; "Dodaj trening"), a refused date's sentence in it, not at the page's top
    (the form asked); for staff acting as the member (28.11.2026) the day up to 60 days ahead,
@@ -121,16 +123,14 @@
         <a class="btn btn-sm dv-go" href="/dvoranski/trening/{{ row.id }}">{{ c.t("gym.tab.resume" if row.started else "gym.tab.fill") }}</a>
       </article>
       {% else %}
-      {# a termin's training: open to him now, or (staff acting as him) later,
-         when it opens for him said in the state line's place, staff's own
-         "Pripremi trening" while it holds no block #}
+      {# a termin's training open to him now (staff acting as him: the same;
+         a later one is theirs on his karton's diary since 7.12.2026) #}
       <article class="card dv-open" id="dv-s-{{ row.id }}">
         <h3>{{ row.title }}</h3>
         <p class="dv-when">{{ row.when }}</p>
-        {% if row.kind == "open" %}<p class="dv-state">{{ c.t("gym.state.open") }} {{ row.until }}.</p>
-        {% else %}<p class="dv-state">{{ row.opens }}</p>{% endif %}
+        <p class="dv-state">{{ c.t("gym.state.open") }} {{ row.until }}.</p>
         {% if row.holds %}<p class="dv-holds">{{ row.holds }}</p>{% endif %}
-        <a class="btn btn-sm dv-go" href="/dvoranski/termin/{{ row.id }}">{% if row.started %}{{ c.t("gym.tab.resume") }}{% elif row.kind == "open" %}{{ c.t("gym.tab.fill") }}{% else %}Pripremi trening{% endif %}</a>
+        <a class="btn btn-sm dv-go" href="/dvoranski/termin/{{ row.id }}">{{ c.t("gym.tab.resume" if row.started else "gym.tab.fill") }}</a>
       </article>
       {% endif %}
       {% endfor %}

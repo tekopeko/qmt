@@ -3997,7 +3997,7 @@ def _profil_save(request: Request, form, name: str, last_name: str, birth_date: 
 
 # ---------- karton (personal file: upitnik + diary + calendar) ----------
 
-def _diary_rows(subject_id: int) -> list[dict]:
+def _diary_rows(subject_id: int, staff: bool = False) -> list[dict]:
     """The dnevnik, newest first: every past termin this client booked, each
     carrying what was written about it — an osvrt, a "nisam bio/la", or nothing
     yet. Session-less legacy rows keep their place by date. Nothing is dropped:
@@ -4015,7 +4015,23 @@ def _diary_rows(subject_id: int) -> list[dict]:
     let go of its termin, or of a termin past booking_history's twenty, or
     of one still ahead that holds something) has a row of its own, `open`
     by db.gym_can_write. A termin's training that holds nothing and no row
-    of its termin here is no row: its termin says so once it is past."""
+    of its termin here is no row: its termin says so once it is past.
+
+    Since 7.12.2026, for staff acting as him alone (`staff`; never his own
+    view, never the trainer's read-only karton), the diary is where they
+    open a training that is not his to write yet (the owner, looking at a
+    member's tab through "Otvori kao član": "Lets show the open trainings in
+    the admin view the same as Filip sees it. The admin can open the
+    training only through the karton calendar and change it there."; the
+    tab listed those termini for staff from 27.11.2026 until then): every
+    booked termin of his still ahead whose window opens later
+    (db.gym_later_termini, the days the calendar marks "next") is a row on
+    its day (`later`), at its start like any termin's row, so the diary's
+    order holds (the latest first: a month's rows ahead above its past
+    ones), its training riding on it (`gym`, None until it is made) and
+    `opens`, when it opens for him (_gym_opens_for). One whose training
+    holds anything is the training's own row already (the loop below):
+    that row carries `opens` instead, so a termin is never two rows."""
     from datetime import datetime, time
 
     sessions = db.booking_history(subject_id)
@@ -4024,6 +4040,7 @@ def _diary_rows(subject_id: int) -> list[dict]:
     now = datetime.now(config.TZ)
     by_session = {x.session_id: x for x in logs if x.session_id}
     gym_by_session = {g.session_id: g for g in gyms if g.session_id}
+    later = {s.id: s for s in db.gym_later_termini(subject_id, now)} if staff else {}
 
     rows, attached, gym_attached = [], set(), set()
     for s in sessions:
@@ -4035,6 +4052,12 @@ def _diary_rows(subject_id: int) -> list[dict]:
             gym_attached.add(g.id)
         rows.append({"session": s, "log": log, "gym": g, "at": s.starts_at.astimezone(config.TZ),
                      "open": db.gym_window_open(s.starts_at, now)})
+    for s in later.values():
+        g = gym_by_session.get(s.id)
+        if g is not None and g.holds_anything:
+            continue                                # the training's own row, below
+        rows.append({"session": s, "log": None, "gym": g, "at": s.starts_at.astimezone(config.TZ),
+                     "open": False, "later": True, "opens": _gym_opens_for(s.starts_at)})
     for x in logs:
         if x.id in attached:
             continue
@@ -4046,7 +4069,10 @@ def _diary_rows(subject_id: int) -> list[dict]:
             continue
         at = (g.starts_at.astimezone(config.TZ) if g.starts_at is not None
               else datetime.combine(g.held_on, time(0), tzinfo=config.TZ))
-        rows.append({"session": None, "log": None, "gym": g, "at": at, "open": db.gym_can_write(g, now)})
+        row = {"session": None, "log": None, "gym": g, "at": at, "open": db.gym_can_write(g, now)}
+        if g.session_id in later:
+            row["opens"] = _gym_opens_for(later[g.session_id].starts_at)
+        rows.append(row)
     workouts = db.passes(subject_id)
     held = db.day_item_ids({w.day_id for w in workouts if w.day_id is not None})
     for w in workouts:
@@ -4073,7 +4099,9 @@ def _diary_marks(diary: list[dict], upcoming) -> dict[str, str]:
     "absent", "Nisam bio/la"; "next", a termin of his still ahead. A
     canceled termin marks nothing; a day of several shows DIARY_RANK's
     first. The rows are _diary_rows' (each its kind as the template draws
-    it), the termini db.my_upcoming's."""
+    it), the termini db.my_upcoming's. A termin's row ahead (7.12.2026,
+    staff acting as him: `later`) is "next", as its termin marks it, so
+    staff's calendar is his."""
     marks: dict[str, str] = {}
 
     def put(day: date, mark: str) -> None:
@@ -4083,7 +4111,9 @@ def _diary_marks(diary: list[dict], upcoming) -> dict[str, str]:
 
     for row in diary:
         log, s, g = row.get("log"), row.get("session"), row.get("gym")
-        if row.get("workout"):
+        if row.get("later"):
+            mark = "next"
+        elif row.get("workout"):
             mark = "done"
         elif g is not None and (g.holds_anything or s is None):
             mark = "done" if g.holds_anything else "todo"
@@ -4166,7 +4196,10 @@ def _render_karton(request: Request, viewer, subject, own: bool):
     age = (today.year - born.year - ((today.month, today.day) < (born.month, born.day))
            if born else None)
     pending = db.pending_feedback(subject.id) if own else []
-    diary = _diary_rows(subject.id)
+    # staff acting as him (7.12.2026): his termini ahead are rows too, their
+    # way into a training not his yet (_diary_rows); his own view and the
+    # trainer's read-only karton have none
+    diary = _diary_rows(subject.id, staff=own and _gym_staff(request))
     # the upcoming termini; their way into a gym training ("Upiši trening →",
     # 26.11.2026, build 3) went with build 2 of the dvoranski treninzi
     # (27.11.2026): the tab lists the open ones, the karton keeps the record
@@ -5644,6 +5677,29 @@ def _gym_staff(request: Request) -> bool:
     return _actor(request) is not None
 
 
+def _gym_diary_back(request: Request, t, saved: bool = False) -> str | None:
+    """Where "← Natrag" on a training's page and the save of its osvrt lead
+    staff acting as the member when the training is not his to write right
+    now (db.gym_can_write as his: a termin's before its window or after it):
+    his karton's diary row, the way they came in. The owner, 7.12.2026:
+    "The admin can open the training only through the karton calendar and
+    change it there."; his tab does not list such a training for staff since
+    then, so the tab would be the wrong way back. The row: the training's
+    own ("/karton#gt-<id>") once it holds anything or when it has no termin,
+    else its termin's ("/karton#s-<session id>"), as the way back of a
+    member with no tab names it; `saved`, its osvrt just saved, it holds
+    something now: its own row, "Trening je spremljen." with it. None for
+    anyone else, and for staff on a training open to him: their way back as
+    it was (the tab, or the karton for a member who has no tab)."""
+    from urllib.parse import quote
+
+    if not _gym_staff(request) or db.gym_can_write(t):
+        return None
+    if saved:
+        return f"/karton?ok={quote('Trening je spremljen.')}#gt-{t.id}"
+    return f"/karton#{'gt-%d' % t.id if t.holds_anything or t.session_id is None else 's-%d' % t.session_id}"
+
+
 def _gym_last_day(staff: bool) -> date:
     """The last day a training outside a termin may be given (its form's
     date `max`, db.read_day's `ahead`): today for the member (and staff's
@@ -5919,9 +5975,12 @@ def _gym_page(request: Request, user, t, status_code: int = 200):
         # build 1's, and so for staff acting as him since 28.11.2026 (the
         # owner: "This is also only for people with a gym membership.": the
         # tab shows such a member's gate to staff too; from the evening of
-        # 27.11.2026 until then the tab, his page whatever his plans)
-        back="/dvoranski" if _has_gym(user) else
-        f"/karton#{'gt-%d' % t.id if t.holds_anything or t.session_id is None else 's-%d' % t.session_id}",
+        # 27.11.2026 until then the tab, his page whatever his plans). Since
+        # 7.12.2026 staff on a training not his to write now go back to its
+        # diary row whatever his plans (_gym_diary_back: the tab no longer
+        # lists it for them)
+        back=_gym_diary_back(request, t) or ("/dvoranski" if _has_gym(user) else
+        f"/karton#{'gt-%d' % t.id if t.holds_anything or t.session_id is None else 's-%d' % t.session_id}"),
         library_rows=[[e.id, e.name, e.tags] for e, _ in db.exercises()] if writable and view in ("station", "circuit") else [],
         tags=_tag_chips() if writable and station else [], max_sets=db.MAX_SETS, first_day=db.FIRST_DAY,
         today=config.today(),
@@ -5973,15 +6032,18 @@ def gym_osvrt_old(request: Request, training_id: int):
 # termini, staff always, while staff act as a member his plans.
 
 # when a termin's training opens for its member, as staff acting as him read
-# it on a later termin's card: "u petak 28.11. u 14:00" (the weekday after
+# it on a later termin's row of his karton's diary (the tab's card from
+# 27.11.2026 until 7.12.2026): "u petak 28.11. u 14:00" (the weekday after
 # "u", the accusative)
 WEEKDAYS_ACC = ("ponedjeljak", "utorak", "srijedu", "četvrtak", "petak", "subotu", "nedjelju")
 
 
 def _gym_opens_for(starts_at: datetime) -> str:
-    """A later termin's card's line for staff acting as its member (27.11.2026):
-    when its training opens for him, its window's start (db.gym_window, the
-    booking's cancel deadline): "Članu se otvara u petak 28.11. u 14:00."."""
+    """A later termin's line for staff acting as its member (27.11.2026; on
+    his karton's diary row since 7.12.2026, _diary_rows, the tab's card
+    until then): when its training opens for him, its window's start
+    (db.gym_window, the booking's cancel deadline): "Članu se otvara u
+    petak 28.11. u 14:00."."""
     at = db.gym_window(starts_at)[0].astimezone(config.TZ)
     return f"Članu se otvara u {WEEKDAYS_ACC[at.weekday()]} {at.day}.{at.month}. u {at:%H:%M}."
 
@@ -6016,14 +6078,19 @@ def dvoranski_page(request: Request):
     rule, "until the end of the day after it"): "Trening"
     where it has no title of its own, its date and its time when it has
     one, for one staff made against a gym plan of his "Broji se u
-    članarinu: …", what it holds, the same two buttons, → its page; and for
-    staff acting as him every later booked termin of his, however far ahead
-    (db.gym_later_termini: "Članu se otvara u …" where the member's card
-    says until when, "Pripremi trening" while it holds no block). Since
+    članarinu: …", what it holds, the same two buttons, → its page. Since
     28.11.2026 the cards in one order by when they are (a termin's start, a
     training's time, or its day's start with no time). None of them: his
     next booked termin and when its training opens, or "Nemaš otvorenih
-    treninga.". "Trening", the form (POST /dvoranski/trening;
+    treninga.". Staff acting as him see exactly his list since 7.12.2026
+    (the owner, looking at it through "Otvori kao član": "Lets show the open
+    trainings in the admin view the same as Filip sees it. The admin can
+    open the training only through the karton calendar and change it
+    there."): his later booked termini, however far ahead, which they saw
+    here from 27.11.2026 (db.gym_later_termini; the owner then: "He can see
+    all booked slots by the users, no matter how far ahead they are"), are
+    rows of his karton's diary for them (_diary_rows), their way in there.
+    "Trening", the form (POST /dvoranski/trening;
     a refused date's sentence in it): the day, today or before; for staff
     acting as him the day up to GYM_PLAN_DAYS ahead, a time of day and the
     gym plan it counts against (_gym_plans). Staff's own page is their own
@@ -6061,12 +6128,8 @@ def dvoranski_page(request: Request):
             cards.append({"kind": "outside", "id": g.id, "title": g.title, "when": _gym_when(g),
                           "plan": PLAN_LABELS.get(g.plan, "") if g.plan else "",
                           "holds": _gym_facts(g), "started": bool(g.blocks), "at": _gym_at(g)})
-        if staff_view:
-            for s in db.gym_later_termini(user.id, now):
-                t = by_session.get(s.id)
-                cards.append({"kind": "later", "id": s.id, "title": s.title, "when": _gym_when(s),
-                              "opens": _gym_opens_for(s.starts_at), "holds": _gym_facts(t),
-                              "started": t is not None and bool(t.blocks), "at": s.starts_at})
+        # (staff acting as him get his list and nothing more since 7.12.2026:
+        # a later termin is theirs to open from his karton's diary)
         # one order by when they are (28.11.2026); at one moment a termin's card first
         cards.sort(key=lambda row: (row["at"], row["kind"] == "outside", row["id"]))
         if not cards:
@@ -6418,9 +6481,9 @@ def gym_osvrt_page(request: Request, training_id: int):
 def gym_osvrt_save(request: Request, training_id: int, effort: str = Form(""), feeling: str = Form(""),
                    note: str = Form("")):
     """The osvrt saved (db.finish_gym_training: napor 1–10, osjećaj, a
-    comment), then the karton at the training's diary row, "Trening je
-    spremljen."; a refused one the page again, its sentence and what was
-    chosen; a training no longer writable its page, saying so."""
+    comment), then where "← Natrag" leads (below), "Trening je spremljen.";
+    a refused one the page again, its sentence and what was chosen; a
+    training no longer writable its page, saying so."""
     from urllib.parse import quote
 
     user, t = _gym_of(request, training_id)
@@ -6440,7 +6503,11 @@ def gym_osvrt_save(request: Request, training_id: int, effort: str = Form(""), f
     # tab for a member who has it (staff acting as him alike since 28.11.2026:
     # the tab shows his gate to them too), a termin's training still open
     # there with its napor; the karton's diary row for one who has not, as
-    # build 1's
+    # build 1's; and since 7.12.2026 for staff on a training not his to
+    # write now, whatever his plans (_gym_diary_back)
+    diary = _gym_diary_back(request, t, saved=True)
+    if diary:
+        return RedirectResponse(diary, status_code=303)
     if _has_gym(user):
         return RedirectResponse(f"/dvoranski?ok={quote('Trening je spremljen.')}", status_code=303)
     return RedirectResponse(f"/karton?ok={quote('Trening je spremljen.')}#gt-{training_id}", status_code=303)

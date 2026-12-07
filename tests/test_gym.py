@@ -2555,6 +2555,178 @@ def test_the_diary_lists_each_training_in_its_state():
     assert f'href="/dvoranski/termin/{stale}"' in acting and f'href="/dvoranski/trening/{tid}"' in acting
 
 
+def opens_text(starts: datetime) -> str:
+    """When a termin's training opens for its member, as staff acting as him
+    read it on his diary's row: "Članu se otvara u petak 28.11. u 14:00."
+    (CANCEL_CUTOFF_HOURS before it: the cancel deadline)."""
+    acc = ("ponedjeljak", "utorak", "srijedu", "četvrtak", "petak", "subotu", "nedjelju")
+    at = (starts - timedelta(hours=config.CANCEL_CUTOFF_HOURS)).astimezone(config.TZ)
+    return f"Članu se otvara u {acc[at.weekday()]} {at.day}.{at.month}. u {at:%H:%M}."
+
+
+def test_staff_acting_as_the_member_open_a_termin_ahead_from_his_diary():
+    """The owner, 7.12.2026, looking at a member's tab through "Otvori kao
+    član": "Lets show the open trainings in the admin view the same as Filip
+    sees it. The admin can open the training only through the karton
+    calendar and change it there." (The tab listed those termini for staff
+    from 27.11.2026 until then: tests/test_dvoranski.py.) For staff acting
+    as ivan, the whole app and a tab's view alike, every booked termin of
+    his still ahead whose training is not his to write yet
+    (db.gym_later_termini: tomorrow's, a week's, three weeks'; not a
+    canceled one, not one in its window yet to start, which is his tab's,
+    not another member's) is a row of his diary on its day (data-day; the
+    calendar's marks his own, its day "next"; data-ahead makes it a tap), a
+    past termin's row in shape: the day, the title and the time, "Pripremi
+    trening" → /dvoranski/termin/<id> while its training holds no block, the
+    row's "Otvori trening" → its page once it holds one (a template's blocks,
+    no exercise yet), and under the head "Članu se otvara u … u 14:00." (the
+    termin at 18:00). One whose training holds an exercise is that
+    training's own row (gt-<id>), "Otvori trening" and the same line, never
+    a second row. The diary's order holds: the latest first, the rows ahead
+    above the past ones. His own diary and the trainer's read-only karton
+    have neither the rows ahead nor the line (the training's row as before).
+    Staff still open and write the training ahead (rule 1), the member not
+    before his window; written, its row says "Otvori trening"."""
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    make_user("coach@test.local", is_trainer=True, plans=())
+    db.reset_gym_templates()
+    ex = library("Goblet čučanj")
+    today = config.today()
+
+    def at(days: int, hour: int) -> datetime:
+        d = today + timedelta(days=days)
+        return datetime(d.year, d.month, d.day, hour, tzinfo=config.TZ)
+
+    starts = {"tomorrow": at(1, 18), "week": at(7, 18), "far": at(21, 18)}
+    sids = {k: termin(ivan, v, title=f"Termin {k}") for k, v in starts.items()}
+    off = termin(ivan, at(3, 18), title="Otkazani")
+    db.set_session_canceled(off, True)
+    soon = termin(ivan, (now() + timedelta(hours=3)).replace(second=0, microsecond=0), title="Uskoro")  # his tab's
+    past = termin(ivan, at(-1, 10), title="Jučer")
+    hers = termin(ana, at(2, 18), title="Anin termin")
+    shaped = db.gym_training_for(ivan, sids["week"], staff=True)            # a template's blocks, no exercise
+    assert db.apply_gym_template(shaped, ivan, db.gym_templates()[0].id, staff=True)
+    held = db.gym_training_for(ivan, sids["tomorrow"], staff=True)          # an exercise: its own row
+    station(held, ivan, ex["Goblet čučanj"], 3, 10, staff=True)
+    short = ("pon", "uto", "sri", "čet", "pet", "sub", "ned")
+
+    def diary(page: str) -> str:
+        return page.split('<h2 id="osvrti">')[1]
+
+    def order(page: str) -> list[str]:
+        return re.findall(r'<div class="log-entry[^"]*" id="([a-z]+-\d+)"', diary(page))
+
+    def row(page: str, rid: str) -> str:
+        return diary(page).split(f'id="{rid}"')[1].split('<div class="log-entry')[0]
+
+    def marks(page: str) -> dict[str, str]:
+        return json.loads(unescape(re.search(r'<div class="card dcal" id="dcal" hidden data-marks="([^"]*)"', page).group(1)))
+
+    mine = client_for("ivan@test.local").get("/karton").text
+    view = client_for("coach@test.local").get(f"/karton/{ivan}").text      # the trainer's read-only karton
+    for page in (mine, view):
+        assert order(page) == [f"gt-{held}", f"s-{past}"]
+        assert " data-ahead>" not in diary(page) and "Pripremi trening" not in page and "Članu se otvara" not in page
+        assert f'href="/dvoranski/trening/{held}"' not in page                # not his to write yet: as before
+    assert marks(mine) == marks(view) and all(marks(mine)[starts[k].date().isoformat()] == "next" for k in ("week", "far"))
+    cs = client_for("coach@test.local")
+    for way in ("whole app", "tab"):
+        if way == "tab":
+            assert cs.post("/karton/clan", data={"clan": str(ivan)}, follow_redirects=False).status_code == 303
+        else:
+            assert cs.post(f"/kao/{ivan}", follow_redirects=False).status_code == 303
+        page = cs.get("/karton").text
+        assert f'data-kao="{ivan}"' in page and marks(page) == marks(mine), way
+        assert order(page) == [f"s-{sids['far']}", f"s-{sids['week']}", f"gt-{held}", f"s-{past}"], way
+        for key in ("far", "week"):
+            r, s = row(page, f"s-{sids[key]}"), starts[key]
+            assert f'data-day="{s.date().isoformat()}" data-ahead>' in r, (way, key)
+            assert f'<span class="when">{short[s.weekday()]} {s:%-d.%-m.%Y.}</span>' in r, (way, key)
+            assert f'<span class="what">Termin {key} · 18:00</span>' in r, (way, key)
+            assert f'<div class="hint le-state">{opens_text(s)}</div>' in r, (way, key)
+            assert "/karton/absent/" not in r and 'class="le-edit"' not in r, (way, key)   # it has not happened
+        assert f'<a class="act" href="/dvoranski/termin/{sids["far"]}">Pripremi trening</a>' in row(page, f"s-{sids['far']}")
+        w = row(page, f"s-{sids['week']}")
+        assert f'<a class="act" href="/dvoranski/trening/{shaped}"><span class="t">Otvori trening</span></a>' in w
+        assert "Pripremi trening" not in w
+        g = row(page, f"gt-{held}")
+        assert f'<a class="act" href="/dvoranski/trening/{held}"><span class="t">Otvori trening</span></a>' in g
+        assert f'<div class="hint le-state">{opens_text(starts["tomorrow"])}</div>' in g and " data-ahead>" not in g
+        assert f'id="s-{sids["tomorrow"]}"' not in page                        # never a second row
+        for gone in (off, soon, hers):
+            assert f'id="s-{gone}"' not in page and f'/dvoranski/termin/{gone}"' not in page, (way, gone)
+        cs.post("/kao/izlaz", headers={"X-QMT-Kao": str(ivan)})
+    r = client_for("ivan@test.local").get(f"/dvoranski/termin/{sids['far']}", follow_redirects=False)
+    assert location(r) == "/karton?error=Trening se otvara 4 h prije termina."   # the member: not before his window
+    assert [t for t in db.gym_trainings(ivan) if t.session_id == sids["far"]] == []
+    cs.post(f"/kao/{ivan}")
+    r = cs.get(f"/dvoranski/termin/{sids['far']}", follow_redirects=False)  # the row's "Pripremi trening"
+    [made] = [t for t in db.gym_trainings(ivan) if t.session_id == sids["far"]]
+    assert location(r) == f"/dvoranski/trening/{made.id}"
+    page = cs.get(location(r)).text
+    assert "Za člana je upis zatvoren; uređuješ kao trener." in page and 'class="card pl-card gt-chooser"' in page
+    r = cs.post(f"/dvoranski/trening/{made.id}/blok?kao={ivan}", data={"vrsta": "stanica"}, follow_redirects=False)
+    assert location(r).startswith(f"/dvoranski/trening/{made.id}?blok=") and len(db.gym_training(made.id, ivan).blocks) == 1
+    f = row(cs.get("/karton").text, f"s-{sids['far']}")
+    assert f'<a class="act" href="/dvoranski/trening/{made.id}"><span class="t">Otvori trening</span></a>' in f
+    assert "Pripremi trening" not in f and opens_text(starts["far"]) in f
+
+
+def test_staff_go_back_to_the_diary_from_a_training_not_his_to_write_now():
+    """Since 7.12.2026 staff open a training that is not the member's to
+    write now from his karton's diary (the owner: "The admin can open the
+    training only through the karton calendar and change it there."), and
+    his tab does not list it for them, so its page's "← Natrag" and the save
+    of its osvrt lead them back to its diary row (app._gym_diary_back): a
+    termin's training ahead that holds nothing to its termin's row
+    (/karton#s-<termin>), one holding an exercise to its own
+    (/karton#gt-<training>), one past its window as well; its osvrt saved,
+    /karton?ok=Trening je spremljen.#gt-<training>. Staff on a training open
+    to him keep the tab, back and after the osvrt; the member himself, every
+    one of them, the tab as before."""
+    ivan = make_user("ivan@test.local")
+    make_user("coach@test.local", is_trainer=True, plans=())
+    ex = library("Goblet čučanj")
+    today = config.today()
+
+    def at(days: int, hour: int) -> datetime:
+        d = today + timedelta(days=days)
+        return datetime(d.year, d.month, d.day, hour, tzinfo=config.TZ)
+
+    ahead = termin(ivan, at(2, 18), title="Kasnije")                        # its window opens in two days
+    held_sid = termin(ivan, at(3, 18), title="Pripremljen")
+    past = termin(ivan, at(-4, 10), title="Prošli")                         # its window shut
+    now_sid = termin(ivan, (now() - timedelta(hours=1)).replace(second=0, microsecond=0), title="Sada")   # open to him
+    ahead_t = db.gym_training_for(ivan, ahead, staff=True)
+    held_t = db.gym_training_for(ivan, held_sid, staff=True)
+    station(held_t, ivan, ex["Goblet čučanj"], 3, 10, staff=True)
+    past_t = db.gym_training_for(ivan, past, staff=True)
+    now_t = db.gym_training_for(ivan, now_sid)
+
+    def back(c, tid: int) -> str:
+        page = c.get(page_url(tid)).text
+        return re.search(r'<a class="act act-quiet" href="([^"]*)"><span class="t">← Natrag</span></a>', page).group(1)
+
+    def osvrt(c, tid: int, marker: str = "") -> str:
+        return location(c.post(f"/dvoranski/trening/{tid}/osvrt{marker}", data={"effort": "6"}, follow_redirects=False))
+
+    cs = client_for("coach@test.local")
+    assert cs.post(f"/kao/{ivan}", follow_redirects=False).status_code == 303
+    assert back(cs, ahead_t) == f"/karton#s-{ahead}"
+    assert back(cs, held_t) == f"/karton#gt-{held_t}"
+    assert back(cs, past_t) == f"/karton#s-{past}"
+    assert back(cs, now_t) == "/dvoranski"                                   # open to him: the tab
+    for tid in (ahead_t, past_t):
+        assert osvrt(cs, tid, f"?kao={ivan}") == f"/karton?ok=Trening je spremljen.#gt-{tid}", tid
+        assert f'id="gt-{tid}"' in cs.get("/karton").text, tid               # the row it names is there
+    assert osvrt(cs, now_t, f"?kao={ivan}") == "/dvoranski?ok=Trening je spremljen."
+    cs.post("/kao/izlaz", headers={"X-QMT-Kao": str(ivan)})
+    ci = client_for("ivan@test.local")
+    for tid in (ahead_t, held_t, past_t, now_t):
+        assert back(ci, tid) == "/dvoranski", tid
+    assert osvrt(ci, now_t) == "/dvoranski?ok=Trening je spremljen."
+
+
 def test_the_way_in_is_on_the_raspored_while_the_window_is_open_and_no_more_on_the_termini():
     """The raspored's "Tvoj sljedeći termin" carries "Upiši trening →" (→
     /dvoranski/termin/<id>) while its training is open: none further ahead,

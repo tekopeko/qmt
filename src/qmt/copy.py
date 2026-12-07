@@ -1622,8 +1622,9 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     # the window's end, the hours, "3 vježbe", the osvrt's facts ("napor
     # 7/10 · Dobro"), a plan's name and count, and what only staff acting as
     # the member read (a later termin's "Članu se otvara …" and "Pripremi
-    # trening", and since 28.11.2026 the form's "Vrijeme (neobavezno)" and
-    # "Članarina", the gate's sentence for them: staff's own chrome) ----
+    # trening", the karton diary's since 7.12.2026, and since 28.11.2026 the
+    # form's "Vrijeme (neobavezno)" and "Članarina", the gate's sentence for
+    # them: staff's own chrome) ----
     "gym.tab.title": Slot("Dvoranski treninzi", CAP, "Dvoranski treninzi: naslov", required=True),
     "gym.tab.lead": Slot("Ovdje upisuješ svoje treninge u dvorani. Sve što upišeš ostaje u tvom kartonu.", CAP,
                          "Dvoranski treninzi: uvodna rečenica"),

@@ -120,6 +120,21 @@ termini span both. Its cards, in order:
      (`GymTraining.lines`), and "Otvori trening" while he may write it;
    - a booked termin that has ended with none: "Trening još nije upisan." with "Upiši
      trening" and "Nisam bio/la" inside its window, "Trening nije upisan." after it;
+   - **for staff acting as him alone** (since 7.12.2026; never his own view, never the
+     trainer's read-only karton), every booked termin of his still ahead whose training
+     is not his to write yet (`db.gym_later_termini`: the days the calendar marks with
+     the dot), a row on its day (the owner: "The admin can open the training only through
+     the karton calendar and change it there."; a card of his tab from 27.11.2026 until
+     then): the ended termin's row in shape, its day, title and time, its way in,
+     "Pripremi trening" (staff's own words, `/dvoranski/termin/<id>`, which makes it)
+     while its training holds no block, "Otvori trening" once it does, and under it when
+     it opens for him ("Članu se otvara u petak 28.11. u 14:00.", code:
+     `app._gym_opens_for`); no "Nisam bio/la". One whose training holds anything is that
+     training's row, which says the same line. A row ahead stands at its termin's start
+     like every row, so the order holds: newest first, a month's rows ahead above its
+     past ones. Its day, marked with the dot, is a tap of the calendar like any marked
+     day (`data-ahead`); the marks are his. The training's "← Natrag" and its osvrt's
+     save lead staff back to this row (`docs/gym-training.md`, the training's page);
    - a training outside a termin, a row of its own;
    - every finished **online pass** ("Online trening", "6 od 8 vježbi · 38 min", its sets
      folded); a pass in progress is not there, and nothing here edits a pass;
@@ -229,7 +244,10 @@ Every static text of the karton is a slot, `karton.<area>.<name>`, on a member's
 karton, a staff account's own and the read-only karton (their variants `karton.staff.*`).
 At the bottom of a staff account's own karton, in edit mode only, the panel "Svi tekstovi
 kartona" lists them all, so the texts only a member sees are in reach. The rules of slots:
-`docs/copy.md`.
+`docs/copy.md`. Staff's own chrome stays code (`tests/test_copy_rule.py`'s allowlist):
+"Otvori kao član", "Vidi samo trener", and since 7.12.2026 a termin ahead's "Pripremi
+trening" and its line of when it opens for the member, which only staff acting as him
+read.
 
 ## Data and code
 

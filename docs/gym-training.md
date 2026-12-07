@@ -122,9 +122,15 @@ Its title (while staff act as the member, "Dvoranski treninzi — Ivan Horvat"),
   while it holds no block and "Nastavi trening" after; his trainings outside a termin
   still open (no osvrt; made outside a termin and dated yesterday or later, or let go of
   its termin and held today or yesterday), one staff counted saying "Broji se u
-  članarinu: Grupni trening."; and, for staff acting as him alone, every later booked
-  termin however far ahead (`db.gym_later_termini`), each with when it opens for him and
-  "Pripremi trening". None: his next termin and when its training opens.
+  članarinu: Grupni trening.". None: his next termin and when its training opens.
+  **Staff acting as him get exactly his list** since 7.12.2026 (the owner, looking at it
+  through "Otvori kao član": "Lets show the open trainings in the admin view the same as
+  Filip sees it. The admin can open the training only through the karton calendar and
+  change it there."). From 27.11.2026 until then it also listed for them every later
+  booked termin of his however far ahead (`db.gym_later_termini`), with when it opens
+  for him and "Pripremi trening": those are rows of his karton's diary for them now
+  (`docs/karton.md`, rule 9), their way into a training that is not his yet (rule 1
+  unchanged: `/dvoranski/termin/<id>` takes them in at any time).
 - **"Trening"**, the form for one outside a termin (called just that everywhere a person
   reads it, since 30.11.2026): Datum and "Dodaj trening". For staff acting as the member
   also Vrijeme (neobavezno) and Članarina (rule 15).
@@ -136,9 +142,11 @@ own under it.
 ## The training's page
 
 The online player's layout (`karton_trening.html`): a segmented strip, a piece per block;
-"← Natrag" (the tab; the karton for a member who has no tab), the clock (from the
-training's first tick, shown while that is at most 4 h old; stored nowhere) and "Završi
-trening"; the head; then the main card beside (from 1000 px) or above the overview.
+"← Natrag" (the tab; the karton for a member who has no tab; since 7.12.2026 the karton's
+diary row for staff acting as the member on a training not his to write now, where they
+opened it: `app._gym_diary_back`), the clock (from the training's first tick, shown while
+that is at most 4 h old; stored nowhere) and "Završi trening"; the head; then the main
+card beside (from 1000 px) or above the overview.
 
 - **The main card** is one block (`?blok=<id>`, else the first not done). No block at
   all: the template chooser. Every block done: the "what next" card.
@@ -175,7 +183,8 @@ trening"; the head; then the main card beside (from 1000 px) or above the overvi
   page's top.
 
 **The osvrt** (`…/osvrt`): Napor (needed, 1–10), Osjećaj, Komentar; "Spremi trening" →
-the tab. `finished_at` is its first save.
+where "← Natrag" leads (the tab; the karton's diary row for a member with no tab, and for
+staff on a training not his to write now). `finished_at` is its first save.
 
 ## Templates (`/dvoranski/predlosci`)
 

@@ -502,6 +502,80 @@ def test_the_diary_calendar_in_a_browser(server):
     assert recent
 
 
+def test_staff_walk_the_diary_to_a_termin_ahead_and_open_it(server):
+    """7.12.2026, the owner: "The admin can open the training only through
+    the karton calendar and change it there." At 390px, touch: staff acting
+    as ivan (Kartoni's row: his karton under the strip) find his karton's
+    calendar on this month; its arrows walk on to the month of his termin
+    the month after next, his latest termin ahead (the arrow stops there),
+    the month between saying it holds nothing; that day, marked with the
+    dot, is a tap: its row alone, "Pripremi trening" and when the training
+    opens for him; tapped, its training's page (the chooser) under the
+    strip. Nothing wider than the screen at 390 or 360px, no script error.
+    Ivan himself walks to the same month: the day keeps its dot and is no
+    tap, and there is no row (his own diary as before)."""
+    from playwright.sync_api import sync_playwright
+
+    today = config.today()
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    make_user("coach@test.local", is_trainer=True, plans=())
+    ahead = (today.replace(day=1) + timedelta(days=62)).replace(day=10)     # the month after next
+    sid = termin_on(ivan, ahead, 18)
+    termin_on(ivan, today - timedelta(days=1), 10)                          # a row of this month's
+    month = _month_label(ahead).capitalize()
+    opens = f"{ahead.day}.{ahead.month}. u 14:00."                         # 4 h before 18:00
+    shown = "[...document.querySelectorAll('.log-entry[data-day]')].filter(r => !r.hidden).map(r => r.dataset.day)"
+    cell = f"""() => {{ const c = [...document.querySelectorAll('.dcal-grid > *')].find(x => x.textContent === '{ahead.day}');
+                        return c ? [c.tagName, c.className] : null; }}"""
+
+    def walk(pg) -> None:
+        nxt = pg.locator('#dcal [data-step="1"]')
+        for _ in range(3):
+            if pg.locator(".dcal-title").inner_text() == month or nxt.is_disabled():
+                break
+            nxt.tap()
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx, pg, errors = _phone(browser, server, "coach@test.local")
+        pg.goto(server + "/kartoni"); pg.wait_for_load_state("networkidle")
+        with pg.expect_navigation():
+            pg.locator(".kao-row", has_text="ivan@test.local").locator("button").tap()
+        pg.wait_for_load_state("networkidle")
+        assert pg.url == server + "/karton" and pg.is_visible("div.kao-bar"), pg.url
+        assert pg.locator(".dcal-title").inner_text().endswith(f"{today.year}.") and pg.locator('[data-step="1"]').is_enabled()
+        pg.locator('#dcal [data-step="1"]').tap()                            # the month between: nothing
+        assert pg.evaluate(shown) == [] and pg.locator(".dcal-none").is_visible()
+        walk(pg)
+        assert pg.locator(".dcal-title").inner_text() == month and pg.locator('[data-step="1"]').is_disabled()
+        assert pg.evaluate(cell) == ["BUTTON", "dcal-day dc-next"]
+        day = pg.locator(f'.dcal-grid button[data-day="{ahead.isoformat()}"]')
+        assert day.get_attribute("aria-label").startswith(f"{ahead.day}. {month}")
+        day.tap()
+        row = pg.locator(f"#s-{sid}")
+        assert pg.evaluate(shown) == [ahead.isoformat()] and row.is_visible() and pg.locator(".dcal-all").is_visible()
+        assert row.locator(".le-actions .act").inner_text() == "Pripremi trening"
+        assert row.locator(".le-state").inner_text().startswith("Članu se otvara u ") and opens in row.locator(".le-state").inner_text()
+        for width, height in ((390, 844), (360, 780)):
+            pg.set_viewport_size({"width": width, "height": height})
+            assert pg.evaluate(OVERFLOW) <= 0, width
+        pg.set_viewport_size({"width": 390, "height": 844})
+        with pg.expect_navigation():
+            row.locator(".le-actions .act").tap()
+        pg.wait_for_load_state("networkidle")
+        made = [t for t in db.gym_trainings(ivan) if t.session_id == sid]
+        assert len(made) == 1 and pg.url == f"{server}/dvoranski/trening/{made[0].id}", pg.url
+        assert pg.is_visible(".gt-chooser") and pg.is_visible("div.kao-bar") and pg.evaluate(OVERFLOW) <= 0
+        assert errors == []
+        ctx.close()
+        ctx, pg, errors = _phone(browser, server, "ivan@test.local")         # the member: as before
+        pg.goto(server + "/karton"); pg.wait_for_load_state("networkidle")
+        walk(pg)
+        assert pg.locator(".dcal-title").inner_text() == month and pg.evaluate(cell) == ["SPAN", "dcal-day dc-next"]
+        assert pg.evaluate(shown) == [] and not pg.locator(f"#s-{sid}").count() and errors == []
+        browser.close()
+
+
 def test_a_finished_termin_is_owed_its_training():
     """A booked termin that ended, inside its training's window, is owed
     (db.pending_feedback): its diary row says "Trening još nije upisan."

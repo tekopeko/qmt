@@ -208,6 +208,12 @@ ALLOWED: dict[str, set[str]] = {
         # select's first option and its no-JS button, is _member_find.html's
         # since the evening of 27.11.2026: staff's alone)
         "Otvori kao član", "Vidi samo trener",
+        # since 7.12.2026 a termin ahead's diary row for staff acting as the
+        # member, its way into a training not his yet, "Pripremi trening"
+        # (its line of when it opens for him is code; the words of the tab's
+        # card from the evening of 27.11.2026 until then): staff's own
+        # chrome, which a member never reads
+        "Pripremi trening",
     },
     "treninzi.html": {
         # staff's /treninzi (28.11.2026, build 2 of the admin view): the
@@ -238,13 +244,8 @@ ALLOWED: dict[str, set[str]] = {
         "Vrijeme (neobavezno)",
     },
     "dvoranski.html": {
-        # since the evening of 27.11.2026 a later termin's button for staff
-        # acting as the member, "Pripremi trening" (its line of when it opens
-        # for him is code): staff's own chrome, which a member never reads,
-        # as the trainer's "Otvori kao član" (staff's "Predlošci treninga →",
-        # on their own tab from 27.11.2026, went to the admin's Dvoranski
-        # treninzi on 28.11.2026)
-        "Pripremi trening",
+        # (a later termin's "Pripremi trening", staff's here from the evening
+        # of 27.11.2026, is the karton diary's since 7.12.2026: karton.html)
         # since 28.11.2026, for staff acting as the member alone: the form's
         # time of day and the gym plan the training counts against (each
         # plan's words code), and the sentence under the gate of a member

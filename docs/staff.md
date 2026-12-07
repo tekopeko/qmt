@@ -172,8 +172,14 @@ owner).
 - While staff act as a member the karton's and the tab's titles name him ("Karton — Ivan
   Horvat"), and his karton shows the questionnaire's staff-only parts under "Vidi samo
   trener".
-- On his Dvoranski treninzi staff may prepare any later booked termin's training and plan
-  a counted training outside a termin (`docs/gym-training.md`, rules 1 and 15).
+- Staff may prepare any later booked termin's training of his (rule 1 of
+  `docs/gym-training.md`): since 7.12.2026 from his karton's diary, a row each on its day
+  (`docs/karton.md`, rule 9; the owner: "The admin can open the training only through
+  the karton calendar and change it there."; his Dvoranski treninzi listed them for staff
+  from 27.11.2026 until then and is exactly his own list since), and a training not his to
+  write now leads them back there: its page's "← Natrag" and its osvrt's save go to its
+  diary row, not to the tab. On his Dvoranski treninzi they plan a counted training
+  outside a termin (rule 15).
 
 ## A member's status, one colour
 
