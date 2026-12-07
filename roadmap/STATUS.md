@@ -1,5 +1,13 @@
 # Where the last session left off — 7.12.2026 (QMT on qmtraining.eu).
 
+## 7.12.2026, 20:56 — LIVE: the designer's second round, the calendar link, "Prijava Googleom" (23fcb60; Fable 5.2)
+
+The owner, 20:50: "go, deploy everything". `master` = `origin/master` = production = `23fcb60` (`spremno` fast-forwarded; the entry below says what each part is and how it was checked: the app's code is `a264f1d`'s to the byte, the commits after it are tooling and docs).
+
+- **The deploy**: dump `/opt/backups/qmt-pre-krug2-20261207T195400.sql.gz` (41 tables, complete); from a clean worktree at `23fcb60` (`QMT_ROOT`: the main checkout's `.claude/settings.json` carries an uncommitted line, a browser site allowed while reading Resend's usage page, the owner's to keep or drop); `alembic` `b981ce74a23b` → `c41e7d0a92b3` → `d52f8e1ba3c4`; healthy at the first try, no error line, no 5xx; every count and hash as before (40 accounts) but the termini (812 → 836: the trainer's six new weekly templates of the evening, laid out as the raspored is opened).
+- **Seen on the live site**: the layer's `--card-scheme`, `theme-color` `#2b2b2b`, `qmt-v6`; the privacy page's two new sentences; an unknown calendar link a plain 404; "Nastavi s Googleom" on /login, its start a 303 to Google with `redirect_uri=https://qmtraining.eu/prijava/google/povratak`, and Google answers that address with its sign-in page, not an error (the client and the return address are accepted). No account has a calendar link or a Google subject yet.
+- **Not verified, the owner's to try**: a real sign-in with Google (a browser; the installed iPhone app; the consent screen "In production"); the calendar link in Google Calendar on a computer and in the iPhone's calendar.
+
 ## 7.12.2026, 20:40 — READY, NOT LIVE: the designer's second round, the calendar link, "Prijava Googleom"; the trainer's colour choice (branch `spremno`; Fable 5.2, each built by the opus-worker in a worktree of its own)
 
 Production is still `d35d8d4` (`master` = `8a27d20`). Everything below is one chain on top of it, branch `spremno` (pushed): the design `c30d4eb`, the calendar link `418bc50`, a test's fix `9e4e1d7`, Google sign-in `c21497a`, a test's fix `a264f1d` (= `release-3`, the tree that was checked), then tooling and docs only. **It waits for the owner's word on the design** (his rule: a card design change needs images first; six images sent at 17:20, `data/dizajn/krug-2-pregled-2026-12-07/`; told three times that it goes live on his "go"). When he says so: fast-forward `master` to `spremno`, dump, deploy, verify; the two migrations (`c41e7d0a92b3`, `d52f8e1ba3c4`: one nullable unique column each on `users`) were rehearsed on a fresh copy of production.
