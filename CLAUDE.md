@@ -52,6 +52,7 @@ pytest -q                                  # 1080 tests, must stay green (15 to 
 PYTHONPATH=tests pytest -q -p qmt_webkit tests/test_raspored_ui.py   # a UI file in Safari's engine
 python .claude/skills/qmt-design/scripts/audit.py [--phone]         # the design audit (dev server on 8100)
 sh scripts/dizajn/kopija.sh <ip> && python scripts/dizajn/build.py   # the designer's bundle (qmt-design skill)
+sh scripts/live_copy.sh pull <ip> && sh scripts/live_copy.sh serve   # production's data under this checkout, localhost:8101 (real members: dropdb qmt_kopija after)
 ```
 
 **Demo logins** (the seed's; all dates relative to the day it ran, so reseed before an
