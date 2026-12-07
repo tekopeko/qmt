@@ -1,5 +1,12 @@
 # Where the last session left off — 7.12.2026 (QMT on qmtraining.eu).
 
+## 7.12.2026, morning — twenty sign-ups an address, not five (Fable 5.2; LIVE on its own, the design waits on `dizajn-1`)
+
+The owner, of the risk found the morning after sign-up opened (five members came inside ten minutes, none refused; on the studio's Wi-Fi they are one address, and the sixth in 15 minutes is told to wait): "we can implement this".
+
+- `auth.SIGNUPS_ADDR` 5 → 20, and `auth.VERIFY_ADDR` 10 → 30 with it: the verification emails asked from one address must stay above the sign-ups, or a sign-up past the emails' count makes an account whose email never goes, the page as for one sent. The caps over every such email together (100 in the window, 500 a day) and Cloudflare's rule on the auth paths are as they were.
+- `tests/test_auth_email.py::test_an_address_signs_up_twenty_times_in_fifteen_minutes_at_most` (each of the twenty has its link; the next is refused; another address may). The whole suite on this tree: 1079 passed.
+
 ## 7.12.2026, morning — the owner's answers on the design; production the morning after sign-up opened; a local copy of production; the pitch deck in the new design (Fable 5.2; all on `dizajn-1`, nothing deployed)
 
 The owner: "not yet live, the page is already being used already, check the health of it and its users. Instead pull the remote database to the local one and lets locally host the current state of the app. Give me commands for it"; of "prije svega" and "Napredna razina": "Leave them as it is"; the 19px text: "Keep it"; the green: by the picker; today's ring: he looks at it. "Why did you change her colors? Which color did you change? Give me images?"; "The presentation is nice, but we need to adjust it to the current redesign which is queued, not yet deployed."; "We also need to redesign the weekly layout of the calendar … we can adjust it to the deisgn of the calendar in the monthly layout".

@@ -48,7 +48,10 @@ pages, the service worker, or anything that must hold on every screen. The look 
   any other text is not used, the connection's own counts), an IPv6 one by its /64.
 - **Since 5.12.2026** (the security review before sign-up opens to anyone): a
   verification email (an unverified login's, a sign-up's) at most 2 to one address and
-  10 asked from one address, past them the page as for one sent; 5 sign-ups an address.
+  30 asked from one address, past them the page as for one sent; 20 sign-ups an address
+  (10 and 5 until 7.12.2026: the studio's Wi-Fi is one address, and the morning after
+  sign-up opened five members came inside ten minutes; the emails' count stays above
+  the sign-ups', or an account would be made whose email never goes).
   A login sets **a known device's cookie** (`auth.KNOWN_COOKIE`, signed, half a year,
   naming the account by a hash): from it the account's count from anywhere counts but
   never refuses (nobody can lock its owner out), the reset emails' likewise; a password
