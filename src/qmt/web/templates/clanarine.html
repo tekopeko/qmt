@@ -65,15 +65,32 @@
      paket, the trainings added, two fields side by side, and one line that
      says where the dates land as they are typed. It is the question too, so
      its form carries no data-confirm (the raspored's sheet's rule). */
-  .ext-dlg .fb-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em; text-transform: uppercase;
-                        color: var(--accent); margin-bottom: 6px; padding-right: 36px; }
-  .ext-dlg h2 { overflow-wrap: anywhere; }
+  :is(.ext-dlg, .upl-dlg) .fb-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em;
+                        text-transform: uppercase; color: var(--accent); margin-bottom: 6px; padding-right: 36px; }
+  :is(.ext-dlg, .upl-dlg) h2 { overflow-wrap: anywhere; }
   .ext-who { color: var(--muted); font-size: .92rem; overflow-wrap: anywhere; }
   .ext-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
   .ext-fields > div { display: flex; flex-direction: column; justify-content: flex-end; }
   .ext-fields input { min-height: 44px; font-variant-numeric: tabular-nums; }
   .ext-says { margin-top: 14px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2);
               font-size: .9rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  /* "Evidentiraj uplatu" (7.12.2026; the trainer: "trebalp bi mi da ja mogu
+     staviti pocetak clanarine, zavrsetak i datum placanja"): ONE dialog for
+     the page, filled from the form whose button opened it, "Produlji"'s
+     look: whose plan, then its three dates one under the other (the app's
+     calendar, base.html's qmtDatePicker), the line that says where they
+     land, the first rule they break under it (base.html's .cbx-err, the
+     layer's red "!" before it; "Evidentiraj" waits until none), then
+     "Odustani" and "Evidentiraj". In a dialog the calendar opens in the
+     dialog's flow, under its field and as wide as it, not over the page:
+     a modal dialog scrolls inside itself, and a calendar hung below the
+     last field would be cut at its edge (the dialog grows, and scrolls
+     where the screen is short). */
+  .upl-fields { margin-top: 16px; }
+  .upl-fields .field { margin-bottom: 12px; }
+  .upl-fields .dp-pop { position: static; width: auto; margin-top: 6px; }
+  .upl-dlg .cbx-err { margin-top: 8px; }
+  .upl-dlg .fb-actions button:disabled { opacity: .5; cursor: not-allowed; }
   /* a select's height is set itself, not its min-height: WebKit (Safari)
      resets a styled select's padding and min-height and honours its height
      alone (measured 29.11.2026 in Playwright's WebKit: 21px otherwise); its
@@ -104,7 +121,7 @@
      form's selects 44px, base.html's padding inside them */
   @media (pointer: coarse) {
     .cl-card button, .cl-search button { min-height: 40px; }
-    .ext-dlg .fb-x button { min-width: 36px; min-height: 36px; }
+    :is(.ext-dlg, .upl-dlg) .fb-x button { min-width: 36px; min-height: 36px; }
     .cl-act select, .cl-act .cl-slots input { height: 40px; }
     .cl-add select { height: 44px; }
   }
@@ -157,7 +174,8 @@
   povjerenje, a bez aktivne članarine nema rezervacija tog tipa. <strong>Produlji</strong>
   (bolest, put, zatvorena dvorana) pomiče oba datuma, a plaćeni treninzi ostaju isti.
   <strong>Kupljeni termini</strong> (individualni, kineziterapija, reformer) vrijede mjesec dana od
-  svoje uplate i dulje samo ako ih produljiš. Zadnja uplata ili produljenje može se poništiti.
+  svoje uplate i dulje samo ako ih produljiš. Prije nego što evidentiraš uplatu, možeš promijeniti
+  njezine datume: datum uplate, početak i kraj. Zadnja uplata ili produljenje može se poništiti.
 </p>
 <p class="cl-details"><a class="act" href="/clanarine/podaci">Podaci za uplatu i cijene →</a></p>
 
@@ -202,13 +220,21 @@
         <td class="cl-state">{% if m.is_active(today) %}<span class="cl-on">aktivna</span>{% else %}<span class="cl-off">istekla</span>{% endif %}</td>
         {% endif %}
         <td class="cl-act">
-          {# recording asks first (29.11.2026): whose, which plan, what it buys;
-             base.html's confirm dialog sends the form with .submit(), the
-             selects' values with it (no named submitter) #}
+          {# recording asks first (29.11.2026), since 7.12.2026 in the page's
+             one dialog (#uplDlg, the script fills it from these data-*):
+             whose, which plan, how it is held (data-by), the three dates
+             the rule sets now (data-dates: Datum uplate, Početak, Kraj),
+             the next payment a Početak after today may be (data-due), and
+             for a plan held by the month from before whose uplata is now
+             termini, that its month ends (data-legacy). Without the script
+             the form posts as it is, with no dates: the rule's #}
+          {% set d = row["dates"][m.plan] %}
           <form class="cl-pay" method="post" action="/clanarine/{{ row.user.id }}/uplata"
-                data-confirm-title="Evidentirati uplatu?"
-                data-confirm="{{ plan_labels[m.plan] }} za {{ who }} — {% if by_slot %}dodaje upisani broj termina, koji vrijede do {{ slots_until.strftime('%-d.%-m.%Y.') }}{% if not m.per_slot %} Mjesečna članarina ovog plana time prestaje.{% endif %}{% else %}produljuje do {{ nxt.strftime('%-d.%-m.') }} (vrijedi do {{ dosp.strftime('%-d.%-m.') }}){% endif %}"
-                data-confirm-cta="Evidentiraj">
+                data-upl="row" data-who="{{ who }}" data-label="{{ plan_labels[m.plan] }}"
+                data-by="{{ 'slots' if by_slot else 'month' }}"
+                data-dates="{{ d[0].isoformat() }} {{ d[1].isoformat() }} {{ d[2].isoformat() }}"
+                {%- if not by_slot and m.next_payment and m.next_payment > today %} data-due="{{ m.next_payment.isoformat() }}"{% endif %}
+                {%- if by_slot and not m.per_slot %} data-legacy="1"{% endif %}>
             <input type="hidden" name="plan" value="{{ m.plan }}">
             {% if by_slot %}
             <label class="cl-slots"><span>Termina</span>
@@ -276,11 +302,12 @@
   {% set have = row.plans | map(attribute="plan") | list %}
   {% set missing = plans | reject("in", have) | list %}
   {% if missing %}
+  {# a plan not held: the same dialog (7.12.2026), the plan and how it is
+     held read from the select when it opens; a new plan's dates are the
+     same by the month and by termini (today, today, a month on) #}
   <form class="cl-add" method="post" action="/clanarine/{{ row.user.id }}/uplata"
-        data-confirm-title="Evidentirati uplatu?"
-        data-confirm="{{ who }} — nova članarina od danas do {{ new_cycle[0].strftime('%-d.%-m.') }} (vrijedi do {{ new_cycle[1].strftime('%-d.%-m.') }}). Plan i paket su oni odabrani u obrascu."
-        data-slots="{{ who }} — novi plan s upisanim brojem termina, koji vrijede do {{ slots_until.strftime('%-d.%-m.%Y.') }}"
-        data-confirm-cta="Evidentiraj">
+        data-upl="new" data-new="1" data-who="{{ who }}"
+        data-dates="{{ new_dates[0].isoformat() }} {{ new_dates[1].isoformat() }} {{ new_dates[2].isoformat() }}">
     <select name="plan" aria-label="Plan">
       {% for p in missing %}<option value="{{ p }}"{% if p in slot_plans %} data-slots{% endif %}>{{ plan_labels[p] }}</option>{% endfor %}
     </select>
@@ -306,6 +333,34 @@
 {% endfor %}
 
 {% if rows %}
+{# "Evidentiraj uplatu": one dialog for every uplata form (data-upl), the
+   question itself (the script fills it from the form that opened it, whose
+   fields it carries, and posts to its address) #}
+<dialog id="uplDlg" class="fb-modal upl-dlg" aria-labelledby="uplWhat">
+  <div class="fb-box">
+    <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
+    <p class="fb-kicker">Evidentiraj uplatu</p>
+    <h2 id="uplWhat"></h2>
+    <p class="ext-who" id="uplWho"></p>
+    <form id="uplForm" method="post">
+      <div id="uplCarry" hidden></div>
+      <div class="upl-fields">
+        <div class="field"><label for="uplPaid">Datum uplate</label>
+          <input id="uplPaid" type="date" name="paid_on" required></div>
+        <div class="field"><label for="uplStart">Početak</label>
+          <input id="uplStart" type="date" name="start" required></div>
+        <div class="field"><label for="uplEnd">Kraj</label>
+          <input id="uplEnd" type="date" name="end" required></div>
+      </div>
+      <p class="ext-says" id="uplSays" aria-live="polite"></p>
+      <p class="cbx-err" id="uplErr" aria-live="polite"></p>
+      <div class="fb-actions">
+        <button type="button" class="btn-ghost btn-sm" data-upl-close>Odustani</button>
+        <button type="submit" class="btn btn-sm" id="uplGo">Evidentiraj</button>
+      </div>
+    </form>
+  </div>
+</dialog>
 {# "Produlji": one dialog for every plan's pill (the script fills it) #}
 <dialog id="extDlg" class="fb-modal ext-dlg" aria-labelledby="extWhat">
   <div class="fb-box">
@@ -339,25 +394,140 @@
   // The add form: of its three fields only the one that fits the chosen
   // plan shows, Treninga mjesečno for grupni, Paket (the QMove tiers) for
   // online, the number of termini for a plan sold by them (30.11.2026: it
-  // is required then, the question and the month's line under the form
-  // follow), none for another; on load and at every change. Without the
-  // script all show, and the route reads the one that fits.
+  // is required then, and the month's line under the form goes), none for
+  // another; on load and at every change. Without the script all show, and
+  // the route reads the one that fits.
   [].forEach.call(document.querySelectorAll('form select[name="plan"]'), function (plan) {
     var sessions = plan.form.querySelector('select[name="sessions"]'),
         tier = plan.form.querySelector('select[name="tier"]'),
-        slots = plan.form.querySelector(".cl-slots"), month = plan.form.nextElementSibling,
-        asks = plan.form.dataset.confirm;
+        slots = plan.form.querySelector(".cl-slots"), month = plan.form.nextElementSibling;
     function fit() {
       var by = plan.selectedOptions[0] && "slots" in plan.selectedOptions[0].dataset;
       if (sessions) sessions.hidden = plan.value !== "grupni";
       if (tier) tier.hidden = plan.value !== "online";
       if (slots) { slots.hidden = !by; slots.querySelector("input").required = by; }
       if (month && "month" in month.dataset) month.hidden = by;
-      plan.form.dataset.confirm = by ? plan.form.dataset.slots : asks;
     }
     plan.addEventListener("change", fit);
     fit();
   });
+  // "Evidentiraj uplatu" (7.12.2026; the trainer: "Tipa ja ak danas stavim
+  // da osobi produzujem clanarinu automataski ide mj dana. A ljudi su platili
+  // 1.12 za 12. mj."): an uplata form's button (its own checks passed: the
+  // number of termini) opens the one dialog for it in place of sending: the
+  // plan and the member, and its three dates as the rule sets them now
+  // (the form's data-dates), each the app's calendar. Its line says where
+  // they land in the page's words, by the month "Uplata produljuje do …
+  // (vrijedi do …)" (a plan not held: "Nova članarina od … do …"), by
+  // termini "Uplata dodaje N termina; vrijede do …", as they change; under
+  // it the first rule they break, the server's own sentence, and
+  // "Evidentiraj" waits until none. A new Početak moves Kraj a month after
+  // it until Kraj was picked by hand. The dialog's form carries the
+  // opener's fields (plan, paket, tier, termini) and posts to its address,
+  // so one send goes (base.html's one-send guard). Escape and ✕ close it
+  // natively, the backdrop and "Odustani" here. Without the script the
+  // forms post as they are: the rule's dates.
+  (function () {
+    var dlg = document.getElementById("uplDlg");
+    if (!dlg || !dlg.showModal) return;
+    function el(id) { return document.getElementById(id); }
+    var form = el("uplForm"), carry = el("uplCarry"), paid = el("uplPaid"), start = el("uplStart"),
+        end = el("uplEnd"), says = el("uplSays"), err = el("uplErr"), go = el("uplGo"),
+        WORDS = {{ typed_words | tojson }}, today = "{{ today.isoformat() }}",
+        oldest = "{{ typed_limits[0].isoformat() }}", span = {{ typed_limits[1] }}, grace = {{ grace_days }},
+        opener = null, by = "month", due = "", count = 0, byHand = false;
+    function parts(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || "") ? [+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10)] : null; }
+    function iso(t) {
+      return t.getUTCFullYear() + "-" + ("0" + (t.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + t.getUTCDate()).slice(-2);
+    }
+    function shift(s, n) { var p = parts(s); return iso(new Date(Date.UTC(p[0], p[1] - 1, p[2] + n))); }
+    function nextMonth(s) {                            // the same day next month, its last if it has none (models.add_month)
+      var p = parts(s), last = new Date(Date.UTC(p[0], p[1] + 1, 0)).getUTCDate();
+      return iso(new Date(Date.UTC(p[0], p[1], Math.min(p[2], last))));
+    }
+    function words(s) { var p = parts(s); return p ? p[2] + "." + p[1] + "." + p[0] + "." : ""; }
+    function later(a, b) { return a > b ? a : b; }
+    // the first rule the dates break: db._typed_refusal's, in its order
+    function problem() {
+      var p = paid.value, a = start.value, b = end.value;
+      if (!parts(p) || !parts(a) || !parts(b)) return "";
+      if (p > today) return WORDS.paid_ahead;
+      if (p < oldest) return WORDS.paid_old;
+      if (a < oldest) return WORDS.start_old;
+      if (a > today && a !== due) return due > today ? WORDS.start_ahead_but.replace("{}", words(due)) : WORDS.start_ahead;
+      if (b < a || (b === a && by !== "slots")) return by === "slots" ? WORDS.end_before_start : WORDS.end_not_after;
+      if (b > shift(a, span)) return WORDS.end_far;
+      if (b < today) return WORDS.end_past;
+      return "";
+    }
+    // the calendars offer what may be picked (Kraj's bounds follow Početak)
+    function bounds() {
+      paid.min = oldest; paid.max = today;
+      start.min = oldest; start.max = due > today ? due : today;
+      if (parts(start.value)) {
+        end.min = later(today, by === "slots" ? start.value : shift(start.value, 1));
+        end.max = shift(start.value, span);
+      }
+    }
+    function say() {
+      var b = end.value, bad = problem();
+      if (by === "slots") {
+        says.textContent = "Uplata dodaje " + count + " " + (count % 10 === 1 && count % 100 !== 11 ? "termin" : "termina")
+          + "; vrijede do " + words(b) + "." + (opener && "legacy" in opener.dataset ? " Mjesečna članarina ovog plana time prestaje." : "");
+      } else if (opener && "new" in opener.dataset) {
+        says.textContent = "Nova članarina od " + words(start.value) + " do " + words(b) + " (vrijedi do " + words(shift(b, grace)) + ")";
+      } else {
+        says.textContent = "Uplata produljuje do " + words(b) + " (vrijedi do " + words(shift(b, grace)) + ")";
+      }
+      err.textContent = bad;
+      go.disabled = !!bad;
+    }
+    start.addEventListener("change", function () {
+      if (!byHand && parts(start.value)) end.value = nextMonth(start.value);
+      bounds(); say();
+    });
+    end.addEventListener("change", function () { byHand = true; say(); });
+    paid.addEventListener("change", say);
+    function open(f) {
+      var choice = f.querySelector('select[name="plan"]'), option = choice && choice.selectedOptions[0];
+      var slots = f.querySelector('input[name="slots"]'), dates = f.dataset.dates.split(" ");
+      opener = f;
+      by = option ? ("slots" in option.dataset ? "slots" : "month") : f.dataset.by;
+      due = f.dataset.due || "";
+      count = slots ? +slots.value : 0;
+      carry.textContent = "";
+      new FormData(f).forEach(function (value, name) {
+        var keep = document.createElement("input");
+        keep.type = "hidden"; keep.name = name; keep.value = value;
+        carry.appendChild(keep);
+      });
+      form.setAttribute("action", f.getAttribute("action"));
+      el("uplWhat").textContent = option ? option.textContent : f.dataset.label;
+      el("uplWho").textContent = f.dataset.who;
+      paid.value = dates[0]; start.value = dates[1]; end.value = dates[2]; byHand = false;
+      bounds(); say();
+      dlg.showModal();
+      if (!go.disabled) go.focus();
+    }
+    document.addEventListener("submit", function (e) {
+      var f = e.target.closest("form[data-upl]");
+      if (!f) return;
+      e.preventDefault();
+      open(f);
+    });
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg || e.target.closest("[data-upl-close]")) dlg.close();
+    });
+    // a calendar opened low in the dialog: its days scrolled into view
+    dlg.addEventListener("click", function (e) {
+      var field = e.target.closest(".dp-field");
+      if (!field) return;
+      requestAnimationFrame(function () {
+        var pop = field.parentNode.querySelector(".dp-pop");
+        if (pop && !pop.hidden) pop.scrollIntoView({block: "nearest"});
+      });
+    });
+  })();
   // "Produlji": a plan's pill opens the one dialog for it, with the days it
   // starts from and no training added; as they are typed its line says
   // where the dates land (db.extend_membership's rule: the next payment

@@ -328,6 +328,118 @@ def list_all_users() -> list[User]:
         return list(s.scalars(select(User).order_by(User.created_at.desc(), User.id.desc())))
 
 
+# ---------- korisnici: deleting an account (7.12.2026) ----------
+#
+# The owner: "He should be able to delete a user from the app completely.
+# Lets allow him to use the Korisnici tab where he can delete a user and all
+# of its content completely" (him: the trainer, Amir).
+
+DELETE_OWN = "Svoj račun ne možeš obrisati."
+DELETE_OWNER = "Račun vlasnika aplikacije ne može se obrisati."
+DELETE_TRAINER = "Račun trenera ne može se obrisati — vlasnik mu prvo mora ukinuti ulogu trenera."
+DELETE_CARD = "Članu se plan obnavlja pretplatom karticom — prvo otkaži pretplatu."
+# what the acting record says in a deleted member's place (ActingLog.member_name)
+DELETED_NAME = "obrisan račun"
+
+
+def account_contents(user_ids) -> dict[int, dict[str, int]]:
+    """What deleting each account would take with it, by its id (the
+    question /korisnici asks before it, in numbers): {"bookings",
+    "memberships", "weights", "documents" (his limitations'), "photos",
+    "upitnik", "logs" (the diary's old rows), "gym" (gym trainings),
+    "online" (online passes), "messages" (his thread), "files" (every file
+    of his in storage: the photos, the documents, the composition
+    entries')}, a kind he has none of left out. ONE statement for the whole
+    list, never a query per row (the page reads the same for 5 as for
+    500); an id with nothing is {}."""
+    from sqlalchemy import literal
+
+    ids = {int(i) for i in user_ids}
+    if not ids:
+        return {}
+    kinds = (("bookings", Booking.user_id), ("memberships", Membership.user_id), ("weights", Weight.user_id),
+             ("documents", LimitationFile.user_id), ("photos", ProgressPhoto.user_id),
+             ("upitnik", OnboardingResponse.user_id), ("logs", TrainingLog.user_id), ("gym", GymTraining.user_id),
+             ("online", WorkoutLog.user_id), ("messages", Message.member_id))
+    parts = [select(col, literal(kind), func.count()).where(col.in_(ids)).group_by(col) for kind, col in kinds]
+    # his files in storage: the photos, the documents, an entry's document
+    parts += [select(ProgressPhoto.user_id, literal("files"), func.count()).where(ProgressPhoto.user_id.in_(ids))
+              .group_by(ProgressPhoto.user_id),
+              select(LimitationFile.user_id, literal("files"), func.count()).where(LimitationFile.user_id.in_(ids))
+              .group_by(LimitationFile.user_id),
+              select(Weight.user_id, literal("files"), func.count()).where(Weight.user_id.in_(ids),
+                                                                            Weight.file.is_not(None))
+              .group_by(Weight.user_id)]
+    found: dict[int, dict[str, int]] = {}
+    with session_scope() as s:
+        for uid, kind, n in s.execute(union_all(*parts)):
+            mine = found.setdefault(uid, {})
+            mine[kind] = mine.get(kind, 0) + int(n)
+    return found
+
+
+def delete_account(user_id: int, by: int) -> list[str]:
+    """Staff delete an account and everything of it (7.12.2026, the owner's
+    words above; POST /korisnici/{id}/obrisi). Returns the names of his
+    stored files, for the caller to delete from storage once this has
+    committed: a file no row names is harmless, a row whose file is gone is
+    not.
+
+    Refused (BookingError, each its sentence, nothing deleted): one's own
+    account (DELETE_OWN), the owner's (DELETE_OWNER: never), a trainer's
+    (DELETE_TRAINER: the owner takes the role away first, so staff never
+    delete staff), an account whose plan a card subscription renews
+    (DELETE_CARD: Stripe would go on charging for an account that is gone).
+    No such account: LookupError.
+
+    What goes, by the database's ON DELETE CASCADE (models.py): the users
+    row and his bookings, memberships, plan_extensions, reminders,
+    push_devices, onboarding_responses, training_logs, weights,
+    limitation_files, progress_photos, workout_logs, gym_trainings (their
+    blocks and items with them) and messages (his thread with the trainer,
+    the messages to many sent to him among them). What stays, its key to him
+    SET NULL: the ledger's rows (payments.user_id: the statistics keep the
+    money, no longer whose it was), the rows where he was only the actor (a
+    former trainer's updated_by, created_by, voided_by, a message's
+    sender_id), and the acting record's rows of staff acting as him
+    (member_id): what staff did stays the owner's record, but the name the
+    record wrote of him goes (DELETED_NAME in its place: "completely" is
+    the owner's word, and the record kept a deleted member's full name or
+    email until this). A place he held frees itself: places are counted
+    from the bookings.
+
+    Locks: the member's row first, FOR UPDATE (what the DELETE takes
+    anyway; taken before anything is read, so the refusals are decided on
+    the row that goes), then the cascades take his rows. Whoever writes a
+    row that names him takes his row first, before his membership's
+    (_member_held: a booking, a training staff add; _member_locked: an
+    uplata, an extension, an undo; the karton's uploads), so none holds a
+    row the cascade needs while it waits for his: a booking or an uplata at
+    that moment either goes in first and goes with him, or waits and finds
+    no one."""
+    with session_scope() as s:
+        u = s.scalar(select(User).where(User.id == user_id).with_for_update())
+        if u is None:
+            raise LookupError(user_id)
+        if u.id == by:
+            raise BookingError(DELETE_OWN)
+        if _is_owner_email(u.email):
+            raise BookingError(DELETE_OWNER)
+        if u.is_trainer:
+            raise BookingError(DELETE_TRAINER)
+        if s.scalar(select(Membership.id).where(Membership.user_id == user_id,
+                                                Membership.stripe_subscription_id.is_not(None),
+                                                ~Membership.cancel_at_period_end).limit(1)):
+            raise BookingError(DELETE_CARD)
+        files = list(s.scalars(union_all(
+            select(ProgressPhoto.image).where(ProgressPhoto.user_id == user_id),
+            select(LimitationFile.file).where(LimitationFile.user_id == user_id),
+            select(Weight.file).where(Weight.user_id == user_id, Weight.file.is_not(None)))))
+        s.execute(sa_update(ActingLog).where(ActingLog.member_id == user_id).values(member_name=DELETED_NAME))
+        s.execute(sa_delete(User).where(User.id == user_id))
+        return files
+
+
 # ---------- editable copy (src/qmt/copy.py has the slots and their limits) ----------
 
 def copy_texts() -> dict[str, str]:
@@ -1290,8 +1402,10 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
              now: datetime) -> tuple[str, BookingError] | None:
     """Why `user_id` may not book `sess`: (reason, the error book() raises),
     or None when the booking may go in. The caller holds the session row FOR
-    UPDATE, so the counts below are the ones that decide; the member's
-    membership row of the termin's kind is taken FOR UPDATE after it, before
+    UPDATE, so the counts below are the ones that decide; the member's own
+    row FOR KEY SHARE after it (since 7.12.2026, _member_held: a deletion of
+    his account and a booking never wait on each other in a circle), then
+    his membership row of the termin's kind FOR UPDATE, before
     the paket is counted (28.11.2026: a training staff add outside a termin
     counts in the paket too and takes the same row, so a booking and an add
     never both take its last place; the session row first, then the
@@ -1324,6 +1438,7 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
         return "prozor", BookingError(
             f"Rezervacije su moguće do {last:%-d.%-m.}, "
             f"{weeks_text(config.BOOKING_WEEKS, words=True)} unaprijed.")
+    _member_held(s, user_id)                     # his row before his membership's (7.12.2026)
     m = _membership(s, user_id, sess.kind, lock=True)
     if m is None or not (m.per_slot or m.is_active(config.today())):
         return "članarina", _plan_needed(sess.kind)
@@ -1388,6 +1503,22 @@ def _training_use(m: Membership, held_on: date, made_at: datetime, training: int
 def _plan_needed(kind: str) -> MembershipRequired:
     return MembershipRequired(
         f"Za termin \"{PLAN_LABELS.get(kind, kind)}\" treba ti aktivna članarina.", kind)
+
+
+def _member_held(s: Session, user_id: int) -> None:
+    """The member's own row FOR KEY SHARE (7.12.2026: staff may delete an
+    account, delete_account), taken by a write that adds a row naming him
+    before it takes his membership's row: book() and its series
+    (_refusal), a training staff add against his plan (add_gym_outside).
+    Such a write takes this lock anyway, for its new row's foreign key, but
+    only at its insert, after the membership's: while a deletion holding
+    his row waited on that membership to delete it, a deadlock, a 500 on
+    one side. So his row first, then his membership's. KEY SHARE waits for
+    a deletion alone (record_payment's NO KEY UPDATE lets it through, and
+    bookings never wait on each other); after one, his membership is gone
+    too and the write reads that he has no plan. No row: nothing is
+    raised here (the plan's absence says it)."""
+    s.execute(select(User.id).where(User.id == user_id).with_for_update(read=True, key_share=True))
 
 
 def _membership(s, user_id: int, plan: str, lock: bool = False) -> Membership | None:
@@ -1672,7 +1803,7 @@ def book_series(user_id: int, session_id: int) -> dict:
 
 # ---------- memberships (članarine) ----------
 
-from .models import add_month as _add_month  # noqa: E402  (one definition, shared with models)
+from .models import add_month as _add_month, sub_month as _sub_month  # noqa: E402  (one definition, shared with models)
 
 
 def active_plan_kinds(user_id: int, s: Session | None = None) -> set[str]:
@@ -2335,9 +2466,31 @@ def next_cycle(m: Membership | None, today: date) -> tuple[date, date]:
     and has not ended. Only once that whole month has passed unpaid (a real
     gap) does a payment start a fresh month from that day: 2.6. buys
     2.6.-2.7. A plan never held starts from today."""
-    base = m.next_payment if m is not None and today < _add_month(m.next_payment) else today
-    nxt = _add_month(base)
+    nxt = _add_month(_cycle_start(m, today))
     return nxt, nxt + timedelta(days=Membership.GRACE_DAYS)
+
+
+def _cycle_start(m: Membership | None, today: date) -> date:
+    """The first day the month an uplata recorded on `today` buys
+    (next_cycle): the due date while the month that began there still
+    runs, else today (a gap, a plan never held, one held by termini, which
+    has no due date: record_payment refuses it a month)."""
+    due = m.next_payment if m is not None else None
+    return due if due is not None and today < _add_month(due) else today
+
+
+def uplata_dates(m: Membership | None, plan: str, today: date) -> tuple[date, date, date]:
+    """What an uplata recorded on `today` sets by the app's own rule, as the
+    dialog on /clanarine offers its three fields (7.12.2026, the trainer:
+    "trebalp bi mi da ja mogu staviti pocetak clanarine, zavrsetak i datum
+    placanja"): (Datum uplate, Početak, Kraj). By the month (next_cycle):
+    today, the first day of the month it buys, and the next payment (the
+    day the paid time ends and the next uplata is due; dospijeće a week
+    after it, as always). By termini (SLOT_PLANS, whatever the row held
+    before): today, today, and their last day, the same day next month
+    (Pack.until, that day included). record_payment compares what staff
+    send against these: left as they are, the uplata is the rule's."""
+    return _rule_dates(m, plan in SLOT_PLANS, today)
 
 
 def paid_spans(memberships, first: date) -> dict[int, list[tuple[date, date]]]:
@@ -2348,14 +2501,21 @@ def paid_spans(memberships, first: date) -> dict[int, list[tuple[date, date]]]:
     are worked out again from what was recorded since the row was made: its
     live uplate (a void one was undone, as if never made) and its live
     extensions, in their order, each by the rule that set the real dates
-    (next_cycle, extend_membership).
+    (next_cycle on the day it was recorded, extend_membership); since
+    7.12.2026 an uplata whose period staff typed by its typed dates
+    (Payment.period_start, period_end): [Početak, Kraj), which ends what
+    was paid before at Početak and joins it where it meets it. An uplata
+    whose Datum uplate alone was typed is the rule's of the day it was
+    recorded (its created_at), as every row's is: until then its paid_on.
 
     **Only what the records confirm**: the first of them is the uplata that
-    made the row (its day), and the last stretch ends exactly on the row's
-    next_payment. Anything else (a row from before the ledger, dates set
-    otherwise) has no entry, and its running period alone is coloured: a
-    guess would show days he did not pay for. A plan removed and added
-    again is a new row, so what was paid before it is not its own.
+    made the row (recorded the day the row was made, and by the rule from
+    that day, or with its period typed), and the last stretch ends exactly
+    on the row's next_payment. Anything else (a row from before the ledger,
+    dates set otherwise) has no entry, and its running period alone is
+    coloured: a guess would show days he did not pay for. A plan removed
+    and added again is a new row, so what was paid before it is not its
+    own.
 
     No query for a page that starts within every plan's running period, or
     with no such plan; else two for the whole list."""
@@ -2367,8 +2527,11 @@ def paid_spans(memberships, first: date) -> dict[int, list[tuple[date, date]]]:
     users, plans = {u for u, _ in need}, {p for _, p in need}
     changes: dict[tuple[int, str], list[tuple]] = {key: [] for key in need}
     with session_scope() as s:
-        paid = s.execute(select(Payment.user_id, Payment.plan, Payment.created_at, Payment.id, Payment.paid_on).where(
-            Payment.user_id.in_(users), Payment.plan.in_(plans), Payment.voided_at.is_(None), Payment.slots.is_(None)))
+        paid = [(uid, plan, at, id_, (start, end)) for uid, plan, at, id_, start, end in s.execute(
+            select(Payment.user_id, Payment.plan, Payment.created_at, Payment.id, Payment.period_start,
+                   Payment.period_end).where(
+                Payment.user_id.in_(users), Payment.plan.in_(plans), Payment.voided_at.is_(None),
+                Payment.slots.is_(None)))]
         longer = s.execute(select(PlanExtension.user_id, PlanExtension.plan, PlanExtension.created_at,
                                   PlanExtension.id, PlanExtension.days).where(
             PlanExtension.user_id.in_(users), PlanExtension.plan.in_(plans), PlanExtension.voided_at.is_(None)))
@@ -2380,19 +2543,30 @@ def paid_spans(memberships, first: date) -> dict[int, list[tuple[date, date]]]:
     found = {}
     for key, m in need.items():
         spans: list[tuple[date, date]] = []
-        for _, kind, _, what in sorted(changes[key]):
+        made = m.created_at.astimezone(config.TZ).date()
+        confirmed = False                                # the first change is the uplata that made the row
+        for i, (at, kind, _, what) in enumerate(sorted(changes[key])):
             if kind == 0:
+                day, (start, end_) = at.astimezone(config.TZ).date(), what     # the day the rule ran
+                confirmed = confirmed or (i == 0 and day == made)
+                if start is not None:                    # typed: [Početak, Kraj), what was paid ends at Početak
+                    spans = [(a, min(b, start)) for a, b in spans if a < start]
+                    if spans and spans[-1][1] == start:
+                        spans[-1] = (spans[-1][0], end_)
+                    else:
+                        spans.append((start, end_))
+                    continue
                 end = spans[-1][1] if spans else None
-                nxt = next_cycle(SimpleNamespace(next_payment=end) if spans else None, what)[0]
-                if spans and what < _add_month(end):
+                nxt = next_cycle(SimpleNamespace(next_payment=end) if spans else None, day)[0]
+                if spans and day < _add_month(end):
                     spans[-1] = (spans[-1][0], nxt)
                 else:
-                    spans.append((what, nxt))
+                    spans.append((day, nxt))
             elif spans:
                 spans[-1] = (spans[-1][0], spans[-1][1] + timedelta(days=what))
             else:
                 break                                    # longer before it was paid: no record of its start
-        if (spans and spans[0][0] == m.created_at.astimezone(config.TZ).date() and spans[-1][1] == m.next_payment):
+        if confirmed and spans and spans[-1][1] == m.next_payment:
             found[m.id] = spans
     return found
 
@@ -2453,6 +2627,23 @@ BAD_EXTENSION = f"Upiši od 1 do {EXTEND_MAX_DAYS} dana i od 0 do {EXTEND_MAX_EX
 NO_PLAN_TO_EXTEND = "Član više nema ovu članarinu."
 NO_SLOTS_TO_EXTEND = "Nema neiskorištenih termina koji bi se produljili."
 NO_EXTENSION_UNDO = "Nema produljenja koje se može poništiti."
+# an account deleted while one of its plans was being written (delete_account)
+ACCOUNT_GONE = "Član više nema račun."
+# An uplata's dates typed by staff (7.12.2026, record_payment's `paid_on`,
+# `start`, `end`): how far back and ahead they may go, and the refusals,
+# in the order they are asked (the dialog on /clanarine says the same
+# sentences as the dates are picked).
+TYPED_BACK_DAYS, TYPED_SPAN_DAYS = 366, 400
+PAID_AHEAD = "Datum uplate ne može biti nakon današnjeg dana."
+PAID_TOO_OLD = f"Datum uplate može biti najviše {TYPED_BACK_DAYS} dana unatrag."
+START_TOO_OLD = f"Početak može biti najviše {TYPED_BACK_DAYS} dana unatrag."
+START_AHEAD = "Početak ne može biti nakon današnjeg dana."
+# the one later Početak: the running plan's own next payment, the rule's for a renewal paid early
+START_AHEAD_BUT = "Početak ne može biti nakon današnjeg dana, osim {} (sljedeća uplata)."
+END_NOT_AFTER = "Kraj mora biti nakon početka."
+END_BEFORE_START = "Zadnji dan termina ne može biti prije prvog."
+END_TOO_FAR = f"Kraj može biti najviše {TYPED_SPAN_DAYS} dana nakon početka."
+END_PAST = "Kraj ne može biti prije današnjeg dana."
 
 
 def _membership_state(m: Membership | None) -> dict:
@@ -2483,15 +2674,102 @@ def _member_locked(s: Session, user_id: int) -> None:
     the unique rule, an IntegrityError). NO KEY UPDATE, not UPDATE: book()
     and the other inserts that point at the member take FOR KEY SHARE for
     their foreign key, which this one lets through (book() holds the
-    membership's row by then: FOR UPDATE here would deadlock it)."""
-    s.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+    membership's row by then: FOR UPDATE here would deadlock it).
+
+    No row (7.12.2026: staff may delete an account, delete_account, and an
+    uplata sent at that moment waits here for the deletion, then finds no
+    one): BookingError ACCOUNT_GONE, nothing written, where the plan's row
+    would have met the missing member's key, an IntegrityError."""
+    if s.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True)).first() is None:
+        raise BookingError(ACCOUNT_GONE)
+
+
+def _rule_dates(m: Membership | None, by_slot: bool, today: date) -> tuple[date, date, date]:
+    """uplata_dates by the way the uplata is held: by termini (`by_slot`)
+    or by the month."""
+    if by_slot:
+        return today, today, _add_month(today)
+    start = _cycle_start(m, today)
+    return today, start, _add_month(start)
+
+
+def _typed_refusal(m: Membership | None, by_slot: bool, paid: date, start: date, end: date,
+                   today: date) -> str | None:
+    """The first rule an uplata's typed dates break (7.12.2026), its
+    sentence; None when they keep every one. Datum uplate: not after today,
+    at most TYPED_BACK_DAYS back. Početak: at most TYPED_BACK_DAYS back and
+    not after today, but for the running plan's own next payment (by the
+    month, a renewal paid early: the rule's Početak). Kraj: after Početak
+    (by termini, their last day, not before it), at most TYPED_SPAN_DAYS
+    after it, and not before today. The rule's own dates keep them all."""
+    oldest = today - timedelta(days=TYPED_BACK_DAYS)
+    if paid > today:
+        return PAID_AHEAD
+    if paid < oldest:
+        return PAID_TOO_OLD
+    if start < oldest:
+        return START_TOO_OLD
+    due = m.next_payment if m is not None and not by_slot and not m.per_slot else None
+    if start > today and start != due:
+        return START_AHEAD_BUT.format(f"{due:%-d.%-m.%Y.}") if due is not None and due > today else START_AHEAD
+    if end < start or (end == start and not by_slot):
+        return END_BEFORE_START if by_slot else END_NOT_AFTER
+    if end > start + timedelta(days=TYPED_SPAN_DAYS):
+        return END_TOO_FAR
+    if end < today:
+        return END_PAST
+    return None
+
+
+def _typed_marks(m: Membership | None, start: date, end: date, today: date) -> str | None:
+    """Membership.extended once an uplata by the month with typed dates
+    makes [start, end) a cycle (7.12.2026; the trainer: "ljudi su platili
+    1.12 za 12. mj"), `m` as it was before it: the boundaries cycle_bounds
+    keeps, so that it answers [start, end) for those days, runs on by months
+    from `end` after them, and leaves the cycles before `start` as they were
+    from the one that holds his last paid day on (a renewal paid early still
+    counts this month's paket in this month's days; a Početak inside one
+    ends that one there). A plan new, or after a gap (the rule would start
+    afresh, and record_payment drops the old grid then too): [start, end)
+    alone.
+
+    `extended`'s marks are generalised, not a new column: every count of a
+    cycle reads them already (cycle_bounds), so that stays the one place a
+    cycle is computed. An extension whose cycle stays whole and first keeps
+    its days and its trainings; else the marks carry 0 and 0, which is no
+    extension (Membership.extended_on): a typed cycle says no "Produljeno
+    za", offers no "Poništi produljenje" (PlanExtension's alone) and a
+    later "Produlji" of it works as on any cycle. Marks a month grid gives
+    anyway are left out, and none at all (NULL) when [start, end) is the
+    month back from `end` and nothing else needs keeping: as the rule's own
+    uplata would leave it."""
+    if m is None or today >= _add_month(m.next_payment):
+        marks, days, extra = [start, end], 0, 0
+    else:
+        ext = m.extension
+        first = m.cycle_bounds(start - timedelta(days=1))[0]
+        lo = min(first, m.cycle_bounds(m.last_paid_day(today))[0])
+        kept = [first]
+        while kept[0] > lo:                      # every cycle from his last paid day's to Početak
+            kept.insert(0, m.cycle_bounds(kept[0] - timedelta(days=1))[0])
+        marks = kept + [start, end]
+        whole = ext is not None and ext.days > 0 and marks[:2] == list(ext.marks[:2])
+        days, extra = (ext.days, ext.extra) if whole else (0, 0)
+    if not days:
+        while len(marks) > 2 and marks[0] == _sub_month(marks[1]):
+            del marks[0]
+        if marks == [_sub_month(end), end]:
+            return None
+    return _json({"marks": [d.isoformat() for d in marks], "days": days, "extra": extra})
 
 
 def record_payment(user_id: int, plan: str, method: str = "dvorana",
                    amount_eur=None, stripe_invoice_id: str | None = None,
                    stripe_subscription_id: str | None = None,
                    sessions_per_cycle: int | None = None,
-                   tier: str | None = None, slots: int | None = None) -> Membership:
+                   tier: str | None = None, slots: int | None = None,
+                   paid_on: date | None = None, start: date | None = None,
+                   end: date | None = None) -> Membership:
     """An uplata — recorded by staff in the gym, or a paid Stripe invoice:
     start the plan or prolong it by a month.
 
@@ -2537,15 +2815,42 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
     ahead is still in that cycle), one that starts afresh from today drops
     it (its boundaries are no longer the plan's).
 
+    **The dates staff typed** (7.12.2026; the trainer: "treba mi ovlast da
+    sve sve datume mogu rucno stavljati … ljudi su platili 1.12 za 12. mj";
+    the owner: "he should be able to change all dates manually what means
+    start, end … and date of payment"): `paid_on` (Datum uplate), `start`
+    (Početak, the first day the uplata covers) and `end` (Kraj: by the month
+    the next payment, the day the paid time ends; by termini their last
+    day), a manual uplata's alone (Stripe's path never takes them: a
+    ValueError). One not sent is the rule's (uplata_dates). They are checked
+    under the locks against the plan as it is then (_typed_refusal: a
+    BookingError with its sentence, nothing written). Left as the rule sets
+    them, the uplata is exactly the rule's: the same rows, the same
+    `before`, nothing new set. Datum uplate alone typed: it is the
+    membership's and the ledger's paid_on, the period the rule's. Početak or
+    Kraj typed: by the month, next_payment is Kraj and [Početak, Kraj) a
+    cycle (_typed_marks; dospijeće a week after Kraj, as always); by
+    termini, the uplata's termini last to Kraj and run from the start of
+    Početak's day (Početak left as the rule's: from now, or from the first
+    use no uplata covers, as the rule's do). The ledger's row keeps the
+    period (Payment.period_start, period_end; NULL for the rule's), and
+    `before` as any manual uplata: "Poništi zadnju uplatu" brings back
+    exactly what was.
+
     Under the member's row (_member_locked, FOR NO KEY UPDATE), then the
     membership's (FOR UPDATE), since 29.11.2026: two first uplate of one
     plan at once took no lock (there was no row) and the second met the
     unique rule, an IntegrityError. Now they take turns: the second, made
     after the first, extends the month the first started (a renewal, its
-    `before` the first one's result), as it would a minute later.
+    `before` the first one's result), as it would a minute later; typed
+    dates are checked against the plan the first one left. An account
+    deleted meanwhile (delete_account) is BookingError ACCOUNT_GONE.
     """
     if slots is not None and (plan not in SLOT_PLANS or not 1 <= slots <= SLOTS_MAX):
         raise ValueError(f"not an uplata of termini: {plan}, {slots}")
+    typed = paid_on is not None or start is not None or end is not None
+    if typed and (method not in MANUAL_METHODS or stripe_invoice_id or stripe_subscription_id):
+        raise ValueError("an uplata's dates are staff's to type: a card payment never carries them")
     today = config.today()
     with session_scope() as s:
         _member_locked(s, user_id)
@@ -2553,6 +2858,15 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
         if stripe_invoice_id and s.scalar(select(Payment.id).where(
                 Payment.stripe_invoice_id == stripe_invoice_id)):
             return m
+        # the dates: the rule's, or as staff typed them, checked against the plan as it is now
+        rule = _rule_dates(m, slots is not None, today)
+        paid, start, end = (given if given is not None else ruled
+                            for given, ruled in zip((paid_on, start, end), rule))
+        if typed:
+            refused = _typed_refusal(m, slots is not None, paid, start, end, today)
+            if refused:
+                raise BookingError(refused)
+        period = (start, end) if (start, end) != rule[1:] else (None, None)       # (None, None): the rule's
         # what an undo puts back, read before anything changes it (a manual uplata alone)
         before = _json(_membership_state(m)) if method in MANUAL_METHODS and not stripe_invoice_id else None
         if slots is not None:
@@ -2561,25 +2875,30 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
                 s.add(m)
             owed = [u.at for u in m.unpaid_uses] if m.per_slot else []
             m.packs = m.packs or "[]"
-            m.paid_on, m.next_payment, m.extended, m.sessions_per_cycle, m.tier = today, None, None, None, None
-            p = Payment(user_id=user_id, plan=plan, method=method, paid_on=today, amount_eur=amount_eur,
-                        slots=slots, before=before)
+            m.paid_on, m.next_payment, m.extended, m.sessions_per_cycle, m.tier = paid, None, None, None, None
+            p = Payment(user_id=user_id, plan=plan, method=method, paid_on=paid, amount_eur=amount_eur,
+                        slots=slots, before=before, period_start=period[0], period_end=period[1])
             s.add(p)
             s.flush()                                    # its id names its termini
-            _set_packs(m, [*m.bought, Pack(p.id, slots, min([datetime.now(config.TZ), *owed]), _add_month(today))])
+            # from now, or the first use no uplata covers; Početak typed: from its day's start
+            since = (min([datetime.now(config.TZ), *owed]) if start == rule[1]
+                     else datetime.combine(start, dtime.min, tzinfo=config.TZ))
+            _set_packs(m, [*m.bought, Pack(p.id, slots, since, end)])
             s.flush()
             fill_slots(s, [m])
             return m
         if m is not None and m.per_slot:
             raise ValueError(f"{plan} is held by termini: an uplata of a month says nothing about them")
-        next_payment = next_cycle(m, today)[0]
         if m is None:
-            m = Membership(user_id=user_id, plan=plan, paid_on=today, next_payment=next_payment)
+            m = Membership(user_id=user_id, plan=plan, paid_on=paid, next_payment=end,
+                           extended=_typed_marks(None, start, end, today) if period[0] else None)
             s.add(m)
         else:
-            if today >= _add_month(m.next_payment):      # next_cycle starts afresh: a grid of its own
+            if period[0]:                                # [Početak, Kraj) a cycle, the ones before it kept
+                m.extended = _typed_marks(m, start, end, today)
+            elif today >= _add_month(m.next_payment):    # next_cycle starts afresh: a grid of its own
                 m.extended = None
-            m.paid_on, m.next_payment = today, next_payment
+            m.paid_on, m.next_payment = paid, end
         if stripe_subscription_id:
             # a paid invoice is proof the subscription is live again
             m.stripe_subscription_id = stripe_subscription_id
@@ -2591,8 +2910,9 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
             m.tier = tier if tier in ONLINE_TIERS else (m.tier if m.tier in ONLINE_TIERS else "start")
         else:
             m.tier = None
-        s.add(Payment(user_id=user_id, plan=plan, method=method, paid_on=today,
-                      amount_eur=amount_eur, stripe_invoice_id=stripe_invoice_id, before=before))
+        s.add(Payment(user_id=user_id, plan=plan, method=method, paid_on=paid, amount_eur=amount_eur,
+                      stripe_invoice_id=stripe_invoice_id, before=before,
+                      period_start=period[0], period_end=period[1]))
         s.flush()
         return m
 
@@ -5522,9 +5842,12 @@ def add_gym_outside(user_id: int, day: date, at: dtime | None = None, plan: str 
     last place, two adds neither), then refused with nothing made when it
     is not one of his running plans that book termini (NO_GYM_PLAN,
     "Odaberi članarinu.", an empty one too), the day is after its dospijeće
-    or its cycle is full (_gym_plan_room). Its id."""
+    or its cycle is full (_gym_plan_room). Its id. His own row is taken
+    before his membership's (_member_held, 7.12.2026: an account deleted at
+    that moment)."""
     with session_scope() as s:
         if plan is not None:
+            _member_held(s, user_id)
             m = _membership(s, user_id, plan, lock=True) if plan in SESSION_KINDS else None
             if m is None or not m.is_active(config.today()):
                 raise BookingError(NO_GYM_PLAN)

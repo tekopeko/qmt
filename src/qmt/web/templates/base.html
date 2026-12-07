@@ -1659,7 +1659,7 @@
          plain tab. A tab is .on while one of its pages is open, that item
          aria-current: Članovi (Kartoni, and the read-only /karton/<id>, its
          crumb "Kartoni"; Trenutne članarine; Gledaj kao član, its record
-         /kao/zapisi too; the owner's Korisnici), Treninzi (Raspored, and a
+         /kao/zapisi too; Korisnici, the owner's until 7.12.2026), Treninzi (Raspored, and a
          termin's roster, /admin/session/…, opened from the week; Termini,
          /admin's other pages; Dvoranski treninzi, /dvoranski/clanovi and the
          templates' pages; Online treninzi, /programi and the programme's and
@@ -1673,7 +1673,7 @@
       {% set at_kartoni = path == '/kartoni' or (path.startswith('/karton/') and path[8:].isdigit()) or (kao_tab and path.startswith('/karton')) %}
       {% set at_clanarine = path.startswith('/clanarine') %}
       {% set at_kao = path == '/kao' or path.startswith('/kao/') %}
-      {% set at_korisnici = bar_owner and path.startswith('/korisnici') %}
+      {% set at_korisnici = path.startswith('/korisnici') %}
       {% set at_raspored = path.startswith('/raspored') or path.startswith('/admin/session/') %}
       {% set at_termini = path.startswith('/admin') and not at_raspored %}
       {% set at_dvoranski = path.startswith('/dvoranski/clanovi') or path.startswith('/dvoranski/predlosci') or (kao_tab and path.startswith('/dvoranski')) %}
@@ -1702,11 +1702,11 @@
           <a href="{{ bar_href('/kao') }}" role="menuitem"{% if at_kao %} aria-current="page"{% endif %}>
             <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg><span>Gledaj kao član</span>
           </a>
-          {% if bar_owner %}
+          {# Korisnici: staff's since 7.12.2026 (a search, deleting a member),
+             its role controls the owner's alone #}
           <a href="{{ bar_href('/korisnici') }}" role="menuitem"{% if at_korisnici %} aria-current="page"{% endif %}>
             <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5a6 6 0 0 1 12 0M15.5 5.4a3.2 3.2 0 0 1 0 6.2M17.3 14a5.8 5.8 0 0 1 3.7 5.5"/></svg><span>Korisnici</span>
           </a>
-          {% endif %}
         </div>
       </div>
       <div class="menu-wrap nav-admin">

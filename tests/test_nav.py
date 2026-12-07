@@ -29,7 +29,7 @@ a member's row (since the evening of 28.11.2026, the owner: "The početna
 page should be in the same hierarchy as the Članovi, Treninzi etc"; an item
 of Sadržaj's menu until then), then three tabs, each a menu in the
 account menu's component, Članovi ▾ (Kartoni, Trenutne članarine, Gledaj
-kao član, the owner's Korisnici), Treninzi ▾ (Raspored, Termini, Dvoranski
+kao član, Korisnici: the owner's until 7.12.2026, staff's since), Treninzi ▾ (Raspored, Termini, Dvoranski
 treninzi, Online treninzi, Vježbe), Sadržaj ▾ (Tekstovi, Cjenik (since
 1.12.2026), Upitnik, Vodič), and the owner's Statistika, a plain tab; a tab .on while one of its
 pages is open, that item aria-current; Admin ▾ and the captions "Kao član"
@@ -210,14 +210,15 @@ def account_menu(page: str) -> list[str]:
 MEMBER_ROW = [("/", "Početna"), ("/raspored", "Raspored"), ("/karton", "Karton"), ("/dvoranski", "Dvoranski treninzi"),
               ("/treninzi", "Online treninzi"), ("/moja-clanarina", "Moja članarina"), ("/cjenik", "Cjenik"),
               ("/prehrana", "Prehrana")]
-# the admin view's three menus (28.11.2026), a trainer's; the owner's Korisnici too, and his Statistika tab
+# the admin view's three menus (28.11.2026), a trainer's and the owner's alike since 7.12.2026 (Korisnici
+# the owner's until then); the owner's Statistika tab beside them
 TRAINER_MENUS = {
     "Članovi": [("/kartoni", "Kartoni"), ("/clanarine", "Trenutne članarine"), ("/poruke/clanovi", "Poruke"),
-                ("/kao", "Gledaj kao član")],
+                ("/kao", "Gledaj kao član"), ("/korisnici", "Korisnici")],
     "Treninzi": [("/raspored", "Raspored"), ("/admin", "Termini"), ("/dvoranski/clanovi", "Dvoranski treninzi"),
                  ("/programi", "Online treninzi"), ("/treninzi/vjezbe", "Vježbe")],
     "Sadržaj": [("/tekstovi", "Tekstovi"), ("/cjenik", "Cjenik"), ("/upitnik", "Upitnik"), ("/vodic", "Vodič")]}
-OWNER_MENUS = {**TRAINER_MENUS, "Članovi": TRAINER_MENUS["Članovi"] + [("/korisnici", "Korisnici")]}
+OWNER_MENUS = TRAINER_MENUS
 CAPTIONS = ["Članovi", "Treninzi", "Sadržaj"]
 ACCOUNT = ["Profil", "Tamna tema", "Odjava"]
 ADMIN_ACCOUNT = ["Profil", "Pogled člana", "Tamna tema", "Odjava"]           # the switch after Profil
@@ -294,8 +295,9 @@ def test_a_staff_login_is_the_admin_view_and_lands_on_the_front_page():
 def test_the_admin_bar_the_member_views_bar_and_the_switch_between_them():
     """The admin view's bar, the trainer's and the owner's: no tab of a
     member's row; three menus, each its tab (its caret part of its label,
-    read as the word) over its items in order, Korisnici the owner's; the
-    owner's Statistika a plain tab after them; the drawer's captions
+    read as the word) over its items in order, Korisnici in Članovi for both
+    since 7.12.2026 (the owner's alone until then); the owner's Statistika a
+    plain tab after them; the drawer's captions
     Članovi, Treninzi, Sadržaj; not a bar of eight; the account menu with
     the switch after Profil, "Pogled člana", a form posting view=member to
     /pogled. The switch lands on / in the member view: a member's bar with
@@ -342,7 +344,7 @@ def test_the_admin_bar_the_member_views_bar_and_the_switch_between_them():
 def test_an_owner_who_does_not_train_is_staff_too():
     """Staff is the trainer or the owner (the routes' _require_trainer): an
     owner without is_trainer gets the same views: the admin bar with every
-    item, Korisnici and Statistika his, and in the member view a member's
+    item, Statistika his, and in the member view a member's
     bar with every plan (since 26.11.2026 Online treninzi whatever his
     plans, the owner being staff by rule; Dvoranski treninzi too, since
     27.11.2026)."""
@@ -549,8 +551,8 @@ def test_acting_never_changes_the_view():
 def test_each_admin_page_lights_its_tab_and_its_item():
     """In the admin view each admin page lights its tab and its item alone:
     Članovi (Kartoni, and the read-only karton, its crumb "Kartoni";
-    Trenutne članarine; Gledaj kao član and its record; the owner's
-    Korisnici), Treninzi (Raspored, and a termin's roster, opened from the
+    Trenutne članarine; Gledaj kao član and its record; Korisnici, staff's
+    since 7.12.2026), Treninzi (Raspored, and a termin's roster, opened from the
     week; Termini and its other pages; Dvoranski treninzi, and the
     templates' pages; Online treninzi, and the programme's and a day's
     editors; Vježbe, and an exercise's pages), Sadržaj (Tekstovi,
@@ -580,8 +582,8 @@ def test_each_admin_page_lights_its_tab_and_its_item():
              ("/treninzi/vjezbe", "Treninzi", "Vježbe"), ("/treninzi/vjezbe/nova", "Treninzi", "Vježbe"),
              (f"/treninzi/vjezbe/{eid}", "Treninzi", "Vježbe"),
              ("/tekstovi", "Sadržaj", "Tekstovi"), ("/cjenik", "Sadržaj", "Cjenik"), ("/upitnik", "Sadržaj", "Upitnik"),
-             ("/vodic", "Sadržaj", "Vodič")]
-    owners = [("/kao/zapisi", "Članovi", "Gledaj kao član"), ("/korisnici", "Članovi", "Korisnici")]
+             ("/vodic", "Sadržaj", "Vodič"), ("/korisnici", "Članovi", "Korisnici")]
+    owners = [("/kao/zapisi", "Članovi", "Gledaj kao član")]
     for email, walk in (("coach@test.local", cases), ("trener@test.local", cases + owners)):
         c = client_for(email)
         for path, tab, item in walk:
@@ -1079,8 +1081,8 @@ def test_staff_open_the_upitnik_in_normal_mode_with_the_pill(server):
     and a trainer who is not the owner land on /upitnik, and on
     /upitnik?uredi=1 (Admin ▾'s link until then, which meant edit mode), in
     normal mode with the ✎ pill shown to press, at 1280px and on a phone;
-    the trainer's admin menus have his items (no Korisnici). No page
-    errors."""
+    the trainer's admin menus have his items (Korisnici among them since
+    7.12.2026). No page errors."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     make_user("trener@test.local", is_trainer=True)                   # the owner, a trainer too

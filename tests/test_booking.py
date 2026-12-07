@@ -1012,11 +1012,14 @@ def test_login_next_cannot_be_an_open_redirect():
         assert r.headers["location"] == "/", evil
 
 
-# ---------- korisnici (owner-only roster + trainer grants) ----------
+# ---------- korisnici (every account; roles the owner's, since 7.12.2026 the list staff's) ----------
 
 def test_owner_roster_and_trainer_grants():
     """Owner (OWNER_EMAIL account) sees all users and grants/revokes trainer.
-    A mere trainer is NOT the owner and gets 403 — roles are the owner's alone."""
+    A mere trainer is NOT the owner: since 7.12.2026 he sees the list (the
+    owner: "Lets allow him to use the Korisnici tab"), never its role
+    controls, and the role's post refuses him (403) — roles are the owner's
+    alone."""
     make_user("trener@test.local")               # email matches OWNER_EMAIL -> owner
     ivan = make_user("ivan@test.local")
     co = client_for("trener@test.local")
@@ -1029,8 +1032,9 @@ def test_owner_roster_and_trainer_grants():
     assert "ok=" in r.headers["location"]
     ci = client_for("ivan@test.local")
     assert ci.get("/admin").status_code == 200   # trainer now
-    # ...but still NOT owner: no roster access
-    assert ci.get("/korisnici").status_code == 403
+    # ...but still NOT owner: the list, no role control, the role's post refused
+    page = ci.get("/korisnici")
+    assert page.status_code == 200 and "/trainer" not in page.text and "Promoviraj" not in page.text
     assert ci.post(f"/korisnici/{ivan}/trainer", data={}).status_code == 403
 
     # revoke
@@ -2828,8 +2832,9 @@ def test_korisnici_says_each_registration_on_its_zagreb_day():
     finally:
         event.remove(db.engine, "connect", utc)
         db.engine.dispose()
-    row = next(r for r in page.split("<tr")[1:] if "ivan@test.local" in r)
-    assert ">29.11.2026.</td>" in row and "28.11.2026." not in row
+    # a row of the list since 7.12.2026 (a table's until then)
+    row = next(r for r in page.split('<div class="ko-row"')[1:] if "ivan@test.local" in r)
+    assert "račun od 29.11.2026.</span>" in row and "28.11.2026." not in row
 
 
 def test_profil_refuses_a_name_or_a_phone_past_its_column():

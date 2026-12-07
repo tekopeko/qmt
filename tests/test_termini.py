@@ -733,7 +733,8 @@ def test_a_monthly_plan_from_before_stays_until_its_next_uplata():
     db.book(uid, termin(1, kind="individualni", title="Individualni trening"))
     t = client_for("trener@test.local")
     card = member_card(t.get("/clanarine").text, "ivan@test.local")
-    assert f"{due:{D}}" in card and 'name="slots"' in card and "Mjesečna članarina ovog plana time prestaje." in card
+    # its uplata's dialog (#uplDlg, since 7.12.2026 in the confirm's place) says the month ends there
+    assert f"{due:{D}}" in card and 'name="slots"' in card and 'data-by="slots"' in card and 'data-legacy="1"' in card
     r = t.post(f"/clanarine/{uid}/uplata", data={"plan": "individualni", "slots": "4"}, follow_redirects=False)
     assert (f"uplata evidentirana — 4 termina do {add_month(config.today()):{D}}, ukupno preostalo 3."
             in unquote(r.headers["location"]))                                         # the one ahead is used
@@ -873,7 +874,9 @@ def test_staff_record_prolong_and_undo_termini():
     card = member_card(t.get("/clanarine").text, "ivan@test.local")
     assert re.findall(r'<option value="(\w+)"( data-slots)?>', card)[:len(PLAN_TYPES)] == [
         (p, " data-slots" if p in SLOT_PLANS else "") for p in PLAN_TYPES]
-    assert f'data-slots="ivan Test — novi plan s upisanim brojem termina, koji vrijede do {end}"' in card
+    # the add form's uplata dialog (#uplDlg since 7.12.2026): a new plan's dates, by termini a month on
+    fresh = f'data-dates="{today.isoformat()} {today.isoformat()} {add_month(today).isoformat()}"'
+    assert f'data-upl="new" data-new="1" data-who="ivan Test"\n        {fresh}' in card
 
     def post(what: str, **data) -> str:
         r = t.post(f"/clanarine/{uid}/{what}", data={"plan": "reformer", **data}, follow_redirects=False)
@@ -892,7 +895,7 @@ def test_staff_record_prolong_and_undo_termini():
     seen = said(card)
     assert f"Preostalo 5 od 6 termina vrijede do {a} (4 termina), {b} (1 termin)" in seen
     assert f"Uplata dodaje upisani broj termina; vrijede do {end}" in seen and "Dospijeće " not in card
-    assert f'data-confirm="Reformer za ivan Test — dodaje upisani broj termina, koji vrijede do {end}"' in card
+    assert re.search(r'data-upl="row" data-who="ivan Test" data-label="Reformer"\s+data-by="slots"\s+' + fresh, card)
     offered = json.loads(unescape(re.search(r'data-plan="reformer"[^>]*data-packs="([^"]*)"', card).group(1)))
     assert offered == [{"id": old, "until": (today + timedelta(days=10)).isoformat(), "text": f"4 termina, do {a}"},
                        {"id": new, "until": (today + timedelta(days=30)).isoformat(), "text": f"1 termin, do {b}"}]

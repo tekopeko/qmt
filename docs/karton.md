@@ -165,7 +165,9 @@ picker and the history), and his plans once per request (`app._member_plans`).
     stays legible. Anything else: "Nepodržan format — dozvoljeno: pdf, jpg, png, webp.".
 - Stored names are the server's: `napredak-<user id>-<YYYYMM>-<hex>.jpg`,
   `nalaz-<user id>-<hex>.<ext>`, `sastav-<user id>-<YYYYMMDD>-<hex>.<ext>`. No flash and
-  no log line names a file. A replaced or deleted row's file is deleted after the row.
+  no log line names a file. A replaced or deleted row's file is deleted after the row;
+  since 7.12.2026 an account staff delete on Korisnici takes every file of his after its
+  transaction (`docs/staff.md`).
 - Storage is local disk, or Cloudflare R2 when the four `R2_*` variables are set
   (production: on; `storage.py`).
 - Every save or refusal comes back to its card (`#masa`, `#ogranicenja`, `#napredak`),

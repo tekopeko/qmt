@@ -312,7 +312,9 @@ def test_every_place_a_member_is_shown_colours_his_name_and_adds_no_visible_word
     page = c.get("/korisnici").text
     rows = names(page.split("<main")[1])
     assert sorted(rows) == sorted(each + [("admin", "Amir Trener", ""), ("admin", "Tvrtko Vlasnik", "")])
-    assert '<td style="padding:9px 6px;"><strong>Amir Trener</strong></td>' in seen(page)
+    # a row of the admin's list of members since 7.12.2026 (a table's cell until then)
+    assert re.search(r'<div class="ko-who">\s*<strong>Amir Trener</strong>\s*<span class="ko-mail">coach@test.local</span>',
+                     seen(page))
     page = c.get(f"/admin/session/{sid}").text
     assert names(page.split("<main")[1]) == [("active", "Ana Kovač", WORDS["active"]), ("grace", "Iva Horvat", WORDS["grace"]),
                                              ("admin", "Amir Trener", "")]

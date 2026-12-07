@@ -1,83 +1,204 @@
 {% extends "base.html" %}
 {% import "_status.html" as st %}
 {% block title %}Korisnici — QMT{% endblock %}
+{% block head %}
+<style>
+  /* Korisnici (the admin's Članovi → Korisnici; staff's since 7.12.2026, the
+     owner's alone until then): every account, as the admin's lists of
+     members show theirs (kao.html's rows, their numbers: the same shape,
+     with more at its end), a 760px column. Until 7.12.2026 a wide table
+     with inline styles that scrolled sideways on a phone.
+
+     The search is /clanarine's (its .cl-search, the same field, words and
+     behaviour: base.html's qmtFilter as it is typed, "Traži" sending ?q= to
+     the server's filter without the script, kept after a write). Then ONE
+     card of rows, a hairline between the rows shown: the name in his
+     status's colour over the email (muted) and one muted line of facts, his
+     role, a member's plans, "čeka potvrdu" for an account not verified and
+     the day it registered; at the row's end its actions, which wrap under
+     the words on a narrow phone: a member's "Karton →" (.act, his
+     read-only karton), the owner's role button, and "Obriši"
+     (.act.act-quiet, shown by the script: its dialog needs it), each one
+     footprint. */
+  .ko { max-width: 760px; }
+  .ko-log { margin: -10px 0 18px; }
+  .ko-search { display: flex; align-items: stretch; gap: 8px; max-width: 560px; margin: 0 0 12px; }
+  .ko-search input { flex: 1 1 auto; min-width: 0; }
+  .ko-search button { white-space: nowrap; }
+  .ko-found { margin: -4px 0 12px; }
+  .ko-none { margin: 0 0 14px; color: var(--muted); overflow-wrap: anywhere; }
+  .ko-list { overflow: hidden; }
+  .ko-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 60px; padding: 10px 18px; }
+  .ko-row:not([hidden]) ~ .ko-row:not([hidden]) { border-top: 1px solid var(--line); }
+  .ko-who { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .ko-who strong { font-weight: 700; overflow-wrap: anywhere; }
+  .ko-mail { color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
+  .ko-facts { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  /* the day it registered stays whole, its words with it (a 360px phone broke "od" from it) */
+  .ko-since { white-space: nowrap; }
+  /* "čeka potvrdu": a state, said in words, a little heavier than the facts */
+  .ko-wait { color: var(--text); font-weight: 600; }
+  .ko-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+  .ko-acts form { margin: 0; display: flex; }          /* its button on the pills' line, not a pixel below */
+  .ko-empty { padding: 16px 18px; color: var(--muted); }
+  @media (pointer: coarse) {
+    .ko-search button { min-height: 40px; }
+  }
+  /* "Obriši": ONE dialog for the page (the .fb-modal idiom, /clanarine's
+     "Produlji" look), filled from the row's button: whose account, in
+     numbers what goes with it, that the uplate stay in the statistics with
+     no name and that it cannot be undone, then the word to type. The field
+     has the focus, never the delete button, which waits for the word. */
+  .del-dlg .fb-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em; text-transform: uppercase;
+                        color: var(--accent); margin-bottom: 6px; padding-right: 36px; }
+  .del-dlg h2 { overflow-wrap: anywhere; }
+  .del-mail { color: var(--muted); font-size: .92rem; overflow-wrap: anywhere; }
+  .del-goes { margin: 6px 0 0; padding: 12px 14px 12px 32px; border-radius: var(--r-md); background: var(--surface-2);
+              font-size: .9rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .del-goes li + li { margin-top: 3px; }
+  .del-stays { margin-top: 12px; font-size: .9rem; }
+  .del-word { margin-top: 14px; }
+  .del-word input { width: 100%; min-height: 44px; text-transform: uppercase; }
+  .del-dlg .fb-actions button:disabled { opacity: .5; cursor: not-allowed; }
+  @media (pointer: coarse) {
+    .del-dlg .fb-x button { min-width: 36px; min-height: 36px; }
+  }
+</style>
+{% endblock %}
 {% block content %}
 <h1>Korisnici</h1>
+{% if owner %}
 <p class="hint">
   Svi registrirani računi. Trener upravlja rasporedom, treninzima i vidi polaznike —
-  uloge dodjeljuje samo vlasnik aplikacije. Što je osoblje napravilo u ime članova:
-  <a class="tlink" href="/kao/zapisi">zapis radnji</a>.
+  uloge dodjeljuje samo vlasnik aplikacije.
 </p>
-<p class="hint" style="margin-bottom:20px; font-size:.78rem;">
-  <strong>Planovi:</strong>
-  {% for k, a in plan_abbr.items() %}<strong style="color:var(--text);">{{ a }}</strong> = {{ plan_labels[k] }}{% if not loop.last %} &nbsp;·&nbsp; {% endif %}{% endfor %}
-</p>
+<p class="hint ko-log">Što je osoblje napravilo u ime članova: <a class="tlink" href="/kao/zapisi">zapis radnji</a>.</p>
+{% else %}
+<p class="hint">Svi registrirani računi. Račun člana može se obrisati sa svim njegovim podacima.</p>
+{% endif %}
 
-<div style="overflow-x:auto;">
-<table style="width:100%; border-collapse:collapse; font-size:.92rem;">
-  <thead>
-    <tr style="border-bottom:2px solid var(--line); text-align:left;">
-      <th style="padding:8px 6px;">Ime</th><th>Email</th><th>Status</th><th>Uloga</th>
-      <th>Plan</th><th>Registriran</th><th></th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for u in users %}
-    {% set u_is_owner = owner_email and (u.email or "")|lower == owner_email %}
-    <tr style="border-bottom:1px solid var(--line);">
-      <td style="padding:9px 6px;"><strong>{{ st.name(u.full_name or "—", status_of[u.id]) }}</strong></td>
-      <td style="word-break:break-all;">{{ u.email }}</td>
-      <td>
-        {% if u.email_verified %}<span style="color:var(--good); font-weight:600;">potvrđen</span>
-        {% else %}<span class="hint">čeka potvrdu</span>{% endif %}
-      </td>
-      <td>
-        {% if u_is_owner %}<span style="color:var(--accent); font-weight:700;">vlasnik</span>
-        {% elif u.is_trainer %}<span style="font-weight:700;">trener</span>
-        {% else %}<span class="hint">polaznik</span>{% endif %}
-      </td>
-      <td style="white-space:nowrap;">
-        {% if u_is_owner or u.is_trainer %}<span class="hint">n/a</span>
-        {% else %}
-          {% set ms = plans_map.get(u.id, []) %}
-          {% for m in ms %}
-          {# expired plans stay visible but read as dead — red + struck through #}
-          <span title="{{ plan_labels[m.plan] }}{{ ' — istekla' if not m.is_active(today) }}"
-                style="display:inline-block; font:700 .74rem var(--font-body); letter-spacing:.04em;
-                       padding:2px 8px; border-radius:7px; margin-right:3px;
-                       {% if m.is_active(today) %}background:var(--surface-2); border:1px solid var(--line);
-                       {% else %}color:var(--accent-tint-ink); text-decoration:line-through;
-                       background:var(--accent-dim); border:1px solid transparent;{% endif %}">{{ plan_abbr[m.plan] }}</span>
-          {% else %}<span class="hint">bez plana</span>{% endfor %}
+<div class="ko">
+  {% if rows %}
+  <form class="ko-search" method="get" action="/korisnici" role="search">
+    <input type="search" name="q" value="{{ q }}" placeholder="Ime ili email" aria-label="Traži korisnika po imenu ili emailu" autocomplete="off">
+    <button type="submit" class="btn-ghost btn-sm">Traži</button>
+  </form>
+  <p class="hint ko-found" aria-live="polite"{% if not q %} hidden{% endif %}><span class="ko-n">{{ found }}</span> od {{ rows|length }} · <a class="tlink" href="/korisnici">prikaži sve</a></p>
+  <p class="ko-none"{% if found %} hidden{% endif %}>Nijedan korisnik ne odgovara traženju „<span class="ko-q">{{ q }}</span>”.</p>
+  <div class="card ko-list">
+    {% for r in rows %}
+    {% set u = r.user %}
+    <div class="ko-row" data-find="{{ r.name }} · {{ u.email }}"{% if not r.hit %} hidden{% endif %}>
+      <div class="ko-who">
+        <strong>{{ st.name(r.name, r.status) }}</strong>
+        {% if r.name != u.email %}<span class="ko-mail">{{ u.email }}</span>{% endif %}
+        <span class="ko-facts">{{ r.role }}{% if not r.staff %} · {{ r.plans or "bez članarine" }}{% endif %}{% if not u.email_verified %} · <span class="ko-wait">čeka potvrdu</span>{% endif %} · <span class="ko-since">račun od {{ r.since.strftime("%-d.%-m.%Y.") }}</span></span>
+      </div>
+      {% if not r.staff or (owner and r.role == "trener") %}
+      <div class="ko-acts">
+        {% if not r.staff %}<a class="act" href="/karton/{{ u.id }}">Karton →</a>{% endif %}
+        {# the roles stay the owner's (POST /korisnici/{id}/trainer: _require_owner) #}
+        {% if owner and r.role == "trener" %}
+        <form method="post" action="/korisnici/{{ u.id }}/trainer"
+              data-confirm-title="Ukinuti trenera?"
+              data-confirm="{{ u.name or u.email }} gubi pristup rasporedu, članarinama i kartonima polaznika."
+              data-confirm-cta="Ukini ulogu">
+          <input type="hidden" name="revoke" value="1">
+          <button class="act act-quiet" type="submit">Ukini trenera</button>
+        </form>
+        {% elif owner and not r.staff %}
+        <form method="post" action="/korisnici/{{ u.id }}/trainer"
+              data-confirm-title="Promovirati u trenera?"
+              data-confirm="{{ u.name or u.email }} će vidjeti sve polaznike, rasporede, članarine i treninge."
+              data-confirm-cta="Promoviraj">
+          <button class="act" type="submit">Promoviraj u trenera</button>
+        </form>
         {% endif %}
-      </td>
-      <td class="hint" style="white-space:nowrap;">{{ u.created_at.astimezone(tz).strftime("%-d.%-m.%Y.") }}</td>
-      <td style="text-align:right; white-space:nowrap;">
-        {% if not u_is_owner and not u.is_trainer %}
-        <a class="btn-sm btn-ghost" href="/karton/{{ u.id }}">Karton</a>
-        {% endif %}
-        {% if not u_is_owner %}
-          {% if u.is_trainer %}
-          <form method="post" action="/korisnici/{{ u.id }}/trainer" style="margin:0; display:inline;"
-                data-confirm-title="Ukinuti trenera?"
-                data-confirm="{{ u.name or u.email }} gubi pristup rasporedu, članarinama i kartonima polaznika."
-                data-confirm-cta="Ukini ulogu">
-            <input type="hidden" name="revoke" value="1">
-            <button class="btn-sm btn-ghost" type="submit">Ukini trenera</button>
-          </form>
-          {% else %}
-          <form method="post" action="/korisnici/{{ u.id }}/trainer" style="margin:0; display:inline;"
-                data-confirm-title="Promovirati u trenera?"
-                data-confirm="{{ u.name or u.email }} će vidjeti sve polaznike, rasporede, članarine i treninge."
-                data-confirm-cta="Promoviraj">
-            <button class="btn-sm btn-quiet" type="submit">Promoviraj u trenera</button>
-          </form>
-          {% endif %}
-        {% endif %}
-      </td>
-    </tr>
+        {# "Obriši" (7.12.2026): a member's account alone; its dialog, the
+           script's, says what goes (data-goes, the lines in words) #}
+        {% if not r.staff %}<button type="button" class="act act-quiet" data-delete hidden aria-haspopup="dialog"
+                data-action="/korisnici/{{ u.id }}/obrisi" data-name="{{ r.name }}" data-mail="{{ u.email }}"
+                data-goes="{{ r.goes }}" aria-label="Obriši račun: {{ r.name }}">Obriši</button>{% endif %}
+      </div>
+      {% endif %}
+    </div>
     {% endfor %}
-  </tbody>
-</table>
+  </div>
+  {% else %}
+  <div class="card"><p class="ko-empty">Još nema računa.</p></div>
+  {% endif %}
 </div>
+
+{% if rows %}
+<dialog id="delDlg" class="fb-modal del-dlg" aria-labelledby="delWho">
+  <div class="fb-box">
+    <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
+    <p class="fb-kicker">Obriši račun</p>
+    <h2 id="delWho"></h2>
+    <p class="del-mail" id="delMail"></p>
+    <p class="fb-lead" id="delSaid"></p>
+    <ul class="del-goes" id="delGoes"></ul>
+    <p class="del-stays">Uplate ostaju u statistici bez imena. Ovo se ne može poništiti.</p>
+    <form id="delForm" method="post">
+      <div class="field del-word"><label for="delWord">Za potvrdu upiši OBRIŠI</label>
+        <input id="delWord" name="potvrda" autocomplete="off" autocapitalize="characters" autocorrect="off"
+               spellcheck="false" required></div>
+      <div class="fb-actions">
+        <button type="button" class="btn-ghost btn-sm" data-del-close>Odustani</button>
+        <button type="submit" class="btn btn-sm" id="delGo" disabled>Obriši račun</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+  // The search over the rows (7.12.2026), /clanarine's: base.html's
+  // qmtFilter, a row kept when every word typed is in its name or email
+  // (its data-find), folded; "3 od 41 · prikaži sve", the none line, ?q=
+  // followed. "Traži" goes: the list is already what it would fetch.
+  // Without the script it sends ?q= and the server draws the same rows.
+  qmtFilter({form: document.querySelector("form.ko-search"), rows: document.querySelectorAll(".ko-row[data-find]"),
+             count: document.querySelector(".ko-found"), shown: ".ko-n",
+             none: document.querySelector(".ko-none"), quoted: ".ko-q"});
+  // "Obriši" (7.12.2026; the owner: "He should be able to delete a user from
+  // the app completely"): a member's button opens the one dialog for him,
+  // his name and email, what goes in numbers (his row's data-goes: only
+  // what he has), and the word to type. "Obriši račun" waits until the field
+  // holds it, in any case, with or without its diacritic (qmtFold: the
+  // server folds it the same way and asks again, so a slip deletes
+  // nothing). The focus is the field's, on a touch screen too: the word is
+  // what the dialog asks for. Escape and ✕ close it natively, the backdrop
+  // and "Odustani" here.
+  (function () {
+    var dlg = document.getElementById("delDlg");
+    if (!dlg || !dlg.showModal) return;
+    function el(id) { return document.getElementById(id); }
+    var form = el("delForm"), word = el("delWord"), go = el("delGo"), goes = el("delGoes");
+    function ready() { go.disabled = qmtFold(word.value.trim()) !== "obrisi"; }
+    word.addEventListener("input", ready);
+    [].forEach.call(document.querySelectorAll("button[data-delete]"), function (b) {
+      b.hidden = false;
+      b.addEventListener("click", function () {
+        var lines = JSON.parse(b.dataset.goes || "[]");
+        form.setAttribute("action", b.dataset.action);
+        el("delWho").textContent = b.dataset.name;
+        el("delMail").textContent = b.dataset.mail === b.dataset.name ? "" : b.dataset.mail;
+        el("delMail").hidden = b.dataset.mail === b.dataset.name;
+        el("delSaid").textContent = lines.length ? "S računom se briše:" : "Račun nema rezervacija, članarina ni drugih zapisa.";
+        goes.textContent = "";
+        lines.forEach(function (line) { var li = document.createElement("li"); li.textContent = line; goes.appendChild(li); });
+        goes.hidden = !lines.length;
+        word.value = "";
+        ready();
+        dlg.showModal();
+        word.focus();
+      });
+    });
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg || e.target.closest("[data-del-close]")) dlg.close();
+    });
+  })();
+</script>
 {% endblock %}

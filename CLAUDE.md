@@ -48,7 +48,7 @@ python scripts/seed_demo.py                # dev RESET: users, timetable, plans,
 python serve.py [--reload] [--port 8100]   # 8100; 8000 is mojimakrosi's local port
 
 createdb qmt_test                          # once
-pytest -q                                  # 1080 tests, must stay green (15 to 25 min)
+pytest -q                                  # 1109 tests, must stay green (15 to 25 min)
 PYTHONPATH=tests pytest -q -p qmt_webkit tests/test_raspored_ui.py   # a UI file in Safari's engine
 python .claude/skills/qmt-design/scripts/audit.py [--phone]         # the design audit (dev server on 8100)
 sh scripts/dizajn/kopija.sh <ip> && python scripts/dizajn/build.py   # the designer's bundle (qmt-design skill)

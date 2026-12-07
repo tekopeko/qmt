@@ -863,8 +863,9 @@ only where there is one), and "Ukloni" (`.btn-sm.btn-ghost`; at 360px on a secon
 line), then "Produljeno za …" (`.next-cycle`) while that cycle is his, the trust note (`.trust`, amber) and "Uplata produljuje do …"
 (`.next-cycle`); a hairline over each block and under the last. Every control one
 footprint: 32px, 40px on a coarse pointer (a select's `height`: WebKit, Forms
-above), the add form's selects 44px there. Both uplata forms and the undo ask
-first (`data-confirm`: the plan, the member, the dates). A plan sold by
+above), the add form's selects 44px there. The undo asks first (`data-confirm`:
+the plan, the member, the dates); both uplata forms, since 7.12.2026, in their own
+dialog (below). A plan sold by
 termini (30.11.2026) has `.cl-slots` in the selects' place, a word and a number
 field at their height (full width on a phone), and "Preostalo 3 od 5 termina" in
 its dates' cells. **"Produlji" opens ONE
@@ -874,10 +875,55 @@ dialog** (`#extDlg`, `.fb-modal.ext-dlg`, filled from the pill's `data-*`): the
 saying where the dates land as the numbers change, then "Odustani" and "Produlji".
 It is the question itself, so its form carries no `data-confirm` (the sheet's
 rule); on a touch screen the focus is its button, not a field, whose keyboard
-would cover it. The search over the cards
+would cover it. **"Evidentiraj uplatu" opens ONE dialog too** (7.12.2026, the
+trainer: "trebalp bi mi da ja mogu staviti pocetak clanarine, zavrsetak i datum
+placanja"; `#uplDlg`, `.fb-modal.upl-dlg`, "Produlji"'s look): every uplata form
+carries `data-upl` and what the dialog says (`data-who`, a row's `data-label` and
+`data-by`, month or slots, the add form's read from its plan select; `data-dates`, the
+three dates the rule sets now; `data-due`, the next payment a later Početak may be;
+`data-legacy`, a plan held by the month whose uplata is termini now), and its submit
+opens the dialog in place of sending (its own checks first: the number of termini).
+The `.fb-kicker` "Evidentiraj uplatu", the plan, the member muted, then **Datum
+uplate, Početak, Kraj** one under the other (`.upl-fields`, each the app's calendar,
+`qmtDatePicker`; in the dialog the calendar opens in its flow, `position: static`, as
+wide as its field, scrolled into view: a modal dialog scrolls inside itself and a
+calendar hung below the last field was cut at its edge), the `.ext-says` box saying
+where they land in the row's words ("Uplata produljuje do 7.1.2027. (vrijedi do
+14.1.2027.)", "Nova članarina od … do …", "Uplata dodaje 5 termina; vrijede do …"),
+under it the first rule they break (base.html's `.cbx-err`, the layer's red "!"),
+"Evidentiraj" disabled while there is one; then "Odustani" and "Evidentiraj" (the
+focus). A new Početak moves Kraj a month on until Kraj is picked by hand; the
+calendars' min and max follow. Its form carries the opener's fields as hidden inputs
+and posts to its address (one send: base.html's guard). No `data-confirm` on the two
+forms; without the script they post as they are, with no dates. The search over the cards
 (`form.cl-search`, visible without JS, "Traži" sending `?q=` to the server's
 filter) is `qmtFilter`'s (Forms above): the count line `.cl-found`, the none line
 `.cl-none`. Staff's own words (a staff-only template).
+
+**Korisnici (`korisnici.html`; the admin's Članovi → Korisnici, staff's since
+7.12.2026, the owner's alone until then).** Every account as the admin's lists of
+members show theirs (kao.html's rows, their numbers, `.ko-` classes; a wide table with
+inline styles that scrolled sideways until then): `.ko` a 760px column under the h1 and
+its lead (the owner's: the roles' sentence and "zapis radnji", `.ko-log` tucked 10px
+up), the search **/clanarine's** (`form.ko-search`, visible without JS with "Traži",
+`qmtFilter`; `.ko-found`, `.ko-none`), then ONE `.card.ko-list` of rows (`.ko-row`, 60px
+at least, 10px 18px, a hairline between the rows shown): `.ko-who`, the name in 700 in
+its status's colour over the email (`.ko-mail`, muted .88rem) and one line of facts
+(`.ko-facts`, muted .8rem, tabular: the role, a member's plans, "(istekla)" after a
+lapsed one, "čeka potvrdu" in `.ko-wait`, `--text` 600, "račun od 7.12.2026."); at the
+row's end `.ko-acts`, a wrapping row of one footprint: a member's "Karton →" (`.act`),
+the owner's "Promoviraj u trenera" (`.act`) or "Ukini trenera" (`.act.act-quiet`), each
+asking first (`data-confirm`), and a member's "Obriši" (`.act.act-quiet`, `hidden` until
+the script shows it). It wraps under the words on a narrow phone. **"Obriši" opens ONE
+dialog** (`#delDlg`, `.fb-modal.del-dlg`, filled from the button's `data-*`): the
+`.fb-kicker` "Obriši račun", the name (h2), the email muted (`.del-mail`), "S računom se
+briše:" (`.fb-lead`) over what goes, a line a kind (`ul.del-goes`, the `.ext-says` box's
+`--surface-2`, tabular), "Uplate ostaju u statistici bez imena. Ovo se ne može
+poništiti." (`.del-stays`), and "Za potvrdu upiši OBRIŠI" over a 44px field (uppercase
+as typed), then "Odustani" and "Obriši račun" (`.btn.btn-sm`), disabled until the field
+holds the word (`qmtFold`: any case, with or without the diacritic). **The field has
+the focus**, never the delete button, on a touch screen too: typing it is the question.
+Staff's own words (a staff-only template).
 
 **Every member page's optional text** (25.11.2026): `_copy.html`'s
 `c.opt(key, tag, attrs)` prints the element around an optional slot only while

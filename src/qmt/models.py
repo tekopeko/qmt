@@ -304,7 +304,14 @@ class Extension(NamedTuple):
     """Membership.extended read: the cycle boundaries as the extension moved
     them (`marks`, ascending: the extended cycle is [marks[0], marks[1]),
     the last mark is the next_payment of that moment), and what that cycle
-    got in all: `days` and, for a plan with a paket, `extra` trainings."""
+    got in all: `days` and, for a plan with a paket, `extra` trainings.
+
+    Since 7.12.2026 the same marks also keep the boundaries of a cycle whose
+    dates staff typed with its uplata (db.record_payment: [Početak, Kraj),
+    which need not be a month), with `days` 0 and `extra` 0 where no
+    extension stands on the first of them: a typed cycle is no extension
+    (Membership.extended_on answers None for it), only boundaries that
+    cycle_bounds keeps."""
 
     marks: tuple[SADate, ...]
     days: int
@@ -406,7 +413,11 @@ class Membership(Base):
     # object {"marks": [ISO dates], "days", "extra"} that `extension` reads;
     # NULL for a plan never extended, and again once an uplata starts afresh
     # (db.record_payment). Kept on this row, not read off the extensions'
-    # own (PlanExtension), because every count of a cycle reads it.
+    # own (PlanExtension), because every count of a cycle reads it. Since
+    # 7.12.2026 it also keeps the boundaries of a cycle an uplata with typed
+    # dates set ("days" 0 and "extra" 0 where no extension stands on its
+    # first cycle: Extension), for the same reason: a cycle that is not a
+    # month cannot be counted back from its end.
     extended: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -517,7 +528,9 @@ class Membership(Base):
         fall out of the count and come back to the member as free ones. Its
         boundaries are therefore kept (`extension`'s marks); before the first
         the months run back from it, after the last they run on from it (the
-        dates each later uplata buys).
+        dates each later uplata buys). A cycle whose dates staff typed with
+        its uplata (7.12.2026, [Početak, Kraj)) is kept the same way, in the
+        same marks: this stays the one place a cycle is computed.
         """
         ext = self.extension
         marks = ext.marks if ext is not None else (sub_month(self.next_payment), self.next_payment)
@@ -533,9 +546,13 @@ class Membership(Base):
 
     def extended_on(self, on: SADate) -> Extension | None:
         """The extension, when the cycle that holds `on` is the one it
-        lengthened; else None (a month before it, or one paid after it)."""
+        lengthened; else None (a month before it, or one paid after it).
+        Marks that only keep a typed uplata's cycle (`days` 0: no
+        "Produlji" made them, 7.12.2026) are no extension: None, so nothing
+        says "Produljeno za" of that cycle, its paket is the paket and a
+        later "Produlji" of it starts from nothing."""
         ext = self.extension
-        return ext if ext is not None and ext.marks[0] <= on < ext.marks[1] else None
+        return ext if ext is not None and ext.days and ext.marks[0] <= on < ext.marks[1] else None
 
     def quota_on(self, on: SADate) -> int | None:
         """The trainings the cycle that holds `on` allows: the paket, and in
@@ -1139,6 +1156,15 @@ class Payment(Base):
     the uplata bought (30.11.2026), NULL for a month's. NULL on a Stripe
     payment and on every row from before 29.11.2026 (migration
     7f2c9e4b1a63): those cannot be undone.
+
+    `period_start` and `period_end` (7.12.2026, migration b981ce74a23b; the
+    trainer: "A ljudi su platili 1.12 za 12. mj. Znaci trebalp bi mi da ja
+    mogu staviti pocetak clanarine, zavrsetak i datum placanja"): the period
+    an uplata whose dates staff typed set, its first day and its end (by the
+    month the next payment it set; by termini the last day of what it
+    bought). NULL where the app's own rule set the dates (db.next_cycle, a
+    month of termini), as on every row before, a Stripe invoice's always:
+    db.paid_spans replays a row by the rule that set it.
     """
 
     __tablename__ = "payments"
@@ -1160,6 +1186,9 @@ class Payment(Base):
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     before: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # the period a typed uplata set (7.12.2026); NULL: the app's own rule's
+    period_start: Mapped[SADate | None] = mapped_column(Date, nullable=True)
+    period_end: Mapped[SADate | None] = mapped_column(Date, nullable=True)
 
     # two keys to users since voided_by: the member's is user_id
     user: Mapped[User | None] = relationship(foreign_keys=[user_id])

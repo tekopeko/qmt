@@ -7,8 +7,8 @@ route, or the status colours.
 ## Who is who
 
 - **The owner** is the `OWNER_EMAIL` account, by env var, never handed over in the app.
-  He alone manages roles (`/korisnici`), sees `/statistika` and the record of acting as a
-  member (`/kao/zapisi`): `_require_owner`.
+  He alone manages roles (on `/korisnici`, which staff see since 7.12.2026), sees
+  `/statistika` and the record of acting as a member (`/kao/zapisi`): `_require_owner`.
 - **A trainer** is an account with `is_trainer`, granted by the owner on `/korisnici`.
 - **Staff** is either (`app._is_staff`; a template asks `can_edit_copy`). Every decision
   about what a viewer sees or may do as staff asks that, never `is_trainer` alone. Staff
@@ -25,7 +25,8 @@ route, or the status colours.
 | `GET /kao/zapisi` | owner | "Radnje u ime članova", the record |
 | `GET /kartoni` | staff | the admin's list of members → one member's karton (`POST /karton/clan`) |
 | `GET /dvoranski/clanovi` | staff | the admin's list → one member's Dvoranski treninzi (`POST /dvoranski/clan`); "Predlošci treninga →" |
-| `GET /korisnici`, `POST /korisnici/{id}/trainer`, `GET /statistika` | owner | `docs/booking.md` |
+| `GET /korisnici`, `POST /korisnici/{id}/obrisi` | staff | every account, a search, deleting a member's account (below) |
+| `POST /korisnici/{id}/trainer`, `GET /statistika` | owner | the trainer role; `docs/booking.md` |
 
 ## The two views of a staff account
 
@@ -44,7 +45,7 @@ route, or the status colours.
   članarine, Poruke since 3.12.2026 with the count of the members' unread messages, which
   Članovi ▾ carries too, and since 5.12.2026 its three pages, Razgovori, Obavijesti
   (messages to many) and Postavke (the chat's working hours): `docs/chat.md`; Gledaj kao
-  član, the owner's Korisnici), **Treninzi** (Raspored, Termini,
+  član, Korisnici, staff's since 7.12.2026, the owner's alone until then), **Treninzi** (Raspored, Termini,
   Dvoranski treninzi, Online treninzi, Vježbe), **Sadržaj** (Tekstovi, Cjenik, Upitnik, Vodič),
   and the owner's **Statistika**. **The member view's bar** is a member's with every plan
   (staff count as holding every plan and book none).
@@ -55,7 +56,7 @@ route, or the status colours.
 
 `/kao`, `/kartoni` and `/dvoranski/clanovi` are one template (`kao.html`, the other two
 with their own words) over one list (`app._kao_members`: every account that is neither a
-trainer nor the owner, in the alphabet's order, read in one batch whatever its size) and
+trainer nor the owner, the newest first, read in one batch whatever its size) and
 one route body (`app._members_list`). A row: the name in his status's colour, the email,
 his running plans ("bez članarine" for none), and its entry, a small form.
 
@@ -66,6 +67,61 @@ his running plans ("bez članarine" for none), and its entry, a small form.
   online plan runs, both when both, Bez članarine when neither. `?grupa=` in the address;
   `/kao` and Kartoni open on Svi, Dvoranski treninzi on Dvorana. Without JS each chip is
   a link and the server draws the group.
+
+## Korisnici: every account, and deleting one
+
+Since 7.12.2026 staff's (the owner: "He should be able to delete a user from the app
+completely. Lets allow him to use the Korisnici tab where he can delete a user and all
+of its content completely" … "Lets implement a search bar as well on the Korisnici tab";
+the owner's alone, a wide table, until then): `GET /korisnici` is `_require_trainer`'s.
+
+- **The list**: every account, unverified ones too, the newest first (as the page always was: who
+  registered is what the owner opens it for; the search finds a name), the admin's
+  lists' rows (one card, a hairline between them): the name in its status's colour (a staff
+  account's the admin's), the email, one muted line of its role (vlasnik, trener,
+  polaznik), a member's plans (the running ones, then the lapsed ones with "(istekla)";
+  "bez članarine" for none), "čeka potvrdu" while not verified, and "račun od 7.12.2026."
+  (its Zagreb day); at its end a member's "Karton →" (his read-only karton), the owner's
+  role button, and a member's "Obriši". Nothing scrolls sideways; no inline style.
+- **The roles stay the owner's**: `POST /korisnici/{id}/trainer` is `_require_owner`'s,
+  and only the owner's page shows its buttons, its sentence about roles and the record's
+  link.
+- **The search** is `/clanarine`'s: the same field (name or email, folded, base.html's
+  `qmtFilter` as it is typed, "Traži" sending `?q=` to the server's filter without the
+  script), kept after a write (`app._back_with_search`, the Referer's `?q=`).
+- **Deleting an account** (`POST /korisnici/{id}/obrisi`, `db.delete_account`): a
+  member's alone. Refused, each with its sentence: one's own account, the owner's (never),
+  a trainer's (the owner takes the role away first), one whose plan a card subscription
+  renews ("… prvo otkaži pretplatu"; one cancelling at its period's end may go); no such
+  account is a 404. What goes: the account and everything that hangs on it by ON DELETE
+  CASCADE (bookings, memberships, plan_extensions, reminders, push_devices,
+  onboarding_responses, training_logs, weights, limitation_files, progress_photos,
+  workout_logs, gym_trainings with their blocks and items, messages), then his files from
+  storage, after the transaction commits (a file with no row is harmless, a row with no
+  file is not). What stays, its key to him NULL (SET NULL): the ledger's rows (the
+  statistics keep the money, no longer whose it was), the rows where he was only the
+  actor (a former trainer's `updated_by`, `created_by`, `voided_by`, a message's
+  `sender_id`), and the acting record's rows of staff acting as him (`member_id`): what staff
+  did stays the owner's record, the name the record wrote of him does not (`db.DELETED_NAME`,
+  "obrisan račun", in its place: "completely" is the owner's word). A deletion that meets a
+  deadlock (a write of his that takes its row before his membership's) deletes nothing and
+  says "Račun se upravo mijenjao pa nije obrisan — pokušaj ponovno." A place he held frees
+  itself (places are counted from the bookings). Locks: his row first
+  (FOR UPDATE); everything that writes a row naming him takes his row before his
+  membership's (`db._member_held`, `_member_locked`), so a booking or an uplata
+  at that moment goes in first and goes with him, or waits and finds no one: no orphan
+  row, no 500.
+- **The question** (`#delDlg`, the `.fb-modal` idiom): his name and email, what goes in
+  numbers, only what he has (`db.account_contents`, one statement for the page; "12
+  rezervacija", "Karton: 2 unosa mase, 1 dokument, upitnik", "3 datoteke"), "Uplate ostaju
+  u statistici bez imena. Ovo se ne može poništiti.", and "Za potvrdu upiši OBRIŠI": the
+  field has the focus, "Obriši račun" waits for the word (any case, the diacritic or not:
+  folded). The server asks the same word, so a slip or a replayed form deletes nothing.
+  "Obriši" shows with the script alone.
+- After: back to `/korisnici` with the search kept, "Korisnik je obrisan."; the log says
+  `[korisnici] account <id> deleted by <id>`, ids alone; no email goes. Staff acting as
+  him then end at their next request (the acting guard: "Pregled kao član je istekao"),
+  his own session is a guest's.
 
 ## Staff act as a member
 
@@ -145,6 +201,8 @@ other meanings (the karton's flags, "Nisam bio/la", the trust note).
 member: the record", `member_statuses`, `memberships_overview`. `app.py`: "the two views
 of a staff account", "staff act as a member" (`_ActingGuard`, `_acting_guard`,
 `_acting_check`, `_enter_member`, `_find_member`, `_kao_members`, `_member_groups`,
-`_members_list`), `_ctx` (`bar_*`, `kao`, `kao_tab`). Templates: `kao.html`,
-`kartoni.html`, `dvoranski_clanovi.html`, `kao_zapisi.html`, `_status.html`, base.html's
-bar and strip. Tests: `tests/test_kao.py`, `test_nav.py`, `test_status.py`.
+`_members_list`), `_ctx` (`bar_*`, `kao`, `kao_tab`), "korisnici" (`users_page`,
+`delete_user`, `_deletion_lines`). `db.py`: "korisnici: deleting an account". Templates:
+`kao.html`, `kartoni.html`, `dvoranski_clanovi.html`, `kao_zapisi.html`, `korisnici.html`,
+`_status.html`, base.html's bar and strip. Tests: `tests/test_kao.py`, `test_nav.py`,
+`test_status.py`, `test_korisnici.py`.

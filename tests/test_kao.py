@@ -1304,8 +1304,8 @@ def test_in_a_tabs_view_the_members_karton_and_tab_are_his():
 def test_a_tabs_view_draws_the_staff_members_own_bar():
     """In a tab's view the top bar is the staff member's own, since
     28.11.2026 the admin view's (decision A5 of the admin view's build 2):
-    its three menus and every item (the owner's Korisnici and Statistika
-    too), his avatar and his name in its menu, the area's tab lit and its
+    its three menus and every item (Korisnici, staff's since 7.12.2026, and
+    the owner's Statistika too), his avatar and his name in its menu, the area's tab lit and its
     item current (Članovi → Kartoni on his /karton, Treninzi → Dvoranski
     treninzi on his /dvoranski and a training's page), and every link of it
     the exit, GET /kao/izlaz?kamo=<its address>, the brand's and the
@@ -1329,8 +1329,8 @@ def test_a_tabs_view_draws_the_staff_members_own_bar():
             assert hrefs and all(h.startswith("/kao/izlaz?kamo=/") for h in hrefs), (email, path, hrefs)
             assert {h.split("=", 1)[1] for h in hrefs} == {"/", "/kartoni", "/clanarine", "/kao", "/raspored", "/admin",
                                                          "/dvoranski/clanovi", "/programi", "/treninzi/vjezbe", "/tekstovi",
-                                                         "/cjenik", "/upitnik", "/poruke/clanovi", "/vodic", "/profil"} | (
-                {"/korisnici", "/statistika"} if owners else set()), path
+                                                         "/cjenik", "/upitnik", "/poruke/clanovi", "/vodic", "/profil",
+                                                         "/korisnici"} | ({"/statistika"} if owners else set()), path
             assert re.search(rf'id="{tab}Btn" class="navbtn menu-btn on"', page), (email, path)
             assert re.findall(r'<a href="([^"]+)" role="menuitem" aria-current="page">', page) == \
                 [f"/kao/izlaz?kamo={item}"], (email, path)

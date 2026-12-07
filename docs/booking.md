@@ -24,7 +24,8 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `GET /uvjeti-koristenja`, `GET /ugovor-o-pretplati`, `GET /privatnost` | public | the legal texts (`docs/copy.md`) |
 | `POST /profil/obavijesti`, `…/stanje`, `…/iskljuci`, `…/proba`, `…/kljuc` | the account logged in, not while acting (staff since 5.12.2026, from Poruke → Postavke) | push notifications in this browser (JSON); `…/kljuc` the app's key, for the reminder card |
 | `POST /placanje/{plan}`, `…/promjena`, `POST /placanje/portal`, `POST /stripe/webhook` | member; Stripe | card subscriptions (dormant: no keys) |
-| `GET /korisnici`, `POST /korisnici/{user_id}/trainer` | owner | every account; granting and taking the trainer role |
+| `GET /korisnici`, `POST /korisnici/{user_id}/obrisi` | staff (the owner's alone until 7.12.2026) | every account, a search; deleting a member's account (`docs/staff.md`) |
+| `POST /korisnici/{user_id}/trainer` | owner | granting and taking the trainer role |
 | `GET /statistika` | owner | uplate per plan and month, from the ledger |
 
 ## One booking mechanism
@@ -178,7 +179,9 @@ they came to be is in `roadmap/STATUS.md` and git.
   day, whose head the strip replaces, takes its column's edge.
   **Every paid month keeps its colour** after a renewal: `db.paid_spans` works out the
   past from the live uplate and extensions recorded since the membership's row was made,
-  each by the rule that set the real dates, and **only where they end exactly on today's
+  each by the rule that set the real dates (an uplata by `next_cycle` on the day it was
+  recorded; since 7.12.2026 one whose period staff typed by its typed dates, which end
+  what was paid before at its Početak), and **only where they end exactly on today's
   `next_payment`**. Otherwise the running period alone is coloured, never a guess. A plan
   removed and added again is a new row.
 - **A staff account follows its view** (`docs/staff.md`): in the admin view the week with
@@ -268,7 +271,49 @@ they came to be is in `roadmap/STATUS.md` and git.
   the member's row (FOR NO KEY UPDATE, `_member_locked`), then the membership's; so two
   first uplate of a plan at once take turns. A manual uplata (any but Stripe's) also
   stores `before`, the membership as it was just before (JSON on the payment row). A
-  Stripe invoice id already in the ledger is a redelivered webhook: nothing changes.
+  Stripe invoice id already in the ledger is a redelivered webhook: nothing changes. An
+  account deleted meanwhile (`docs/staff.md`, Korisnici) is "Član više nema račun.".
+- **An uplata's dates typed by staff** (7.12.2026, the trainer: "Tipa ja ak danas stavim
+  da osobi produzujem clanarinu automataski ide mj dana. A ljudi su platili 1.12 za 12.
+  mj. Znaci trebalp bi mi da ja mogu staviti pocetak clanarine, zavrsetak i datum
+  placanja"): `record_payment`'s `paid_on` (**Datum uplate**), `start` (**Početak**, the
+  first day it covers) and `end` (**Kraj**: by the month the next payment, the day the
+  paid time ends and the next uplata is due, dospijeće a week after it as always; by
+  termini the last day they can be used, that day included). The dialog on `/clanarine`
+  offers them as the rule would set them today (`db.uplata_dates`): today; by the month
+  what `next_cycle` starts from (the due date while the month that began there still
+  runs, else today), by termini today; the next payment, or the same day next month.
+  - **Left as the rule sets them, the uplata is exactly the rule's**: the same rows, the
+    same `before`, nothing new set. A form sent without the script carries no dates: the
+    rule's. Stripe's path never takes dates (a ValueError).
+  - **Refused**, each its sentence (`db._typed_refusal`, in this order; the dialog says
+    the same sentence as the dates are picked, "Evidentiraj" waiting): Datum uplate after
+    today or more than 366 days back; Početak more than 366 days back, or after today but
+    for the running plan's own next payment (a renewal paid early); Kraj not after Početak
+    (by termini: before it; the same day is one day), more than 400 days after it, or
+    before today. A date that is no date: "Datum nije ispravan — odaberi ga u kalendaru.".
+    Checked under the locks against the plan as it is then, so a typed uplata racing
+    another takes turns with it like any.
+  - **What is stored.** Datum uplate alone typed: the membership's and the ledger's
+    `paid_on`, the period the rule's. Početak or Kraj typed, **by the month**: `paid_on`,
+    `next_payment` = Kraj, and **the cycle [Početak, Kraj) in `Membership.extended`'s
+    marks** (`db._typed_marks`): the boundaries `cycle_bounds` keeps, so it answers
+    [Početak, Kraj) for those days, runs on by months from Kraj, and leaves the cycles
+    before Početak as they were from the one that holds his last paid day on (a renewal
+    paid early still counts this month's paket in this month's days; a Početak inside a
+    cycle ends that cycle there, and the trainings already booked from Početak on count in
+    the new one). A plan new or after a gap: [Početak, Kraj) alone. Marks a month grid
+    gives anyway are left out (none at all when the cycle is the month back from Kraj). The
+    marks carry `days` 0: **a typed cycle is no extension** (`extended_on` answers None),
+    so nothing says "Produljeno za", "Poništi produljenje" is not offered for it, and a
+    later "Produlji" of it works as on any cycle; an extension under way whose cycle stays
+    whole and first keeps its days and trainings. **By termini**: the uplata's `Pack` runs
+    from the start of Početak's day to Kraj (Početak left as the rule's: from now, or from
+    the first use no uplata covers, as the rule's). **The ledger**: `Payment.paid_on` =
+    Datum uplate, and `period_start` / `period_end` the period a typed uplata set (NULL
+    where the rule set it, as on every row before; migration `b981ce74a23b`).
+  - Reminders, the status, dospijeće, the tint and `/moja-clanarina` read the
+    membership's dates and have no rule of their own for it.
 - **"Poništi zadnju uplatu"** (staff only; `db.void_last_payment`): the newest payment of
   that member and plan that is not void, when it is a manual one with a `before` and the
   membership still stands. The membership goes back to `before` (or is deleted when the
@@ -290,8 +335,9 @@ they came to be is in `roadmap/STATUS.md` and git.
 - **How an extension is stored**: `Membership.extended` (`{"marks", "days", "extra"}`)
   keeps the moved cycle boundaries, because an extended cycle is longer than a month and a
   month counted back from its end would drop its first days' trainings out of the count.
-  Never compute a cycle but by `cycle_bounds`. Each extension also has its own row in
-  `plan_extensions` (who, when, how much, `before`), never deleted.
+  Since 7.12.2026 the same marks keep a typed uplata's cycle too (above), with `days` 0:
+  no extension. Never compute a cycle but by `cycle_bounds`. Each extension also has its
+  own row in `plan_extensions` (who, when, how much, `before`), never deleted.
 - **One undo a plan, of its newest change** (`db.undoable`): "Poništi zadnju uplatu" or
   "Poništi produljenje" (`db.void_last_extension`), so the changes come off in the order
   they went on. While an extension stands on an uplata, that uplata is refused with "…
@@ -302,7 +348,11 @@ they came to be is in `roadmap/STATUS.md` and git.
   colour), a search over them (kept after a write), and per plan: its dates (for one held
   by termini "Preostalo 3 od 5 termina" and until when; its form takes how many an uplata buys), what an
   uplata recorded now buys ("Uplata produljuje do 1.6. (vrijedi do 8.6.)"), "Evidentiraj
-  uplatu" (asks first, naming the member, the plan and the dates), "Produlji" (one dialog
+  uplatu" (asks first: since 7.12.2026 one dialog for the page, `#uplDlg`, which names
+  the member and the plan, offers the three dates as the rule sets them, each the app's
+  calendar, says where they land in the row's words as they change and the first rule they
+  break; a new Početak moves Kraj a month after it until Kraj is picked by hand; it carries
+  the row's form, paket, tier and termini, and posts it; the add form's too), "Produlji" (one dialog
   for every plan, `#extDlg`, which says where the dates land as the days are typed and is
   the question itself; its pill is shown by the script), "Produljeno za 10 dana i 2
   treninga" while that cycle is his, the undo of the newest change where there is one,
@@ -495,7 +545,7 @@ needs a booking inside the cutoff makes the booking row directly.
 
 `models.py`: `SessionTemplate`, `TrainingSession`, `Booking`, `Membership` (`is_active`,
 `is_due`, `dospijece`, `cycle_bounds`, `extension`, `extended_on`, `quota_on`,
-`last_paid_day`), `Payment`, `PlanExtension`, `ReminderLog`, `PaymentDetails`, `PushKeys`,
+`last_paid_day`), `Payment` (`period_start`, `period_end`), `PlanExtension`, `ReminderLog`, `PaymentDetails`, `PushKeys`,
 `PushDevice`; `PAY_PLANS`, `PAKETI`, `PRICE_KEYS`, `PLAN_TYPES`,
 `SESSION_KINDS`, `PLAN_LABELS`, `ONLINE_TIERS`, `PAYMENT_METHODS`, `member_status`.
 `db.py`: the sections "timetable", "booking", "weekly series", "memberships", "push
@@ -512,5 +562,6 @@ notifications". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
 `tests/test_booking.py`, `test_termini.py` (the plans held by termini),
 `test_uplata.py` (the account, the windows, the confirmation, the login window),
 `test_push.py` (the notifications),
-`test_raspored_ui.py`, `test_clanarina.py`, `test_payments.py`,
-`test_reminders.py`, `test_one_send.py` (double taps on the forms here).
+`test_raspored_ui.py`, `test_clanarina.py` (an uplata's typed dates at its end), `test_payments.py`,
+`test_reminders.py`, `test_one_send.py` (double taps on the forms here), `test_korisnici.py`
+(Korisnici, deleting an account).

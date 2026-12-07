@@ -148,12 +148,13 @@ def payments(uid: int) -> int:
 
 def test_a_double_tap_on_evidentiraj_uplatu_records_one_uplata(server, monkeypatch):
     """/clanarine at 390px. Since 29.11.2026 "Evidentiraj uplatu" asks first
-    (the confirm dialog: the plan, the member, what it buys), so a tap on a
-    member's row sends nothing and opens the dialog; a double tap on its
-    "Evidentiraj" while the server records the first sends one POST (the
-    dialog's .submit() goes through the one-send guard): one payment row
-    more and one month (the next payment what one uplata buys,
-    db.next_cycle), the page back with its ok flash."""
+    (since 7.12.2026 in its own dialog, #uplDlg: the plan, the member, its
+    dates, what it buys), so a tap on a member's row sends nothing and opens
+    the dialog; a double tap on its "Evidentiraj" while the server records
+    the first sends one POST (the dialog's form goes through the one-send
+    guard): one payment row more and one month (the next payment what one
+    uplata buys, db.next_cycle: its dates left as the rule sets them), the
+    page back with its ok flash."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     make_user("trener@test.local", "Amir", is_trainer=True)
@@ -169,16 +170,16 @@ def test_a_double_tap_on_evidentiraj_uplatu_records_one_uplata(server, monkeypat
         pg.wait_for_load_state("networkidle")
         sent = posts(pg, "/uplata")
         pg.locator(f'form.cl-pay[action="/clanarine/{ivan}/uplata"] button[type=submit]').tap()   # his plan's row: asks
-        asked = (pg.locator("#confirmDlg").get_attribute("open") is not None, pg.locator("#confirmText").inner_text(),
+        asked = (pg.locator("#uplDlg").get_attribute("open") is not None, pg.locator("#uplSays").inner_text(),
                  len(sent))
-        double_tap(pg, pg.locator("#confirmGo"))
+        double_tap(pg, pg.locator("#uplGo"))
         pg.wait_for_url(re.compile(r"/clanarine\?ok="), timeout=10000)
         pg.wait_for_load_state("networkidle")
         flash = pg.locator(".alert.ok").inner_text()
         browser.close()
     with db.session_scope() as s:
         m = s.scalar(select(Membership).where(Membership.user_id == ivan))
-    assert asked == (True, f"Grupni trening za Ivan Test — produljuje do {want:%-d.%-m.} (vrijedi do {until:%-d.%-m.})", 0), asked
+    assert asked == (True, f"Uplata produljuje do {want:%-d.%-m.%Y.} (vrijedi do {until:%-d.%-m.%Y.})", 0), asked
     assert (len(sent), payments(ivan) - before, m.next_payment) == (1, 1, want)
     assert "uplata evidentirana" in flash and not errors, errors
 

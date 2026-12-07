@@ -8527,22 +8527,29 @@ def nutricionizam_legacy(request: Request):
 
 # ---------- članarine (staff record the uplate by hand and extend the plans) ----------
 
-def _clanarine_back(request: Request, **flash: str) -> RedirectResponse:
-    """Back to /clanarine after one of its writes, with its flash (`ok=` or
-    `error=`) and the search the page was sent from (29.11.2026: `?q=` of
-    the Referer, when that is this page's own address), so the trainer who
-    looked a member up still has him under the flash, not the whole list."""
+def _back_with_search(request: Request, path: str, **flash: str) -> RedirectResponse:
+    """Back to a list's page (`path`) after one of its writes, with its
+    flash (`ok=` or `error=`) and the search the page was sent from
+    (29.11.2026: `?q=` of the Referer, when that is this page's own
+    address), so the trainer who looked a member up still has him under
+    the flash, not the whole list. /clanarine's, and since 7.12.2026
+    /korisnici's (its search is /clanarine's)."""
     from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
     pairs = dict(flash)
     try:
         ref = urlsplit(request.headers.get("referer", ""))
-        asked = parse_qs(ref.query).get("q", [""])[0].strip() if ref.path == "/clanarine" else ""
+        asked = parse_qs(ref.query).get("q", [""])[0].strip() if ref.path == path else ""
     except ValueError:
         asked = ""
     if asked:
         pairs = {"q": asked[:200], **pairs}
-    return RedirectResponse("/clanarine?" + urlencode(pairs, quote_via=quote), status_code=303)
+    return RedirectResponse(path + "?" + urlencode(pairs, quote_via=quote), status_code=303)
+
+
+def _clanarine_back(request: Request, **flash: str) -> RedirectResponse:
+    """Back to /clanarine after one of its writes (_back_with_search)."""
+    return _back_with_search(request, "/clanarine", **flash)
 
 
 def _undo_text(label: str, who: str, p) -> str:
@@ -8634,6 +8641,9 @@ def clanarine_page(request: Request):
         # (db.next_cycle, the rule record_payment follows); a plan sold by
         # termini takes their number instead (30.11.2026)
         row["next"] = {m.plan: db.next_cycle(m, today) for m in row["plans"] if m.plan not in SLOT_PLANS}
+        # the uplata's dialog (7.12.2026): its three dates as the rule sets
+        # them now (db.uplata_dates), which staff may change
+        row["dates"] = {m.plan: db.uplata_dates(m, m.plan, today) for m in row["plans"]}
         # a lapsed plan's termini in its grace week: trained on trust, unpaid
         row["trust"] = {}
         for m in row["plans"]:
@@ -8667,19 +8677,53 @@ def clanarine_page(request: Request):
         # "Produlji"'s dialog: the days it opens with, its fields' limits, the grace week
         extend_days=EXTEND_DAYS, extend_max=(db.EXTEND_MAX_DAYS, db.EXTEND_MAX_EXTRA),
         grace_days=db.Membership.GRACE_DAYS,
+        # the uplata's dialog (7.12.2026): a new plan's dates (the same by the
+        # month and by termini), the fields' limits and the refusals'
+        # sentences, the server's own (db._typed_refusal), said as the dates
+        # are picked
+        new_dates=db.uplata_dates(None, PLAN_TYPES[0], today),
+        typed_limits=(today - timedelta(days=db.TYPED_BACK_DAYS), db.TYPED_SPAN_DAYS),
+        typed_words={"paid_ahead": db.PAID_AHEAD, "paid_old": db.PAID_TOO_OLD, "start_old": db.START_TOO_OLD,
+                     "start_ahead": db.START_AHEAD, "start_ahead_but": db.START_AHEAD_BUT,
+                     "end_not_after": db.END_NOT_AFTER, "end_before_start": db.END_BEFORE_START,
+                     "end_far": db.END_TOO_FAR, "end_past": db.END_PAST},
         online_tier_names=copy.online_tier_names(texts)))
+
+
+def _typed_day(value: str) -> date | None:
+    """A date field of the uplata's dialog: the ISO day the browser sends
+    ("2026-12-01"); None for an empty one (the rule's), a ValueError for
+    anything else."""
+    value = value.strip()
+    if not value:
+        return None
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError(value)
+    return date.fromisoformat(value)
+
+
+# a date field of the uplata's dialog that is no date
+TYPED_DAY_BAD = "Datum nije ispravan — odaberi ga u kalendaru."
 
 
 @app.post("/clanarine/{user_id}/uplata")
 def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
                      sessions: int | None = Form(None), tier: str | None = Form(None),
-                     slots: str = Form("")):
+                     slots: str = Form(""), paid_on: str = Form(""), start: str = Form(""), end: str = Form("")):
     """"Evidentiraj uplatu", staff alone: the plan started or prolonged by a
     month, or, for a plan sold by termini (SLOT_PLANS, 30.11.2026), `slots`
     of them added (1 to SLOTS_MAX, else the error's sentence and nothing
     recorded): db.record_payment. How it was paid is not asked (30.11.2026;
     until then a select, gotovina or kartica): a page drawn before that
-    still posts its `method`, which is not read."""
+    still posts its `method`, which is not read.
+
+    Since 7.12.2026 the page's dialog sends the uplata's three dates as
+    staff left or typed them (`paid_on`, `start`, `end`, ISO days; the
+    trainer: "trebalp bi mi da ja mogu staviti pocetak clanarine, zavrsetak
+    i datum placanja"); a form sent without the script carries none and is
+    the rule's, as before. A date that is no date, or one that breaks a
+    rule (db._typed_refusal), comes back as the error's sentence, nothing
+    recorded."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -8689,11 +8733,18 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
         target = s.get(db.User, user_id)
     if target is None:
         raise HTTPException(status_code=404)
+    try:
+        dates = {"paid_on": _typed_day(paid_on), "start": _typed_day(start), "end": _typed_day(end)}
+    except ValueError:
+        return _clanarine_back(request, error=TYPED_DAY_BAD)
     if plan in SLOT_PLANS:
         n = _whole(slots)
         if not 1 <= n <= SLOTS_MAX:
             return _clanarine_back(request, error=f"Upiši od 1 do {SLOTS_MAX} termina.")
-        m = db.record_payment(user_id, plan, slots=n)
+        try:
+            m = db.record_payment(user_id, plan, slots=n, **dates)
+        except db.BookingError as e:
+            return _clanarine_back(request, error=str(e))
         return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: uplata evidentirana — {n} {_termin(n)} "
                                            f"do {m.bought[-1].until:%-d.%-m.%Y.}, ukupno preostalo "
                                            f"{m.slots_left(config.today())}.")
@@ -8701,7 +8752,10 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
     quota = sessions if (plan in config.STRIPE_TIER_PRICES and sessions in config.GRUPNI_TIERS) else None
     # the QMove tier only for online (none named: record_payment keeps the row's, START for a new one)
     online_tier = tier if (plan == "online" and tier in ONLINE_TIERS) else None
-    m = db.record_payment(user_id, plan, sessions_per_cycle=quota, tier=online_tier)
+    try:
+        m = db.record_payment(user_id, plan, sessions_per_cycle=quota, tier=online_tier, **dates)
+    except db.BookingError as e:
+        return _clanarine_back(request, error=str(e))
     from urllib.parse import quote
     # the flash names the tier as grupni's names its treninga: by its card's title
     named = f" ({copy.online_tier_names(db.copy_texts())[m.tier]})" if plan == "online" else ""
@@ -9037,30 +9091,103 @@ def statistika(request: Request):
         plans=PLAN_TYPES, plan_abbr=PLAN_ABBR, plan_labels=PLAN_LABELS))
 
 
-# ---------- korisnici (owner only: roster + trainer grants) ----------
+# ---------- korisnici (every account; roles the owner's, deleting staff's) ----------
+#
+# Until 7.12.2026 the owner's alone. Since then staff's (the owner: "He
+# should be able to delete a user from the app completely. Lets allow him to
+# use the Korisnici tab where he can delete a user and all of its content
+# completely" … "Lets implement a search bar as well on the Korisnici tab"):
+# the list and deleting an account are _require_trainer's, the roles stay
+# _require_owner's (POST /korisnici/{id}/trainer), and only the owner's
+# page shows their controls and their sentence.
+
+def _deletion_lines(found: dict[str, int]) -> list[str]:
+    """What deleting an account takes with it, in words, a line a kind and
+    only the kinds he has (db.account_contents): "12 rezervacija", "2
+    članarine", "Karton: 3 unosa mase, 2 dokumenta, 1 fotografija,
+    upitnik", "5 dvoranskih treninga", "2 online treninga", "7 poruka",
+    "6 datoteka"."""
+    def n(kind: str, one: str, few: str, many: str) -> str:
+        k = found.get(kind, 0)
+        return f"{k} {plural(k, one, few, many)}" if k else ""
+
+    karton = [n("weights", "unos mase", "unosa mase", "unosa mase"),
+              n("documents", "dokument", "dokumenta", "dokumenata"),
+              n("photos", "fotografija", "fotografije", "fotografija"),
+              "upitnik" if found.get("upitnik") else "",
+              n("logs", "zapis dnevnika", "zapisa dnevnika", "zapisa dnevnika")]
+    lines = [n("bookings", "rezervacija", "rezervacije", "rezervacija"),
+             n("memberships", "članarina", "članarine", "članarina"),
+             "Karton: " + ", ".join(k for k in karton if k) if any(karton) else "",
+             n("gym", "dvoranski trening", "dvoranska treninga", "dvoranskih treninga"),
+             n("online", "online trening", "online treninga", "online treninga"),
+             n("messages", "poruka", "poruke", "poruka"),
+             n("files", "datoteka", "datoteke", "datoteka")]
+    return [line for line in lines if line]
+
 
 @app.get("/korisnici", response_class=HTMLResponse)
 def users_page(request: Request):
-    user, redirect = _require_owner(request)
+    """"Korisnici" (staff since 7.12.2026; the owner's alone until then):
+    every account, the admin's list of members' look (kao.html's rows), the
+    newest first as it always was (db.list_all_users: who registered is
+    what the owner opens it for, and the search finds a name), each with
+    its name in its status's colour, its
+    email, "čeka potvrdu" while it is not verified, its role (vlasnik,
+    trener, polaznik), a member's plans (the running ones, then the lapsed
+    ones marked so), the day it registered, and its actions: a member's
+    "Karton →", the owner's role button, and "Obriši" for an account staff
+    may delete (a member's: never a staff account), whose dialog says in
+    numbers what goes (db.account_contents, one statement for the page).
+    `?q=` keeps the rows whose name or email holds every word typed
+    (models.matches, folded), as /clanarine's search: the page without its
+    script, which filters the same way as it is typed; the rest are drawn
+    hidden. The page reads the same number of statements for 5 accounts as
+    for 500."""
+    user, redirect = _require_trainer(request)
     if redirect:
         return redirect
     users, today = db.list_all_users(), config.today()
     plans_map = {row["user"].id: row["plans"] for row in db.memberships_overview()}
-    # each name's colour (28.11.2026, build 3 of the admin view): a member's
-    # status from the rows read above, a staff account's the admin's
-    statuses = {u.id: member_status(plans_map.get(u.id, []), today) for u in users}
-    # tz: each account's registration date in the studio's time zone, as
-    # /profil's (29.11.2026: the database's zone until then, UTC on prod)
+    owner = _is_owner(user)
+    contents = db.account_contents(u.id for u in users if not _is_staff(u))
+    q = request.query_params.get("q", "").strip()
+    order = {p: i for i, p in enumerate(PLAN_TYPES)}
+    rows = []
+    for u in users:
+        held = sorted(plans_map.get(u.id, []), key=lambda m: order.get(m.plan, len(order)))
+        staff = _is_staff(u)
+        name = u.full_name or u.email
+        rows.append({
+            "user": u, "name": name, "staff": staff,
+            # each name's colour (28.11.2026, build 3 of the admin view): a
+            # member's status from the rows read above, a staff account's the admin's
+            "status": "admin" if staff else member_status(held, today),
+            "role": "vlasnik" if _is_owner(u) else "trener" if u.is_trainer else "polaznik",
+            # a member's plans in words: the running ones, then the lapsed ones
+            "plans": "" if staff else " · ".join(
+                [PLAN_LABELS[m.plan] for m in held if m.is_active(today)]
+                + [f"{PLAN_LABELS[m.plan]} (istekla)" for m in held if not m.is_active(today)]),
+            # tz: the registration day in the studio's time zone, as /profil's
+            # (29.11.2026: the database's zone until then, UTC on prod)
+            "since": u.created_at.astimezone(config.TZ),
+            # "Obriši": a member's account, never one's own nor a staff one (db.delete_account)
+            "goes": json.dumps(_deletion_lines(contents.get(u.id, {})), ensure_ascii=False) if not staff else "",
+            "hit": matches(q, name, u.email)})
     return templates.TemplateResponse(request, "korisnici.html", _ctx(
-        request, user, users=users,
-        owner_email=config.OWNER_EMAIL,
-        plans_map=plans_map,
-        status_of={u.id: _status_of(u, statuses) for u in users},
-        plan_labels=PLAN_LABELS, plan_abbr=PLAN_ABBR, today=today, tz=config.TZ))
+        request, user, rows=rows, owner=owner, q=q, found=sum(1 for r in rows if r["hit"])))
+
+
+def _korisnici_back(request: Request, **flash: str) -> RedirectResponse:
+    """Back to /korisnici after one of its writes, the search kept
+    (_back_with_search, /clanarine's)."""
+    return _back_with_search(request, "/korisnici", **flash)
 
 
 @app.post("/korisnici/{user_id}/trainer")
 def grant_trainer(request: Request, user_id: int, revoke: str = Form("")):
+    """Granting or taking away the trainer role: the owner's alone, as ever
+    (staff see /korisnici since 7.12.2026, not its role controls)."""
     user, redirect = _require_owner(request)
     if redirect:
         return redirect
@@ -9069,12 +9196,59 @@ def grant_trainer(request: Request, user_id: int, revoke: str = Form("")):
     if target is None:
         raise HTTPException(status_code=404)
     if revoke == "1" and _is_owner(target):
-        return RedirectResponse("/korisnici?error=Vlasniku+se+uloga+ne+može+ukinuti.",
-                                status_code=303)
+        return _korisnici_back(request, error="Vlasniku se uloga ne može ukinuti.")
     db.set_trainer_id(user_id, revoke != "1")
-    from urllib.parse import quote
     msg = f"{target.name or target.email} " + ("više nije trener." if revoke == "1" else "je sada trener.")
-    return RedirectResponse(f"/korisnici?ok={quote(msg)}", status_code=303)
+    return _korisnici_back(request, ok=msg)
+
+
+# the word the question asks for before an account goes, and its refusal
+DELETE_WORD = "OBRIŠI"
+DELETE_WORD_WRONG = f"Za potvrdu upiši {DELETE_WORD} — račun nije obrisan."
+# the deletion gave way to a write of the member's at that moment (a deadlock the database ended)
+DELETE_BUSY = "Račun se upravo mijenjao pa nije obrisan — pokušaj ponovno."
+
+
+@app.post("/korisnici/{user_id}/obrisi")
+def delete_user(request: Request, user_id: int, potvrda: str = Form("")):
+    """"Obriši" on /korisnici (7.12.2026, staff; the owner: "He should be
+    able to delete a user from the app completely"): the account and
+    everything of it (db.delete_account), then his files from storage, once
+    that has committed. Only with the word the dialog asks for typed into
+    it, "OBRIŠI" (folded: "obrisi", any case, is the same word), which the
+    server asks too: a slip or a replayed form deletes nothing. Its
+    refusals come back as their sentences; an id with no account is a 404.
+    Back to /korisnici with the search kept, "Korisnik je obrisan."; the
+    log names only the two ids. No email goes. Staff acting as him then, or
+    his own open session, end cleanly at their next request (the acting
+    guard; current_user finds no one)."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    if fold(potvrda).strip() != fold(DELETE_WORD):
+        return _korisnici_back(request, error=DELETE_WORD_WRONG)
+    from sqlalchemy.exc import OperationalError
+
+    try:
+        files = db.delete_account(user_id, user.id)
+    except LookupError:
+        raise HTTPException(status_code=404)
+    except db.BookingError as e:
+        return _korisnici_back(request, error=str(e))
+    except OperationalError:
+        # the database gave up a wait in a circle (a write of his that takes its row before his
+        # membership's, db.set_gym_day, at that very moment): nothing was deleted, and a 500 would
+        # leave staff not knowing whether it was
+        return _korisnici_back(request, error=DELETE_BUSY)
+    lost = 0
+    for name in files:                                   # the rows are gone: a file left behind is harmless
+        try:
+            storage.delete(name)
+        except Exception as e:                           # noqa: BLE001 — the account is deleted whatever a file does
+            lost += 1
+            print(f"[korisnici] a file of account {user_id} was not deleted: {type(e).__name__}")
+    print(f"[korisnici] account {user_id} deleted by {user.id}" + (f" ({lost} files left)" if lost else ""))
+    return _korisnici_back(request, ok="Korisnik je obrisan.")
 
 
 @app.get("/sw.js", include_in_schema=False)
