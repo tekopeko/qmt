@@ -232,6 +232,18 @@ button anywhere, and its routes answer 404.
   (the dark theme's, the Carmine's button), the `theme-color` meta and the manifest
   (the bar's grey `#2b2b2b`, the dark ground `#161616`); tests/test_colours.py holds
   each.
+- **Colour schemes are files** (7.12.2026, the owner: "Do we have a nice systematic way
+  of storing color schemes?"): `scripts/dizajn/sheme/<key>.css`, the designer's template's
+  sections 1–2 with every colour token of base.html's two blocks, in their order, under a
+  header saying where the scheme comes from. `bijela` is the app as it is
+  (`tests/test_sheme.py` holds it equal to base.html), `plava` her first round, `jucer` the
+  colours before her on today's token names. A scheme is colours alone: the card's shape
+  (`--card-radius`, `--card-edge-*`, `--card-ring`, `--card-soft`) and section 3 stay
+  base.html's. A chosen one goes in value by value over the same tokens of base.html's
+  two blocks, then the checks of a round of hers (the skill). `scripts/dizajn/izbor.py`
+  builds the page the trainer compares them on (`data/dizajn/za-amira-boje/`, "Vlastite
+  boje" derived by `izbor_boje.js`); the code in the line he sends back,
+  `izbor.py --decode '<kod>'` prints as a scheme file.
 - Never style with a raw hex that works in one theme.
 
 ## Pieces every page gets from base.html

@@ -317,7 +317,9 @@ def clean(client, html: str, where: str) -> str:
 BLOCK = re.compile(r"<(style|script)\b([^>]*)>(.*?)</\1>", re.S)
 
 
-def capture() -> dict:
+def capture(chosen=None) -> dict:
+    """The pages of pages(), or of `chosen`, a function of the ids as
+    pages() is (izbor.py's shorter list for the trainer, 7.12.2026)."""
     from fastapi.testclient import TestClient
 
     from qmt.web.app import app
@@ -345,7 +347,7 @@ def capture() -> dict:
         return f"<!--qmtB:{index[key]}-->"
 
     groups, skipped = [], []
-    for group, account, wanted, setup in pages(i):
+    for group, account, wanted, setup in (chosen or pages)(i):
         client = TestClient(app, base_url="http://testserver")
         if account:
             r = client.post("/login", data={"email": account, "password": PASSWORD if account != "trener@qmt.local"
@@ -455,6 +457,14 @@ TYPE_DOCS = {
 }
 
 
+def lines(pairs: list[tuple[str, str]], docs: dict) -> str:
+    """A block's tokens one to a line, each said in Croatian (the
+    template's sections 1-3, and izbor.py's colour schemes, 7.12.2026)."""
+    width = max(len(f"  {k}: {v};") for k, v in pairs) + 2
+    return "\n".join(f"  {k}: {v};".ljust(width) + (f"/* {docs[k]} */" if k in docs else "")
+                     for k, v in pairs)
+
+
 def template() -> str:
     """qmt-predlozak.css: base.html's token blocks as they are, said in
     Croatian, then the component rules: since 7.12.2026 the app's design
@@ -468,11 +478,6 @@ def template() -> str:
         body = base[start + len(head) + 2: base.index("\n    }", start)]
         body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
         return re.findall(r"(--[a-z0-9-]+):\s*([^;]+);", body)
-
-    def lines(pairs: list[tuple[str, str]], docs: dict) -> str:
-        width = max(len(f"  {k}: {v};") for k, v in pairs) + 2
-        return "\n".join(f"  {k}: {v};".ljust(width) + (f"/* {docs[k]} */" if k in docs else "")
-                         for k, v in pairs)
 
     light, dark = block(':root, [data-theme="light"]'), block('[data-theme="dark"]')
     both = [p for p in block(':root, [data-theme="light"], [data-theme="dark"]')

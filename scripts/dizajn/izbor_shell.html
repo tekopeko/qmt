@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>QMT — izbor boja</title>
+<!--
+  QMT — IZBOR BOJA · {{VERSION}} · {{COUNT}} stranica
+
+  Made by scripts/dizajn/izbor.py from izbor_shell.html (this page's shell),
+  izbor_boje.js (the derivation of "Vlastite boje") and sheme/*.css (the
+  schemes): change those and build again, never this file. Everything below
+  is the app's pages with demo people only; nothing here reaches a server.
+-->
+<style>
+  /* the bar's own greys: it never takes the scheme's colours */
+  :root { --ui-bg: #e6e5e2; --ui-bar: #fbfaf8; --ui-line: #cfccc6; --ui-text: #1d1d1f; --ui-muted: #55534f;
+          --ui-on: #1d1d1f; --ui-field: #ffffff; --ui-warn: #7a4a00; color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 14px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         color: var(--ui-text); background: var(--ui-bg); display: flex; flex-direction: column;
+         height: 100vh; height: 100dvh; overflow: hidden; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  button, select, input, textarea { font: inherit; color: inherit; margin: 0; }
+  button { cursor: pointer; }
+  [hidden] { display: none !important; }
+
+  .bar { flex: none; position: relative; z-index: 2; display: flex; flex-direction: column; gap: 7px;
+         padding: 8px 8px 9px; padding-top: max(8px, env(safe-area-inset-top));
+         background: var(--ui-bar); border-bottom: 1px solid var(--ui-line); box-shadow: 0 1px 6px rgba(0, 0, 0, .06); }
+  .help { margin: 0; font-size: 12.5px; color: var(--ui-muted); }
+  .help b { display: none; color: var(--ui-text); margin-right: 3px; }      /* the name on a computer's bar only */
+
+  .chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .chips button { position: relative; min-height: 42px; padding: 5px 4px 10px; border-radius: 11px;
+                  border: 1px solid var(--ui-line); background: var(--ui-field); font-size: 12.5px; line-height: 1.15;
+                  font-weight: 600; text-align: center; }
+  .chips button[aria-pressed="true"] { background: var(--ui-on); border-color: var(--ui-on); color: #fff; }
+  .chips .pal { position: absolute; left: 9px; right: 9px; bottom: 5px; height: 3px; display: flex; gap: 2px; }
+  .chips .pal i { flex: 1; border-radius: 2px; }
+
+  .r2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .seg { display: inline-flex; flex: none; overflow: hidden; border: 1px solid var(--ui-line); border-radius: 10px;
+         background: var(--ui-field); }
+  .seg button { min-height: 38px; padding: 0 11px; border: 0; background: none; }
+  .seg button + button { border-left: 1px solid var(--ui-line); }
+  .seg button[aria-pressed="true"] { background: var(--ui-on); color: #fff; }
+  .wide { display: none; }
+  /* 16px: an iPhone zooms into a smaller field it focuses */
+  select, input[type="text"], textarea { font-size: 16px; }
+  #page { flex: 1 1 120px; min-width: 0; min-height: 38px; padding: 0 8px; border: 1px solid var(--ui-line);
+          border-radius: 10px; background: var(--ui-field); }
+  .fold { flex: none; width: 38px; min-height: 38px; padding: 0; border: 1px solid var(--ui-line); border-radius: 10px;
+          background: var(--ui-field); font-size: 15px; line-height: 1; }
+  .send { display: flex; gap: 6px; flex: 1 1 100%; order: 5; }
+  .send > * { flex: 1 1 0; min-width: 0; min-height: 38px; display: inline-flex; align-items: center; justify-content: center;
+              padding: 0 10px; border: 1px solid var(--ui-line); border-radius: 10px; background: var(--ui-field);
+              color: var(--ui-text); font-weight: 600; text-align: center; text-decoration: none; line-height: 1.15; }
+  .send .main { background: var(--ui-on); border-color: var(--ui-on); color: #fff; }
+
+  /* the three fields on one row whatever their labels' lines: each pick's
+     label, field and warning are the grid's own items, a row each */
+  .own { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 6px; }
+  .pick { display: contents; }
+  .pick:nth-child(1) > * { grid-column: 1; }
+  .pick:nth-child(2) > * { grid-column: 2; }
+  .pick:nth-child(3) > * { grid-column: 3; }
+  .pick label { grid-row: 1; align-self: end; font-size: 12px; line-height: 1.2; color: var(--ui-muted); }
+  .pick .pin { grid-row: 2; }
+  .pick .weak { grid-row: 3; }
+  .podloga { grid-row: 4; margin-top: 4px; }
+  /* the swatch inside the field's own box: a hex at 16px needs the room on a 360px phone */
+  .pin { display: flex; align-items: center; overflow: hidden; border: 1px solid var(--ui-line); border-radius: 10px;
+         background: var(--ui-field); }
+  .pin:focus-within { border-color: var(--ui-on); }
+  .pin input[type="color"] { flex: none; width: 29px; height: 36px; padding: 5px 0 5px 4px; border: 0;
+                             background: none; }
+  .pin .hex { flex: 1 1 0; width: 0; min-width: 0; height: 36px; padding: 0 3px 0 3px; border: 0; outline: none;
+              background: none; letter-spacing: -.01em; text-transform: uppercase; }
+  .weak { display: block; font-size: 11.5px; line-height: 1.2; color: var(--ui-warn); font-weight: 600; }
+  .podloga { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; }
+  .podloga label { font-size: 12px; color: var(--ui-muted); }
+  .podloga select { flex: 0 1 180px; min-width: 0; min-height: 38px; padding: 0 8px; border: 1px solid var(--ui-line);
+                    border-radius: 10px; background: var(--ui-field); }
+  .podloga button { min-height: 38px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: 10px;
+                    background: var(--ui-field); font-weight: 600; }
+  .out label { display: block; margin-bottom: 3px; font-size: 12px; color: var(--ui-muted); }
+  .out textarea { display: block; width: 100%; padding: 6px 8px; border: 1px solid var(--ui-line); border-radius: 9px;
+                  background: var(--ui-field); resize: none; line-height: 1.3; }
+
+  /* folded: the scheme, the theme, the page, and his three colours if they are open */
+  .bar.folded .help, .bar.folded .send, .bar.folded .out, .bar.folded .podloga,
+  .bar.folded .pick label { display: none !important; }
+
+  .stage { flex: 1 1 auto; min-height: 0; position: relative; }
+  .frame { position: absolute; inset: 0; background: #fff; }
+  #frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+  .toast { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 9;
+           transform: translateX(-50%); max-width: calc(100vw - 24px); padding: 9px 14px; border-radius: 10px;
+           background: #1d1d1f; color: #fff; font-size: 13.5px; text-align: center; opacity: 0; pointer-events: none;
+           transition: opacity .2s; }
+  .toast.on { opacity: 1; }
+
+  /* a computer's screen: the bar in two rows, the page in a frame of the chosen width */
+  @media (min-width: 900px) {
+    .bar { padding: 9px 16px; }
+    .r1 { display: flex; align-items: center; gap: 14px; }
+    .help { flex: 1 1 auto; font-size: 13px; }
+    .help b { display: inline; }
+    .chips { display: flex; flex: none; gap: 6px; }
+    .chips button { min-height: 40px; padding: 6px 14px 11px; font-size: 13px; }
+    .wide { display: inline-flex; }
+    #page { flex: 0 1 320px; }
+    .send { flex: 0 0 auto; order: 0; margin-left: auto; }
+    .send > * { flex: none; }
+    .own { grid-template-columns: repeat(3, minmax(0, 200px)) auto; justify-content: start; }
+    .podloga { grid-column: 4; grid-row: 2; margin: 0 0 0 8px; }
+    .stage { display: flex; justify-content: center; align-items: flex-start; padding: 18px; overflow: hidden; }
+    .frame { position: static; flex: none; border-radius: 14px; overflow: hidden; transform-origin: top left;
+             box-shadow: 0 0 0 1px rgba(0, 0, 0, .08), 0 12px 40px rgba(0, 0, 0, .16); }
+  }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+</style>
+</head>
+<body>
+<header class="bar" id="bar">
+  <div class="r1">
+    <p class="help"><b>QMT boje</b> Odaberi, pregledaj stranice u obje teme, pa pošalji izbor Tvrtku.</p>
+    <div class="chips" id="chips" role="group" aria-label="Boje"></div>
+  </div>
+  <div class="r2">
+    <div class="seg" id="theme" role="group" aria-label="Tema">
+      <button type="button" data-v="light">Svijetla</button><button type="button" data-v="dark">Tamna</button>
+    </div>
+    <div class="seg wide" id="width" role="group" aria-label="Širina">
+      <button type="button" data-v="390">Mobitel 390</button><button type="button" data-v="1280">Računalo 1280</button>
+    </div>
+    <select id="page" aria-label="Stranica"></select>
+    <div class="send">
+      <button type="button" class="main" id="copy">Kopiraj izbor</button>
+      <a id="wa" href="https://wa.me/" target="_blank" rel="noopener noreferrer">Pošalji WhatsAppom</a>
+    </div>
+    <button type="button" class="fold" id="fold" aria-controls="bar" aria-expanded="true" aria-label="Sakrij dio izbornika">&#9652;</button>
+  </div>
+  <div class="own" id="own" hidden>
+    <div class="pick"><label for="h0">Crvena (glavna boja)</label>
+      <span class="pin"><input type="color" id="c0" aria-label="Crvena (glavna boja): odaberi"><input type="text" class="hex" id="h0" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="characters"></span>
+      <small class="weak" id="w0" hidden>⚠ slabo čitljivo na gumbu</small></div>
+    <div class="pick"><label for="h1">Zelena</label>
+      <span class="pin"><input type="color" id="c1" aria-label="Zelena: odaberi"><input type="text" class="hex" id="h1" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="characters"></span>
+      <small class="weak" id="w1" hidden>⚠ slabo čitljivo na gumbu</small></div>
+    <div class="pick"><label for="h2">Žuta</label>
+      <span class="pin"><input type="color" id="c2" aria-label="Žuta: odaberi"><input type="text" class="hex" id="h2" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="characters"></span>
+      <small class="weak" id="w2" hidden>⚠ slabo čitljivo</small></div>
+    <div class="podloga"><label for="base">Podloga</label><select id="base"></select>
+      <button type="button" id="reset">Vrati</button></div>
+  </div>
+  <div class="out" id="out" hidden>
+    <label for="outText">Kopiraj ovaj tekst (dugi dodir → Kopiraj) i pošalji ga Tvrtku:</label>
+    <textarea id="outText" rows="3" spellcheck="false"></textarea>
+  </div>
+</header>
+<!-- the page's frame: no popups, no moving the window it is in; forms allowed so their submit
+     event reaches the app's confirm dialogs and this page's script, which sends none -->
+<main class="stage" id="stage"><div class="frame" id="box"><iframe id="frame" title="Stranica aplikacije" sandbox="allow-scripts allow-same-origin allow-forms"></iframe></div></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="application/json" id="qmt-data">{{DATA}}</script>
+<script>{{BOJE_JS}}</script>
+<script>
+(function () {
+  "use strict";
+  var DATA = JSON.parse(document.getElementById("qmt-data").textContent);
+  var B = window.QMTBoje, OWN = "vlastite", STORE = "qmt-boje:" + DATA.version;
+  var SHEME = DATA.sheme, BY = {};
+  SHEME.forEach(function (s) { BY[s.key] = s; });
+  function $(id) { return document.getElementById(id); }
+  var bar = $("bar"), frame = $("frame"), box = $("box"), stage = $("stage"), pageSel = $("page"), baseSel = $("base");
+  var toastEl = $("toast"), toastTimer;
+  function toast(text) {
+    toastEl.textContent = text; toastEl.classList.add("on");
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.classList.remove("on"); }, 2800);
+  }
+
+  // ---------- the choice: what he picked, kept in this browser and in the address ----------
+  var state = {s: SHEME[0].key, b: SHEME[0].key, c: B.own(SHEME[0]), t: "light", w: 390, p: DATA.start, fold: false};
+  function hexOk(v) { return typeof v === "string" && /^#?[0-9a-f]{6}$/i.test(v) ? "#" + v.replace("#", "").toLowerCase() : null; }
+  function pageAt(key) {
+    var m = /^(\d+)-(\d+)$/.exec(key || "");
+    return m && DATA.groups[+m[1]] && DATA.groups[+m[1]].pages[+m[2]] ? DATA.groups[+m[1]].pages[+m[2]] : null;
+  }
+  function take(o) {
+    // a stored or linked choice, each part checked
+    if (!o || typeof o !== "object") return;
+    if (o.s === OWN || BY[o.s]) state.s = o.s;
+    if (BY[o.b]) state.b = o.b;
+    if (o.c && o.c.length === 3 && o.c.every(hexOk)) state.c = o.c.map(hexOk);
+    if (o.t === "light" || o.t === "dark") state.t = o.t;
+    if (o.w === 390 || o.w === 1280) state.w = o.w;
+    if (pageAt(o.p)) state.p = o.p;
+    if (typeof o.fold === "boolean") state.fold = o.fold;
+  }
+  function b64url(s) {
+    return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function unb64url(s) {
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    return decodeURIComponent(escape(atob(s)));
+  }
+  function choice() {
+    // what the code carries: a scheme, or own colours on a base; and the page's version
+    return state.s === OWN ? {v: DATA.version, b: state.b, c: state.c.map(function (c) { return c.slice(1); })}
+                           : {v: DATA.version, s: state.s};
+  }
+  function code() { return b64url(JSON.stringify(choice())); }
+  function fromCode(text) {
+    var c = JSON.parse(unb64url(text)), o = {};
+    if (c.s) o.s = c.s; else if (c.b && c.c) { o.s = OWN; o.b = c.b; o.c = c.c; }
+    return o;
+  }
+  function message() {
+    var line = state.s === OWN
+      ? "QMT boje: Vlastite boje na podlozi " + BY[state.b].short + " — crvena " + state.c[0].toUpperCase() +
+        ", zelena " + state.c[1].toUpperCase() + ", žuta " + state.c[2].toUpperCase()
+      : "QMT boje: " + BY[state.s].name;
+    return line + "\nKod: " + code();
+  }
+  function hash() {
+    return "boje=" + code() + "&tema=" + (state.t === "dark" ? "tamna" : "svijetla") + "&str=" + state.p;
+  }
+  function readHash() {
+    var o = {}, q = {};
+    location.hash.slice(1).split("&").forEach(function (kv) {
+      var i = kv.indexOf("=");
+      if (i > 0) { try { q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) {} }
+    });
+    if (q.boje) { try { o = fromCode(q.boje); } catch (e) { o = {}; } }
+    if (q.tema === "tamna" || q.tema === "svijetla") o.t = q.tema === "tamna" ? "dark" : "light";
+    if (q.str) o.p = q.str;
+    return o;
+  }
+  function keep() {
+    // this browser may refuse storage (an app's own browser, a sandbox): the address still holds it
+    try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {}
+    var h = "#" + hash();
+    if (location.hash === h) return;
+    try { history.replaceState(null, "", h); } catch (e) { try { location.replace(h); } catch (e2) {} }
+  }
+  try { take(JSON.parse(localStorage.getItem(STORE) || "null")); } catch (e) {}
+  take(readHash());                       // a link's choice wins over the stored one
+
+  // ---------- the scheme's tokens ----------
+  var derived = null;
+  function tokens() {
+    if (state.s !== OWN) return BY[state.s];
+    derived = B.derive(BY[state.b], state.c);
+    return derived;
+  }
+
+  // ---------- the page: built once, the theme and the scheme switched on it ----------
+  // what runs first in a page: the theme, the app's own flags, and nothing that
+  // could reach a server (fetch, the service worker, a beacon, XHR, a stream)
+  var PRELUDE = '<script>(function(){var T="__T__";' +
+    'function mem(){var d={};return{getItem:function(k){return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},' +
+    'setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},' +
+    'key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}' +
+    '["localStorage","sessionStorage"].forEach(function(n){try{window[n].getItem("x")}catch(e){' +
+    'try{Object.defineProperty(window,n,{value:mem(),configurable:true})}catch(e2){}}});' +
+    // (the install banner, the phone's and the notifications' reminders: each as if put off just now)
+    'try{localStorage.setItem("qmt-theme",T);localStorage.setItem("qmt-a2hs","installed");' +
+    'localStorage.setItem("qmt-phone",String(Date.now()));localStorage.setItem("qmt-push-ask",String(Date.now()))}catch(e){}' +
+    'document.documentElement.setAttribute("data-theme",T);' +
+    'function say(t){parent.postMessage({qmt:"toast",text:t},"*")}' +
+    'window.fetch=function(){return Promise.reject(new Error("pregled"))};' +
+    'var SW={register:function(){return Promise.reject(new Error("pregled"))},ready:new Promise(function(){}),' +
+    'getRegistration:function(){return Promise.resolve(undefined)},getRegistrations:function(){return Promise.resolve([])},' +
+    'addEventListener:function(){},controller:null};' +
+    'try{Object.defineProperty(navigator,"serviceWorker",{get:function(){return SW},configurable:true})}catch(e){}' +
+    'try{Object.defineProperty(navigator,"sendBeacon",{value:function(){return false},configurable:true})}catch(e){}' +
+    'window.XMLHttpRequest=function(){var x=this;["open","setRequestHeader","abort","addEventListener","removeEventListener",' +
+    '"overrideMimeType"].forEach(function(k){x[k]=function(){}});x.send=function(){say("Obrasci se u pregledu ne šalju.")}};' +
+    'window.EventSource=function(){this.close=function(){};this.addEventListener=function(){}};' +
+    'window.WebSocket=function(){throw new Error("pregled")};' +
+    'window.open=function(){say("Vanjske stranice se u pregledu ne otvaraju.");return null};' +
+    '["pushState","replaceState"].forEach(function(k){var f=history[k];history[k]=function(){try{return f.apply(history,arguments)}catch(e){}}});' +
+    'HTMLFormElement.prototype.submit=function(){say("Obrasci se u pregledu ne šalju.")};' +
+    // a page that moves itself (its script sets location): to the list's page where the browser lets it be caught
+    'if(window.navigation&&navigation.addEventListener)navigation.addEventListener("navigate",function(e){' +
+    'if(!e.cancelable||e.hashChange||e.downloadRequest)return;var u=e.destination.url;if(/^about:/.test(u))return;' +
+    'e.preventDefault();try{var x=new URL(u);parent.postMessage({qmt:"go",href:x.pathname+x.search+x.hash},"*")}catch(e2){}});' +
+    '})();<\/script>';
+  // what runs last: links lead to the list's pages, forms stay, the page's own theme switch is told
+  var POST = '<script>(function(){function go(h){parent.postMessage({qmt:"go",href:h},"*")}' +
+    'function say(t){parent.postMessage({qmt:"toast",text:t},"*")}' +
+    'window.addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;' +
+    'var h=a.getAttribute("href");if(a.hasAttribute("data-dokument")){e.preventDefault();say("Dokumenti se u pregledu ne otvaraju.");return}' +
+    'if(!h||h.charAt(0)==="#"||/^javascript:/i.test(h))return;e.preventDefault();' +
+    'if(/^(mailto|tel|sms):/i.test(h)){say("U pregledu se ne zove i ne piše: "+h.replace(/^[a-z]+:/i,""));return}' +
+    'if(/^https?:/i.test(h)&&!/^https?:\\/\\/(www\\.)?qmtraining\\.eu/i.test(h)){say("Vanjske stranice se u pregledu ne otvaraju.");return}go(h)});' +
+    'window.addEventListener("submit",function(e){if(e.defaultPrevented)return;e.preventDefault();var f=e.target,act=f.getAttribute("action")||"";' +
+    'if((f.getAttribute("method")||"get").toLowerCase()==="get"){var q=new URLSearchParams(new FormData(f)).toString(),' +
+    'p=act.split("#");go((p[0]||"srcdoc")+(q?"?"+q:"")+(p[1]?"#"+p[1]:""))}else say("Obrasci se u pregledu ne šalju.")});' +
+    'try{new MutationObserver(function(){parent.postMessage({qmt:"theme",t:document.documentElement.getAttribute("data-theme")},"*")})' +
+    '.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]})}catch(e){}' +
+    '})();<\/script>';
+  // (the placeholder's pattern spelled apart: a comment opener in a script changes how it is read)
+  var PLACE = new RegExp("<" + "!--qmtB:(\\d+)--" + ">", "g");
+  function current() { return pageAt(state.p); }
+  var cssNow = "";
+  function assemble(page) {
+    var h = page.html.replace(PLACE, function (m, i) { return DATA.blocks[+i]; });
+    var css = (cssNow = B.css(tokens())).replace(/<\/style/gi, "<\\/style");
+    h = h.replace(/<head>/i, function () {
+      return "<head>" + PRELUDE.replace("__T__", state.t) + '<style id="qmt-fontovi">' + DATA.fonts + "</style>";
+    });
+    // the scheme after every style of the page (base.html's blocks, the page's own, the design layer)
+    var end = h.toLowerCase().indexOf("</head>");
+    h = h.slice(0, end) + '<style id="qmt-shema">' + css + "</style>" + h.slice(end);
+    var at = h.toLowerCase().lastIndexOf("</body>");
+    return at < 0 ? h + POST : h.slice(0, at) + POST + h.slice(at);
+  }
+  function show(key, anchor) {
+    if (!pageAt(key)) key = DATA.start;
+    state.p = key; pendingAnchor = anchor || "";
+    frame.srcdoc = assemble(current());
+    pageSel.value = key;
+    marks();
+    keep();
+  }
+  function ours() {
+    var doc = null;
+    try { doc = frame.contentDocument; } catch (e) {}
+    return doc && doc.getElementById("qmt-shema") ? doc : null;
+  }
+  var pendingAnchor = "", again = 0;
+  frame.addEventListener("load", function () {
+    var doc = ours(), blank = null;
+    try { blank = frame.contentDocument && frame.contentDocument.URL === "about:blank"; } catch (e) {}
+    if (blank) return;          // the empty frame before the first page
+    if (!doc) {                 // it left the list (a script moved it): the page again, once
+      if (again++ > 0) return;
+      toast("Ta radnja u pregledu ne radi.");
+      frame.srcdoc = assemble(current());
+      return;
+    }
+    again = 0;
+    // a choice made while the page was loading: on it now
+    var style = doc.getElementById("qmt-shema");
+    if (style.textContent !== cssNow) style.textContent = cssNow;
+    if (doc.documentElement.getAttribute("data-theme") !== state.t) doc.documentElement.setAttribute("data-theme", state.t);
+    if (pendingAnchor) {
+      var el = doc.getElementById(pendingAnchor.slice(1));
+      if (el) el.scrollIntoView();
+      pendingAnchor = "";
+    }
+  });
+  function applyScheme() {
+    var doc = ours(), css = cssNow = B.css(tokens());
+    if (doc) doc.getElementById("qmt-shema").textContent = css;
+    else show(state.p);
+    marks();
+  }
+  function applyTheme() {
+    var doc = ours();
+    if (!doc) { show(state.p); return; }
+    try { doc.defaultView.localStorage.setItem("qmt-theme", state.t); } catch (e) {}
+    doc.documentElement.setAttribute("data-theme", state.t);
+  }
+
+  // links in a page: to the list's page with that address (this group's first)
+  function route(href) {
+    var u;
+    try { u = new URL(href, "https://qmtraining.eu" + current().path); } catch (e) { toast("Ta stranica nije u ovom pregledu."); return; }
+    var path = u.pathname;
+    if (/\/srcdoc$/.test(path)) path = current().path.split("?")[0];      // the page's own address, moved by its script
+    var full = path + u.search;
+    // the raspored's two views: a week or a month named by its date is that view's one page
+    if (path === "/raspored" && u.search) {
+      full = /[?&]view=month/.test(u.search) ? "/raspored"
+           : /[?&](week|view=week)/.test(u.search) ? "/raspored?view=week" : full;
+    }
+    var g0 = +state.p.split("-")[0], order = [g0];
+    DATA.groups.forEach(function (_, g) { if (g !== g0) order.push(g); });
+    for (var pass = 0; pass < 2; pass++) {
+      for (var k = 0; k < order.length; k++) {
+        var pages = DATA.groups[order[k]].pages;
+        for (var i = 0; i < pages.length; i++) {
+          if (pass === 0 ? pages[i].path === full : pages[i].path.split("?")[0] === path) {
+            show(order[k] + "-" + i, u.hash);
+            return;
+          }
+        }
+      }
+    }
+    toast("Ta stranica nije u ovom pregledu.");
+  }
+  window.addEventListener("message", function (e) {
+    if (e.source !== frame.contentWindow || !e.data || !e.data.qmt) return;
+    if (e.data.qmt === "go") route(e.data.href);
+    else if (e.data.qmt === "toast") toast(String(e.data.text));
+    else if (e.data.qmt === "theme" && (e.data.t === "light" || e.data.t === "dark") && e.data.t !== state.t) {
+      state.t = e.data.t; marks(); keep();       // the app's own theme switch, in its account menu
+    }
+  });
+
+  // ---------- the bar ----------
+  var chips = $("chips");
+  SHEME.concat([{key: OWN, name: "Vlastite boje"}]).forEach(function (s) {
+    var b = document.createElement("button"), label = document.createElement("span"), pal = document.createElement("span");
+    b.type = "button"; b.dataset.s = s.key; label.textContent = s.name;
+    pal.className = "pal"; pal.setAttribute("aria-hidden", "true");
+    for (var i = 0; i < 3; i++) pal.appendChild(document.createElement("i"));
+    b.appendChild(label); b.appendChild(pal); chips.appendChild(b);
+  });
+  DATA.groups.forEach(function (g, gi) {
+    var og = document.createElement("optgroup");
+    og.label = g.name;
+    g.pages.forEach(function (p, pi) {
+      var o = document.createElement("option");
+      o.value = gi + "-" + pi; o.textContent = p.title; og.appendChild(o);
+    });
+    pageSel.appendChild(og);
+  });
+  SHEME.forEach(function (s) {
+    var o = document.createElement("option");
+    o.value = s.key; o.textContent = s.short; baseSel.appendChild(o);
+  });
+  var picks = [0, 1, 2].map(function (i) { return {c: $("c" + i), h: $("h" + i), w: $("w" + i)}; });
+  var wa = $("wa"), own = $("own"), fold = $("fold");
+
+  function marks() {
+    // the bar as the state is: pressed buttons, the palettes, the fields, the warnings, the message's link
+    [].forEach.call(chips.children, function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.s === state.s));
+      var cs = b.dataset.s === OWN ? state.c : B.own(BY[b.dataset.s]);
+      [].forEach.call(b.querySelectorAll(".pal i"), function (i, n) { i.style.background = cs[n]; });
+    });
+    [["theme", state.t], ["width", String(state.w)]].forEach(function (x) {
+      [].forEach.call($(x[0]).children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === x[1])); });
+    });
+    own.hidden = state.s !== OWN;
+    baseSel.value = state.b;
+    picks.forEach(function (p, i) {
+      if (p.c.value !== state.c[i]) p.c.value = state.c[i];
+      if (document.activeElement !== p.h) p.h.value = state.c[i].toUpperCase();
+    });
+    var warn = state.s === OWN && derived ? derived.warn : {};
+    picks[0].w.hidden = !warn.red; picks[1].w.hidden = !warn.green; picks[2].w.hidden = !warn.gold;
+    wa.href = "https://wa.me/?text=" + encodeURIComponent(message());
+    bar.classList.toggle("folded", state.fold);
+    fold.setAttribute("aria-expanded", String(!state.fold));
+    fold.setAttribute("aria-label", state.fold ? "Prikaži cijeli izbornik" : "Sakrij dio izbornika");
+    fold.innerHTML = state.fold ? "&#9662;" : "&#9652;";
+  }
+  var frameReq = 0;
+  function later() {
+    // a colour dragged in the picker: one derivation a frame
+    if (frameReq) return;
+    frameReq = requestAnimationFrame(function () { frameReq = 0; applyScheme(); keep(); });
+  }
+
+  chips.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b || b.dataset.s === state.s) return;
+    state.s = b.dataset.s;
+    applyScheme(); keep();
+  });
+  $("theme").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    state.t = b.dataset.v; marks(); applyTheme(); keep();
+  });
+  $("width").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    state.w = +b.dataset.v; marks(); fit(); keep();
+  });
+  pageSel.addEventListener("change", function () { show(pageSel.value); });
+  baseSel.addEventListener("change", function () {
+    // fields he has not touched start at the new base's own colours; his own picks stay
+    if (state.c.join() === B.own(BY[state.b]).join()) state.c = B.own(BY[baseSel.value]);
+    state.b = baseSel.value; applyScheme(); keep();
+  });
+  $("reset").addEventListener("click", function () { state.c = B.own(BY[state.b]); applyScheme(); keep(); });
+  picks.forEach(function (p, i) {
+    p.c.addEventListener("input", function () { state.c[i] = hexOk(p.c.value) || state.c[i]; p.h.value = state.c[i].toUpperCase(); later(); });
+    p.h.addEventListener("input", function () {
+      var v = p.h.value.trim(), m = /^#?([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(v);
+      v = hexOk(m ? m[1] + m[1] + m[2] + m[2] + m[3] + m[3] : v);
+      if (v) { state.c[i] = v; p.c.value = v; later(); }
+    });
+    p.h.addEventListener("change", function () { p.h.value = state.c[i].toUpperCase(); });
+  });
+  fold.addEventListener("click", function () { state.fold = !state.fold; marks(); keep(); setTimeout(fit, 0); });
+
+  $("copy").addEventListener("click", function () {
+    var text = message(), out = $("out"), field = $("outText");
+    function done() { out.hidden = true; toast("Izbor je kopiran. Zalijepi ga u poruku Tvrtku."); }
+    function refused() {
+      // the clipboard said no: the text in a field, chosen, to copy by hand
+      out.hidden = false; field.value = text;
+      field.focus(); field.select();
+      try { field.setSelectionRange(0, text.length); } catch (e) {}
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      toast(ok ? "Izbor je kopiran. Zalijepi ga u poruku Tvrtku." : "Kopiraj označeni tekst i pošalji ga Tvrtku.");
+    }
+    try { navigator.clipboard.writeText(text).then(done, refused); } catch (e) { refused(); }
+  });
+
+  // ---------- the width: a phone's page fills it; a computer's is framed ----------
+  var WIDE = window.matchMedia("(min-width: 900px)");
+  function fit() {
+    if (!WIDE.matches) {
+      box.removeAttribute("style"); frame.removeAttribute("style");
+      return;
+    }
+    var w = state.w, availW = stage.clientWidth - 36, availH = stage.clientHeight - 36;
+    var scale = Math.min(1, availW / w), h = Math.max(200, availH / scale);
+    frame.style.width = w + "px"; frame.style.height = h + "px";
+    box.style.width = w + "px"; box.style.height = h + "px";
+    box.style.transform = scale < 1 ? "scale(" + scale + ")" : "";
+    box.style.marginRight = scale < 1 ? -(w * (1 - scale)) + "px" : "";
+    box.style.marginBottom = scale < 1 ? -(h * (1 - scale)) + "px" : "";
+  }
+  window.addEventListener("resize", fit);
+  if (window.ResizeObserver) new ResizeObserver(function () { fit(); }).observe(stage);   // the bar grew or folded
+
+  fit();
+  show(state.p);
+})();
+</script>
+</body>
+</html>

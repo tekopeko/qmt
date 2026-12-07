@@ -1,0 +1,164 @@
+/* ==========================================================================
+   QMT — SHEMA BOJA: Jučerašnja
+   ==========================================================================
+   From: base.html at 275236a (7.12.2026, 03:27, the app before the
+   designer): the calm red #c8403a with its gold, green and indigo, a light
+   grey page, white cards in a #a9a9a2 edge, the near-black bar. Its
+   colours on today's token names, so yesterday's colours are seen on
+   today's fonts, text size and layout (today's design layer, _dizajn.css,
+   stays): a comparison of colours alone. A token yesterday had keeps its
+   value as it was; for the ones it did not have, one line each:
+   - --title-soft = var(--text): headings had the text's colour, not grey.
+   - --alert-ink = var(--accent): an error's words, "popunjeno" and a lapsed
+     plan's mark were the red text (--accent and --danger, its alias).
+   - --accent-dim-hover = var(--accent-dim): the quiet button's hover was a
+     full red under white words; today's layer keeps its words red on the
+     tint, so the tint stays as it is under the pointer.
+   - --good-fill-hover = var(--good-strong): the green button's hover.
+   - --good-deep = --good at 18% (#33784e, dark #63a77b), --good-deep-ink =
+     var(--text): a paid day in the month was an 18% green tint under the
+     text's number (the karton's diary had 22%: one token now, the month's).
+   - --bar-bg = rgba(22, 22, 24, .86), --bar-menu-bg = rgba(22, 22, 24, .96),
+     both themes: the bar's own colour and its drawer's on a phone.
+   - --card-scheme = light / dark, as the card's ground (the surface) is.
+   - the card's inner set (--card-text … --card-admin-soft) = the page's own
+     tokens by var(), as her dark theme writes them: yesterday a card had no
+     colours of its own.
+   - --card-bg = var(--surface), --card-line = #a9a9a2 / #4d4d55: yesterday's
+     own card tokens (the owner's pick of 6.12.2026), not new ones.
+   Date: 7.12.2026
+
+   A scheme is colours only: every colour token of base.html's two theme
+   blocks, the same names in the same order, each said in Croatian as
+   build.py's template says it. The card's shape (--card-radius,
+   --card-edge-w, --card-edge-top-w, --card-edge-style, --card-ring,
+   --card-soft) and the template's section 3 (the fonts, the text's size,
+   the radii) are not part of it. A chosen scheme goes into the app value
+   by value over the same tokens of base.html's two blocks (docs/shell.md).
+   ========================================================================== */
+
+/* ===== 1. BOJE — SVIJETLA TEMA ===== */
+:root, [data-theme="light"] {
+  --bg: #f7f7f5;                                                                /* pozadina stranice */
+  --surface: #ffffff;                                                           /* pozadina kartica, izbornika, polja za unos */
+  --surface-2: #efefec;                                                         /* uvučena siva: oznake (chips), retci, pozadina sporednih gumba */
+  --line: #e5e5e1;                                                              /* tanke linije i rubovi (razdjelnici, rub polja) */
+  --text: #1c1c1e;                                                              /* glavni tekst */
+  --title-soft: var(--text);                                                    /* sivi naslovi u cijeloj aplikaciji */
+  --muted: #6b6b70;                                                             /* sporedni tekst: napomene, datumi, opisi */
+  --accent: #c13934;                                                            /* crvena kao TEKST: poveznice, istaknute riječi */
+  --accent-fill: #c8403a;                                                       /* crvena ISPUNA glavnog gumba (pod bijelim tekstom) */
+  --accent-fill-hover: #b72e2b;                                                 /* ta ispuna pod mišem */
+  --accent-strong: #b8302d;                                                     /* jača crvena (tekst pod mišem, status 'istekao') */
+  --accent-tint-ink: #b8302d;                                                   /* crveni tekst na blagoj crvenoj podlozi */
+  --alert-ink: var(--accent);                                                   /* tekst greške i stanja 'istekla', 'popunjeno' (uz tamnocrvenu oznaku, vidi dio 4) */
+  --accent-ink: #ffffff;                                                        /* tekst NA crvenom gumbu */
+  --accent-dim: rgba(193, 57, 52, .09);                                         /* blaga crvena podloga (tihi gumbi, odabrano) */
+  --accent-dim-hover: var(--accent-dim);                                        /* ta podloga pod mišem (malo jača, nikad puna crvena) */
+  --good: #33784e;                                                              /* zelena kao tekst: 'imaš to', uspjeh, popunjeno */
+  --good-ink: #ffffff;                                                          /* tekst NA zelenom gumbu */
+  --good-fill: #3e8258;                                                         /* zelena ispuna gumba */
+  --good-fill-hover: var(--good-strong);                                        /* zelena ispuna gumba pod mišem (pod tekstom --good-ink) */
+  --good-deep: rgba(51, 120, 78, .18);                                          /* tamnozelena ISPUNA u kalendarima (Raspored: članarina aktivna; Karton: trening upisan), pod bijelim brojem */
+  --good-deep-ink: var(--text);                                                 /* broj dana na tamnozelenoj ispuni u kalendarima */
+  --good-strong: #296f46;                                                       /* jača zelena (status 'aktivan') */
+  --warn: #6e5f0d;                                                              /* zlatna: izostanak, oprez ('Nisam bio/la', bolovi) */
+  --warn-soft: rgba(110, 95, 13, .13);                                          /* njezina blaga podloga */
+  --st-active: var(--good-strong);                                              /* status člana: članarina traje */
+  --st-grace: var(--warn);                                                      /* status člana: tjedan za uplatu */
+  --st-lapsed: var(--accent-strong);                                            /* status člana: članarina istekla */
+  --st-none: var(--muted);                                                      /* status člana: nikad nije imao članarinu */
+  --admin: #5a5e9a;                                                             /* boja trenera (indigo) kao tekst */
+  --admin-soft: rgba(90, 94, 154, .10);                                         /* njezina blaga podloga (gumbi za ulaz u račun člana) */
+  --admin-fill: #6d71af;                                                        /* indigo ispuna */
+  --admin-ink: #ffffff;                                                         /* tekst na indigo ispuni */
+  --shadow: 0 1px 2px rgba(20, 20, 22, .05), 0 8px 24px rgba(20, 20, 22, .06);  /* meka sjena (kartice, izbornici) */
+  --shadow-btn: 0 2px 10px rgba(200, 64, 58, .18);                              /* sjaj ispod glavnog crvenog gumba */
+  --bar-bg: rgba(22, 22, 24, .86);                                              /* GORNJA TRAKA: pozadina */
+  --bar-menu-bg: rgba(22, 22, 24, .96);                                         /* GORNJA TRAKA: izbornik koji se otvori na mobitelu */
+  --card-bg: var(--surface);                                                    /* KARTICA: pozadina */
+  --card-line: #a9a9a2;                                                         /* KARTICA: boja ruba */
+  --card-scheme: light;                                                         /* KARTICA: light ili dark, prema boji kartice (polja za unos, klizači i kalendar polja u kartici) */
+  --card-text: var(--text);                                                     /* glavni tekst u kartici */
+  --card-title-soft: var(--title-soft);                                         /* sivi naslov u kartici */
+  --card-muted: var(--muted);                                                   /* sporedni tekst u kartici */
+  --card-ground: var(--bg);                                                     /* najdublja podloga u kartici */
+  --card-surface: var(--surface);                                               /* polja za unos i sporedni gumbi u kartici */
+  --card-surface-2: var(--surface-2);                                           /* oznake (chips) i retci u kartici */
+  --card-divider: var(--line);                                                  /* tanke linije u kartici, rub polja */
+  --card-accent: var(--accent);                                                 /* crvena kao tekst u kartici */
+  --card-accent-strong: var(--accent-strong);                                   /* jača crvena u kartici */
+  --card-accent-tint-ink: var(--accent-tint-ink);                               /* crveni tekst na blagoj crvenoj podlozi u kartici */
+  --card-alert-ink: var(--alert-ink);                                           /* greška, 'istekla', 'popunjeno' u kartici */
+  --card-accent-dim: var(--accent-dim);                                         /* blaga crvena podloga u kartici */
+  --card-accent-dim-hover: var(--accent-dim-hover);                             /* ta podloga pod mišem */
+  --card-good: var(--good);                                                     /* zelena kao tekst u kartici */
+  --card-good-strong: var(--good-strong);                                       /* jača zelena u kartici */
+  --card-warn: var(--warn);                                                     /* zlatna u kartici */
+  --card-warn-soft: var(--warn-soft);                                           /* njezina blaga podloga */
+  --card-admin: var(--admin);                                                   /* indigo kao tekst u kartici */
+  --card-admin-soft: var(--admin-soft);                                         /* njegova blaga podloga */
+}
+
+/* ===== 2. BOJE — TAMNA TEMA ===== */
+[data-theme="dark"] {
+  --bg: #101012;                                                         /* pozadina stranice */
+  --surface: #1a1a1d;                                                    /* pozadina kartica, izbornika, polja za unos */
+  --surface-2: #232327;                                                  /* uvučena siva: oznake (chips), retci, pozadina sporednih gumba */
+  --line: #2c2c31;                                                       /* tanke linije i rubovi (razdjelnici, rub polja) */
+  --text: #f4f4f2;                                                       /* glavni tekst */
+  --title-soft: var(--text);                                             /* sivi naslovi u cijeloj aplikaciji */
+  --muted: #9a9aa0;                                                      /* sporedni tekst: napomene, datumi, opisi */
+  --accent: #ea5f56;                                                     /* crvena kao TEKST: poveznice, istaknute riječi */
+  --accent-fill: #c8403a;                                                /* crvena ISPUNA glavnog gumba (pod bijelim tekstom) */
+  --accent-fill-hover: #b72e2b;                                          /* ta ispuna pod mišem */
+  --accent-strong: #f5695f;                                              /* jača crvena (tekst pod mišem, status 'istekao') */
+  --accent-tint-ink: #fa6e63;                                            /* crveni tekst na blagoj crvenoj podlozi */
+  --alert-ink: var(--accent);                                            /* tekst greške i stanja 'istekla', 'popunjeno' (uz tamnocrvenu oznaku, vidi dio 4) */
+  --accent-ink: #ffffff;                                                 /* tekst NA crvenom gumbu */
+  --accent-dim: rgba(234, 95, 86, .14);                                  /* blaga crvena podloga (tihi gumbi, odabrano) */
+  --accent-dim-hover: var(--accent-dim);                                 /* ta podloga pod mišem (malo jača, nikad puna crvena) */
+  --good: #63a77b;                                                       /* zelena kao tekst: 'imaš to', uspjeh, popunjeno */
+  --good-ink: #0c2016;                                                   /* tekst NA zelenom gumbu */
+  --good-fill: #63a77b;                                                  /* zelena ispuna gumba */
+  --good-fill-hover: var(--good-strong);                                 /* zelena ispuna gumba pod mišem (pod tekstom --good-ink) */
+  --good-deep: rgba(99, 167, 123, .18);                                  /* tamnozelena ISPUNA u kalendarima (Raspored: članarina aktivna; Karton: trening upisan), pod bijelim brojem */
+  --good-deep-ink: var(--text);                                          /* broj dana na tamnozelenoj ispuni u kalendarima */
+  --good-strong: #5a9e72;                                                /* jača zelena (status 'aktivan') */
+  --warn: #c4b56c;                                                       /* zlatna: izostanak, oprez ('Nisam bio/la', bolovi) */
+  --warn-soft: rgba(196, 181, 108, .15);                                 /* njezina blaga podloga */
+  --st-active: var(--good);                                              /* status člana: članarina traje */
+  --st-grace: var(--warn);                                               /* status člana: tjedan za uplatu */
+  --st-lapsed: var(--accent-strong);                                     /* status člana: članarina istekla */
+  --st-none: var(--muted);                                               /* status člana: nikad nije imao članarinu */
+  --admin: #959adb;                                                      /* boja trenera (indigo) kao tekst */
+  --admin-soft: rgba(149, 154, 219, .14);                                /* njezina blaga podloga (gumbi za ulaz u račun člana) */
+  --admin-fill: #6d71af;                                                 /* indigo ispuna */
+  --admin-ink: #ffffff;                                                  /* tekst na indigo ispuni */
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);  /* meka sjena (kartice, izbornici) */
+  --bar-bg: rgba(22, 22, 24, .86);                                       /* GORNJA TRAKA: pozadina */
+  --bar-menu-bg: rgba(22, 22, 24, .96);                                  /* GORNJA TRAKA: izbornik koji se otvori na mobitelu */
+  --card-bg: var(--surface);                                             /* KARTICA: pozadina */
+  --card-line: #4d4d55;                                                  /* KARTICA: boja ruba */
+  --card-scheme: dark;                                                   /* KARTICA: light ili dark, prema boji kartice (polja za unos, klizači i kalendar polja u kartici) */
+  --shadow-btn: 0 2px 10px rgba(200, 64, 58, .20);                       /* sjaj ispod glavnog crvenog gumba */
+  --card-text: var(--text);                                              /* glavni tekst u kartici */
+  --card-title-soft: var(--title-soft);                                  /* sivi naslov u kartici */
+  --card-muted: var(--muted);                                            /* sporedni tekst u kartici */
+  --card-ground: var(--bg);                                              /* najdublja podloga u kartici */
+  --card-surface: var(--surface);                                        /* polja za unos i sporedni gumbi u kartici */
+  --card-surface-2: var(--surface-2);                                    /* oznake (chips) i retci u kartici */
+  --card-divider: var(--line);                                           /* tanke linije u kartici, rub polja */
+  --card-accent: var(--accent);                                          /* crvena kao tekst u kartici */
+  --card-accent-strong: var(--accent-strong);                            /* jača crvena u kartici */
+  --card-accent-tint-ink: var(--accent-tint-ink);                        /* crveni tekst na blagoj crvenoj podlozi u kartici */
+  --card-alert-ink: var(--alert-ink);                                    /* greška, 'istekla', 'popunjeno' u kartici */
+  --card-accent-dim: var(--accent-dim);                                  /* blaga crvena podloga u kartici */
+  --card-accent-dim-hover: var(--accent-dim-hover);                      /* ta podloga pod mišem */
+  --card-good: var(--good);                                              /* zelena kao tekst u kartici */
+  --card-good-strong: var(--good-strong);                                /* jača zelena u kartici */
+  --card-warn: var(--warn);                                              /* zlatna u kartici */
+  --card-warn-soft: var(--warn-soft);                                    /* njezina blaga podloga */
+  --card-admin: var(--admin);                                            /* indigo kao tekst u kartici */
+  --card-admin-soft: var(--admin-soft);                                  /* njegova blaga podloga */
+}

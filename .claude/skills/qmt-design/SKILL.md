@@ -318,6 +318,11 @@ until 7.12.2026), 5 her notes. The preview drops a page's own layer while the
 template is on, so a rule she takes out is out there too. Rebuild it after a design
 change so the next round starts from the app as it is.
 
+Colour schemes are files (7.12.2026): `scripts/dizajn/sheme/<key>.css`, base.html's
+colour tokens in the template's sections 1–2 (`bijela` the app, `plava` her first round,
+`jucer` the look before her); `scripts/dizajn/izbor.py` builds the trainer's comparison
+of them, and `--decode` turns the code he sends back into such a file (docs/shell.md).
+
 What she sends back goes in like this (her first and second rounds, 7.12.2026):
 sections 1–3 over base.html's light, dark and type/radius blocks as she wrote them (her
 comments said in English, the reasons kept; a new token in both themes; the compat
