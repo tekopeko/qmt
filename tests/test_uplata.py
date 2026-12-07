@@ -670,7 +670,11 @@ def test_the_login_asks_whom_to_write_to_while_registration_is_closed(monkeypatc
         html = unescape(c.get(path).text)
         assert "Nemaš račun? Javi nam se:" in html and f'href="tel:{phone}"' in html, path
         assert 'href="/signup"' not in html
-    assert "google" not in c.get("/login").text.lower().replace("fonts.google", "")
+    # nothing of Google's here until 7.12.2026 (the owner's "later"); since then
+    # "Nastavi s Googleom" is built and dormant without its two keys, which the
+    # suite blanks: no button and no way to it (tests/test_google.py has the rest)
+    login = c.get("/login").text
+    assert 'class="g-btn"' not in login and "/prijava/google" not in login and "accounts.google" not in login
     monkeypatch.setattr(config, "signup_mode", lambda: "open")
     assert "Nemaš račun? Javi nam se:" not in unescape(c.get("/login").text)
 
