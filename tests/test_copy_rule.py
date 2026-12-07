@@ -436,8 +436,11 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     evening, the month's legend for its bars (raspored.month.legend_busy);
     308 since 6.12.2026, the sign-up's line on the legal pages
     (auth.signup.legal_*, four); 313 the same day, the verification link's
-    page, which asks for the password (auth.confirm.*, five)."""
-    assert len(BUILD) == 313
+    page, which asks for the password (auth.confirm.*, five); 333 since
+    7.12.2026, a member's termini in his own calendar: the profile's card
+    and what his calendar shows of a termin (profil.kalendar.*, nineteen)
+    and the next termin's way to the card (raspored.next.calendar)."""
+    assert len(BUILD) == 333
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

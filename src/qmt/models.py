@@ -217,6 +217,14 @@ class User(Base):
     # One Stripe Customer per account, created on the first checkout and reused
     # for every subscription and the billing portal after that.
     stripe_customer_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    # The secret of his calendar link (7.12.2026, migration c41e7d0a92b3; the
+    # owner: "A first, B later": a private link every calendar app subscribes
+    # to): GET /kalendar/<token>.ics gives his booked termini to whoever holds
+    # it, no login asked (a calendar app cannot log in). Made when he turns
+    # the calendar on (/profil, db.calendar_on: secrets.token_urlsafe, 43
+    # characters), replaced by "Novi link", NULL while it is off; it goes
+    # with the account. Never in a log nor a flash.
+    calendar_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     @property

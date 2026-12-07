@@ -162,7 +162,11 @@ owner).
 - **Closed while acting**: the three `/placanje` routes ("Plaćanje karticom pokreće član
   sam."), `POST /pretplata/{tier}` (he ticks its boxes himself), `POST /upitnik` (the
   consent must be his) and `POST /upitnik/odgodi` (so is his reminder), and push notifications: the profile's card is not drawn, for the
-  browser is the staff member's and his reminders would come to it.
+  browser is the staff member's and his reminders would come to it. Since 7.12.2026 his
+  calendar's link too (`docs/booking.md`): the profile's card "Kalendar" is not drawn and
+  its three writes refuse ("Kalendar član uključuje sam."), for the link is his secret and
+  its consent his; the feed itself (`/kalendar/…`) is none of the acting guard's
+  (`_ACTING_FREE`: the token says whose it is, never the session).
 - **The record** (`ActingLog`): a row for the entry and for every write that runs while
   acting (the exit too; none for a GET): when, who, as whom, the method, the path, the
   status. Writing it never fails the request. The owner reads it on `/kao/zapisi`.

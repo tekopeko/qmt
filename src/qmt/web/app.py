@@ -29,7 +29,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import auth, config, copy, db, grammar, mailer, payments, push, reminders, storage, upitnik, uplatnica
+from .. import auth, config, copy, db, grammar, kalendar, mailer, payments, push, reminders, storage, upitnik, uplatnica
 from ..models import (FEELING_LABELS, GROUP_MAX, GROUP_MIN, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_ABBR,
                       PAKETI, PAY_PLANS, PLAN_LABELS, PLAN_TYPES, PRICE_KEYS, SECTIONS, SESSION_KINDS, SEX_UNSAID, SEXES, SLOT_PLANS,
                       SLOTS_MAX, price_key,
@@ -683,8 +683,9 @@ VIEWS = ("admin", "member")
 # (the front page, Prehrana, the profile, the raspored, the login pages,
 # since 30.11.2026 the payment windows and the confirmations, which the front
 # page opens, and the two legal texts; and what is no page at all: an image,
-# a clip, the service worker, the healthcheck). tests/test_nav.py holds
-# every GET route to one of them.
+# a clip, the service worker, the healthcheck, since 7.12.2026 a member's
+# calendar, which his calendar app reads). tests/test_nav.py holds every GET
+# route to one of them.
 _PAGE_KINDS = (
     ("admin", r"/(admin|clanarine|kao)(/.*)?"),
     ("admin", r"/(korisnici|statistika|tekstovi|kartoni|programi|upitnik|vodic)"),
@@ -698,7 +699,7 @@ _PAGE_KINDS = (
     ("shared", r"/|/raspored|/cjenik|/prehrana|/nutricionizam|/profil"),
     ("shared", r"/(login|signup|forgot|reset|auth/verify)"),
     ("shared", r"/uplata/[^/]+(/podaci|/kod\.png)?|/pretplata/[^/]+|/uvjeti-koristenja|/ugovor-o-pretplati|/privatnost"),
-    ("shared", r"/(slika|media)/[^/]+|/sw\.js|/healthz"),          # no page: the view stays
+    ("shared", r"/(slika|media)/[^/]+|/sw\.js|/healthz|/kalendar/[^/]+\.ics"),   # no page: the view stays
 )
 
 
@@ -2864,6 +2865,10 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         period_until=period_until,
         series_report=None if staff else _read_series_report(booked, skipped, paket, termini),
         mine_days=mine_days, next_booking=next_booking, cutoff_hours=config.CANCEL_CUTOFF_HOURS,
+        # the next termin's quiet way to his calendar's card on /profil
+        # (7.12.2026) while his calendar is off: a member's own raspored,
+        # never staff's nor while staff act as him (the card is not drawn)
+        calendar_ask=not staff and _actor(request) is None and not user.calendar_token,
         # with no plan running a client is told booking needs one (the plans
         # themselves are on /moja-clanarina since 18.10.2026): a plan that
         # books termini (SESSION_KINDS; 29.11.2026: online or prehrana alone
@@ -3236,8 +3241,9 @@ _ACTING_KEYS = ("as_user_id", "as_seen", "as_back", "as_scope")
 # the paths that never depend on who asks (the static files, the
 # announcements' photos, the service worker, the healthcheck; since
 # 27.11.2026 the two a browser may fetch on its own, 404 for everyone, so
-# that one never ends a tab's view): let be
-_ACTING_FREE = ("/static/", "/slika/", "/sw.js", "/healthz", "/favicon.ico", "/apple-touch-icon")
+# that one never ends a tab's view; since 7.12.2026 a member's calendar,
+# whose token says whose it is, never the session): let be
+_ACTING_FREE = ("/static/", "/slika/", "/sw.js", "/healthz", "/favicon.ico", "/apple-touch-icon", "/kalendar/")
 # the two writes a page drawn for another identity may always send: the way
 # out of the view and out of the session
 _ACTING_EXITS = ("/kao/izlaz", "/logout")
@@ -3846,10 +3852,14 @@ def profil_page(request: Request):
     # (5.12.2026: while staff act as him, the card as a preview, its button
     # disabled, the owner: "I dont see the "ukljuci obavijesti" option")
     key = db.push_keys().public if not _is_staff(user) and not _actor(request) else None
+    # his calendar's link (7.12.2026): its three ways while it is on, None
+    # while it is off; never while staff act as him (the card is not drawn)
+    calendar = (kalendar.links(config.PUBLIC_BASE_URL, user.calendar_token)
+                if user.calendar_token and not _actor(request) else None)
     return templates.TemplateResponse(request, "profil.html", _ctx(
         request, user, first_login="dopuni" in request.query_params, tz=config.TZ, sexes=SEXES,
         name_max=PROFILE_NAME_MAX, phone_max=PROFILE_PHONE_MAX, push_key=key,
-        push_preview=_actor(request) is not None))
+        push_preview=_actor(request) is not None, calendar=calendar))
 
 
 # ---------- push notifications (30.11.2026) ----------
@@ -3931,6 +3941,109 @@ def push_trial(request: Request, endpoint: str = Form("")):
     message = reminders.staff_trial() if _is_staff(user) else reminders.trial()
     sent = reminders.notify([device], message, reminders.TTL_TEST)
     return _private(JSONResponse({"ok": sent, "on": db.has_push_device(user.id, endpoint)}))
+
+
+# ---------- his booked termini in his own calendar (7.12.2026) ----------
+#
+# The owner: "can we plan out an implementation to sync the google calendar
+# with our "raspored" so that clients who logged in via gmail can have
+# synced calendars?"; of a private link every calendar app subscribes to
+# (Google, iPhone, Outlook) and a direct Google connection, "A first, B
+# later, yes", "It goes in now", and no link with the whole timetable for
+# the trainer ("No need"). The card "Kalendar" on /profil turns his on,
+# makes a new link, turns it off: any account's, staff's own too, never
+# while staff act as a member (the link is his secret and its consent his;
+# the card is not drawn and these refuse). GET /kalendar/<token>.ics is
+# what his calendar app reads (db.calendar_feed, kalendar.py). The token is
+# in no flash and no address but its own, and nothing here prints.
+
+# staff acting as a member: the three writes' refusal, back on /profil
+CALENDAR_BY_MEMBER = "Kalendar član uključuje sam."
+# the feed's answer, a 404's too: kept by no cache (a shared one, the
+# browser's), listed by no search engine
+FEED_HEADERS = {"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"}
+
+
+def _calendar_member(request: Request):
+    """(the account, None), or (None, the refusal): nobody logged in (to
+    the login), or staff acting as a member (CALENDAR_BY_MEMBER on
+    /profil, whose card they do not see)."""
+    from urllib.parse import quote
+
+    user = current_user(request)
+    if user is None:
+        return None, RedirectResponse("/login", status_code=303)
+    if _actor(request):
+        return None, RedirectResponse("/profil?error=" + quote(CALENDAR_BY_MEMBER), status_code=303)
+    return user, None
+
+
+def _to_calendar_card(flash: str | None) -> RedirectResponse:
+    """Back to the card on /profil (#kalendar), with its flash."""
+    from urllib.parse import quote
+
+    return RedirectResponse("/profil" + (f"?ok={quote(flash)}" if flash else "") + "#kalendar", status_code=303)
+
+
+@app.post("/profil/kalendar")
+def kalendar_on(request: Request):
+    """"Uključi kalendar": his token, made now unless he has one (a second
+    press, or two at once, make no second: db.calendar_on)."""
+    user, refusal = _calendar_member(request)
+    if refusal:
+        return refusal
+    db.calendar_on(user.id)
+    return _to_calendar_card("Kalendar je uključen.")
+
+
+@app.post("/profil/kalendar/novi")
+def kalendar_new(request: Request):
+    """"Novi link" (it asked first): a new token, the old address a 404
+    from now on. With the calendar off meanwhile (another tab's
+    "Isključi") nothing is turned on: the card says it is off."""
+    user, refusal = _calendar_member(request)
+    if refusal:
+        return refusal
+    made = db.calendar_renew(user.id)
+    return _to_calendar_card("Napravljen je novi link — dodaj ga u kalendar ponovno." if made else None)
+
+
+@app.post("/profil/kalendar/iskljuci")
+def kalendar_off(request: Request):
+    """"Isključi" (it asked first): the token goes, every address of it a 404."""
+    user, refusal = _calendar_member(request)
+    if refusal:
+        return refusal
+    db.calendar_off(user.id)
+    return _to_calendar_card("Kalendar je isključen.")
+
+
+@app.api_route("/kalendar/{token}.ics", methods=["GET", "HEAD"])
+def kalendar_feed(token: str):
+    """A member's calendar, what his calendar app reads (no login: it
+    cannot log in; the token is the secret; HEAD too, which some calendar
+    apps ask before they read: Fable's review): every termin he has booked,
+    from kalendar.PAST_DAYS days back on, but one the trainer cancelled,
+    as kalendar.feed writes it, text/calendar, kept by no cache. An
+    unknown, malformed, turned-off or replaced token is one plain 404 for
+    all, the same words and headers (db.calendar_feed's None), so none
+    says that a token ever was. The texts are the slots' (profil.kalendar.*)
+    as a guest reads them: no slash form resolved by his sex, which the
+    feed never says; the group's size where one says {grupa}."""
+    now = datetime.now(config.TZ)
+    found = db.calendar_feed(token, now - timedelta(days=kalendar.PAST_DAYS))
+    if found is None:
+        return PlainTextResponse(ERROR_PAGES[404], status_code=404, headers=FEED_HEADERS)
+    user_id, rows = found
+    texts = db.copy_texts()
+
+    def text(key: str) -> str:
+        return _with_group(texts.get(key, copy.SLOTS[key].default))
+
+    body = kalendar.feed([kalendar.Termin(*row) for row in rows], user_id=user_id, base_url=config.PUBLIC_BASE_URL,
+                         name=text("profil.kalendar.name"), location=text("profil.kalendar.location"),
+                         description=text("profil.kalendar.description"), now=now)
+    return Response(body.encode("utf-8"), media_type="text/calendar; charset=utf-8", headers=FEED_HEADERS)
 
 
 @app.post("/profil")

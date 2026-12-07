@@ -143,7 +143,9 @@ app works (`data/amir/Nacrt-za-pravnika.docx` lists where the papers and the app
 differ). A lawyer is still to read them. **What they state about the app must stay
 true**: the 4 h cancellation, the 4 weeks ahead, the grace week, termini lasting a month,
 the processors (Scaleway, Cloudflare, Resend, the push services, Google's fonts,
-Stripe), the backups; a change to any of these changes the text (a test reads the
+Stripe), the backups, and since 7.12.2026 what a member's calendar link lets the
+calendar service he adds it to read (his termini's title, time and the studio's address;
+`docs/booking.md`); a change to any of these changes the text (a test reads the
 numbers from config). Never the account number nor an OIB in them. The confirmation of
 an online tier links the first two; the sign-up (page and window, `auth.signup.legal_*`)
 the first and the third; the landing's foot (`footer.terms`, `footer.privacy`) and the
@@ -161,8 +163,10 @@ questionnaire's health consent (`upitnik.privacy_*`) link them too.
   2"); what a model prints (`PLAN_LABELS`, `SECTIONS`, the weekdays and months); the
   routes' flashes and refusals; the emails; every aria-label, alt and `<title>`; the nav
   and the crumbs; the editor's own controls; staff's own chrome (the strip, "Otvori kao
-  član", "Vidi samo trener"); the studio's address, phone and email. Staff-only templates
-  are literals.
+  član", "Vidi samo trener"); the studio's address, phone and email (but the address a
+  member's calendar shows with each termin, a slot since 7.12.2026,
+  `profil.kalendar.location`: the feed has no page to print code on, and its words are
+  all the trainer's to edit, on `/tekstovi`). Staff-only templates are literals.
 - **`/tekstovi`** lists every plain slot by page and area (`copy.text_pages`; the card
   payments' own, `copy.CARD_TEXTS`, only with Stripe's keys), with a search, so the texts
   only a member or a guest sees are in the editor's reach.

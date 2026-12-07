@@ -427,6 +427,7 @@ KINDS = {
     "/uplata/{plan}": "shared", "/uplata/{plan}/podaci": "shared", "/uplata/{plan}/kod.png": "shared",
     "/pretplata/{tier}": "shared", "/uvjeti-koristenja": "shared", "/ugovor-o-pretplati": "shared",
     "/privatnost": "shared",                                                    # 6.12.2026
+    "/kalendar/{token}.ics": "shared",              # 7.12.2026: a member's calendar, which no bar draws
     "/clanarine/podaci": "admin",
     "/moja-clanarina": "member", "/cjenik": "shared",
     "/poruke": "member", "/poruke/nit": "member", "/poruke/clanovi": "admin", "/poruke/clan/{member_id}": "admin",

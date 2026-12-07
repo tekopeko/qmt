@@ -446,6 +446,7 @@ PRAVNO_PRIVATNOST = (
     '– Google, Apple, Mozilla ili Microsoft, ovisno o tvom pregledniku: dostava obavijesti na uređaj, ako ih uključiš;\n'
     '– Stripe: plaćanje putem interneta, kada bude uključeno.\n'
     'Stranica učitava fontove s poslužitelja tvrtke Google, koja pritom vidi tvoju IP adresu.\n'
+    'Ako u profilu uključiš kalendar, tvoje rezervirane termine (naziv termina, vrijeme i adresu dvorane) preko tajne poveznice može čitati kalendarska usluga u koju je dodaš, na primjer Google ili Apple kalendar; poveznicu u profilu možeš u svakom trenutku isključiti ili zamijeniti novom.\n'
     'Neki od tih pružatelja imaju sjedište u SAD-u. Kad se podaci prenose izvan Europskog gospodarskog prostora, prijenos se temelji na zaštitnim mjerama iz Opće uredbe, kao što su Okvir EU-a i SAD-a za privatnost podataka ili standardne ugovorne klauzule Europske komisije.\n'
     'Tvoje podatke ne prodajemo i ne dajemo drugima, osim kad nas na to obvezuje zakon.\n'
     '\n'
@@ -1423,6 +1424,9 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "raspored.next.canceled": Slot("OTKAZANO", CAP, "Raspored · sljedeći termin: oznaka otkazanog (i u Moje rezervacije)"),
     "raspored.next.cutoff": Slot("Otkazivanje do", CAP,
                                  "Raspored · sljedeći termin: Otkazivanje do, prije broja sati (i u Moje rezervacije)"),
+    # (7.12.2026) the way to his calendar's card on /profil, while it is off
+    "raspored.next.calendar": Slot("Termini u tvom kalendaru →", CAP,
+                                   "Raspored · sljedeći termin: poveznica Termini u tvom kalendaru", required=True),
     "raspored.month.legend_covered": Slot("članarina aktivna", CAP, "Raspored · mjesec: legenda, članarina aktivna"),
     "raspored.month.legend_grace": Slot("uplata dospijeva", CAP, "Raspored · mjesec: legenda, uplata dospijeva"),
     "raspored.month.legend_mine": Slot("tvoja rezervacija", CAP, "Raspored · mjesec: legenda, tvoja rezervacija"),
@@ -1833,6 +1837,48 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                             required=True),
     "profil.push.none": Slot("Ovaj preglednik ne podržava obavijesti. Podsjetnici ti stižu emailom.", CAP,
                              "Profil · obavijesti: preglednik bez podrške", required=True),
+    # his booked termini in his own calendar (7.12.2026, the owner: "A first,
+    # B later": a private link every calendar app subscribes to): the card,
+    # off (its lead and button) or on (three ways to the link, the hint, the
+    # two quiet actions and what each asks first) ...
+    "profil.kalendar.title": Slot("Kalendar", CAP, "Profil · kalendar: naslov", required=True),
+    "profil.kalendar.lead": Slot("Tvoji rezervirani termini mogu se sami pojavljivati u Google kalendaru ili "
+                                 "kalendaru na mobitelu.", CAP, "Profil · kalendar: objašnjenje dok je isključen"),
+    "profil.kalendar.on": Slot("Uključi kalendar", CAP, "Profil · kalendar: gumb Uključi kalendar", required=True),
+    "profil.kalendar.google": Slot("Dodaj u Google kalendar", CAP, "Profil · kalendar: gumb Dodaj u Google kalendar",
+                                   required=True),
+    "profil.kalendar.device": Slot("Dodaj u kalendar na ovom uređaju", CAP,
+                                   "Profil · kalendar: gumb Dodaj u kalendar na ovom uređaju", required=True),
+    "profil.kalendar.copy": Slot("Kopiraj link", CAP, "Profil · kalendar: gumb Kopiraj link", required=True),
+    "profil.kalendar.copied": Slot("Link je kopiran.", CAP, "Profil · kalendar: link kopiran", required=True),
+    "profil.kalendar.hint": Slot("Google kalendar promjene preuzima sam, najčešće unutar jednog dana; kalendar na "
+                                 "iPhoneu brže. U Google kalendar ga je najlakše dodati na računalu. Link je samo "
+                                 "tvoj: tko ga ima, vidi tvoje termine.", CAP, "Profil · kalendar: napomena ispod gumba"),
+    "profil.kalendar.new": Slot("Novi link", CAP, "Profil · kalendar: gumb Novi link", required=True),
+    "profil.kalendar.new_title": Slot("Napraviti novi link?", CAP, "Profil · kalendar · novi link: naslov potvrde",
+                                      required=True),
+    "profil.kalendar.new_text": Slot("Stari link prestaje vrijediti. Kalendar ćeš morati dodati ponovno.", CAP,
+                                     "Profil · kalendar · novi link: tekst potvrde", required=True),
+    "profil.kalendar.new_cta": Slot("Napravi novi link", CAP, "Profil · kalendar · novi link: gumb potvrde",
+                                    required=True),
+    "profil.kalendar.off": Slot("Isključi", CAP, "Profil · kalendar: gumb Isključi", required=True),
+    "profil.kalendar.off_title": Slot("Isključiti kalendar?", CAP, "Profil · kalendar · isključivanje: naslov potvrde",
+                                      required=True),
+    "profil.kalendar.off_text": Slot("Link prestaje vrijediti i kalendar se više neće osvježavati.", CAP,
+                                     "Profil · kalendar · isključivanje: tekst potvrde", required=True),
+    "profil.kalendar.off_cta": Slot("Isključi kalendar", CAP, "Profil · kalendar · isključivanje: gumb potvrde",
+                                    required=True),
+    # ... and what the calendar app shows of every termin (the feed,
+    # GET /kalendar/<token>.ics: kalendar.py), as a guest reads it (no
+    # slash form resolved by his sex: the feed says nothing of him): the
+    # calendar's name, the studio's address, and the line before the
+    # raspored's address that says changes are the app's
+    "profil.kalendar.name": Slot("QMT termini", CAP, "Profil · kalendar: ime kalendara u aplikaciji za kalendar",
+                                 required=True),
+    "profil.kalendar.location": Slot("Virovska ulica 1, 10040 Zagreb", CAP,
+                                     "Profil · kalendar: adresa termina u kalendaru"),
+    "profil.kalendar.description": Slot("Termin otkazuješ ili mijenjaš u aplikaciji:", CAP,
+                                        "Profil · kalendar: opis termina u kalendaru, ispred adrese rasporeda"),
     "profil.link": Slot("Moja članarina — planovi, uplate i računi →", CAP, "Profil: poveznica na Moja članarina",
                         required=True),
     # ---- logging in and signing up: the pages (login.html, signup.html,

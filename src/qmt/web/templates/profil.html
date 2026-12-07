@@ -36,6 +36,24 @@
   .push-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .push-say { margin-top: 10px; font-size: .9rem; overflow-wrap: anywhere; }
   .push button[disabled] { opacity: .5; cursor: default; }
+  /* "Kalendar" (#kalendar, 7.12.2026): Obavijesti's card and caption, its
+     rows of actions as Obavijesti's (the three ways to the link, then the
+     two quiet ones under the hint). Its pills may wrap (.act is nowrap
+     everywhere else: "Dodaj u kalendar na ovom uređaju" nearly fills a
+     360px card, and a retyped text may be longer); the link's address is
+     printed only in the copy's fallback field, the card's width, so it
+     never widens the page. /profil#kalendar (the raspored's link, a write's
+     way back) lands clear of the floating pill. */
+  .kal { max-width: 560px; padding: 16px 20px; margin-bottom: 26px; scroll-margin-top: 96px; }
+  .kal h2 { font: 600 .76rem var(--font-body); text-transform: uppercase; letter-spacing: .06em;
+            color: var(--muted); margin-bottom: 5px; }
+  .kal-on { margin-top: 12px; }
+  .kal-do, .kal-quiet { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .kal .act { white-space: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+  .kal-field { margin-top: 10px; font-size: .85rem; }
+  .kal-say { margin-top: 10px; font-size: .9rem; font-weight: 600; color: var(--good); overflow-wrap: anywhere; }
+  .kal .hint { overflow-wrap: anywhere; }
+  .kal .kal-hint { margin-top: 10px; font-size: .86rem; }
   /* the phone reminder's "Upiši broj" lands at #p-phone (26.11.2026): the
      field clear of the floating pill */
   #p-phone { scroll-margin-top: 96px; }
@@ -137,6 +155,49 @@
   {{ install_steps("install") }}
   {{ install_button("installGo") }}
 </section>
+
+{# his booked termini in his own calendar (7.12.2026, the owner: "A first,
+   B later": a private link every calendar app subscribes to; the feed and
+   its rules are docs/booking.md's). Off: a lead and "Uključi kalendar".
+   On: the three ways to the link (Google's page that adds it, in a new
+   tab; webcal://, which an iPhone or a Mac offers to subscribe to; the
+   address copied, its button the script's, with the address in a read-only
+   field, selected, where the clipboard refuses), the hint, and the two
+   quiet actions, each asking first. Any account's, staff's own too; never
+   while staff act as a member (this block): the link is his secret and its
+   consent his, and the routes refuse them too. #}
+<section class="card kal" id="kalendar" aria-labelledby="kalTitle">
+  <h2 id="kalTitle">{{ c.t("profil.kalendar.title") }}</h2>
+  {% if calendar %}
+  <div class="kal-do">
+    <a class="act" href="{{ calendar.google }}" target="_blank" rel="noopener">{{ c.t("profil.kalendar.google") }}</a>
+    <a class="act" href="{{ calendar.webcal }}">{{ c.t("profil.kalendar.device") }}</a>
+    <button type="button" class="act" id="kalCopy" data-link="{{ calendar.https }}" hidden>{{ c.t("profil.kalendar.copy") }}</button>
+  </div>
+  <input class="kal-field" id="kalField" type="text" value="{{ calendar.https }}" readonly aria-label="Link kalendara" hidden>
+  <div role="status"><p class="kal-say" id="kalSaid" hidden>{{ c.t("profil.kalendar.copied") }}</p></div>
+  {{ c.opt("profil.kalendar.hint", "p", ' class="hint kal-hint"') }}
+  <div class="kal-quiet">
+    <form method="post" action="/profil/kalendar/novi"
+          data-confirm-title="{{ copy_text('profil.kalendar.new_title', copy_texts) }}"
+          data-confirm="{{ copy_text('profil.kalendar.new_text', copy_texts) }}"
+          data-confirm-cta="{{ copy_text('profil.kalendar.new_cta', copy_texts) }}">
+      <button type="submit" class="act act-quiet">{{ c.t("profil.kalendar.new") }}</button>
+    </form>
+    <form method="post" action="/profil/kalendar/iskljuci"
+          data-confirm-title="{{ copy_text('profil.kalendar.off_title', copy_texts) }}"
+          data-confirm="{{ copy_text('profil.kalendar.off_text', copy_texts) }}"
+          data-confirm-cta="{{ copy_text('profil.kalendar.off_cta', copy_texts) }}">
+      <button type="submit" class="act act-quiet">{{ c.t("profil.kalendar.off") }}</button>
+    </form>
+  </div>
+  {% else %}
+  {{ c.opt("profil.kalendar.lead", "p", ' class="hint"') }}
+  <form method="post" action="/profil/kalendar" class="kal-on">
+    <button type="submit" class="btn btn-sm">{{ c.t("profil.kalendar.on") }}</button>
+  </form>
+  {% endif %}
+</section>
 {% endif %}
 
 {% if not can_edit_copy %}
@@ -152,6 +213,35 @@
   (function () {
     var field = location.hash === "#p-phone" && document.getElementById("p-phone");
     if (field) field.focus();
+  })();
+  // "Kopiraj link" on the calendar's card (7.12.2026): the button is the
+  // script's (none without it), the address to the clipboard, and where the
+  // browser refuses (no secure context, an old one) it stands in its
+  // read-only field, selected, for the browser's own copy (and the old
+  // command, which still copies in most); "Link je kopiran." once it is.
+  (function () {
+    var go = document.getElementById("kalCopy");
+    if (!go) return;
+    var field = document.getElementById("kalField"), said = document.getElementById("kalSaid");
+    go.hidden = false;
+    function copied() { said.hidden = false; }
+    function byHand() {
+      field.hidden = false;
+      field.focus();
+      field.select();
+      field.setSelectionRange(0, field.value.length);
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      if (ok) copied();
+    }
+    go.addEventListener("click", function () {
+      said.hidden = true;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(go.dataset.link).then(copied, byHand);
+      } else {
+        byHand();
+      }
+    });
   })();
 </script>
 {% if push_key %}

@@ -23,6 +23,8 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `GET`/`POST /pretplata/{tier}` | member; the POST closed while staff act as him | an online tier's confirmation before its payment |
 | `GET /uvjeti-koristenja`, `GET /ugovor-o-pretplati`, `GET /privatnost` | public | the legal texts (`docs/copy.md`) |
 | `POST /profil/obavijesti`, `…/stanje`, `…/iskljuci`, `…/proba`, `…/kljuc` | the account logged in, not while acting (staff since 5.12.2026, from Poruke → Postavke) | push notifications in this browser (JSON); `…/kljuc` the app's key, for the reminder card |
+| `POST /profil/kalendar`, `…/novi`, `…/iskljuci` | the account logged in, not while acting | his calendar's link: on, a new one, off (below, "His termini in his own calendar") |
+| `GET /kalendar/{token}.ics` | whoever holds the token (no login) | his booked termini, for his calendar app |
 | `POST /placanje/{plan}`, `…/promjena`, `POST /placanje/portal`, `POST /stripe/webhook` | member; Stripe | card subscriptions (dormant: no keys) |
 | `GET /korisnici`, `POST /korisnici/{user_id}/obrisi` | staff (the owner's alone until 7.12.2026) | every account, a search; deleting a member's account (`docs/staff.md`) |
 | `POST /korisnici/{user_id}/trainer` | owner | granting and taking the trainer role |
@@ -116,8 +118,9 @@ they came to be is in `roadmap/STATUS.md` and git.
   (the owner's choice, 30.11.2026). The list hides, it never admits: `book()` asks for the
   plan. Staff see everything in both views; staff acting as a member see his.
 - **A member**: the week with "Moje rezervacije"; "Tvoj sljedeći termin" under the week's
-  head (the soonest booking, its ✕, and "Upiši trening →" while its gym training is
-  open). With no running plan that books termini, one line under the termini: "Nemaš
+  head (the soonest booking, its ✕, "Upiši trening →" while its gym training is open,
+  and since 7.12.2026 "Termini u tvom kalendaru →" while his calendar is off: below,
+  "His termini in his own calendar"). With no running plan that books termini, one line under the termini: "Nemaš
   aktivnu članarinu — bez nje rezervacija nije moguća." with "Odaberi plan →", which leads
   to the gym's cards on the front page (`/#dvorana`: `/cjenik` sells nothing). A
   termin after his dospijeće offers nothing; the week says once "Članarina vrijedi do
@@ -522,6 +525,66 @@ disabled.
 - **WhatsApp** comes after the trial: it needs a Meta business account, a phone number
   for it, approved templates and each member's opt-in, and it is paid by the message.
 
+## His termini in his own calendar (7.12.2026)
+
+The owner: "can we plan out an implementation to sync the google calendar with our
+"raspored" so that clients who logged in via gmail can have synced calendars?" Of the
+two steps offered, a private link every calendar app subscribes to (Google, iPhone,
+Outlook) and a direct Google connection: "A first, B later, yes"; "It goes in now"; a
+link with the whole timetable for the trainer: "No need". So the first alone: **one way,
+the app to the calendar, a member's own bookings**. Nothing a calendar does comes back.
+
+- **The link** is `GET /kalendar/<token>.ics`, no login (a calendar app cannot log in):
+  the token, `users.calendar_token` (`secrets.token_urlsafe(32)`, 43 characters;
+  migration `c41e7d0a92b3`), is the whole secret. It is made when he turns the
+  calendar on (`db.calendar_on`), and two presses at once make one token: a guarded
+  UPDATE … WHERE calendar_token IS NULL, the second waiting on his row and reading the
+  first's (`tests/test_kalendar.py` races two connections). "Novi link"
+  (`db.calendar_renew`) puts a new one in its place; "Isključi" (`db.calendar_off`)
+  sets it NULL; it goes with the account. Locks: his row alone (its unique index makes
+  the UPDATE take it FOR UPDATE: a booking or an uplata under way and this wait for
+  each other an instant).
+- **Every token that is no account's is one plain 404**: unknown, malformed (never asked
+  of the database), turned off, replaced, its account deleted: "Stranica ne postoji.",
+  text, the same headers, so no answer says a token ever was.
+- **What is in it**: every termin he has booked from 60 days back (`kalendar.PAST_DAYS`)
+  to as far ahead as he has booked, but one the trainer cancelled (a booking he dropped
+  is no row), each a VEVENT (`kalendar.py`, pure): its UID the session's and his id at
+  the app's host (the same at every read, so a calendar updates the event in place), its
+  title as the raspored shows it, its start and end in UTC (no VTIMEZONE: true on both
+  sides of the clock's changes), the studio's address, one line that cancelling and
+  changes are the app's with the raspored's address, the raspored's address. The
+  calendar's name, the address and that line are slots (`profil.kalendar.name`,
+  `.location`, `.description`), read as a guest reads them. No VALARM: the reminders
+  are the app's own. A termin he dropped or the trainer cancelled is simply not there:
+  his calendar drops it at its next read.
+- **What never is**: anything of him but his termini. No name, no email, no plan,
+  nothing of the karton, not his sex (no slash form is resolved by it); his id only
+  inside the UIDs.
+- **Its answer**: `text/calendar; charset=utf-8`, `Cache-Control: private, no-store`,
+  `X-Robots-Tag: noindex`, and the security headers. A GET, so the request guard lets a
+  read from anywhere through; the card's three writes are guarded as every write. The
+  service worker never keeps it (it caches `/static/` alone), and the acting guard lets
+  it be (`_ACTING_FREE`: whose it is is the token's, never the session's). No line the
+  app prints names a token (uvicorn's access log, the box's proxy and Cloudflare log
+  every request's path, its too).
+- **How fresh**: it asks for a read every hour (`REFRESH-INTERVAL`, `X-PUBLISHED-TTL`);
+  a calendar on an iPhone or a Mac reads about that often, Google's on its own schedule,
+  most often within a day (the card's hint says so).
+- **The card** "Kalendar" (`/profil#kalendar`, `docs/karton.md`): off, a lead and
+  "Uključi kalendar"; on, "Dodaj u Google kalendar" (Google's page that adds a calendar
+  by its webcal address, a new tab), "Dodaj u kalendar na ovom uređaju" (`webcal://`,
+  which an iPhone or a Mac offers to subscribe to), "Kopiraj link" (the https address to
+  the clipboard, else in a read-only field, selected; "Link je kopiran."), the hint, and
+  "Novi link" and "Isključi", each asking first. **Any account's, staff's own too; never
+  while staff act as a member**: the card is not drawn and the three writes refuse
+  ("Kalendar član uključuje sam."): the link is his secret and its consent his.
+- **On the raspored**, while his calendar is off: "Termini u tvom kalendaru →" in "Tvoj
+  sljedeći termin", to the card; a member's own raspored alone, never staff's nor while
+  staff act as him; once it is on, nothing.
+- The privacy notice says it (`docs/copy.md`, the legal texts).
+- **Later, the second step**: a direct Google connection; not built.
+
 ## Card payments (built, dormant)
 
 Stripe subscriptions, monthly, switched on only by `STRIPE_SECRET_KEY` and
@@ -548,10 +611,11 @@ needs a booking inside the cutoff makes the booking row directly.
 `last_paid_day`), `Payment` (`period_start`, `period_end`), `PlanExtension`, `ReminderLog`, `PaymentDetails`, `PushKeys`,
 `PushDevice`; `PAY_PLANS`, `PAKETI`, `PRICE_KEYS`, `PLAN_TYPES`,
 `SESSION_KINDS`, `PLAN_LABELS`, `ONLINE_TIERS`, `PAYMENT_METHODS`, `member_status`.
-`db.py`: the sections "timetable", "booking", "weekly series", "memberships", "push
-notifications". `uplatnica.py` (a transfer and its code) and `push.py` are pure. `app.py`:
+`db.py`: the sections "timetable", "booking", "a member's termini in his own calendar",
+"weekly series", "memberships", "push notifications". `uplatnica.py` (a transfer and its
+code), `push.py` and `kalendar.py` (a member's calendar, RFC 5545) are pure. `app.py`:
 "calendar", "trainer admin", "članarine", "korisnici", "paying to the account", "push
-notifications". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
+notifications", "his booked termini in his own calendar". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
 `pretplata.html` (each a page, and its inside in `_window.html`'s dialog with
 `?okvir=1`), `_pay_style.html`, `_pay_script.html`, `uplata_podaci.html`, `calendar.html`,
 `admin.html`, `template_edit.html`, `roster.html`, `clanarine.html`,
@@ -564,4 +628,5 @@ notifications". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
 `test_push.py` (the notifications),
 `test_raspored_ui.py`, `test_clanarina.py` (an uplata's typed dates at its end), `test_payments.py`,
 `test_reminders.py`, `test_one_send.py` (double taps on the forms here), `test_korisnici.py`
-(Korisnici, deleting an account).
+(Korisnici, deleting an account), `test_kalendar.py` (a member's calendar: the feed, the
+card, the race, the raspored's link).

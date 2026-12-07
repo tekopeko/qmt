@@ -176,6 +176,10 @@
   .next-termin .nt-late { margin-top: 2px; color: var(--muted); font-size: .8rem; }
   /* its gym training's way in (26.11.2026), under the title while open */
   .next-termin .nt-gym { margin-top: 8px; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+  /* the way to his calendar's card on /profil while his calendar is off
+     (7.12.2026): a quiet pill under it, which may wrap as that one does */
+  .next-termin .nt-cal { margin-top: 6px; white-space: normal; overflow-wrap: anywhere; max-width: 100%;
+                         text-align: left; }
   .next-termin .unbook { flex: none; margin: 0; }
 
   /* ===== phones (≤860px): one day at a time (17.10.2026) =====
@@ -537,6 +541,10 @@
     {# its gym training's way in while the training is open (26.11.2026,
        build 3), the karton's slot: the same words doing the same job #}
     {% if nb.gym_open %}<a class="act nt-gym" href="/dvoranski/termin/{{ nb.id }}">{{ c.t("karton.termini.gym_link") }}</a>{% endif %}
+    {# his termini in his own calendar (7.12.2026): the quiet way to its
+       card on /profil while it is off (calendar_ask: never staff's, never
+       while staff act as him); once it is on, nothing #}
+    {% if calendar_ask %}<a class="act act-quiet nt-cal" href="/profil#kalendar">{{ c.t("raspored.next.calendar") }}</a>{% endif %}
   </div>
   {% if nb.can_cancel %}{{ unbook(nb) }}{% endif %}
 </section>

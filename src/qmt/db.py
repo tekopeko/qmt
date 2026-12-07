@@ -1680,6 +1680,88 @@ def my_upcoming(user_id: int) -> list[TrainingSession]:
         ).all())
 
 
+# ---------- a member's termini in his own calendar (7.12.2026; kalendar.py writes them) ----------
+#
+# The owner: "can we plan out an implementation to sync the google calendar
+# with our "raspored" so that clients who logged in via gmail can have
+# synced calendars?"; of a private link every calendar app subscribes to and
+# a direct Google connection, "A first, B later", "It goes in now". The
+# link's secret is users.calendar_token: made when the member turns his
+# calendar on (/profil), replaced by "Novi link", NULL while it is off.
+# GET /kalendar/<token>.ics (app.py) asks calendar_feed whose it is and for
+# his termini; no login (a calendar app cannot log in), so the token is all
+# that stands between his termini and anyone: never in a log, nor a flash.
+
+CALENDAR_TOKEN_BYTES = 32                    # secrets.token_urlsafe(32): 43 characters, 256 random bits
+_CALENDAR_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def _new_calendar_token() -> str:
+    import secrets
+
+    return secrets.token_urlsafe(CALENDAR_TOKEN_BYTES)
+
+
+def calendar_on(user_id: int) -> str | None:
+    """Turn the member's calendar on: his token, a new one when he had
+    none, else the one he has (a second press, a page drawn before). The
+    UPDATE is guarded (WHERE calendar_token IS NULL), so two presses at
+    once make one token: the second waits on the row for the first to
+    commit, finds the token set, changes nothing, and reads the first's
+    (READ COMMITTED: the read after it sees what was committed). None: no
+    such account.
+
+    Locks: the member's row alone, the UPDATE's. The token has a unique
+    index, so the UPDATE takes the row FOR UPDATE: a booking or an uplata
+    under way (the row's KEY SHARE, NO KEY UPDATE: _member_held,
+    _member_locked) and this wait for each other an instant; nothing else
+    is held, so no wait is a deadlock."""
+    with session_scope() as s:
+        s.execute(sa_update(User).where(User.id == user_id, User.calendar_token.is_(None))
+                  .values(calendar_token=_new_calendar_token()))
+        return s.scalar(select(User.calendar_token).where(User.id == user_id))
+
+
+def calendar_renew(user_id: int) -> str | None:
+    """"Novi link": a new token in place of his, so the old address answers
+    404 from now on, and the new one. None when his calendar is off (a page
+    drawn before "Isključi": nothing is turned on behind his back) or
+    there is no such account. Locks: as calendar_on's."""
+    with session_scope() as s:
+        return s.execute(sa_update(User).where(User.id == user_id, User.calendar_token.is_not(None))
+                         .values(calendar_token=_new_calendar_token())
+                         .returning(User.calendar_token)).scalar()
+
+
+def calendar_off(user_id: int) -> None:
+    """"Isključi": the token goes (NULL), and with it every address the
+    member's calendar had. Locks: as calendar_on's."""
+    with session_scope() as s:
+        s.execute(sa_update(User).where(User.id == user_id).values(calendar_token=None))
+
+
+def calendar_feed(token: str, since: datetime) -> tuple[int, list] | None:
+    """Whose calendar `token` is and his termini for it: (his id, [(the
+    session's id, title, start, minutes)]), every termin he has booked that
+    starts at `since` or later (the route's: PAST_DAYS back) and that the
+    trainer has not cancelled, by its start. A booking he dropped is no row
+    (cancel_booking deletes it). None for a token that is no account's
+    now, all alike: unknown, turned off, replaced, its account deleted, or
+    not of a token's shape at all (never asked of the database)."""
+    if not isinstance(token, str) or not _CALENDAR_TOKEN.fullmatch(token):
+        return None
+    with session_scope() as s:
+        user_id = s.scalar(select(User.id).where(User.calendar_token == token))
+        if user_id is None:
+            return None
+        rows = s.execute(
+            select(TrainingSession.id, TrainingSession.title, TrainingSession.starts_at, TrainingSession.duration_min)
+            .join(Booking, Booking.session_id == TrainingSession.id)
+            .where(Booking.user_id == user_id, TrainingSession.starts_at >= since, TrainingSession.canceled.is_(False))
+            .order_by(TrainingSession.starts_at, TrainingSession.id)).all()
+        return user_id, [tuple(r) for r in rows]
+
+
 # ---------- weekly series: "isti termin svaki tjedan" ----------
 
 def _weekly_template(s, sess: TrainingSession) -> SessionTemplate:

@@ -2523,7 +2523,10 @@ NEW_OPTIONAL = {
     "auth.confirm.lead", "auth.confirm.reset",
     "app.install.lead", "app.install.ios_press", "app.install.ios_share", "app.install.ios_where",
     "app.install.android_menu", "app.install.pick", "app.install.pick_item", "app.feedback.one", "app.feedback.note",
-    "app.phone.lead", "app.push.lead"}
+    "app.phone.lead", "app.push.lead",
+    # a member's calendar (7.12.2026): the card's lead and hint, and what
+    # the calendar shows of a termin besides its title and time
+    "profil.kalendar.lead", "profil.kalendar.hint", "profil.kalendar.location", "profil.kalendar.description"}
 # texts the pages printed before they were slots (at 72238fa), copied from
 # them character for character: their defaults
 NEW_BEFORE = {
@@ -2607,15 +2610,19 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     sign-up's line on the legal pages (auth.signup.legal_*, four, required);
     313 the same day, the verification link's page, which asks for the
     password (auth.confirm.*: its lead and the words before its link
-    optional)."""
-    assert len(NEW) == 313
+    optional); 333 since 7.12.2026, a member's termini in his own calendar:
+    the profile's card "Kalendar" and what his calendar shows of a termin
+    (profil.kalendar.*, nineteen: the card's lead and hint, the address and
+    the line about the app optional) and the next termin's way to the card
+    (raspored.next.calendar, required)."""
+    assert len(NEW) == 333
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 133
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 137
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),

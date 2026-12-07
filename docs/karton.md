@@ -18,6 +18,7 @@ training's own pages and rules are in `docs/gym-training.md`; the questionnaire 
 | `POST /karton/log/{id}/edit`, `…/delete` | own | an old `TrainingLog` row's napor, osjećaj, komentar (and date, outside a termin) |
 | `GET /karton/termin/{id}/trening`, `/karton/trening/{id}`, `…/osvrt` | anyone | the gym training's first addresses: each 303s to its `/dvoranski` one |
 | `GET/POST /profil` | any | the basic data |
+| `POST /profil/kalendar`, `…/novi`, `…/iskljuci` | any, not while acting | his calendar's link: on, a new one, off (`docs/booking.md`) |
 | `GET /media/{name}` | by the file | stored files, never public |
 
 "Own" is the effective user: the member himself, or the member staff act as (every write
@@ -227,6 +228,15 @@ and the card's manual steps come back. For every account with a profile, staff t
 banner for them: here the trainer installs the app himself and shows a member where the
 steps are); never while staff act as a member (it is about the device, theirs).
 
+**"Kalendar"** (`#kalendar`, 7.12.2026, the owner: "A first, B later": a private link
+every calendar app subscribes to; its rules and the feed are `docs/booking.md`'s, "His
+termini in his own calendar"): the card after the install steps, Obavijesti's look. Off:
+a lead and "Uključi kalendar". On: "Dodaj u Google kalendar", "Dodaj u kalendar na ovom
+uređaju", "Kopiraj link" (the script's), the hint, and the quiet "Novi link" and
+"Isključi", each asking first. Its words `profil.kalendar.*`. For every account, staff
+too; never while staff act as a member (the link is his secret and its consent his).
+The raspored's "Termini u tvom kalendaru →" leads here while it is off.
+
 **Spol is asked of everyone** since 3.12.2026 (the owner: "lets make the "Spol" mandatory
 on signup with a third option for users which dont want to give that info"):
 `users.sex` is `f`, `m`, `x` ("Ne želim navesti": `SEX_UNSAID`, its words the slot
@@ -261,4 +271,5 @@ the banner's too).
 ## Tests
 
 `tests/test_karton.py`, `test_spol.py` (the profile's "Spol" and the grammar),
-`test_kao.py` (the install card, with the banner's order).
+`test_kao.py` (the install card, with the banner's order), `test_kalendar.py` (the card
+"Kalendar").
