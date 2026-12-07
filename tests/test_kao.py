@@ -1552,10 +1552,15 @@ def as_member_reads(page: str) -> str:
     since 3.12.2026 the chat's bubble and window (his messages are his);
     since 5.12.2026 the notifications reminder (the browser is theirs), and
     the profile's card a preview; since 7.12.2026 the profile's install
-    card (the device is theirs)."""
+    card (the device is theirs), and his calendar's link: the profile's
+    card "Kalendar" and the raspored's way to it under his next termin
+    (the link is his secret and its consent his: neither is drawn for
+    staff, tests/test_kalendar.py)."""
     page = page.split("<body", 1)[0] + page.split('<header class="topbar', 1)[1]
     page = re.sub(r'\n\n<section class="card push" .*?</section>\n', "", page, flags=re.S)
     page = re.sub(r'\n\n<section class="card install" .*?</section>\n', "", page, flags=re.S)
+    page = re.sub(r'\n\n<section class="card kal" .*?</section>\n', "", page, flags=re.S)
+    page = re.sub(r'<a class="act act-quiet nt-cal" [^>]*>.*?</a>', "", page, flags=re.S)
     page = re.sub(r'\n<script>\n  // The card "Obavijesti":.*?</script>\n', "", page, flags=re.S)
     page = re.sub(r'\s*(?:<div id="pushCard" |<a id="chatFab" |<div id="a2hs" ).*?(?=<dialog id="confirmDlg")', "", page, flags=re.S)
     return re.sub(r'\s*(?=<dialog id="confirmDlg")', "\n", page, count=1)
@@ -1567,7 +1572,8 @@ def test_the_whole_apps_way_in_is_as_before_but_for_the_two_titles():
     the member's own bar, and a page of it is, byte for byte, the page the
     member himself reads but for what was always the view's (the strip, its
     script, the page's marker, the install banner, the profile's
-    "Obavijesti" and, since 7.12.2026, its install card); past the two
+    "Obavijesti" and, since 7.12.2026, its install card and his calendar's
+    link); past the two
     areas the view goes on. The two titles name him while staff act as him, either way
     in ("Karton — Ivan Horvat", "Dvoranski treninzi — Ivan Horvat"); the
     member himself reads "Moj karton" and "Dvoranski treninzi" exactly as
