@@ -12,6 +12,20 @@
    prints it as the template's section 4). A returned template goes in the
    same way: its sections 1-3 over base.html's token blocks, its section 4
    over this file (this header kept), the checks after it.
+   Her second round (7.12.2026, the owner: "I put the designer file there,
+   lets use that design again. It is basically going back to previous
+   color schemes"; her file data/dizajn/od-dizajnerice-krug-2/
+   qmt-predlozak.css, outside the repo) is a colour change: her sections
+   1-2 in base.html (a white page, white cards with dark text and a 2px
+   grey edge, a dark-grey bar, neutral greys in the dark theme) and three
+   changes here: a card's color-scheme follows --card-scheme (light or
+   dark, as its ground is; "dark" until then), the green buttons' hover
+   is --good-fill-hover (--good-strong until then, a dark text green in a
+   light card), and the number on the calendars' deep green is
+   --good-deep-ink (--card-text until then, which a light card makes
+   dark), in three rules and the dot's ring. Her comments that still say
+   "tamno plava kartica" or "svijetao tekst" describe her first round; the
+   rules hold, their colours are the --card-* tokens (her note).
    Changed from what she sent:
    - her font import at the template's top: base.html's <link> loads the
      fonts (Barlow 400-800, Barlow Condensed 600-800);
@@ -126,7 +140,7 @@ h3 {
 .card, .auth-card, .day-col, .upitnik, .fb-modal, .menu, .log-entry,
 .q-step:not(:has(> .vodic)), .span-nav:has(+ .month),
 .span-nav:has(+ .day-strip:not([hidden])), .day-strip {
-  color-scheme: dark;
+  color-scheme: var(--card-scheme);
   --bg: var(--card-ground);
   --surface: var(--card-surface);
   --surface-2: var(--card-surface-2);
@@ -157,6 +171,13 @@ h3 {
   --signal: var(--accent);
   --danger: var(--accent);
   color: var(--text);
+}
+
+/* Zeleni gumbi pod mišem (.pl-done, .offer .owned; oba su u kartici):
+   svjetlija zelena ispuna --good-fill-hover, kao i do sada. Prije je to bila
+   --good-strong, a ona je u svijetloj kartici tamnozeleni tekst. */
+.pl-done[aria-pressed="true"]:hover, .offer .owned:hover {
+  background: var(--good-fill-hover);
 }
 
 /* Kartica prijave i registracije: ista pozadina kao ostale kartice */
@@ -281,11 +302,11 @@ label {
 .month.card .mday.covered:not(.other), .day-strip .covered .dcell {
   padding: 3px;
   background: var(--good-deep) content-box;
-  color: var(--card-text);
+  color: var(--good-deep-ink);
 }
 .month.card .mday.covered.mine:not(.other) .dot,
 .day-strip .covered.has-mine:not([aria-pressed="true"]) .dot {
-  box-shadow: 0 0 0 1.5px var(--card-text);   /* tamnocrvena točkica bi se na tamnozelenoj izgubila */
+  box-shadow: 0 0 0 1.5px var(--good-deep-ink);   /* tamnocrvena točkica bi se na tamnozelenoj izgubila */
 }
 .month.card .mday.covered:not(.other) .mbar {
   background: color-mix(in srgb, currentColor 22%, transparent);
@@ -388,7 +409,7 @@ label {
   background: var(--good-deep);
 }
 .week .day-col.covered .day-head, .week .day-col.covered .day-head .num {
-  color: var(--card-text);
+  color: var(--good-deep-ink);
 }
 .week .day-col:is(.grace, .today):not(.covered) .day-head {
   background: var(--surface-2);
@@ -423,7 +444,7 @@ label {
 }
 .dcal-day.dc-done, .dcal-day.dc-done:hover, .dcal-legend .sw.dc-done {
   background: var(--good-deep) content-box;
-  color: var(--card-text);
+  color: var(--good-deep-ink);
 }
 .dcal-day.dc-todo, .dcal-day.dc-todo:hover, .dcal-legend .sw.dc-todo {
   background: var(--accent-fill);

@@ -22,13 +22,14 @@ from . import config, grammar
 
 # the email's colours: none can read a CSS variable, so the tokens' values
 # (base.html's light theme, the designer's since 7.12.2026: the Carmine's
-# button on her blue-grey ground; tests/test_colours.py holds each to its token)
+# button; since her second round the same day a white ground and a white
+# card in the logo's grey edge; tests/test_colours.py holds each to its token)
 RED = "#a62c37"           # the button's fill: --accent-fill
 RED_TEXT = "#8a2330"      # the kicker: --accent
-INK, MUTED = "#1a272e", "#3c4a52"
-GROUND, CARD, INSET, LINE, EDGE = "#b8c2ca", "#ffffff", "#eef1f3", "#dee3e6", "#42596a"
-# the card's soft shadow: the light theme's --shadow, in the dark blue's tone
-SHADOW = "0 1px 2px rgba(18,53,78,.10),0 8px 24px rgba(18,53,78,.12)"
+INK, MUTED = "#1f1f1f", "#555555"
+GROUND, CARD, INSET, LINE, EDGE = "#ffffff", "#ffffff", "#f0f0f0", "#d4d4d4", "#666666"
+# the card's soft shadow: the light theme's --shadow
+SHADOW = "0 1px 2px rgba(0,0,0,.10),0 8px 24px rgba(0,0,0,.12)"
 FONT = "Inter,Arial,Helvetica,sans-serif"
 
 

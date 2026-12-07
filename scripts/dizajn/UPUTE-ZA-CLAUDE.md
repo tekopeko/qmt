@@ -43,11 +43,13 @@ what the numbers say, so the file can be applied as it is. **Talk to her in Croa
   design: *a member on a phone should never wonder what a screen is asking of them.*
 - **The UI is Croatian** and stays exactly as it is (the trainer edits the texts in the
   app himself).
-- **The look today:** headings in *Barlow Condensed*, uppercase; everything else in
-  *Barlow*, 19 px. A blue-grey page with dark-blue cards in the light theme, a deep
-  blue in the dark one; one loud colour, a carmine red; an olive green, a gold, an
-  indigo for the trainer. Cards have a 2 px frame and 20 px corners. The top bar is a
-  dark floating pill in both themes.
+- **The look today** (her second round, 7.12.2026): headings in *Barlow Condensed*,
+  uppercase; everything else in *Barlow*, 19 px. A white page with white cards and
+  dark text in the light theme, near-black greys in the dark one; one loud colour, a
+  carmine red; an olive green, a gold, an indigo for the trainer. Cards have a 2 px
+  frame in the logo's grey (`#666666`) and 20 px corners. The top bar is a dark-grey
+  floating pill in both themes. (Her first round: a blue-grey page with dark-blue
+  cards.)
 
 ## The files
 
@@ -91,19 +93,20 @@ Change a token and every page that uses it changes.
 | Family | Tokens |
 |---|---|
 | The page | `--bg` `--surface` `--surface-2` `--line` `--text` `--title-soft` `--muted` |
-| The card and its inside | `--card-bg` `--card-line`, then `--card-text` `--card-title-soft` `--card-muted` `--card-ground` `--card-surface` `--card-surface-2` `--card-divider` |
+| The card and its inside | `--card-bg` `--card-line`, then `--card-text` `--card-title-soft` `--card-muted` `--card-ground` `--card-surface` `--card-surface-2` `--card-divider`, and `--card-scheme` (`light` or `dark`, as the card's ground is) |
 | The top bar | `--bar-bg` `--bar-menu-bg` |
 | Red (the one action) | `--accent` `--accent-fill` `--accent-fill-hover` `--accent-strong` `--accent-tint-ink` `--accent-ink` `--accent-dim` `--accent-dim-hover` `--alert-ink`, and `--card-accent…`, `--card-alert-ink` |
-| Green ("you have this") | `--good` `--good-ink` `--good-fill` `--good-strong`, `--card-good` `--card-good-strong`, and the calendars' `--good-deep` |
+| Green ("you have this") | `--good` `--good-ink` `--good-fill` `--good-fill-hover` `--good-strong`, `--card-good` `--card-good-strong`, and the calendars' `--good-deep` `--good-deep-ink` |
 | Gold (absence, caution) | `--warn` `--warn-soft`, `--card-warn` `--card-warn-soft` |
 | Indigo (the trainer) | `--admin` `--admin-soft` `--admin-fill` `--admin-ink`, `--card-admin` `--card-admin-soft` |
 | Shadows | `--shadow` `--shadow-btn` |
 
-- **A card has its own inside set.** In the light theme a card is dark, so inside it
-  `--text` means `--card-text`, `--muted` means `--card-muted`, and so on (one rule in
-  section 4 does that). In the dark theme the `--card-…` tokens point at the page's
-  (`var(--…)`). If the new palette makes the light theme's cards light, set the
-  `--card-…` values to match; never remove the tokens.
+- **A card has its own inside set.** Inside a card `--text` means `--card-text`,
+  `--muted` means `--card-muted`, and so on, and its color-scheme is `--card-scheme`
+  (one rule in section 4 does that). Today the light theme's card is white and its
+  inside set is the page's own values; in the dark theme the `--card-…` tokens point
+  at the page's (`var(--…)`). If a new palette makes the cards dark, set the
+  `--card-…` values to match (and `--card-scheme: dark`); never remove the tokens.
 - **A tint is its colour at an alpha.** `--warn-soft`, `--admin-soft`, `--accent-dim`
   and their `--card-…` twins carry the colour's own rgb: when a colour changes, change
   its tint too.
@@ -136,24 +139,22 @@ Change a token and every page that uses it changes.
      - on its own tint over each of those three: `--accent-tint-ink` on `--accent-dim`,
        `--warn` on `--warn-soft`, `--admin` on `--admin-soft`;
      - words on fills: `--accent-ink` on `--accent-fill` and `--accent-fill-hover`;
-       `--good-ink` on `--good-fill`, on `--good-strong` and on `--card-good-strong`
-       (the green button's hover); `--admin-ink` on `--admin-fill`;
+       `--good-ink` on `--good-fill` and on `--good-fill-hover` (the green button's
+       hover); `--admin-ink` on `--admin-fill`;
      - inside a card, on each of `--card-bg`, `--card-surface`, `--card-surface-2`:
        `--card-text`, `--card-muted`, `--card-title-soft`, `--card-good`,
        `--card-good-strong`, `--card-warn`, `--card-admin`; and `--card-warn` on
        `--card-warn-soft`, `--card-admin` on `--card-admin-soft` over each of them;
-     - the calendars' number: `--card-text` on `--good-deep`;
+     - the calendars' number: `--good-deep-ink` on `--good-deep`;
      - the trainer's button under the pointer: `--admin` on a fifth of itself (20%)
        over `--bg` and over `--surface`; `--card-admin` on a fifth of itself over
        `--card-bg`.
-   - **Today's deliberate exceptions** (round 1, kept by the owner as she wrote them;
-     with a new palette measure them again, they do not carry over):
-     the gold on its tint (4.06 light, 4.25 dark and in a card); the light indigo on
-     its tint and under the pointer (3.73 to 4.17); the front page's „prije svega” in
-     the red on the dark ground (2.22 dark); „Napredna razina” in the questionnaire
-     (about 1.9); and `--good-ink` on `--good-strong` in the light theme (1.59), which
-     no page shows: both green buttons stand in cards, where the hover is the light
-     `--card-good-strong`.
+   - **Today's deliberate exceptions** (her second round, kept by the owner as she
+     wrote them; with a new palette measure them again, they do not carry over): every
+     pair above passes; under the limit are her two red headings, the red fill's
+     colour as text on the dark theme's ground: the front page's „prije svega” (2.62)
+     and „Napredna razina” in the questionnaire (2.24). (Her first round's were the
+     gold and the light indigo on their tints, 3.73 to 4.25, and the two headings.)
 5. **Phones first.** Look at 390 px and 360 px before 1280. Nothing may scroll
    sideways at 360 px. Tap targets at least 32 px, 44 px for a page's main controls.
 6. **Fonts** must have every Croatian letter (č ć đ š ž, both cases) in every weight

@@ -4,15 +4,18 @@ The owner, 1.12.2026: "They are too bright. We need a softer tones of red,
 green and all colors […] Are the colors in the code hardcoded at random
 places or do we have a colors file?", and of six sets on a page of his own
 "the calm red with matched other colors palette". Since 7.12.2026 the set
-is the designer's (her template's sections 1-2: Sanzo Wada's combination
-245, the Carmine for what is filled), and the light theme's cards are dark:
-inside them the --card-* inner set holds. Here: her set, that every colour
-used as text is readable (WCAG AA, 4.5:1) where the app puts it, in both
-themes and inside a card, that the places which cannot read a CSS variable
-hold the same red, and that no page has a colour of its own.
+is the designer's (her template's sections 1-2: the Carmine for what is
+filled; in her first round Sanzo Wada's combination 245 with dark cards on
+a blue-grey page, in her second, the same day, a white page and white cards
+in a grey edge); inside a card the --card-* inner set holds. Here: her set,
+that every colour used as text is readable (WCAG AA, 4.5:1) where the app
+puts it, in both themes and inside a card, that the places which cannot
+read a CSS variable hold the same colours, and that no page has a colour of
+its own.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 
@@ -72,11 +75,42 @@ def test_the_set_is_the_one_the_owner_chose():
     """The designer's (7.12.2026, which the owner asked to have on the
     page): the Carmine for what is filled, in both themes, the light Oil
     Green and the warm gold as the dark theme's text, her indigo's fill;
-    the calm red #c8403a and its three until then."""
+    the calm red #c8403a and its three until then. Her second round the
+    same day (the owner: "It is basically going back to previous color
+    schemes"): a white page and white cards in the logo's grey edge, a
+    dark-grey bar in both themes, a near-black dark theme, a lighter gold
+    on the light page."""
     assert LIGHT["accent-fill"] == DARK["accent-fill"] == "#a62c37"
-    assert (DARK["good"], DARK["warn"]) == ("#a9bb57", "#e3a650")     # her gold as she wrote it (HERS, below)
+    assert (DARK["good"], DARK["warn"]) == ("#a9bb57", "#e3a650")
     assert LIGHT["admin-fill"] == DARK["admin-fill"] == "#5d61a3"
+    assert (LIGHT["bg"], LIGHT["card-bg"], LIGHT["warn"], DARK["bg"]) == ("#ffffff", "#ffffff", "#915300", "#161616")
+    assert LIGHT["card-line"] == DARK["card-line"] == "#666666"
+    assert LIGHT["bar-bg"] == DARK["bar-bg"] == "rgba(43, 43, 43, .94)"
     assert set(LIGHT) == set(DARK)                        # no colour in one theme alone
+
+
+def test_her_second_rounds_three_tokens_and_a_cards_colour_scheme():
+    """Her second round's three new tokens (7.12.2026), in both themes:
+    --card-scheme, a card's color-scheme (its inputs, sliders, a date
+    field's calendar) light or dark as its ground is, which her layer's
+    card rule now reads ("dark" was fixed there while the light theme's
+    cards were dark blue); --good-deep-ink, the calendars' number on the
+    deep green, and --good-fill-hover, the green buttons' hover, each a
+    token of its own where the layer read the card's text and --good-strong,
+    which a light card makes dark (measured above). No rule of the layer
+    paints the card's text colour any more but the card rule's own --text."""
+    for name in ("card-scheme", "good-deep-ink", "good-fill-hover"):
+        assert name in LIGHT and name in DARK, name
+    for t, scheme in ((LIGHT, "light"), (DARK, "dark")):
+        assert t["card-scheme"] == scheme
+        assert (luminance(rgb(value(t, "card-bg"))) > .18) == (scheme == "light")   # as the card's ground is
+    layer = (ROOT / "web" / "templates" / "_dizajn.css").read_text(encoding="utf-8")
+    rule = re.search(r"^\.card, \.auth-card, [^{]*\{(.*?)\}", layer, re.S | re.M).group(1)
+    assert "color-scheme: var(--card-scheme);" in rule
+    assert "color-scheme: dark" not in layer
+    assert re.sub(r"/\*.*?\*/", "", layer, flags=re.S).count("var(--card-text)") == 1     # the card rule's --text
+    assert re.search(r"\.pl-done\[aria-pressed=\"true\"\]:hover, \.offer \.owned:hover \{\s*background: var\(--good-fill-hover\);",
+                     layer)
 
 
 # The designer's own values that are under 4.5:1 where the app puts them, kept
@@ -86,43 +120,29 @@ def test_the_set_is_the_one_the_owner_chose():
 # made from heres. Make it exceptions if the colors fail the tests." Each line
 # is the check's own words with its ratio: a value of hers that changes leaves
 # its line unmatched, or adds one, and the test says which.
-#   - the gold and the dark theme's indigo, each on its own tint;
-#   - the buttons into a member's account under the pointer (.act-kao:hover:
-#     a fifth of the indigo over what is under it), staff's alone;
-#   - the dark ink on --good-strong, the green buttons' hover: on the light
-#     PAGE that token is her dark text green, but both such buttons stand in a
-#     card (the landing's "your plan", a training's ticked set), where it is
-#     the light --card-good-strong (checked below, passes); the line stays so
-#     a green button put on the page is not a surprise.
-HERS = {
-    # the gold on its tint: the light page's, the dark theme's and a card's inset rows
-    "light: --warn on --warn-soft over --bg is 4.06:1",
-    "dark: --warn on --warn-soft over --surface-2 is 4.25:1",
-    "light: --card-warn on --card-warn-soft over --card-surface-2 is 4.25:1",
-    "dark: --card-warn on --card-warn-soft over --card-surface-2 is 4.25:1",
-    # the light indigo (the dark theme's, a card's) on its tint over an inset row
-    "dark: --admin on --admin-soft over --surface-2 is 4.17:1",
-    "light: --card-admin on --card-admin-soft over --card-surface-2 is 4.17:1",
-    "dark: --card-admin on --card-admin-soft over --card-surface-2 is 4.17:1",
-    # the buttons into a member's account under the pointer
-    "light: --admin on .act-kao:hover over --bg is 3.73:1",
-    "dark: --admin on .act-kao:hover over --surface is 4.17:1",
-    "light: --card-admin on .act-kao:hover over --card-bg is 4.03:1",
-    "dark: --card-admin on .act-kao:hover over --card-bg is 4.17:1",
-    # a green button's hover on the light PAGE (none stands there)
-    "light: --good-ink on --good-strong is 1.59:1",
-}
+# None since her second round (7.12.2026). Her first round's eleven (the gold
+# and the light indigo on their tints, 4.06 to 4.25:1; the buttons into a
+# member's account under the pointer, 3.73 to 4.17:1) pass on her new greys
+# (4.54 and 4.64:1 at the least, 4.78:1). The twelfth, the dark ink on
+# --good-strong (1.59:1 on the light page, which her section 5 still lists
+# as "no page shows it"), is no pair the app draws any more: her layer gives
+# the green buttons' hover a token of its own, --good-fill-hover, measured
+# below. Her two red headings under it ("prije svega", "Napredna razina",
+# --accent-fill as text: 2.62 and 2.24:1 in the dark theme) are her layer's
+# rules, not a token's pair: the audit's baseline holds the one it sees.
+HERS: set[str] = set()
 
 
 def test_every_colour_used_as_text_is_readable_in_both_themes():
     """4.5:1 or better: each text colour on the three greys, the ones that
     stand on their own tint there too, and a filled control's words on it,
     at rest and under the pointer. Since 7.12.2026 also the designer's two
-    new inks (the headings' grey, the alert's), and inside a card: in the
-    light theme a card is dark blue (--card-bg), its text the inner set,
-    each on the card's three grounds, and the number on the calendars'
-    deep green; in the dark theme the inner set is the page's own. What is
-    under it is exactly HERS, the designer's values the owner keeps."""
+    new inks (the headings' grey, the alert's), and inside a card: its text
+    the inner set, each on the card's three grounds (in the light theme a
+    dark-blue card in her first round, a white one in her second; in the
+    dark theme the page's own), and the number on the calendars' deep green
+    (--good-deep-ink since her second round). What is under it is exactly
+    HERS, the designer's values the owner keeps."""
     low = []
     for theme, t in (("light", LIGHT), ("dark", DARK)):
         greys = {g: value(t, g) for g in ("bg", "surface", "surface-2")}
@@ -148,8 +168,10 @@ def test_every_colour_used_as_text_is_readable_in_both_themes():
         for name in ("bg", "surface"):
             need(f"on .act-kao:hover over --{name}", "admin", fifth("admin", name))
         need("on .act-kao:hover over --card-bg", "card-admin", fifth("card-admin", "card-bg"))
+        # a green button's hover: --good-fill-hover since her second round,
+        # in a card or not (her layer; --good-strong, a card's --card-good-strong, until then)
         for ink, fill in (("accent-ink", "accent-fill"), ("accent-ink", "accent-fill-hover"),
-                          ("good-ink", "good-fill"), ("good-ink", "good-strong"), ("good-ink", "card-good-strong"),
+                          ("good-ink", "good-fill"), ("good-ink", "good-fill-hover"),
                           ("admin-ink", "admin-fill")):
             need(f"on --{fill}", ink, rgb(value(t, fill)))
         # the card inside (her KARTICA IZNUTRA)
@@ -160,7 +182,7 @@ def test_every_colour_used_as_text_is_readable_in_both_themes():
         for ink, tint in (("card-warn", "card-warn-soft"), ("card-admin", "card-admin-soft")):
             for ground in ("card-bg", "card-surface", "card-surface-2"):
                 need(f"on --{tint} over --{ground}", ink, over(value(t, tint), value(t, ground)))
-        need("on --good-deep", "card-text", rgb(value(t, "good-deep")))   # her layer: the calendars' number on it
+        need("on --good-deep", "good-deep-ink", rgb(value(t, "good-deep")))   # her layer: the calendars' number on it
     assert sorted(low) == sorted(HERS), (sorted(set(low) - HERS), sorted(HERS - set(low)))
 
 
@@ -180,6 +202,26 @@ def test_an_email_and_the_offline_page_hold_the_same_red():
     assert set(re.findall(r"#[0-9a-f]{6}\b", source)) - {"#ffffff"} <= named
     offline = (ROOT / "web" / "static" / "sw.js").read_text(encoding="utf-8")
     assert re.findall(r"button\{[^}]*?background:(#[0-9a-f]{6})", offline) == [LIGHT["accent-fill"]]
+
+
+def test_the_places_without_variables_hold_the_tokens_greys():
+    """The rest of what cannot read a variable (the designer's second
+    round, 7.12.2026, moved every one): the offline page is the dark
+    theme's ground, text and grey; the manifest's background the dark
+    ground; its theme colour and the theme-color meta the bar's grey made
+    solid (one in both themes); the email's card shadow the light theme's
+    --shadow."""
+    from qmt import mailer as m
+
+    offline = (ROOT / "web" / "static" / "sw.js").read_text(encoding="utf-8")
+    assert re.search(r"body\{background:(#[0-9a-f]{6});color:(#[0-9a-f]{6});", offline).groups() == (DARK["bg"], DARK["text"])
+    assert re.findall(r"\bp\{color:(#[0-9a-f]{6});", offline) == [DARK["muted"]]
+    bar = "#" + "".join(f"{round(c):02x}" for c in rgb(LIGHT["bar-bg"]))
+    assert LIGHT["bar-bg"] == DARK["bar-bg"]
+    manifest = json.loads((ROOT / "web" / "static" / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert (manifest["theme_color"], manifest["background_color"]) == (bar, DARK["bg"])
+    assert re.findall(r'<meta name="theme-color" content="(#[0-9a-f]{6})">', BASE) == [bar]
+    assert m.SHADOW == LIGHT["shadow"].replace(", ", ",")
 
 
 def test_no_page_has_a_colour_of_its_own():

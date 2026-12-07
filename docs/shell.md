@@ -116,7 +116,8 @@ pages, the service worker, or anything that must hold on every screen. The look 
 
 ## The top bar
 
-- A floating dark-blue pill (`--bar-bg`, the designer's, 7.12.2026), **one row at every
+- A floating dark-grey pill (`--bar-bg`, the designer's second round, 7.12.2026; her first
+  round's dark blue until then), **one row at every
   width**: brand left, tabs middle, avatar right. A guest's is the small centred one (brand · Prijava · Cjenik · Kontakt; no Cjenik
   while `PUBLIC_PRICES=off`). A one-task page
   (the questionnaire for a member: `solo_page`) gets the brand alone.
@@ -157,12 +158,16 @@ pages, the service worker, or anything that must hold on every screen. The look 
 - **Since 7.12.2026 the palette, the fonts and the text's size are the designer's**
   (her template's sections 1–3 are base.html's three token blocks; Barlow and Barlow
   Condensed by base.html's `<link>`; `--text-size` 19px, so every rem is a fifth larger
-  than before). Red text on a dark ground is white, and the light theme's cards,
-  dialogs and menus are dark blue with the `--card-*` inner set inside: the skill says
-  how. A colour that cannot be a variable is a hex kept equal to its token: mailer.py's
-  (the light theme's), sw.js's offline page (the dark theme's, the Carmine's button),
-  the `theme-color` meta and the manifest (the bar's blue `#12354e`, the dark ground
-  `#0e2738`).
+  than before). Red text on a dark ground is white. Her second round, the same day (the
+  owner: "It is basically going back to previous color schemes"), made the light theme
+  a white page with white cards, dialogs and menus (a 2px grey edge, dark text: the
+  `--card-*` inner set is the page's own now, `--card-scheme` their color-scheme), the
+  bar dark grey and the dark theme's greys neutral; her first round's cards were dark
+  blue on a blue-grey page. The skill says how. A colour that cannot be a variable is a
+  hex kept equal to its token: mailer.py's (the light theme's), sw.js's offline page
+  (the dark theme's, the Carmine's button), the `theme-color` meta and the manifest
+  (the bar's grey `#2b2b2b`, the dark ground `#161616`); tests/test_colours.py holds
+  each.
 - Never style with a raw hex that works in one theme.
 
 ## Pieces every page gets from base.html
@@ -260,8 +265,9 @@ staff session alone (`_is_staff` of the session's own account, read in the threa
 
 A manifest, icons and a root-scoped service worker (`static/sw.js`, served at `/sw.js`).
 The worker never caches HTML or `/media`; it caches `/static/` cache-first, good answers
-only. **Bump its `VERSION` when a cached asset changes** (`v5`, 7.12.2026: the manifest's
-colours and the offline page's, the designer's palette).
+only. **Bump its `VERSION` when a cached asset changes** (`v6`, 7.12.2026: the manifest's
+colours and the offline page's, the designer's second round; `v5` the same day, her
+first).
 
 Since `v4` (30.11.2026) it also shows the members' notifications (`docs/booking.md`,
 Reminders). **Every message shows one**, one it cannot read too: a browser takes the

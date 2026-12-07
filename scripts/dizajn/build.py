@@ -440,6 +440,10 @@ DOCS = {
     "--card-warn-soft": "njezina blaga podloga",
     "--card-admin": "indigo kao tekst u kartici",
     "--card-admin-soft": "njegova blaga podloga",
+    # her second round's three (7.12.2026), in her words
+    "--good-fill-hover": "zelena ispuna gumba pod mišem (pod tekstom --good-ink)",
+    "--good-deep-ink": "broj dana na tamnozelenoj ispuni u kalendarima",
+    "--card-scheme": "KARTICA: light ili dark, prema boji kartice (polja za unos, klizači i kalendar polja u kartici)",
 }
 TYPE_DOCS = {
     "--font-display": "font naslova (uvijek VELIKIM slovima)",

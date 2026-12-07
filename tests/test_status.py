@@ -498,12 +498,11 @@ def test_the_colours_where_they_stand_in_both_themes(server):
                 pg.hover(".kao-row .act-kao")
                 pg.wait_for_timeout(300)                                   # its .15s transition
                 [hover] = pg.evaluate(MEASURE, ".kao-row:first-child .act-kao")
-                # under the pointer it is a fifth of the indigo over the card: with the designer's
-                # light indigo 4.17:1 (dark) and 4.03:1 (light), under AA. The owner keeps her
-                # values (7.12.2026: "Revert all changes of colors you made from heres. Make it
-                # exceptions if the colors fail the tests."; tests/test_colours.py HERS), so the
-                # floor here is hers: readable still, and a weaker hover than hers is caught
-                check(hover["ratio"] >= 4.0, f"{where} the admin's button under the pointer: {hover}")
+                # under the pointer it is a fifth of the indigo over the card: AA again since
+                # the designer's second round (7.12.2026: 4.78:1 dark, 6.34:1 light on her greys);
+                # on her first round's blue the floor was hers, 4.0 (4.17 and 4.03:1, kept by the
+                # owner: "Make it exceptions if the colors fail the tests.")
+                check(hover["ratio"] >= 4.5, f"{where} the admin's button under the pointer: {hover}")
             pg.click("#avatarBtn")
             [mine] = pg.evaluate(MEASURE, ".user-menu .who .st")
             check(mine["cls"] == "st st-admin" and mine["text"] == "Tvrtko Vlasnik" and mine["ratio"] >= 4.5,

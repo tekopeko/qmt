@@ -524,10 +524,17 @@ def test_phone_switches_to_the_month_and_back(server):
                 if low:
                     problems.append(f"[390px {theme} {what}] under AA: {low}")
                 print(f"[390px {theme} {what}] lowest on a tint: {min(d['ratio'] for d in seen if d['kind'].split(' ')[-1])}")
-            own = {(d["color"], d["weight"]) for d in days if not d["kind"].startswith("other")}
+            # a paid day's number is the deep green's own ink since the
+            # designer's second round (7.12.2026, --good-deep-ink: the card's
+            # text until then, one ink with the plain days' while her cards
+            # were dark): the month's plain and due days one ink, its paid
+            # days another, each at 600, neither another month's
+            own = {(d["color"], d["weight"]) for d in days if d["kind"] in ("", "grace")}
+            paid = {(d["color"], d["weight"]) for d in days if d["kind"] == "covered"}
             other = {(d["color"], d["weight"]) for d in days if d["kind"].startswith("other")}
-            if len(own) != 1 or len(other) != 1 or own & other or {w for _, w in own} != {"600"} or {w for _, w in other} != {"400"}:
-                problems.append(f"[390px {theme}] the month's days {own}, another month's {other}")
+            if len(own) != 1 or len(paid) != 1 or len(other) != 1 or (own | paid) & other \
+                    or {w for _, w in own | paid} != {"600"} or {w for _, w in other} != {"400"}:
+                problems.append(f"[390px {theme}] the month's days {own}, its paid days {paid}, another month's {other}")
             problems += [f"[390px {theme}] js: {e}" for e in errs]
             ctx.close()
 

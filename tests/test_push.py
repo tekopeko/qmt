@@ -606,7 +606,7 @@ const tap = url => on.notificationclick({ notification: { close() {}, data: url 
     home = "https://qmt.example/"
     assert got["opened"] == [home + "uplata/grupni", home, home, home, home, home, home + "uplata/grupni"]
     assert got["focused"] == ["raspored"]                                             # a training is never led away
-    assert 'const VERSION = "qmt-v5"' in SW.read_text()     # v4 brought these; v5 (7.12.2026) the designer's palette
+    assert 'const VERSION = "qmt-v6"' in SW.read_text()     # v4 brought these; v5 (7.12.2026) the designer's palette, v6 her second round
 
 
 def test_the_migration_makes_two_empty_tables_and_back():
