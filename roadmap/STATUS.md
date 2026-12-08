@@ -1,5 +1,14 @@
 # Where the last session left off — 8.12.2026 (QMT on qmtraining.eu).
 
+## 8.12.2026, 15:15 — ON for every member: the Google Calendar connection, proven against real Google (bd56a0c; Fable 5.2)
+
+The owner set `GOOGLE_CALENDAR=test` with his test member as the one tester ("The lines are in, redeploy"), connected it from the Raspored's card and booked: "IT works perfertly", with a screenshot of Google Calendar (the calendar "QMT termini" under "My calendars", his three termini with the address and the line about the app). Then: "Run the two extra checks and redeploy", the env line now `on`.
+
+- **What real Google showed** (none of it testable before): the consent screen with the name QMT and the logo and no "unverified" warning; the scope accepted; the calendar made and his termini written within seconds; a calendar of his own ("My calendars"), which a phone shows with no setting (the link's calendar sat under "Other calendars" and did not).
+- **The two checks, run in the app's container with the app's own functions on the test member** (dump `qmt-pre-gcal-checks-20261208T140926` first): (1) a termin he alone had booked cancelled as the trainer's route does (`db.set_session_canceled`, `gcal_sync.soon_holders`): his calendar's events 3 → 2, the termin's event gone; restored: 3 again, the same set (the path where Google holds the app's id as deleted and the insert's 409 becomes an update); the termin as it was. (2) `gcal_sync.disconnect`, what "Odspoji" calls: no step failed at Google, the row gone, the old access no longer opens the calendar, the refresh token refused (revoked). **The test member is left disconnected**; the owner connects it again from the Raspored.
+- **The deploys**: 14:58 with `test` (dump `qmt-pre-gcal-on-20261208T135623`), 15:12 with `on` (dump `qmt-pre-gcal-all-20261208T141020`); each healthy at the first try, no error, no 5xx, every count and hash as before; the switch read on the box: on for every account. `GOOGLE_CALENDAR_TESTERS` stays in the env file, unread while `on`.
+- **Open**: the unused column's two-step drop (`roadmap/2026-12-08-calendar-token-drop/`); nobody but the test member has connected yet, so the 10-minute pass and a member's own "Odspoji" button have not run for a real member; the owner may tell the members (Poruke → a message to many).
+
 ## 8.12.2026, 14:10 — LIVE: Google only. The calendar link is gone, connecting is on the Raspored, "Odspoji" in Profil; the connection still switched off (99606fb; Fable 5.2, built by the opus-worker)
 
 The owner, asked whether the link should shrink to one quiet line or go: "I prefer google only, remove it completely and put the google sync option for people who are eligible for that on the raspored tab"; of disconnecting: "can we implement a desync option in the "profil" tab instead?" `master` = production = `99606fb`. The rules: `docs/booking.md`.
