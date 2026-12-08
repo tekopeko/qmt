@@ -2530,7 +2530,12 @@ NEW_OPTIONAL = {
     # logging in with Google (7.12.2026): the word over its button, the
     # completion page's line before the address, the profile's line for an
     # account with no password
-    "auth.google.or", "auth.google.as", "profil.account.google"}
+    "auth.google.or", "auth.google.as", "profil.account.google",
+    # his Google calendar (8.12.2026): the block's lead, the words before
+    # the Google account's address, the broken connection's sentence, and
+    # the link's own lead and hint under it
+    "profil.kalendar.g_lead", "profil.kalendar.g_on", "profil.kalendar.g_broken", "profil.kalendar.other_lead",
+    "profil.kalendar.other_hint"}
 # texts the pages printed before they were slots (at 72238fa), copied from
 # them character for character: their defaults
 NEW_BEFORE = {
@@ -2622,15 +2627,20 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     Google (auth.google.*: its button and its failure's sentence required,
     the word over the button and the completion page's line optional) and
     the profile's line for an account with no password
-    (profil.account.google, optional)."""
-    assert len(NEW) == 338
+    (profil.account.google, optional); 351 since 8.12.2026, his Google
+    calendar's block on the card "Kalendar", the caption over the link
+    under it and the link's own lead and hint there (profil.kalendar.g_*,
+    .other, .other_lead, .other_hint, thirteen: the block's lead, the words
+    before the Google account's address, the broken connection's sentence
+    and the link's lead and hint optional)."""
+    assert len(NEW) == 351
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 140
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 145
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),

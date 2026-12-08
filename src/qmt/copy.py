@@ -446,7 +446,7 @@ PRAVNO_PRIVATNOST = (
     '– Google, Apple, Mozilla ili Microsoft, ovisno o tvom pregledniku: dostava obavijesti na uređaj, ako ih uključiš;\n'
     '– Stripe: plaćanje putem interneta, kada bude uključeno.\n'
     'Stranica učitava fontove s poslužitelja tvrtke Google, koja pritom vidi tvoju IP adresu.\n'
-    'Ako u profilu uključiš kalendar, tvoje rezervirane termine (naziv termina, vrijeme i adresu dvorane) preko tajne poveznice može čitati kalendarska usluga u koju je dodaš, na primjer Google ili Apple kalendar; poveznicu u profilu možeš u svakom trenutku isključiti ili zamijeniti novom. Ako se prijaviš Google računom, Google nam javlja tvoju e-adresu i ime i saznaje da koristiš ovu aplikaciju; tvoju Google lozinku nikad ne vidimo.\n'
+    'Ako u profilu uključiš kalendar, tvoje rezervirane termine (naziv termina, vrijeme i adresu dvorane) preko tajne poveznice može čitati kalendarska usluga u koju je dodaš, na primjer Google ili Apple kalendar; poveznicu u profilu možeš u svakom trenutku isključiti ili zamijeniti novom. Ako povežeš Google kalendar, aplikacija u tvom Google računu stvara vlastiti kalendar i u njega upisuje tvoje rezervirane termine (naziv, vrijeme i adresu dvorane). Tvoje druge kalendare i događaje ne čita i ne mijenja. Čuvamo samo ono što je za to potrebno: šifrirani ključ za taj pristup, adresu i oznaku tog Google računa te oznaku kalendara koji smo stvorili; ne dijelimo ih ni s kim i ne koristimo ih ni za što drugo. Vezu prekidaš u profilu („Odspoji“) ili u postavkama svog Google računa; ključ tada brišemo. Ako se prijaviš Google računom, Google nam javlja tvoju e-adresu i ime i saznaje da koristiš ovu aplikaciju; tvoju Google lozinku nikad ne vidimo.\n'
     'Neki od tih pružatelja imaju sjedište u SAD-u. Kad se podaci prenose izvan Europskog gospodarskog prostora, prijenos se temelji na zaštitnim mjerama iz Opće uredbe, kao što su Okvir EU-a i SAD-a za privatnost podataka ili standardne ugovorne klauzule Europske komisije.\n'
     'Tvoje podatke ne prodajemo i ne dajemo drugima, osim kad nas na to obvezuje zakon.\n'
     '\n'
@@ -1884,6 +1884,46 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                      "Profil · kalendar: adresa termina u kalendaru"),
     "profil.kalendar.description": Slot("Termin otkazuješ ili mijenjaš u aplikaciji:", CAP,
                                         "Profil · kalendar: opis termina u kalendaru, ispred adrese rasporeda"),
+    # ... and since 8.12.2026 (the second step, the owner: "Lets start with
+    # step B then"; app._google_block) the card's first block while the
+    # direct Google Calendar connection is offered: its title; not
+    # connected, its lead and the card's one filled button; connected, the
+    # words before the Google account's address and the quiet "Odspoji" with
+    # what it asks first; broken, the sentence and "Poveži ponovno"; then
+    # the caption over the link of the first step. The calendar the app
+    # makes in his Google account takes .name, its events .location and
+    # .description, as the feed does.
+    "profil.kalendar.g_title": Slot("Google kalendar", CAP, "Profil · kalendar · Google: naslov", required=True),
+    "profil.kalendar.g_lead": Slot("Poveži svoj Google račun i svaki rezervirani termin upisuje se u tvoj Google "
+                                   "kalendar odmah, a otkazani nestaje. Aplikacija radi samo sa svojim kalendarom i "
+                                   "ne vidi tvoje druge događaje.", CAP,
+                                   "Profil · kalendar · Google: objašnjenje dok nije povezan"),
+    "profil.kalendar.g_connect": Slot("Poveži Google kalendar", CAP,
+                                      "Profil · kalendar · Google: gumb Poveži Google kalendar", required=True),
+    "profil.kalendar.g_on": Slot("Povezano s računom", CAP,
+                                 "Profil · kalendar · Google: povezan, riječi ispred adrese Google računa"),
+    "profil.kalendar.g_off": Slot("Odspoji", CAP, "Profil · kalendar · Google: gumb Odspoji", required=True),
+    "profil.kalendar.g_off_title": Slot("Odspojiti Google kalendar?", CAP,
+                                        "Profil · kalendar · Google · odspajanje: naslov potvrde", required=True),
+    "profil.kalendar.g_off_text": Slot("Kalendar s tvojim terminima uklanja se iz tvog Google kalendara.", CAP,
+                                       "Profil · kalendar · Google · odspajanje: tekst potvrde", required=True),
+    "profil.kalendar.g_off_cta": Slot("Odspoji", CAP, "Profil · kalendar · Google · odspajanje: gumb potvrde",
+                                      required=True),
+    "profil.kalendar.g_broken": Slot("Veza s Google kalendarom je prekinuta. Poveži ga ponovno.", CAP,
+                                     "Profil · kalendar · Google: veza prekinuta"),
+    "profil.kalendar.g_again": Slot("Poveži ponovno", CAP, "Profil · kalendar · Google: gumb Poveži ponovno",
+                                    required=True),
+    "profil.kalendar.other": Slot("Drugi kalendari (iPhone, Outlook)", CAP,
+                                  "Profil · kalendar: naslov linka dok je ponuđen Google kalendar", required=True),
+    # ... and under it, while the Google block is drawn, the link's own lead
+    # (the link off) and hint (on), which say nothing of Google: Google is the
+    # block above's (without that block the card keeps .lead and .hint)
+    "profil.kalendar.other_lead": Slot("Za kalendar na iPhoneu, Outlook i druge kalendare: tvoji rezervirani termini "
+                                       "pojavljuju se u njemu sami, preko tvog tajnog linka.", CAP,
+                                       "Profil · kalendar: objašnjenje linka dok je ponuđen Google kalendar"),
+    "profil.kalendar.other_hint": Slot("Kalendar na iPhoneu osvježava se sam, najčešće unutar sata. Link je samo "
+                                       "tvoj: tko ga ima, vidi tvoje termine.", CAP,
+                                       "Profil · kalendar: napomena uz link dok je ponuđen Google kalendar"),
     "profil.link": Slot("Moja članarina — planovi, uplate i računi →", CAP, "Profil: poveznica na Moja članarina",
                         required=True),
     # ---- logging in and signing up: the pages (login.html, signup.html,

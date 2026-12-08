@@ -446,8 +446,11 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     the same day, logging in with Google (auth.google.*, four: the word
     over its button, the button, the failure, the completion page's line)
     and the profile's line for an account with no password
-    (profil.account.google)."""
-    assert len(BUILD) == 338
+    (profil.account.google); 351 since 8.12.2026, his Google calendar's
+    block on the card, the caption over the link under it and the link's
+    own lead and hint there (profil.kalendar.g_*, .other, .other_lead,
+    .other_hint, thirteen)."""
+    assert len(BUILD) == 351
     sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

@@ -25,6 +25,7 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `POST /profil/obavijesti`, `…/stanje`, `…/iskljuci`, `…/proba`, `…/kljuc` | the account logged in, not while acting (staff since 5.12.2026, from Poruke → Postavke) | push notifications in this browser (JSON); `…/kljuc` the app's key, for the reminder card |
 | `POST /profil/kalendar`, `…/novi`, `…/iskljuci` | the account logged in, not while acting | his calendar's link: on, a new one, off (below, "His termini in his own calendar") |
 | `GET /kalendar/{token}.ics` | whoever holds the token (no login) | his booked termini, for his calendar app |
+| `GET /profil/kalendar/google`, `POST /profil/kalendar/google/odspoji` | the account logged in, not while acting; 404 while the connection is off (the start: also for an account it is not for) | his Google Calendar written by the app: Google's consent, "Odspoji" (below, "The direct Google connection"); Google answers at `/prijava/google/povratak` (`docs/shell.md`) |
 | `POST /placanje/{plan}`, `…/promjena`, `POST /placanje/portal`, `POST /stripe/webhook` | member; Stripe | card subscriptions (dormant: no keys) |
 | `GET /korisnici`, `POST /korisnici/{user_id}/obrisi` | staff (the owner's alone until 7.12.2026) | every account, a search; deleting a member's account (`docs/staff.md`) |
 | `POST /korisnici/{user_id}/trainer` | owner | granting and taking the trainer role |
@@ -583,7 +584,143 @@ the app to the calendar, a member's own bookings**. Nothing a calendar does come
   sljedeći termin", to the card; a member's own raspored alone, never staff's nor while
   staff act as him; once it is on, nothing.
 - The privacy notice says it (`docs/copy.md`, the legal texts).
-- **Later, the second step**: a direct Google connection; not built.
+
+### The direct Google connection (8.12.2026, the second step)
+
+The owner tried the link: he added it to Google Calendar, booked three termini, and
+they were not there ("I booked 3 slots but still not there": Google had read the link
+23 seconds before his first booking and reads when it wants, up to a day later; his
+phone did not show the linked calendar at all). He had expected "do the users then
+need to just click this toggle somewhere and allow the app to add events to their
+calendar"; then "Lets start with step B then". So: **one approval on Google's page,
+then every booking, cancellation and change of a termin is in his Google Calendar
+within seconds**, nothing to press per booking. One way only, the app to Google.
+
+- **One Calendar scope, the narrowest**: `calendar.app.created` (`google.CALENDAR_SCOPE`;
+  Google's words: "Make secondary Google calendars, and see, create, change, and
+  delete events on them"). The app makes a calendar of its own in his Google account
+  and sees and changes only it and its events; his other calendars it cannot read.
+  Google's reference (read 8.12.2026) lists it in the Authorization of every method
+  the app calls: calendars.insert, .get, .delete; events.list, .insert, .update,
+  .patch, .delete. On 8.12.2026 the owner's Cloud console ("QMT app": the Calendar API
+  enabled, the scope added) listed it under "Your non-sensitive scopes", and its
+  Verification Center said "Verification is not required since your app is not
+  requesting any sensitive or restricted scopes": the console's word, not a promise.
+  **Never widen the scope**: a wider calendar scope needs Google's review.
+- **The switch**: `GOOGLE_CALENDAR` (`config.google_calendar_mode`), with Google's two
+  client values: unset or anything else **off** (no UI of it anywhere, its routes 404,
+  no pass, no sync: a row from before stays as it is); **`on`** every account;
+  **`test`** staff (the owner, a trainer) and the addresses in
+  `GOOGLE_CALENDAR_TESTERS` (comma-separated, matched as the app matches an address:
+  case and surrounding spaces aside, a Gmail dot or "+" another address; an empty list
+  is staff alone). `config.google_calendar_for(email, staff)` is the one question:
+  whether the block is drawn with "Poveži", whether the start and Google's answer
+  answer (404 for an account it is not for). `test` is the owner's own trial (Fable's
+  addition, 8.12.2026), before every member gets the block; it was meant to wait for
+  Google's review, which the console says this scope does not need. **What a member
+  connected stays synced whatever the list says later**: the pass and the syncs
+  follow the rows; a tester taken off the list keeps the connected block and "Odspoji",
+  and is offered no "Poveži".
+- **The consent** (a member logged in, on `/profil`; never while staff act as a
+  member: the consent and the key are his, the block is not drawn and the routes
+  refuse, "Kalendar član uključuje sam."): `GET /profil/kalendar/google` keeps a state
+  and a nonce in the session as the login's `g_flow`, with `kind` "kalendar" and his
+  id, and sends the browser to Google: `scope=openid email
+  https://www.googleapis.com/auth/calendar.app.created`, `access_type=offline`,
+  `prompt=consent select_account` (a refresh token at every consent; one signed in to
+  several Google accounts picks whose calendar), `include_granted_scopes=true`, no
+  language forced (no `hl`). One
+  whose connection works goes back to the card ("Odspoji" first). Google comes back to
+  **the login's own address**, `/prijava/google/povratak` (the one registered: the
+  owner registers nothing new), where the session's flow says which kind it is
+  (`docs/shell.md`). The calendar's: the session's user still the member who started it
+  and no staff acting, the state the session's (once, 10 minutes), Google's `error`
+  ("access_denied": he said no) or no code, the code traded and the id_token's claims
+  checked as the login's (which Google account: its `sub` and address, **not
+  necessarily the one he logs in with**), the calendar's scope among those granted
+  (Google lets him untick it: "Nisi dopustio/la pristup kalendaru, pa ništa nije
+  povezano.", nothing stored) and a refresh token. Any other failure: "Povezivanje s
+  Google kalendarom nije uspjelo. Pokušaj ponovno." on the card, the log the failure's
+  kind alone. Connected: "Google kalendar je povezan." and his first sync after the
+  response. A state used twice finds no flow: it is the login's failure (`/login`).
+- **What is stored** (`models.GoogleCalendar`, `google_calendars`, migration
+  `e63a9f2cb4d5`; one row a member, CASCADE with the account): the Google account's
+  `sub` and address (Profil: "Povezano s računom …"), **the refresh token encrypted**
+  (`gcal_sync.seal`: Fernet, its key derived from `SECRET_KEY` by HKDF-SHA256 with a
+  fixed info string; **a rotated `SECRET_KEY` reads none**: each connection breaks at
+  its next sync and the members connect again), the id of the calendar the app made,
+  when it was connected, when it broke (NULL while it works). **Never the access
+  token** (one a sync, in memory). No token, code or key in a log, a flash, an address
+  or an error's words. Connected again: the row replaced; the same Google account keeps
+  its calendar, another gets a new one.
+- **What is written** (`gcal.py`, pure): in the app's calendar (its name the slot
+  `profil.kalendar.name`, Europe/Zagreb), one event per termin he has booked that
+  starts today or later and that the trainer has not cancelled: the title, start and
+  end (`dateTime` with Zagreb's offset and `timeZone`, the end the start plus its
+  minutes in UTC, true across the clock's changes), `profil.kalendar.location` (none
+  when empty) and `profil.kalendar.description` with the raspored's address: the
+  feed's texts, as a guest reads them. **The event's id is the app's own**, "qmt" and
+  the termin's id in base 32hex, ten digits (`gcal.event_id`; Google's rule: a to v
+  and digits, 5 to 1024), so a write twice is one event and no id is stored; an event
+  with another id is his own and never touched. **Past termini stay as they are** (his
+  history): nothing before today's start is changed or deleted. No reminders are set:
+  the calendar's own defaults apply.
+- **How it stays right: by state, not by a queue** (`gcal_sync.sync`): his termini
+  (the database) against the calendar (events.list from today's start, which bounds by
+  an event's end; only ids of the app's shape): the missing inserted (a 409 on the
+  app's id means Google holds it as deleted: written back, confirmed, by
+  events.update), one that differs in its title, start, end, address or line, or is no
+  longer confirmed or became all-day, written back whole, the unwanted deleted. So an
+  event he deleted or moved by hand comes back at the next sync, and a missed trigger
+  heals itself. No calendar yet: the first sync makes it. **The calendar gone** (he
+  deleted it: 404 on the list): a new one, its id stored, the sync again, once.
+  **`invalid_grant`** (he took the access away at Google): the row marked broken and its
+  token deleted (the privacy notice says the key is deleted then), nothing calls Google
+  for him again, Profil says "Veza s Google kalendarom je prekinuta. Poveži ga
+  ponovno." with "Poveži ponovno", and the raspored offers the card again. A timeout,
+  429 or a 5xx: the next pass.
+- **When it runs** (`gcal_sync`):
+  1. **After the response of every write that changes whose termini are whose**, a
+     background task that hands the member to a pool of its own (two threads): the
+     booking never waits on Google and never fails because of it. The writes (app.py):
+     `POST /book/{id}` (and its `series=1`), `POST /book/{id}/series`, `POST
+     /cancel/{id}` (each a member's, staff acting as him the same routes), `POST
+     /admin/session/{id}/cancel` (cancel and restore: every connected member who
+     holds it, `gcal_sync.soon_holders`), the consent's answer (the first sync), and
+     `POST /korisnici/{id}/obrisi` (below). No route moves, renames, shortens or
+     deletes a booked termin (a weekly slot's edit, deletion or pause prunes unbooked
+     termini alone; "Ukloni" of a plan drops no booking): a change of one, were it
+     made, reaches its holders at the next pass.
+  2. **A pass every 10 minutes** (`PASS_SECONDS`, app._lifespan beside the reminders'
+     loop, started only while the switch is on): every connected member whose
+     connection works, through the same pool; it heals whatever a write's sync missed.
+  Two syncs of one member at once are harmless (the ids are the app's) and take turns
+  on a lock of his in this process; asked for while one runs, one more runs after it,
+  never more.
+- **Disconnecting** ("Odspoji", asking first: "Odspojiti Google kalendar?" /
+  "Kalendar s tvojim terminima uklanja se iz tvog Google kalendara."): the app's
+  calendar deleted at Google, the token revoked (`oauth2.googleapis.com/revoke`), the
+  row deleted, each best effort, **the row always goes** ("Google kalendar je
+  odspojen."). Any account with a connection, the testers' list or not. **An account
+  deleted** (Korisnici): its row is read before the deletion, goes with the account,
+  and after the answer the same two at Google from the pool (with Google's client
+  values, whatever the switch): the deletion never waits on Google.
+- **Only `google.py` talks to Google**: its `HOSTS` (`accounts.google.com`,
+  `oauth2.googleapis.com`, `www.googleapis.com`), over https, no port, no redirect
+  followed, a timeout of 5 seconds a calendar's call (`CALENDAR_TIMEOUT`; the
+  sign-in's exchange 8), all through `_send`, the one function that sends;
+  failures are `GoogleError` kinds that carry no value (`AccessRevoked`, `NotFound`,
+  `Conflict`, `Unavailable`, `CalendarError`).
+- **The card** (`docs/karton.md`): "Google kalendar" first, then the link above under
+  "Drugi kalendari (iPhone, Outlook)", without its "Dodaj u Google kalendar" (one way to
+  Google, not two) and with a lead and a hint of its own that say nothing of Google
+  (`profil.kalendar.other_lead`, `.other_hint`); with the switch off the card is exactly
+  the link's.
+- **On the raspored** "Termini u tvom kalendaru →" shows while he has neither the link
+  on nor a working Google connection (`app._google_calendar_works`: the switch on and
+  his row unbroken).
+- **The privacy notice** says it separately, between the link's sentence and the
+  sign-in's (`docs/copy.md`).
 
 ## Card payments (built, dormant)
 
@@ -609,13 +746,17 @@ needs a booking inside the cutoff makes the booking row directly.
 `models.py`: `SessionTemplate`, `TrainingSession`, `Booking`, `Membership` (`is_active`,
 `is_due`, `dospijece`, `cycle_bounds`, `extension`, `extended_on`, `quota_on`,
 `last_paid_day`), `Payment` (`period_start`, `period_end`), `PlanExtension`, `ReminderLog`, `PaymentDetails`, `PushKeys`,
-`PushDevice`; `PAY_PLANS`, `PAKETI`, `PRICE_KEYS`, `PLAN_TYPES`,
+`PushDevice`, `GoogleCalendar`; `PAY_PLANS`, `PAKETI`, `PRICE_KEYS`, `PLAN_TYPES`,
 `SESSION_KINDS`, `PLAN_LABELS`, `ONLINE_TIERS`, `PAYMENT_METHODS`, `member_status`.
 `db.py`: the sections "timetable", "booking", "a member's termini in his own calendar",
-"weekly series", "memberships", "push notifications". `uplatnica.py` (a transfer and its
-code), `push.py` and `kalendar.py` (a member's calendar, RFC 5545) are pure. `app.py`:
-"calendar", "trainer admin", "članarine", "korisnici", "paying to the account", "push
-notifications", "his booked termini in his own calendar". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
+"a member's Google calendar", "weekly series", "memberships", "push notifications".
+`uplatnica.py` (a transfer and its code), `push.py`, `kalendar.py` (a member's
+calendar, RFC 5545) and `gcal.py` (his termini as Google Calendar's events, and what to
+change) are pure; `gcal_sync.py` writes his Google calendar (the sync, the pool after a
+write, the pass, connecting and disconnecting, the token's encryption) and `google.py`
+is the one that talks to Google. `app.py`: "calendar", "trainer admin", "članarine",
+"korisnici", "paying to the account", "push notifications", "his booked termini in his
+own calendar", "his termini in his Google Calendar". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
 `pretplata.html` (each a page, and its inside in `_window.html`'s dialog with
 `?okvir=1`), `_pay_style.html`, `_pay_script.html`, `uplata_podaci.html`, `calendar.html`,
 `admin.html`, `template_edit.html`, `roster.html`, `clanarine.html`,
@@ -629,4 +770,6 @@ notifications", "his booked termini in his own calendar". Templates: `_uplata.ht
 `test_raspored_ui.py`, `test_clanarina.py` (an uplata's typed dates at its end), `test_payments.py`,
 `test_reminders.py`, `test_one_send.py` (double taps on the forms here), `test_korisnici.py`
 (Korisnici, deleting an account), `test_kalendar.py` (a member's calendar: the feed, the
-card, the race, the raspored's link).
+card, the race, the raspored's link), `test_gcal.py` (the direct Google connection, with
+an in-memory Google in `google._send`'s place: the switch and its modes, the consent,
+the sync by state, the triggers, the pass, "Odspoji", the pure diff, the card on a phone).

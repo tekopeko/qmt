@@ -82,7 +82,8 @@ the box before every deploy. Production actions stay with the main model.
 | `src/qmt/push.py` | push notifications: their keys, encryption and sending (pure); the hosts it may post to |
 | `src/qmt/uplatnica.py` | a transfer to the studio's account and its scan-to-pay code (pure) |
 | `src/qmt/kalendar.py` | a member's booked termini as the calendar his calendar app subscribes to, RFC 5545 (pure) |
-| `src/qmt/google.py` | the only file that talks to Google: logging in with Google (OpenID Connect's code flow, the token's claims checked) |
+| `src/qmt/google.py` | the only file that talks to Google: logging in with Google (OpenID Connect's code flow, the token's claims checked); a member's Google Calendar (its consent, the token, the Calendar API's calls) |
+| `src/qmt/gcal.py`, `gcal_sync.py` | his termini as his Google Calendar's events and what to change (pure); writing them: the sync by state, the pool after a write, the 10-minute pass, connecting, "Odspoji", the token encrypted |
 | `src/qmt/storage.py`, `payments.py` | media on disk or Cloudflare R2; Stripe (dormant) |
 | `src/qmt/web/app.py` | every route; `current_user()`, `_ctx`, the middlewares |
 | `src/qmt/web/templates/` | Jinja2; `base.html` is the shell (tokens, bar, shared scripts); `_dizajn.css` the designer's layer, the head's last style |

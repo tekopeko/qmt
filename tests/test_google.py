@@ -621,7 +621,8 @@ def test_exchange_posts_to_google_alone_and_fails_as_one_kind(on, monkeypatch):
         google._post("https://example.com/token", {})
     with pytest.raises(google.TokenError):
         google._post("http://oauth2.googleapis.com/token", {})
-    assert google.HOSTS == ("accounts.google.com", "oauth2.googleapis.com")
+    # since 8.12.2026 the Calendar API's host too (the member's Google calendar: tests/test_gcal.py)
+    assert google.HOSTS == ("accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com")
 
 
 # ---------- the migration ----------

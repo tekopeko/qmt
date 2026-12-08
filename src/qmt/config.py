@@ -195,7 +195,9 @@ def stripe_enabled() -> bool:
 # log). Dormant unless both are set (google_login), as Stripe is: no button
 # anywhere, and its routes answer 404. The one redirect address registered
 # for the client at Google is PUBLIC_BASE_URL + "/prijava/google/povratak"
-# (google.py, the only file that talks to Google).
+# (google.py, the only file that talks to Google). Since 8.12.2026 the same
+# client writes a member's termini into his Google Calendar, behind a switch
+# of its own (GOOGLE_CALENDAR, below).
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 
@@ -203,6 +205,67 @@ GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 def google_login() -> bool:
     """Is "Nastavi s Googleom" switched on: both of the client's values set."""
     return bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+
+
+# A member's booked termini written into his own Google Calendar (8.12.2026,
+# the second step of docs/booking.md's "His termini in his own calendar";
+# the owner: "Lets start with step B then"): the same OAuth client, and a
+# switch of its own, GOOGLE_CALENDAR, which the owner sets once his Cloud
+# project has the Calendar API and its scope (without them Google refuses
+# every call). Read at every ask, as SIGNUP_MODE is:
+#
+#     unset, or anything else   off: no UI of it anywhere, its routes 404, no pass
+#     on                        every account
+#     test                      staff (the owner, a trainer) and the addresses
+#                               in GOOGLE_CALENDAR_TESTERS
+#
+# `test` is the owner's own trial (8.12.2026, Fable's addition to the
+# brief): a few named accounts and staff connect first, before every member
+# is offered it. It was meant to wait for Google's review of the app (an
+# "unverified app" warning, 100 people at most), but that day the owner's
+# Cloud console listed calendar.app.created under "Your non-sensitive
+# scopes", and its Verification Center said "Verification is not required
+# since your app is not requesting any sensitive or restricted scopes": the
+# console's word on 8.12.2026, not a promise. One more reason never to widen
+# the scope (google.CALENDAR_SCOPE): a wider calendar scope needs the review.
+GOOGLE_CALENDAR_MODES = ("on", "test")
+
+
+def google_calendar_mode() -> str:
+    """"on", "test", or "off" for anything else (GOOGLE_CALENDAR)."""
+    mode = os.environ.get("GOOGLE_CALENDAR", "").strip().strip("\"'").lower()
+    return mode if mode in GOOGLE_CALENDAR_MODES else "off"
+
+
+def google_calendar() -> bool:
+    """Is the direct connection to Google Calendar switched on at all:
+    Google's two client values (google_login) and GOOGLE_CALENDAR on or
+    test. Off, nothing of it is drawn, its routes answer 404 and no pass
+    runs (docs/booking.md)."""
+    return google_login() and google_calendar_mode() != "off"
+
+
+def _calendar_testers() -> set[str]:
+    """GOOGLE_CALENDAR_TESTERS: comma-separated addresses, each stripped
+    (of quotes too, as ALLOWED_EMAILS) and lower-cased."""
+    raw = os.environ.get("GOOGLE_CALENDAR_TESTERS", "")
+    return {e.strip().strip("\"'").strip().lower() for e in raw.split(",") if e.strip()}
+
+
+def google_calendar_for(email: str | None, staff: bool) -> bool:
+    """May this account connect its Google Calendar (the one question the
+    profile's block, the start of the flow and its answer ask): off, nobody;
+    on, everyone; test, a staff account (`staff`: the owner, a trainer) or
+    an address in GOOGLE_CALENDAR_TESTERS, matched as the app matches an
+    address (stripped and lower-cased, nothing else folded: a Gmail dot or a
+    "+" makes another address). An empty list with test is staff alone.
+    What a member connected stays synced whatever the list says later: the
+    pass and the syncs follow the rows (gcal_sync.py)."""
+    if not google_calendar():
+        return False
+    if google_calendar_mode() == "on":
+        return True
+    return bool(staff) or (email or "").strip().lower() in _calendar_testers()
 
 
 # Booking rules. A client may cancel a booking until CANCEL_CUTOFF_HOURS before

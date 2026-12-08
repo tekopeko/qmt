@@ -8,9 +8,12 @@ import os
 # test_the_suite_sees_no_live_key holds it). The modules' own R2 fixtures
 # stay as they were. Since 7.12.2026 Google's two too: the login with
 # Google is dormant in the suite, and a test switches it on by setting
-# config's values (tests/test_google.py).
+# config's values (tests/test_google.py). Since 8.12.2026 the Google
+# Calendar connection's switch and its testers' list: off in the suite, a
+# test switches it on with its own environment (tests/test_gcal.py).
 for _key in ("RESEND_API_KEY", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET",
-             "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
+             "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
+             "GOOGLE_CALENDAR", "GOOGLE_CALENDAR_TESTERS"):
     os.environ[_key] = ""
 
 import pytest
@@ -49,6 +52,21 @@ def _no_notification_leaves_the_suite(monkeypatch):
         raise AssertionError("the suite sends no notification")
 
     monkeypatch.setattr(push, "_post", refused)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _no_request_reaches_google(monkeypatch):
+    """No test calls Google (8.12.2026): the one function google.py sends a
+    request with refuses here, unless a test puts its own in place
+    (tests/test_gcal.py's in-memory calendar; tests/test_google.py replaces
+    the sign-in's _post above it)."""
+    from qmt import google
+
+    def refused(method, url, **kwargs):
+        raise AssertionError("the suite calls no Google")
+
+    monkeypatch.setattr(google, "_send", refused)
     yield
 
 

@@ -12,7 +12,7 @@ pages, the service worker, or anything that must hold on every screen. The look 
 | `GET/POST /login`, `POST /logout` | guest / any | the login (also a modal on every page) |
 | `GET/POST /signup`, `GET/POST /auth/verify` | guest | sign-up; the emailed verification link's page, which asks for the password |
 | `GET/POST /forgot`, `GET/POST /reset` | guest | a new password by an emailed link |
-| `GET /prijava/google`, `GET /prijava/google/povratak`, `GET/POST /prijava/google/dovrsi` | guest | logging in with Google (below; 404 while it is dormant): its start, Google's answer, a new address's completion page |
+| `GET /prijava/google`, `GET /prijava/google/povratak`, `GET/POST /prijava/google/dovrsi` | guest | logging in with Google (below; 404 while it is dormant): its start, Google's answer (since 8.12.2026 the Google Calendar consent's too), a new address's completion page |
 | `GET /sw.js`, `GET /healthz` | public | the service worker (root-scoped); the healthcheck |
 | `/static/…` | public | the logo, the icons, the manifest, the gallery |
 
@@ -177,6 +177,19 @@ button anywhere, and its routes answer 404.
   "Zaboravljena lozinka" sets one as for anyone; the profile's Račun card says so
   (`profil.account.google`). It goes with the account when staff delete it.
 - The privacy notice says what Google tells us (`docs/copy.md`, the legal texts).
+- **The callback's two kinds** (8.12.2026): `/prijava/google/povratak`, the one address
+  registered at Google, also answers the consent of a member's Google Calendar
+  (`docs/booking.md`, "The direct Google connection"), so the owner registers nothing
+  new. **The session's flow says which, never the request**: `GET
+  /profil/kalendar/google` keeps its `g_flow` with `kind` "kalendar" and the member's id,
+  the sign-in's has no kind. The flow is taken out at once either way; a calendar's goes
+  to `app._calendar_back` (its user still the session's, no staff acting, its own state
+  check, the code traded, the scope and a refresh token asked; every failure a sentence
+  on `/profil#kalendar`, nobody signed in, nothing linked to the account), every other
+  answer is the sign-in's, unchanged. So a sign-in's answer never connects a calendar
+  (though Google's grant may carry the calendar's scope from an earlier consent: the
+  sign-in reads its id_token alone) and a calendar's never signs anyone in. An answer
+  with no flow left (a replay) is the sign-in's failure, on `/login`.
 
 ## The top bar
 
@@ -378,4 +391,5 @@ too), `_google_button.html` and `google_dovrsi.html` (logging in with Google). `
 `mailer.py`, `google.py`, app.py's "auth", "logging in with Google", "the error
 pages", `_SecurityHeaders`, `_ctx`. Tests: `tests/test_auth_email.py`, `test_nav.py`,
 `test_one_send.py`, `test_headers.py`, `test_status.py`, `test_google.py`; the banner's
-order and the phone reminder `test_kao.py`, the notifications reminder `test_push.py`.
+order and the phone reminder `test_kao.py`, the notifications reminder `test_push.py`;
+the callback's calendar kind `test_gcal.py`.

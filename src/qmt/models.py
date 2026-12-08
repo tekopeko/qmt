@@ -1151,6 +1151,35 @@ class PushDevice(Base):
     tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class GoogleCalendar(Base):
+    """A member's Google Calendar, connected from his profile (8.12.2026,
+    migration e63a9f2cb4d5; the owner: "Lets start with step B then", one
+    approval on Google's page and every booking of his in his Google
+    Calendar within seconds): one row a member at most. The Google account
+    he connected, by its subject and its address (shown to him: "Povezano
+    s računom …"; it need not be the one he logs in with); the refresh
+    token Google gave the app, ENCRYPTED (gcal_sync.seal: never the token
+    itself, never an access token, which lives in memory for one sync);
+    the id of the calendar the app made in his Google account (NULL until
+    the first sync makes it); when he connected it; when it broke (Google
+    refused the token: he withdrew the access, or a rotated SECRET_KEY can
+    no longer read it), NULL while it works. A broken row keeps no token
+    (refresh_sealed NULL): it is no use, and the privacy notice says the
+    key is deleted then. It goes with the account, and when he disconnects."""
+
+    __tablename__ = "google_calendars"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_google_calendars_user"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    google_sub: Mapped[str] = mapped_column(String(64))
+    email: Mapped[str] = mapped_column(String(320))
+    refresh_sealed: Mapped[str | None] = mapped_column(Text, nullable=True)
+    calendar_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    broken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Payment(Base):
     """The ledger: one row per uplata. A row is never deleted or rewritten;
     a mistaken one is marked void (29.11.2026, "Poništi zadnju uplatu" on

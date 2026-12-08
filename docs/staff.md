@@ -166,7 +166,11 @@ owner).
   calendar's link too (`docs/booking.md`): the profile's card "Kalendar" is not drawn and
   its three writes refuse ("Kalendar član uključuje sam."), for the link is his secret and
   its consent his; the feed itself (`/kalendar/…`) is none of the acting guard's
-  (`_ACTING_FREE`: the token says whose it is, never the session).
+  (`_ACTING_FREE`: the token says whose it is, never the session). Since 8.12.2026 his
+  Google Calendar the same: no Google block, the consent's start and "Odspoji" refuse with
+  that sentence, and a consent's answer that comes back while acting stores nothing
+  (`docs/booking.md`, "The direct Google connection"). A booking staff make or drop as
+  him reaches his Google calendar as his own does.
 - **The record** (`ActingLog`): a row for the entry and for every write that runs while
   acting (the exit too; none for a GET): when, who, as whom, the method, the path, the
   status. Writing it never fails the request. The owner reads it on `/kao/zapisi`.

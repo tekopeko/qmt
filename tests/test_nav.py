@@ -430,6 +430,7 @@ KINDS = {
     "/kalendar/{token}.ics": "shared",              # 7.12.2026: a member's calendar, which no bar draws
     "/prijava/google": "shared", "/prijava/google/povratak": "shared",          # 7.12.2026: logging in with Google
     "/prijava/google/dovrsi": "shared",
+    "/profil/kalendar/google": "shared",            # 8.12.2026: to Google's consent for his Google calendar
     "/clanarine/podaci": "admin",
     "/moja-clanarina": "member", "/cjenik": "shared",
     "/poruke": "member", "/poruke/nit": "member", "/poruke/clanovi": "admin", "/poruke/clan/{member_id}": "admin",

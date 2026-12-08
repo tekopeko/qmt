@@ -54,6 +54,22 @@
   .kal-say { margin-top: 10px; font-size: .9rem; font-weight: 600; color: var(--good); overflow-wrap: anywhere; }
   .kal .hint { overflow-wrap: anywhere; }
   .kal .kal-hint { margin-top: 10px; font-size: .86rem; }
+  /* the card's two blocks while the Google Calendar connection is offered
+     (8.12.2026): "Google kalendar" first, then the link above under
+     "Drugi kalendari (iPhone, Outlook)", a hairline between them. Each
+     block's title a small one in the body's face (the card's caption, the
+     h2, stays its one uppercase line), in the card's text. Its one filled
+     button is "Poveži" (an <a> to the consent's start: a block, as the
+     install card's, so no line's strut pads it); connected, the state in
+     Obavijesti's on-state look (--good, 600: "you have this"), the address
+     breaking anywhere; broken, the state in the alert's ink beside her red
+     dot (_dizajn.css's .cl-off, the same values). */
+  .kal h3 { font: 600 .95rem/1.3 var(--font-body); text-transform: none; letter-spacing: 0; margin: 6px 0 2px; }
+  .kal h3.kal-other { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .kal-g .btn { display: flex; width: fit-content; max-width: 100%; margin-top: 12px; white-space: normal; text-align: left; }
+  .kal-g-on { margin-top: 2px; font-size: .9rem; font-weight: 600; color: var(--good); overflow-wrap: anywhere; }
+  .kal-g-broken { margin-top: 2px; font-size: .9rem; font-weight: 600; color: var(--alert-ink); padding-left: .8em;
+                  background: radial-gradient(circle, var(--accent-fill) 62%, transparent 66%) 0 .4em / .5em .5em no-repeat; }
   /* the phone reminder's "Upiši broj" lands at #p-phone (26.11.2026): the
      field clear of the floating pill */
   #p-phone { scroll-margin-top: 96px; }
@@ -170,15 +186,52 @@
    consent his, and the routes refuse them too. #}
 <section class="card kal" id="kalendar" aria-labelledby="kalTitle">
   <h2 id="kalTitle">{{ c.t("profil.kalendar.title") }}</h2>
+  {% if gcal %}
+  {# his Google Calendar written by the app (8.12.2026, the second step:
+     the owner, "Lets start with step B then"; docs/booking.md), the card's
+     first block while the connection is offered to him or works (gcal:
+     app._google_block). Not connected: the lead and the card's one filled
+     button, "Poveži Google kalendar" (to Google's consent; a plain button,
+     not Google's sign-in button). Connected: which Google account, and the
+     quiet "Odspoji", asking first. Broken (Google refused the token): the
+     sentence and "Poveži ponovno". Then the link above under its caption,
+     its lead and hint its own (other_lead, other_hint: nothing of Google),
+     without its "Dodaj u Google kalendar" (one way to Google, not two) and
+     its "Uključi kalendar" a grey pill (one filled button a card). #}
+  <div class="kal-g">
+    <h3>{{ c.t("profil.kalendar.g_title") }}</h3>
+    {% if gcal.state == "on" %}
+    <p class="kal-g-on">{{ c.t("profil.kalendar.g_on") }} <span class="kal-mail">{{ gcal.email }}</span>.</p>
+    <div class="kal-quiet">
+      <form method="post" action="/profil/kalendar/google/odspoji"
+            data-confirm-title="{{ copy_text('profil.kalendar.g_off_title', copy_texts) }}"
+            data-confirm="{{ copy_text('profil.kalendar.g_off_text', copy_texts) }}"
+            data-confirm-cta="{{ copy_text('profil.kalendar.g_off_cta', copy_texts) }}">
+        <button type="submit" class="act act-quiet">{{ c.t("profil.kalendar.g_off") }}</button>
+      </form>
+    </div>
+    {% elif gcal.state == "broken" %}
+    {{ c.opt("profil.kalendar.g_broken", "p", ' class="kal-g-broken"') }}
+    <a class="btn btn-sm" href="/profil/kalendar/google">{{ c.t("profil.kalendar.g_again") }}</a>
+    {% else %}
+    {{ c.opt("profil.kalendar.g_lead", "p", ' class="hint"') }}
+    <a class="btn btn-sm" href="/profil/kalendar/google">{{ c.t("profil.kalendar.g_connect") }}</a>
+    {% endif %}
+  </div>
+  <h3 class="kal-other">{{ c.t("profil.kalendar.other") }}</h3>
+  {% endif %}
   {% if calendar %}
   <div class="kal-do">
+    {% if not gcal %}
     <a class="act" href="{{ calendar.google }}" target="_blank" rel="noopener">{{ c.t("profil.kalendar.google") }}</a>
+    {% endif %}
     <a class="act" href="{{ calendar.webcal }}">{{ c.t("profil.kalendar.device") }}</a>
     <button type="button" class="act" id="kalCopy" data-link="{{ calendar.https }}" hidden>{{ c.t("profil.kalendar.copy") }}</button>
   </div>
   <input class="kal-field" id="kalField" type="text" value="{{ calendar.https }}" readonly aria-label="Link kalendara" hidden>
   <div role="status"><p class="kal-say" id="kalSaid" hidden>{{ c.t("profil.kalendar.copied") }}</p></div>
-  {{ c.opt("profil.kalendar.hint", "p", ' class="hint kal-hint"') }}
+  {#- under the Google block the link's own hint, which says nothing of Google (8.12.2026) #}
+  {{ c.opt("profil.kalendar.other_hint" if gcal else "profil.kalendar.hint", "p", ' class="hint kal-hint"') }}
   <div class="kal-quiet">
     <form method="post" action="/profil/kalendar/novi"
           data-confirm-title="{{ copy_text('profil.kalendar.new_title', copy_texts) }}"
@@ -194,9 +247,10 @@
     </form>
   </div>
   {% else %}
-  {{ c.opt("profil.kalendar.lead", "p", ' class="hint"') }}
+  {#- under the Google block the link's own lead, which says nothing of Google (8.12.2026) #}
+  {{ c.opt("profil.kalendar.other_lead" if gcal else "profil.kalendar.lead", "p", ' class="hint"') }}
   <form method="post" action="/profil/kalendar" class="kal-on">
-    <button type="submit" class="btn btn-sm">{{ c.t("profil.kalendar.on") }}</button>
+    <button type="submit" class="{{ 'act' if gcal else 'btn btn-sm' }}">{{ c.t("profil.kalendar.on") }}</button>
   </form>
   {% endif %}
 </section>

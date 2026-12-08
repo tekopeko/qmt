@@ -31,6 +31,7 @@ from .models import (FEELING_LABELS, GROUP_KIND, GROUP_MAX, GROUP_MIN, GROUP_SIZ
                      ActingLog, Announcement,
                      Base, Booking,
                      Exercise, GYM_BLOCK_KINDS, GymCard, GymSettings, GymTemplate, GymTemplateBlock, GymTraining, GymTrainingBlock,
+                     GoogleCalendar,
                      GymTrainingItem, LimitationFile, Membership, Message, Broadcast, ChatHours, PushSettings,
                      OnboardingResponse,
                      Pack, Payment, PaymentDetails, PlanExtension, Program, ProgramDay, PRICE_KEYS,
@@ -1831,6 +1832,108 @@ def calendar_feed(token: str, since: datetime) -> tuple[int, list] | None:
             .where(Booking.user_id == user_id, TrainingSession.starts_at >= since, TrainingSession.canceled.is_(False))
             .order_by(TrainingSession.starts_at, TrainingSession.id)).all()
         return user_id, [tuple(r) for r in rows]
+
+
+# ---------- a member's Google calendar (8.12.2026; gcal_sync.py writes it, google.py talks to Google) ----------
+#
+# The second step of the section above (the owner: "Lets start with step
+# B then"): one approval on Google's page, and every booking of his is in a
+# calendar the app made in his Google account within seconds. One row a
+# member (models.GoogleCalendar): which Google account, its refresh token
+# encrypted (gcal_sync.seal: this module never sees the token itself), the
+# calendar's id, when he connected it and when it broke. Every function
+# here takes his row alone (an upsert, a guarded UPDATE, a DELETE), so none
+# waits on a booking's locks nor holds one a booking takes.
+
+def google_calendar_of(user_id: int) -> GoogleCalendar | None:
+    """His connection, None for none."""
+    with session_scope() as s:
+        return s.scalar(select(GoogleCalendar).where(GoogleCalendar.user_id == user_id))
+
+
+def connect_google_calendar(user_id: int, sub: str, email: str, sealed: str) -> None:
+    """His consent stored (gcal_sync.connect): the Google account by its
+    subject and its address, the encrypted refresh token, now, not broken.
+    A row there already is replaced (a connection broken and made again):
+    the calendar the app made is kept when the Google account is the same
+    one (his new consent reaches the app's calendars there), forgotten when
+    it is another (that calendar is in the other account; the next sync
+    makes one in this). One statement, INSERT … ON CONFLICT DO UPDATE, so
+    two answers at once leave one row, the last one's. Locks: his row
+    alone."""
+    stmt = pg_insert(GoogleCalendar).values(user_id=user_id, google_sub=sub, email=email, refresh_sealed=sealed)
+    keep = case((GoogleCalendar.google_sub == stmt.excluded.google_sub, GoogleCalendar.calendar_id), else_=None)
+    with session_scope() as s:
+        s.execute(stmt.on_conflict_do_update(constraint="uq_google_calendars_user", set_={
+            "google_sub": stmt.excluded.google_sub, "email": stmt.excluded.email,
+            "refresh_sealed": stmt.excluded.refresh_sealed, "calendar_id": keep,
+            "connected_at": func.now(), "broken_at": None}))
+
+
+def set_google_calendar_id(user_id: int, before: str | None, calendar_id: str) -> bool:
+    """The calendar a sync made in his Google account, stored in place of
+    `before` (None: he had none yet; else the one Google no longer has):
+    True when stored. False when his row changed meanwhile (disconnected,
+    connected again, broken: another calendar, or no row), and the caller
+    deletes the one it made. Locks: his row alone (a guarded UPDATE)."""
+    with session_scope() as s:
+        done = s.execute(sa_update(GoogleCalendar).where(
+            GoogleCalendar.user_id == user_id, GoogleCalendar.calendar_id.is_not_distinct_from(before),
+            GoogleCalendar.broken_at.is_(None)).values(calendar_id=calendar_id))
+        return done.rowcount == 1
+
+
+def break_google_calendar(user_id: int, sealed: str) -> bool:
+    """Google refused his token (or it can no longer be read): the row
+    marked broken now, the token deleted (it is no use, and the privacy
+    notice says the key is deleted when he takes the access away), so no
+    sync calls Google for him again until he connects anew. Only while the
+    row still holds `sealed`: a new consent meanwhile is not broken by an
+    old token's refusal. True when marked. Locks: his row alone."""
+    with session_scope() as s:
+        done = s.execute(sa_update(GoogleCalendar).where(
+            GoogleCalendar.user_id == user_id, GoogleCalendar.refresh_sealed == sealed)
+            .values(broken_at=func.now(), refresh_sealed=None))
+        return done.rowcount == 1
+
+
+def drop_google_calendar(user_id: int) -> None:
+    """His connection deleted ("Odspoji", after what it does at Google)."""
+    with session_scope() as s:
+        s.execute(sa_delete(GoogleCalendar).where(GoogleCalendar.user_id == user_id))
+
+
+def google_calendar_termini(user_id: int, since: datetime) -> list[tuple]:
+    """His termini as his Google calendar should hold them: (the session's
+    id, title, start, minutes) of every termin he has booked that starts at
+    `since` or later (the sync's: today's start) and that the trainer has
+    not cancelled, by its start. A booking he dropped is no row."""
+    with session_scope() as s:
+        return [tuple(r) for r in s.execute(
+            select(TrainingSession.id, TrainingSession.title, TrainingSession.starts_at, TrainingSession.duration_min)
+            .join(Booking, Booking.session_id == TrainingSession.id)
+            .where(Booking.user_id == user_id, TrainingSession.starts_at >= since, TrainingSession.canceled.is_(False))
+            .order_by(TrainingSession.starts_at, TrainingSession.id)).all()]
+
+
+def google_calendar_members() -> list[int]:
+    """Every member whose connection works (a token, not broken), by id:
+    the pass's (gcal_sync.run_pass)."""
+    with session_scope() as s:
+        return list(s.scalars(select(GoogleCalendar.user_id).where(
+            GoogleCalendar.broken_at.is_(None), GoogleCalendar.refresh_sealed.is_not(None))
+            .order_by(GoogleCalendar.user_id)))
+
+
+def google_calendar_holders(session_id: int) -> list[int]:
+    """The members with a working connection who have booked termin
+    `session_id`: whose calendars a change of it reaches."""
+    with session_scope() as s:
+        return list(s.scalars(select(GoogleCalendar.user_id)
+                              .join(Booking, Booking.user_id == GoogleCalendar.user_id)
+                              .where(Booking.session_id == session_id, GoogleCalendar.broken_at.is_(None),
+                                     GoogleCalendar.refresh_sealed.is_not(None))
+                              .order_by(GoogleCalendar.user_id)))
 
 
 # ---------- weekly series: "isti termin svaki tjedan" ----------

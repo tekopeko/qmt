@@ -145,7 +145,13 @@ true**: the 4 h cancellation, the 4 weeks ahead, the grace week, termini lasting
 the processors (Scaleway, Cloudflare, Resend, the push services, Google's fonts,
 Stripe), the backups, and since 7.12.2026 what a member's calendar link lets the
 calendar service he adds it to read (his termini's title, time and the studio's address;
-`docs/booking.md`) and what a sign-in with Google tells us and Google (his address and
+`docs/booking.md`), since 8.12.2026 what connecting his Google Calendar does (a calendar
+of the app's own in his Google account with his termini in it, his other calendars
+neither read nor changed, what is kept (the encrypted key, that account's address and
+id, the calendar's id), shared with nobody, the key deleted at "Odspoji" or when he
+takes the access away at Google: its own
+sentences between the link's and the sign-in's, `docs/booking.md`) and what a sign-in
+with Google tells us and Google (his address and
 name; that he uses the app; never his Google password: `docs/shell.md`); a change to
 any of these changes the text (a test reads the
 numbers from config). Never the account number nor an OIB in them. The confirmation of
