@@ -29,8 +29,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import (auth, config, copy, db, gcal_sync, google, grammar, kalendar, mailer, payments, push, reminders, storage,
-                upitnik, uplatnica)
+from .. import (auth, config, copy, db, gcal_sync, google, grammar, mailer, payments, push, reminders, storage, upitnik,
+                uplatnica)
 from ..models import (FEELING_LABELS, GROUP_MAX, GROUP_MIN, GYM_BLOCK_KINDS, ONLINE_TIER_SLOTS, ONLINE_TIERS, PLAN_ABBR,
                       PAKETI, PAY_PLANS, PLAN_LABELS, PLAN_TYPES, PRICE_KEYS, SECTIONS, SESSION_KINDS, SEX_UNSAID, SEXES, SLOT_PLANS,
                       SLOTS_MAX, price_key,
@@ -702,9 +702,9 @@ VIEWS = ("admin", "member")
 # (the front page, Prehrana, the profile, the raspored, the login pages,
 # since 30.11.2026 the payment windows and the confirmations, which the front
 # page opens, and the two legal texts; and what is no page at all: an image,
-# a clip, the service worker, the healthcheck, since 7.12.2026 a member's
-# calendar, which his calendar app reads). tests/test_nav.py holds every GET
-# route to one of them.
+# a clip, the service worker, the healthcheck; a member's calendar link,
+# which his calendar app read, from 7.12.2026 until it went on 8.12.2026).
+# tests/test_nav.py holds every GET route to one of them.
 _PAGE_KINDS = (
     ("admin", r"/(admin|clanarine|kao)(/.*)?"),
     ("admin", r"/(korisnici|statistika|tekstovi|kartoni|programi|upitnik|vodic)"),
@@ -720,7 +720,7 @@ _PAGE_KINDS = (
     ("shared", r"/(login|signup|forgot|reset|auth/verify)"),
     ("shared", r"/prijava/google(/povratak|/dovrsi)?"),             # logging in with Google (7.12.2026)
     ("shared", r"/uplata/[^/]+(/podaci|/kod\.png)?|/pretplata/[^/]+|/uvjeti-koristenja|/ugovor-o-pretplati|/privatnost"),
-    ("shared", r"/(slika|media)/[^/]+|/sw\.js|/healthz|/kalendar/[^/]+\.ics"),   # no page: the view stays
+    ("shared", r"/(slika|media)/[^/]+|/sw\.js|/healthz"),         # no page: the view stays
 )
 
 
@@ -2902,13 +2902,15 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         period_until=period_until,
         series_report=None if staff else _read_series_report(booked, skipped, paket, termini),
         mine_days=mine_days, next_booking=next_booking, cutoff_hours=config.CANCEL_CUTOFF_HOURS,
-        # the next termin's quiet way to his calendar's card on /profil
-        # (7.12.2026) while his calendar is off: a member's own raspored,
-        # never staff's nor while staff act as him (the card is not drawn);
-        # since 8.12.2026 off means neither the link on nor his Google
-        # calendar connected (_google_calendar_works)
-        calendar_ask=(not staff and _actor(request) is None and not user.calendar_token
-                      and not _google_calendar_works(user)),
+        # his Google Calendar's card under the next termin (#gkal, 8.12.2026,
+        # the owner: "put the google sync option for people who are eligible
+        # for that on the raspored tab"): the profile's state of it
+        # (_google_block), drawn while it is "off" (offered, not connected:
+        # its ✕ hides it on this device) or "broken"; connected, nothing (his
+        # calendar is the proof). A member's own raspored alone: never
+        # staff's (they book no termini) nor while staff act as him (the
+        # consent is his)
+        gkal=None if staff or _actor(request) is not None else _google_block(user),
         # with no plan running a client is told booking needs one (the plans
         # themselves are on /moja-clanarina since 18.10.2026): a plan that
         # books termini (SESSION_KINDS; 29.11.2026: online or prehrana alone
@@ -3526,9 +3528,9 @@ _ACTING_KEYS = ("as_user_id", "as_seen", "as_back", "as_scope")
 # the paths that never depend on who asks (the static files, the
 # announcements' photos, the service worker, the healthcheck; since
 # 27.11.2026 the two a browser may fetch on its own, 404 for everyone, so
-# that one never ends a tab's view; since 7.12.2026 a member's calendar,
-# whose token says whose it is, never the session): let be
-_ACTING_FREE = ("/static/", "/slika/", "/sw.js", "/healthz", "/favicon.ico", "/apple-touch-icon", "/kalendar/")
+# that one never ends a tab's view; from 7.12.2026 until the link went on
+# 8.12.2026 a member's calendar link, whose token said whose it was): let be
+_ACTING_FREE = ("/static/", "/slika/", "/sw.js", "/healthz", "/favicon.ico", "/apple-touch-icon")
 # the two writes a page drawn for another identity may always send: the way
 # out of the view and out of the session
 _ACTING_EXITS = ("/kao/izlaz", "/logout")
@@ -4144,15 +4146,13 @@ def profil_page(request: Request):
     # (5.12.2026: while staff act as him, the card as a preview, its button
     # disabled, the owner: "I dont see the "ukljuci obavijesti" option")
     key = db.push_keys().public if not _is_staff(user) and not _actor(request) else None
-    # his calendar's link (7.12.2026): its three ways while it is on, None
-    # while it is off; never while staff act as him (the card is not drawn)
-    calendar = (kalendar.links(config.PUBLIC_BASE_URL, user.calendar_token)
-                if user.calendar_token and not _actor(request) else None)
     return templates.TemplateResponse(request, "profil.html", _ctx(
         request, user, first_login="dopuni" in request.query_params, tz=config.TZ, sexes=SEXES,
         name_max=PROFILE_NAME_MAX, phone_max=PROFILE_PHONE_MAX, push_key=key,
-        push_preview=_actor(request) is not None, calendar=calendar,
-        # the card's Google block (8.12.2026): its state, None for no block
+        push_preview=_actor(request) is not None,
+        # the card "Kalendar", his Google Calendar (8.12.2026; since the
+        # link went the same day, the card is this alone): its state, None
+        # for no card; never while staff act as him (the consent is his)
         gcal=None if _actor(request) else _google_block(user),
         # an account with no password (7.12.2026: made by a sign-in with
         # Google, or one whose password its first such sign-in cancelled):
@@ -4241,25 +4241,46 @@ def push_trial(request: Request, endpoint: str = Form("")):
     return _private(JSONResponse({"ok": sent, "on": db.has_push_device(user.id, endpoint)}))
 
 
-# ---------- his booked termini in his own calendar (7.12.2026) ----------
+# ---------- his termini in his Google Calendar (8.12.2026) ----------
 #
-# The owner: "can we plan out an implementation to sync the google calendar
-# with our "raspored" so that clients who logged in via gmail can have
-# synced calendars?"; of a private link every calendar app subscribes to
-# (Google, iPhone, Outlook) and a direct Google connection, "A first, B
-# later, yes", "It goes in now", and no link with the whole timetable for
-# the trainer ("No need"). The card "Kalendar" on /profil turns his on,
-# makes a new link, turns it off: any account's, staff's own too, never
-# while staff act as a member (the link is his secret and its consent his;
-# the card is not drawn and these refuse). GET /kalendar/<token>.ics is
-# what his calendar app reads (db.calendar_feed, kalendar.py). The token is
-# in no flash and no address but its own, and nothing here prints.
+# The owner, after the private link of 7.12.2026 (the first step: a link
+# every calendar app subscribes to): "I booked 3 slots but still not there"
+# (Google reads a link when it wants); he had expected "do the users then
+# need to just click this toggle somewhere and allow the app to add events
+# to their calendar"; "Lets start with step B then". The same day, of the
+# link: "I prefer google only, remove it completely and put the google sync
+# option for people who are eligible for that on the raspored tab", and of
+# disconnecting: "can we implement a desync option in the "profil" tab
+# instead?". So the link went (its routes, kalendar.py; its column, unused,
+# goes in the next release: models.User.calendar_token), and
+# connecting is offered on the raspored (its card #gkal) and on the profile
+# (the card "Kalendar", _google_block), disconnecting on the profile alone.
+# GET /profil/kalendar/google starts Google's consent
+# (google.calendar_auth_url: the one scope calendar.app.created and a
+# refresh token), its `next` the page it was asked from (_calendar_next);
+# its answer comes back to the login's own address,
+# /prijava/google/povratak, the one registered at Google, where the kind of
+# the session's flow tells the two apart (_calendar_back), and lands where
+# he started; POST /profil/kalendar/google/odspoji takes it away. Each a
+# member's own, logged in, never while staff act as him (the consent and
+# the key are his: no card is drawn and these refuse, CALENDAR_BY_MEMBER).
+# Dormant unless config.google_calendar(); the start and the answer are a
+# 404 for an account config.google_calendar_for says no to (the test mode's
+# list). gcal_sync.py writes the calendar; no route here waits on it but
+# these two. Their flashes are the routes' own (docs/copy.md: code), the
+# log says a failure's kind, never a value.
 
-# staff acting as a member: the three writes' refusal, back on /profil
+# staff acting as a member: the start's and "Odspoji"'s refusal, on /profil
 CALENDAR_BY_MEMBER = "Kalendar član uključuje sam."
-# the feed's answer, a 404's too: kept by no cache (a shared one, the
-# browser's), listed by no search engine
-FEED_HEADERS = {"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"}
+CALENDAR_FLOW = "kalendar"       # the `kind` of the session's g_flow while the calendar's consent is under way
+# the pages a consent may start from and come back to (`next`), the first
+# the raspored's card, the second the profile's; anything else is the profile
+CALENDAR_PAGES = ("/raspored", "/profil")
+GCAL_CONNECTED = "Google kalendar je povezan."
+GCAL_OFF = "Google kalendar je odspojen."
+GCAL_FAILED = "Povezivanje s Google kalendarom nije uspjelo. Pokušaj ponovno."
+# he said no on Google's page, or unticked the calendar's access there
+GCAL_DENIED = "Nisi dopustio/la pristup kalendaru, pa ništa nije povezano."
 
 
 def _calendar_member(request: Request):
@@ -4276,107 +4297,20 @@ def _calendar_member(request: Request):
     return user, None
 
 
-def _to_calendar_card(flash: str | None) -> RedirectResponse:
-    """Back to the card on /profil (#kalendar), with its flash."""
-    from urllib.parse import quote
-
-    return RedirectResponse("/profil" + (f"?ok={quote(flash)}" if flash else "") + "#kalendar", status_code=303)
-
-
-@app.post("/profil/kalendar")
-def kalendar_on(request: Request):
-    """"Uključi kalendar": his token, made now unless he has one (a second
-    press, or two at once, make no second: db.calendar_on)."""
-    user, refusal = _calendar_member(request)
-    if refusal:
-        return refusal
-    db.calendar_on(user.id)
-    return _to_calendar_card("Kalendar je uključen.")
-
-
-@app.post("/profil/kalendar/novi")
-def kalendar_new(request: Request):
-    """"Novi link" (it asked first): a new token, the old address a 404
-    from now on. With the calendar off meanwhile (another tab's
-    "Isključi") nothing is turned on: the card says it is off."""
-    user, refusal = _calendar_member(request)
-    if refusal:
-        return refusal
-    made = db.calendar_renew(user.id)
-    return _to_calendar_card("Napravljen je novi link — dodaj ga u kalendar ponovno." if made else None)
-
-
-@app.post("/profil/kalendar/iskljuci")
-def kalendar_off(request: Request):
-    """"Isključi" (it asked first): the token goes, every address of it a 404."""
-    user, refusal = _calendar_member(request)
-    if refusal:
-        return refusal
-    db.calendar_off(user.id)
-    return _to_calendar_card("Kalendar je isključen.")
-
-
-@app.api_route("/kalendar/{token}.ics", methods=["GET", "HEAD"])
-def kalendar_feed(token: str):
-    """A member's calendar, what his calendar app reads (no login: it
-    cannot log in; the token is the secret; HEAD too, which some calendar
-    apps ask before they read: Fable's review): every termin he has booked,
-    from kalendar.PAST_DAYS days back on, but one the trainer cancelled,
-    as kalendar.feed writes it, text/calendar, kept by no cache. An
-    unknown, malformed, turned-off or replaced token is one plain 404 for
-    all, the same words and headers (db.calendar_feed's None), so none
-    says that a token ever was. The texts are the slots' (profil.kalendar.*)
-    as a guest reads them: no slash form resolved by his sex, which the
-    feed never says; the group's size where one says {grupa}."""
-    now = datetime.now(config.TZ)
-    found = db.calendar_feed(token, now - timedelta(days=kalendar.PAST_DAYS))
-    if found is None:
-        return PlainTextResponse(ERROR_PAGES[404], status_code=404, headers=FEED_HEADERS)
-    user_id, rows = found
-    texts = db.copy_texts()
-
-    def text(key: str) -> str:
-        return _with_group(texts.get(key, copy.SLOTS[key].default))
-
-    body = kalendar.feed([kalendar.Termin(*row) for row in rows], user_id=user_id, base_url=config.PUBLIC_BASE_URL,
-                         name=text("profil.kalendar.name"), location=text("profil.kalendar.location"),
-                         description=text("profil.kalendar.description"), now=now)
-    return Response(body.encode("utf-8"), media_type="text/calendar; charset=utf-8", headers=FEED_HEADERS)
-
-
-# ---------- his termini in his Google Calendar (8.12.2026, the second step) ----------
-#
-# The owner, after the link above: "I booked 3 slots but still not there"
-# (Google reads a link when it wants); he had expected "do the users then
-# need to just click this toggle somewhere and allow the app to add events
-# to their calendar"; "Lets start with step B then". The card "Kalendar"'s
-# first block (_google_block): GET /profil/kalendar/google starts Google's
-# consent (google.calendar_auth_url: the one scope calendar.app.created
-# and a refresh token); its answer comes back to the login's own address,
-# /prijava/google/povratak, the one registered at Google, where the kind of
-# the session's flow tells the two apart (_calendar_back); POST
-# /profil/kalendar/google/odspoji takes it away. Each a member's own,
-# logged in, never while staff act as him (the consent and the key are his:
-# the block is not drawn and these refuse, CALENDAR_BY_MEMBER). Dormant
-# unless config.google_calendar(); the start and the answer are a 404 for
-# an account config.google_calendar_for says no to (the test mode's list).
-# gcal_sync.py writes the calendar; no route here waits on it but these two.
-# Their flashes are the routes' own (docs/copy.md: code), the log says a
-# failure's kind, never a value.
-
-CALENDAR_FLOW = "kalendar"       # the `kind` of the session's g_flow while the calendar's consent is under way
-GCAL_CONNECTED = "Google kalendar je povezan."
-GCAL_OFF = "Google kalendar je odspojen."
-GCAL_FAILED = "Povezivanje s Google kalendarom nije uspjelo. Pokušaj ponovno."
-# he said no on Google's page, or unticked the calendar's access there
-GCAL_DENIED = "Nisi dopustio/la pristup kalendaru, pa ništa nije povezano."
+def _calendar_next(value) -> str:
+    """Where a consent comes back to: the raspored or the profile, the one
+    it was started from (CALENDAR_PAGES, matched whole: no query, no other
+    path, no address of another site); anything else, none too, the
+    profile."""
+    return value if value in CALENDAR_PAGES else "/profil"
 
 
 def _google_calendar_works(user) -> bool:
     """Whether his termini go to his Google Calendar now: the connection on
     (config.google_calendar) and his row working, whatever the testers'
     list says (the syncs follow the rows: a tester taken off it stays
-    synced). The raspored's way to the card asks it."""
+    synced). The consent's start asks it (one connected already goes
+    back)."""
     if not config.google_calendar():
         return False
     row = db.google_calendar_of(user.id)
@@ -4384,13 +4318,15 @@ def _google_calendar_works(user) -> bool:
 
 
 def _google_block(user) -> dict | None:
-    """The card's Google block on his own profile: None for none (the
+    """His Google Calendar's state as his own profile's card "Kalendar"
+    and his raspored's card (#gkal) draw it: None for no card (the
     connection off, or he may not connect and has no working connection),
     else {"state": "off"} (he may connect: the lead and "Poveži Google
     kalendar"), {"state": "on", "email": the Google account's address}
-    ("Povezano s računom …" and "Odspoji"; a tester taken off the list
-    keeps it), or {"state": "broken"} (Google refused the token, and he may
-    connect again: the sentence and "Poveži ponovno")."""
+    ("Povezano s računom …" and "Odspoji" on the profile, nothing on the
+    raspored; a tester taken off the list keeps it), or {"state": "broken"}
+    (Google refused the token, and he may connect again: the sentence and
+    "Poveži ponovno")."""
     if not config.google_calendar():
         return None
     row = db.google_calendar_of(user.id)
@@ -4401,30 +4337,36 @@ def _google_block(user) -> dict | None:
     return {"state": "broken" if row is not None else "off"}
 
 
-def _to_google_card(ok: str | None = None, error: str | None = None) -> RedirectResponse:
-    """Back to the card on /profil (#kalendar), with its flash."""
+def _to_google_card(ok: str | None = None, error: str | None = None, dest: str = "/profil") -> RedirectResponse:
+    """Back to where the card was (`dest`, _calendar_next's), with its
+    flash: the profile's at its card (#kalendar), the raspored's at its
+    top, its own alerts'."""
     from urllib.parse import quote
 
     flash = f"?error={quote(error)}" if error else (f"?ok={quote(ok)}" if ok else "")
-    return RedirectResponse("/profil" + flash + "#kalendar", status_code=303)
+    dest = _calendar_next(dest)
+    return RedirectResponse(dest + flash + ("#kalendar" if dest == "/profil" else ""), status_code=303)
 
 
-def _calendar_failed(reason: str, sentence: str = GCAL_FAILED) -> RedirectResponse:
-    """A failed connection: its sentence on the card, the log saying its
-    kind alone (`reason`: a fixed word or an exception's type)."""
+def _calendar_failed(reason: str, sentence: str = GCAL_FAILED, dest: str = "/profil") -> RedirectResponse:
+    """A failed connection: its sentence where he started (`dest`), the log
+    saying its kind alone (`reason`: a fixed word or an exception's type)."""
     print(f"[google] calendar connection failed: {reason}")
-    return _to_google_card(error=sentence)
+    return _to_google_card(error=sentence, dest=dest)
 
 
 @app.get("/profil/kalendar/google")
-def google_calendar_start(request: Request):
-    """"Poveži Google kalendar" and "Poveži ponovno": a state and a nonce
+def google_calendar_start(request: Request, next: str | None = None):
+    """"Poveži Google kalendar" and "Poveži ponovno", on the raspored's card
+    (next=/raspored) and the profile's (next=/profil): a state and a nonce
     kept in the session as the login's (`g_flow`), with its kind
-    (CALENDAR_FLOW) and whose it is (his id), then Google's consent page
-    (google.calendar_auth_url). A guest to the login, staff acting as a
-    member refused (CALENDAR_BY_MEMBER); 404 while the connection is off
-    and for an account it is not for; one connected already back to the
-    card ("Odspoji" comes first)."""
+    (CALENDAR_FLOW), whose it is (his id) and where he started
+    (_calendar_next: the raspored or the profile, anything else the
+    profile), then Google's consent page (google.calendar_auth_url). A
+    guest to the login, staff acting as a member refused
+    (CALENDAR_BY_MEMBER); 404 while the connection is off and for an
+    account it is not for; one connected already back where he started
+    ("Odspoji", on the profile, comes first)."""
     if not config.google_calendar():
         raise HTTPException(status_code=404)
     user, refusal = _calendar_member(request)
@@ -4432,13 +4374,14 @@ def google_calendar_start(request: Request):
         return refusal
     if not config.google_calendar_for(user.email, _is_staff(user)):
         raise HTTPException(status_code=404)
+    dest = _calendar_next(next)
     if _google_calendar_works(user):
-        return _to_google_card()
+        return _to_google_card(dest=dest)
     import secrets
 
     state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     request.session["g_flow"] = {"kind": CALENDAR_FLOW, "state": state, "nonce": nonce, "user": user.id,
-                                 "at": int(_clock())}
+                                 "next": dest, "at": int(_clock())}
     return RedirectResponse(google.calendar_auth_url(state, nonce), status_code=303)
 
 
@@ -4471,31 +4414,34 @@ def _calendar_back(request: Request, background: BackgroundTasks, flow: dict, co
     GCAL_DENIED, nothing stored); a refresh token. Then the connection
     stored (gcal_sync.connect: the token sealed) and his first sync after
     the response (the calendar made, his termini from today on written).
-    Every other failure GCAL_FAILED on the card, nothing stored; the log
-    says its kind alone."""
+    Every other failure GCAL_FAILED, nothing stored; the log says its kind
+    alone. Each answer, "Google kalendar je povezan." and every failure's
+    sentence, lands where he started (the flow's `next`, _calendar_next:
+    the raspored, or the profile at its card)."""
     if not config.google_calendar():
         raise HTTPException(status_code=404)
+    dest = _calendar_next(flow.get("next"))
     user = current_user(request)
     if user is None or _actor(request) is not None or flow.get("user") != user.id:
-        return _calendar_failed("user")
+        return _calendar_failed("user", dest=dest)
     if not config.google_calendar_for(user.email, _is_staff(user)):
         raise HTTPException(status_code=404)
     if not _calendar_flow_ok(flow, state):
-        return _calendar_failed("state")
+        return _calendar_failed("state", dest=dest)
     if error or not code:
-        return _calendar_failed("google", GCAL_DENIED if error == "access_denied" else GCAL_FAILED)
+        return _calendar_failed("google", GCAL_DENIED if error == "access_denied" else GCAL_FAILED, dest)
     try:
         grant = google.exchange_calendar(code)
         who = google.claims(grant.id_token, flow["nonce"], datetime.now(config.TZ))
     except google.GoogleError as e:
-        return _calendar_failed(type(e).__name__)
+        return _calendar_failed(type(e).__name__, dest=dest)
     if google.CALENDAR_SCOPE not in grant.scopes:
-        return _calendar_failed("scope", GCAL_DENIED)
+        return _calendar_failed("scope", GCAL_DENIED, dest)
     if not grant.refresh_token:
-        return _calendar_failed("refresh_token")
+        return _calendar_failed("refresh_token", dest=dest)
     gcal_sync.connect(user.id, who["sub"], who["email"], grant.refresh_token)
     background.add_task(gcal_sync.soon, [user.id])
-    return _to_google_card(ok=GCAL_CONNECTED)
+    return _to_google_card(ok=GCAL_CONNECTED, dest=dest)
 
 
 @app.post("/profil/kalendar/google/odspoji")

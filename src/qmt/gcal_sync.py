@@ -58,7 +58,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 
 from . import config, copy, db, gcal, google
-from .kalendar import Termin
+from .gcal import Termin
 
 PASS_SECONDS = 10 * 60           # the pass's interval (the brief of 8.12.2026: every 10 minutes)
 FIRST_PASS_SECONDS = 60          # the first pass after a start: the boot and the reminders' first pass first
@@ -143,9 +143,9 @@ def _today_start() -> datetime:
 
 def _texts() -> dict[str, str]:
     """The calendar's name, the studio's address and the line about the
-    app (profil.kalendar.*) as the feed reads them: as edited, as a guest
-    reads them (no slash form resolved: nothing here says whose sex), the
-    group's size where one says {grupa}."""
+    app (profil.kalendar.*): as edited, as a guest reads them (no slash
+    form resolved: nothing here says whose sex), the group's size where one
+    says {grupa}."""
     texts, size, out = db.copy_texts(), None, {}
     for key in TEXT_KEYS:
         text = texts.get(key, copy.SLOTS[key].default)

@@ -179,13 +179,15 @@ button anywhere, and its routes answer 404.
 - The privacy notice says what Google tells us (`docs/copy.md`, the legal texts).
 - **The callback's two kinds** (8.12.2026): `/prijava/google/povratak`, the one address
   registered at Google, also answers the consent of a member's Google Calendar
-  (`docs/booking.md`, "The direct Google connection"), so the owner registers nothing
+  (`docs/booking.md`, "His termini in his own calendar"), so the owner registers nothing
   new. **The session's flow says which, never the request**: `GET
-  /profil/kalendar/google` keeps its `g_flow` with `kind` "kalendar" and the member's id,
-  the sign-in's has no kind. The flow is taken out at once either way; a calendar's goes
-  to `app._calendar_back` (its user still the session's, no staff acting, its own state
-  check, the code traded, the scope and a refresh token asked; every failure a sentence
-  on `/profil#kalendar`, nobody signed in, nothing linked to the account), every other
+  /profil/kalendar/google` keeps its `g_flow` with `kind` "kalendar", the member's id
+  and where he started (`next`: the raspored or the profile), the sign-in's has no
+  kind. The flow is taken out at once either way; a calendar's goes to
+  `app._calendar_back` (its user still the session's, no staff acting, its own state
+  check, the code traded, the scope and a refresh token asked; every answer a sentence
+  where he started, on `/raspored` or on `/profil#kalendar`, nobody signed in, nothing
+  linked to the account), every other
   answer is the sign-in's, unchanged. So a sign-in's answer never connects a calendar
   (though Google's grant may carry the calendar's scope from an earlier consent: the
   sign-in reads its id_token alone) and a calendar's never signs anyone in. An answer

@@ -1,12 +1,19 @@
-"""His booked termini in his own Google Calendar (8.12.2026): the second step
-of docs/booking.md's "His termini in his own calendar".
+"""His booked termini in his own Google Calendar (8.12.2026): docs/booking.md's
+"His termini in his own calendar".
 
 The owner, after the first step (a private link his calendar reads when it
 wants): "I booked 3 slots but still not there"; he had expected "do the users
 then need to just click this toggle somewhere and allow the app to add events
 to their calendar"; "Lets start with step B then". One approval on Google's
 page, then every booking, cancellation and change of a termin in a calendar
-the app made in his Google account within seconds; one way only.
+the app made in his Google account within seconds; one way only. The same day
+the link went ("I prefer google only, remove it completely and put the google
+sync option for people who are eligible for that on the raspored tab"; of
+disconnecting: "can we implement a desync option in the "profil" tab
+instead?"): its routes 404, its column unused (it goes in the next release,
+migration f74b0a3dc5e6), kalendar.py gone; what tests/test_kalendar.py held
+that is still true is here (the texts as a guest reads them, the address
+helper, nothing of the member in an event).
 
 Google is never called. google._send, the one function google.py sends a
 request with, is FakeGoogle here: Google's token endpoint (a code traded for
@@ -33,13 +40,19 @@ the connection, no more calls, Profil's sentence, "Poveži ponovno" mending
 it; Google failing or hanging changing nothing of a booking's answer; two
 syncs at once; the pass and its loop; "Odspoji", each of its steps failing
 alone; an account deleted; staff acting as a member; no printed line with a
-token; the privacy notice; the raspored's way to the card; the migration;
-google.py's calls and their kinds; the pure module (gcal.py) on its own; in a
-browser, the card in each state on a phone.
+token; the privacy notice; the raspored's card (#gkal) in each state and for
+each reader, the profile's card in each state; where a consent comes back to
+(`next`: the raspored or the profile, anything else the profile) with its
+flash, failures too; the link's routes gone and nothing left of its token;
+the migration; google.py's calls and their kinds; the pure module
+(gcal.py) on its own; in a browser, the profile's card in each state on a
+phone, the raspored's card at 390 and 360px in both themes, and its ✕ hiding
+it on that device alone until the connection breaks.
 """
 
 from __future__ import annotations
 
+import ast
 import base64
 import importlib.util
 import json
@@ -66,7 +79,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect as sa_inspect, text as sa_text
 
 from qmt import auth, config, copy, db, gcal, gcal_sync, google
-from qmt.kalendar import Termin
+from qmt.gcal import Termin
 from qmt.models import Base, Booking, GoogleCalendar, TrainingSession, User
 from qmt.web.app import app
 
@@ -395,14 +408,33 @@ def connected(fake: FakeGoogle, uid: int, *, sub: str = SUB, email: str = GMAIL)
 
 
 def card(page: str) -> str:
+    """The profile's card "Kalendar", "" for none."""
     m = re.search(r'<section class="card kal" id="kalendar".*?</section>', page, re.S)
     return m.group(0) if m else ""
 
 
 def gblock(page: str) -> str:
-    """The card's Google block, "" for none."""
-    m = re.search(r'<div class="kal-g">.*?</div>\s*<h3 class="kal-other">', card(page), re.S)
+    """The profile's Google block, as read, "" for none: since the link went
+    (8.12.2026) the card "Kalendar" is the block alone."""
+    return unescape(card(page))
+
+
+def gkal(page: str) -> str:
+    """The raspored's Google calendar card (#gkal), as read, "" for none."""
+    m = re.search(r'<section class="card gkal" id="gkal".*?</section>', page, re.S)
     return unescape(m.group(0)) if m else ""
+
+
+# the raspored's card, not connected and broken, and the profile's buttons'
+# words it prints (profil.kalendar.g_connect, .g_again: one slot each)
+GKAL_LEAD = "Termini odmah u tvom kalendaru."
+GKAL_BROKEN = "Veza s Google kalendarom je prekinuta."
+GKAL_GO = '<a class="act gk-go" href="/profil/kalendar/google?next=/raspored">'
+GKAL_X = '<button type="button" class="gk-x" aria-label="Sakrij">✕</button>'
+# the script before the card that reads this device's choice (and the ✕'s,
+# in the page's scripts, that stores it)
+GKAL_READ = 'try { document.documentElement.setAttribute("data-gkal", localStorage.getItem("qmt-gkal") ? "hidden" : "shown"); }'
+GKAL_STORE = 'localStorage.setItem("qmt-gkal", String(Date.now()))'
 
 
 # ---------- the switch ----------
@@ -443,24 +475,26 @@ def test_the_switch_and_its_three_modes(monkeypatch):
 
 def test_dormant_without_the_switch_nothing_is_drawn_and_nothing_runs(fake, monkeypatch):
     """Google's client values set (the login with Google on) but
-    GOOGLE_CALENDAR unset, or a word it does not know: the card is exactly
-    the link's of 7.12.2026, the raspored's way to it as before, the start
-    and "Odspoji" a 404, and nothing reaches Google: no pass (run_pass
-    nothing), no sync after a booking or a trainer's change, not for a
-    member who has a row from before either."""
+    GOOGLE_CALENDAR unset, or a word it does not know: no card "Kalendar"
+    on the profile (since the link went, 8.12.2026, the card is the
+    connection's alone) and none on the raspored, the start and "Odspoji"
+    a 404, and nothing reaches Google: no pass (run_pass nothing), no sync
+    after a booking or a trainer's change, not for a member who has a row
+    from before either."""
     ivan = make_user("ivan@test.local")
     make_user("trener@test.local")
     sid = termin("Snaga i mobilnost")
     c = client_for("ivan@test.local")
-    before = card(c.get("/profil").text)
-    assert before and "kal-g" not in before and "Poveži" not in before and "Drugi kalendari" not in before
+    page = c.get("/profil").text
+    assert card(page) == "" and 'id="kalendar"' not in page and gkal(c.get("/raspored").text) == ""
     monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", CLIENT_ID)
     monkeypatch.setattr(config, "GOOGLE_CLIENT_SECRET", SECRET)
     connected(fake, ivan)                                          # a row from a time it was on
     for value in ("", "yes"):
         monkeypatch.setenv("GOOGLE_CALENDAR", value)
         page = c.get("/profil").text
-        assert card(page) == before and "/profil/kalendar/google" not in page, value
+        assert card(page) == "" and "/profil/kalendar/google" not in page, value
+        assert 'id="gkal"' not in c.get("/raspored").text and 'id="gkal"' not in c.get("/raspored?view=week").text
         assert c.get("/profil/kalendar/google", follow_redirects=False).status_code == 404
         r = c.post("/profil/kalendar/google/odspoji", follow_redirects=False)
         assert r.status_code == 404 and "Stranica ne postoji." in r.text
@@ -476,9 +510,10 @@ def test_dormant_without_the_switch_nothing_is_drawn_and_nothing_runs(fake, monk
 
 def test_the_test_mode_offers_it_to_the_listed_and_to_staff_alone(on, monkeypatch):
     """GOOGLE_CALENDAR=test: an address on the list (its case and spaces
-    aside) gets the block and its start; one off it neither (the card as
-    the link's alone, the start a 404, Google's answer for a flow of his a
-    404 too); staff get it whatever the list. "on": everyone."""
+    aside) gets the card and its start, on the profile and on the raspored;
+    one off it neither (no card on either, the start a 404, Google's answer
+    for a flow of his a 404 too); staff get the profile's whatever the list
+    (their raspored never: they book no termini). "on": everyone."""
     monkeypatch.setenv("GOOGLE_CALENDAR", "test")
     monkeypatch.setenv("GOOGLE_CALENDAR_TESTERS", " IVAN@test.local ")
     ivan_id = make_user("ivan@test.local")
@@ -486,17 +521,21 @@ def test_the_test_mode_offers_it_to_the_listed_and_to_staff_alone(on, monkeypatc
     make_user("trener@test.local", plans=())
     ivan, ana, staff = (client_for(f"{n}@test.local") for n in ("ivan", "ana", "trener"))
     assert "Poveži Google kalendar" in gblock(ivan.get("/profil").text)
+    assert GKAL_LEAD in gkal(ivan.get("/raspored").text)
     assert start(ivan)["scope"].endswith(google.CALENDAR_SCOPE)
     page = ana.get("/profil").text
-    assert gblock(page) == "" and "kal-g" not in card(page) and "Drugi kalendari" not in card(page)
+    assert gblock(page) == "" and 'id="kalendar"' not in page and gkal(ana.get("/raspored").text) == ""
     assert ana.get("/profil/kalendar/google", follow_redirects=False).status_code == 404
+    assert ana.get("/profil/kalendar/google?next=/raspored", follow_redirects=False).status_code == 404
     assert "Poveži Google kalendar" in gblock(staff.get("/profil").text) and start(staff)
+    assert gkal(staff.get("/raspored").text) == ""
     q = start(ivan)                                                 # a flow of his, then the list changes
     monkeypatch.setenv("GOOGLE_CALENDAR_TESTERS", "")
     on.answer = {"id_token": id_token(q["nonce"]), "scope": GRANTED, "refresh_token": "1//0g-x"}
     assert back(ivan, q).status_code == 404 and row_of(ivan_id) is None
     monkeypatch.setenv("GOOGLE_CALENDAR", "on")
     assert "Poveži Google kalendar" in gblock(ana.get("/profil").text) and start(ana)
+    assert GKAL_LEAD in gkal(ana.get("/raspored").text)
 
 
 def test_a_tester_taken_off_the_list_stays_synced_and_disconnects(on, monkeypatch):
@@ -519,11 +558,11 @@ def test_a_tester_taken_off_the_list_stays_synced_and_disconnects(on, monkeypatc
     assert gcal_sync.run_pass() == 1
     block = gblock(c.get("/profil").text)
     assert f"Povezano s računom {GMAIL}." in re.sub(r"<[^>]+>", "", block) and "Odspoji" in block
-    assert "Poveži" not in block
+    assert "Poveži" not in block and gkal(c.get("/raspored").text) == ""
     assert c.get("/profil/kalendar/google", follow_redirects=False).status_code == 404
     r = c.post("/profil/kalendar/google/odspoji", follow_redirects=False)
     assert location(r) == "/profil?ok=Google kalendar je odspojen.#kalendar" and row_of(ivan) is None
-    assert cid not in on.calendars and gblock(c.get("/profil").text) == ""
+    assert cid not in on.calendars and gblock(c.get("/profil").text) == "" and gkal(c.get("/raspored").text) == ""
 
 
 # ---------- the consent ----------
@@ -534,8 +573,9 @@ def test_the_start_sends_googles_parameters_and_keeps_the_flow_in_the_session(on
     a refresh token (offline, consent asked every time), the account picked
     (select_account: one signed in to several picks whose calendar), the
     scopes given before kept, no language forced; a state and a nonce of 43 characters
-    kept in the session as the login's g_flow with its kind and whose it is.
-    A member connected already goes back to the card; a guest to the login."""
+    kept in the session as the login's g_flow with its kind, whose it is
+    and where it comes back to (the profile, with no `next`). A member
+    connected already goes back where he started; a guest to the login."""
     ivan = make_user("ivan@test.local")
     c = client_for("ivan@test.local")
     q = start(c)
@@ -547,12 +587,13 @@ def test_the_start_sends_googles_parameters_and_keeps_the_flow_in_the_session(on
     assert "hl" not in q and re.fullmatch(r"[A-Za-z0-9_-]{43}", q["state"]) and re.fullmatch(r"[A-Za-z0-9_-]{43}", q["nonce"])
     flow = session_of(c)["g_flow"]
     assert (flow["kind"], flow["user"], flow["state"], flow["nonce"]) == ("kalendar", ivan, q["state"], q["nonce"])
-    assert abs(flow["at"] - time.time()) < 60
+    assert flow["next"] == "/profil" and abs(flow["at"] - time.time()) < 60
     assert start(c)["state"] != q["state"]                              # a new start, a new state
     connect(c, on)
     assert gcal_sync.idle(10)
     r = c.get("/profil/kalendar/google", follow_redirects=False)
     assert location(r) == "/profil#kalendar"
+    assert location(c.get("/profil/kalendar/google?next=/raspored", follow_redirects=False)) == "/raspored"
     assert TestClient(app).get("/profil/kalendar/google", follow_redirects=False).headers["location"] == "/login"
 
 
@@ -832,7 +873,7 @@ def test_invalid_grant_breaks_the_connection_until_he_connects_again(on):
     """He took the access away in his Google account: the next sync meets
     invalid_grant, marks the row broken and deletes its token; no sync, no
     pass calls Google for him any more; Profil says so with "Poveži
-    ponovno", and the raspored offers the card again. Connected again with
+    ponovno", and so does the raspored's card, back, with no ✕. Connected again with
     the same Google account, the row works, its calendar kept, and what he
     booked meanwhile is there."""
     ivan = make_user("ivan@test.local")
@@ -855,15 +896,17 @@ def test_invalid_grant_breaks_the_connection_until_he_connects_again(on):
     assert gcal_sync.idle(10) and len(on.calls) == calls
     block = gblock(c.get("/profil").text)
     assert "Veza s Google kalendarom je prekinuta. Poveži ga ponovno." in block
-    assert '<a class="btn btn-sm" href="/profil/kalendar/google"><span class="t">Poveži ponovno</span></a>' in block
+    assert '<a class="btn btn-sm" href="/profil/kalendar/google?next=/profil"><span class="t">Poveži ponovno</span></a>' in block
     assert "Odspoji" not in block and "Povezano" not in block
-    assert 'class="act act-quiet nt-cal"' in c.get("/raspored").text
+    broken = gkal(c.get("/raspored").text)
+    assert GKAL_BROKEN in broken and f'{GKAL_GO}<span class="t">Poveži ponovno</span></a>' in broken
+    assert 'class="gk-x"' not in broken
     assert location(connect(c, on)) == "/profil?ok=Google kalendar je povezan.#kalendar"
     assert gcal_sync.idle(10)
     row = row_of(ivan)
     assert row.broken_at is None and row.refresh_sealed and row.calendar_id == cid
     assert on.live(cid) == {gcal.event_id(sid): event_of(sid)}
-    assert 'class="act act-quiet nt-cal"' not in c.get("/raspored").text
+    assert 'id="gkal"' not in c.get("/raspored").text
 
 
 def test_google_failing_or_hanging_changes_nothing_of_a_booking(on):
@@ -1029,25 +1072,39 @@ def test_an_account_deleted_takes_its_connection_away_at_google(on):
 
 
 def test_staff_acting_as_a_member_see_no_block_and_change_nothing(on):
-    """While staff act as a member: no Google block on his profile (his
-    connection neither), the start and "Odspoji" refused with the card's
-    sentence, his connection untouched; a consent the trainer started for
-    his own calendar and answered while acting stores nothing for either."""
+    """While staff act as a member: no Google card on his profile (his
+    connection neither) nor on his raspored (connected, broken or not
+    connected: the consent is his), the start (from either page) and
+    "Odspoji" refused with the card's sentence, his connection untouched; a
+    consent the trainer started for his own calendar and answered while
+    acting stores nothing for either."""
     trainer = make_user("trener@test.local", plans=())
     ivan = make_user("ivan@test.local")
+    booked(ivan, termin("Snaga i mobilnost"))
     connected(on, ivan)
     t = client_for("trener@test.local")
     q = start(t)
     assert t.post(f"/kao/{ivan}", follow_redirects=False).status_code == 303
     page = t.get("/profil").text
     assert card(page) == "" and "/profil/kalendar/google" not in page and GMAIL not in page
-    r = t.get(f"/profil/kalendar/google?kao={ivan}", follow_redirects=False)
-    assert location(r) == "/profil?error=Kalendar član uključuje sam."
+    for path in ("/profil/kalendar/google", "/profil/kalendar/google?next=/raspored"):
+        r = t.get(path + ("&" if "?" in path else "?") + f"kao={ivan}", follow_redirects=False)
+        assert location(r) == "/profil?error=Kalendar član uključuje sam.", path
     r = t.post(f"/profil/kalendar/google/odspoji?kao={ivan}", follow_redirects=False)
     assert location(r) == "/profil?error=Kalendar član uključuje sam."
     on.answer = {"id_token": id_token(q["nonce"]), "scope": GRANTED, "refresh_token": "1//0g-z"}
     assert location(back(t, q)) == f"/profil?error={CARD_FAILED}#kalendar"
     assert row_of(ivan).email == GMAIL and row_of(trainer) is None
+    for state in ("on", "broken", "off"):                           # still in his view: his card's three states
+        if state == "broken":
+            db.break_google_calendar(ivan, row_of(ivan).refresh_sealed)
+        if state == "off":
+            db.drop_google_calendar(ivan)
+        for view in ("/raspored", "/raspored?view=week"):
+            page = t.get(view).text
+            assert 'class="kao-bar"' in page and 'id="gkal"' not in page and "/profil/kalendar/google" not in page, \
+                (state, view)
+        assert card(t.get("/profil").text) == "", state
 
 
 def test_no_line_printed_names_a_token(on, capsys):
@@ -1091,9 +1148,11 @@ def test_no_line_printed_names_a_token(on, capsys):
 # ---------- what members read ----------
 
 def test_the_privacy_notice_says_what_the_connection_does():
-    """/privatnost: in the paragraph of the calendar's link and the sign-in
-    with Google, between the two, what the app does with Google Calendar,
-    each sentence as the brief gives it."""
+    """/privatnost: after the fonts' line and before the transfers', one
+    paragraph: what the app does with Google Calendar, each sentence as the
+    brief of 8.12.2026 gave it, then the sign-in with Google's. The calendar
+    link's sentence went with the link the same day: nothing of a secret
+    link, of turning a calendar on or of a new link."""
     said = ("Ako povežeš Google kalendar, aplikacija u tvom Google računu stvara vlastiti kalendar i u njega upisuje "
             "tvoje rezervirane termine (naziv, vrijeme i adresu dvorane). Tvoje druge kalendare i događaje ne čita i "
             "ne mijenja. Čuvamo samo ono što je za to potrebno: šifrirani ključ za taj pristup, adresu i oznaku tog "
@@ -1101,67 +1160,242 @@ def test_the_privacy_notice_says_what_the_connection_does():
             "drugo. Vezu prekidaš u profilu („Odspoji“) ili u postavkama svog Google računa; ključ tada brišemo.")
     text = copy.SLOTS["pravno.privatnost.text"].default
     line = next(line for line in text.splitlines() if said in line)
-    assert line.startswith("Ako u profilu uključiš kalendar,") and line.endswith("tvoju Google lozinku nikad ne vidimo.")
-    assert line.index("zamijeniti novom. " + said) < line.index("Ako se prijaviš Google računom")
-    assert said in unescape(TestClient(app).get("/privatnost").text)
+    assert line.startswith(said + " Ako se prijaviš Google računom,")
+    assert line.endswith("tvoju Google lozinku nikad ne vidimo.")
+    assert text.index("Stranica učitava fontove") < text.index(line) < text.index("Neki od tih pružatelja")
+    for gone in ("Ako u profilu uključiš kalendar", "tajne poveznice", "kalendarska usluga", "zamijeniti novom",
+                 "poveznicu u profilu"):
+        assert gone not in text, gone
+    page = unescape(TestClient(app).get("/privatnost").text)
+    assert said in page and "tajne poveznice" not in page
 
 
-def test_the_raspored_offers_the_card_while_neither_way_is_on(on, monkeypatch):
-    """"Termini u tvom kalendaru →" under his next termin while he has
-    neither the link on nor a working Google connection: connected, none;
-    broken, again; with the connection switched off, again (nothing writes
-    his calendar then)."""
-    ivan = make_user("ivan@test.local")
-    booked(ivan, termin("Snaga i mobilnost"))
-    c = client_for("ivan@test.local")
-    mark = 'class="act act-quiet nt-cal"'
-    assert mark in c.get("/raspored").text
+def test_the_raspored_card_in_each_state_and_for_each_reader(on, monkeypatch):
+    """#gkal on a member's own raspored, the month and the week alike. Not
+    connected: directly under "Tvoj sljedeći termin" (nothing seen between
+    them: the script before the card that reads this device's choice), its
+    caption, its sentence, "Poveži Google kalendar" a grey .act to the
+    consent and back here (no filled button: the page's is booking's), its
+    ✕ (shown by that script's word) and what stores its choice; with no
+    termin ahead, in the next termin's place, first under the head (before
+    the questionnaire's card and the calendar). Connected: none. Broken:
+    the sentence, "Poveži ponovno", no ✕ and nothing that reads the
+    device's choice: shown whatever it hid. The connection off: none.
+    Never a guest's (no raspored), never staff's in either view, never
+    while staff act as a member."""
+    ivan, sara = make_user("ivan@test.local"), make_user("sara@test.local")
+    make_user("trener@test.local", plans=())
+    booked(ivan, termin("Snaga i mobilnost", days=2))
+    c, s = client_for("ivan@test.local"), client_for("sara@test.local")
+    for view in ("/raspored", "/raspored?view=month", "/raspored?view=week"):
+        page = c.get(view).text
+        mine = gkal(page)
+        after = page.split('<section class="card next-termin"', 1)[1].split("</section>", 1)[1].lstrip()
+        script, _, rest = after.partition("</script>")
+        assert script.startswith("<script>") and GKAL_READ in script, view                 # before the card is parsed
+        assert rest.lstrip().startswith('<section class="card gkal" id="gkal"'), view       # directly under it
+        assert '<div class="sec-kicker" id="gkalKicker"><span class="t">Google kalendar</span></div>' in mine, view
+        assert f'<p class="hint gk-say"><span class="t">{GKAL_LEAD}</span></p>' in mine
+        assert f'{GKAL_GO}<span class="t">Poveži Google kalendar</span></a>' in mine and GKAL_X in mine
+        assert "btn" not in mine and GKAL_STORE in page                  # a grey pill: no filled button on the card
+        page = s.get(view).text                                          # no termin ahead: in its place
+        head = page.split('<div class="week-head">', 1)[1]
+        assert 'class="card next-termin"' not in page and GKAL_LEAD in gkal(page), view
+        assert head.index('id="gkal"') < head.index('class="card up-ask"') < head.index('class="span-nav')
     connected(on, ivan)
-    assert mark not in c.get("/raspored").text
-    monkeypatch.setenv("GOOGLE_CALENDAR", "")
-    assert mark in c.get("/raspored").text
-    monkeypatch.setenv("GOOGLE_CALENDAR", "on")
+    for view in ("/raspored", "/raspored?view=week"):
+        assert 'id="gkal"' not in c.get(view).text, view                # connected: his calendar is the proof
     db.break_google_calendar(ivan, row_of(ivan).refresh_sealed)
-    assert mark in c.get("/raspored").text
+    for view in ("/raspored", "/raspored?view=week"):
+        page = c.get(view).text
+        broken = gkal(page)
+        assert f'<p class="gk-say cl-off"><span class="t">{GKAL_BROKEN}</span></p>' in broken, view
+        assert f'{GKAL_GO}<span class="t">Poveži ponovno</span></a>' in broken
+        assert "gk-x" not in broken and GKAL_READ not in page           # no ✕, nothing reads what this device hid
+    monkeypatch.setenv("GOOGLE_CALENDAR", "")
+    assert 'id="gkal"' not in c.get("/raspored").text and 'id="gkal"' not in s.get("/raspored?view=week").text
+    monkeypatch.setenv("GOOGLE_CALENDAR", "on")
+    guest = TestClient(app)
+    assert guest.get("/raspored", follow_redirects=False).status_code == 303
+    assert 'id="gkal"' not in guest.get("/raspored").text               # the login's page
+    t = client_for("trener@test.local")
+    for staff_view in ("member", "admin"):
+        assert t.post("/pogled", data={"view": staff_view}, follow_redirects=False).status_code == 303
+        for view in ("/raspored", "/raspored?view=week"):
+            page = t.get(view).text
+            assert 'id="gkal"' not in page and "/profil/kalendar/google" not in page, (staff_view, view)
+    assert t.post(f"/kao/{sara}", follow_redirects=False).status_code == 303
+    for view in ("/raspored", "/raspored?view=week"):
+        page = t.get(view).text
+        assert 'class="kao-bar"' in page and 'id="gkal"' not in page, view
 
 
-def test_the_card_has_two_blocks_while_the_connection_is_offered(on):
-    """Offered: "Google kalendar" first (its lead and the card's one filled
-    button, "Poveži Google kalendar", to the consent), then the link under
-    "Drugi kalendari (iPhone, Outlook)", its own lead (not the card's of the
-    link alone) and "Uključi kalendar" a grey pill; the link on, its own hint
-    and no "Dodaj u Google kalendar": under the caption no word of Google.
-    Connected: the account and the quiet "Odspoji", asking first in its own
-    words."""
-    make_user("ivan@test.local")
+def test_the_profile_card_in_each_state_and_none_when_not_offered(on, monkeypatch):
+    """The card "Kalendar" is the Google block alone: its caption, no h3, no
+    second block, no hairline, nothing of the link. Not connected, its lead
+    and the card's one filled button, "Poveži Google kalendar", to the
+    consent and back here; connected, the account and the quiet "Odspoji"
+    (the owner's "desync option"), asking first in its own words; broken,
+    the sentence and "Poveži ponovno" (filled, back here). Not offered and
+    no row (the testers' list leaves him out; the switch off): no card."""
+    ivan = make_user("ivan@test.local")
     c = client_for("ivan@test.local")
-    page = card(c.get("/profil").text)
-    flat = re.sub(r"\s+", " ", unescape(page))
-    assert flat.index("Google kalendar</span></h3>") < flat.index("Drugi kalendari (iPhone, Outlook)")
+    flat = " ".join(unescape(card(c.get("/profil").text)).split())
+    assert '<h2 id="kalTitle"><span class="t">Kalendar</span></h2>' in flat
+    assert "<h3" not in flat and "kal-other" not in flat and "Drugi kalendari" not in flat
     assert ("Poveži svoj Google račun i svaki rezervirani termin upisuje se u tvoj Google kalendar odmah, a otkazani "
             "nestaje. Aplikacija radi samo sa svojim kalendarom i ne vidi tvoje druge događaje.") in flat
-    assert '<a class="btn btn-sm" href="/profil/kalendar/google"><span class="t">Poveži Google kalendar</span></a>' in flat
-    assert flat.count('class="btn btn-sm"') == 1 and '<button type="submit" class="act"><span class="t">Uključi kalendar' in flat
-    link = flat.split('<h3 class="kal-other">', 1)[1]
-    assert ("Za kalendar na iPhoneu, Outlook i druge kalendare: tvoji rezervirani termini pojavljuju se u njemu sami, "
-            "preko tvog tajnog linka.") in link
-    assert "Google" not in link and copy.SLOTS["profil.kalendar.lead"].default not in flat
-    c.post("/profil/kalendar")
-    flat = re.sub(r"\s+", " ", unescape(card(c.get("/profil").text)))
-    assert "Dodaj u Google kalendar" not in flat and "Dodaj u kalendar na ovom uređaju" in flat
-    assert "Drugi kalendari (iPhone, Outlook)" in flat and "Novi link" in flat
-    link = flat.split('<h3 class="kal-other">', 1)[1]
-    assert ("Kalendar na iPhoneu osvježava se sam, najčešće unutar sata. Link je samo tvoj: tko ga ima, vidi tvoje "
-            "termine.") in link
-    assert "Google" not in link and copy.SLOTS["profil.kalendar.hint"].default not in flat
+    assert ('<a class="btn btn-sm" href="/profil/kalendar/google?next=/profil"><span class="t">Poveži Google '
+            'kalendar</span></a>') in flat and flat.count('class="btn btn-sm"') == 1
+    for gone in ('action="/profil/kalendar"', "/profil/kalendar/novi", "/profil/kalendar/iskljuci", "webcal", ".ics",
+                 "kalCopy", "Kopiraj link", "Uključi kalendar", "Novi link", "iPhone"):
+        assert gone not in flat, gone
     connect(c, on)
     assert gcal_sync.idle(10)
-    flat = re.sub(r"\s+", " ", unescape(card(c.get("/profil").text)))
-    assert f'Povezano s računom</span> <span class="kal-mail">{GMAIL}</span>.' in flat
+    flat = " ".join(unescape(card(c.get("/profil").text)).split())
+    assert f'<p class="kal-g-on"><span class="t">Povezano s računom</span> <span class="kal-mail">{GMAIL}</span>.</p>' in flat
     assert ('action="/profil/kalendar/google/odspoji" data-confirm-title="Odspojiti Google kalendar?" '
             'data-confirm="Kalendar s tvojim terminima uklanja se iz tvog Google kalendara." '
             'data-confirm-cta="Odspoji"') in flat
-    assert "Poveži" not in flat
+    assert '<button type="submit" class="act act-quiet"><span class="t">Odspoji</span></button>' in flat
+    assert "Poveži" not in flat and 'class="btn' not in flat
+    db.break_google_calendar(ivan, row_of(ivan).refresh_sealed)
+    flat = " ".join(unescape(card(c.get("/profil").text)).split())
+    assert ('<p class="kal-g-broken"><span class="t">Veza s Google kalendarom je prekinuta. Poveži ga ponovno.'
+            '</span></p>') in flat
+    assert '<a class="btn btn-sm" href="/profil/kalendar/google?next=/profil"><span class="t">Poveži ponovno</span></a>' in flat
+    assert "Odspoji" not in flat and "Povezano" not in flat
+    db.drop_google_calendar(ivan)
+    monkeypatch.setenv("GOOGLE_CALENDAR", "test")                       # the list leaves him out
+    page = c.get("/profil").text
+    assert 'id="kalendar"' not in page and "/profil/kalendar/google" not in page
+    monkeypatch.setenv("GOOGLE_CALENDAR", "")
+    assert 'id="kalendar"' not in c.get("/profil").text
+
+
+def test_the_start_keeps_where_he_started_the_raspored_or_the_profile(on):
+    """`next` says where the consent comes back to: /raspored and /profil as
+    they are, anything else the profile: none, an empty one, another site's
+    address, one with no scheme ("//host"), a path with a scheme, a
+    backslash, another page of the app, the raspored with a query or a
+    slash after it, another case."""
+    make_user("ivan@test.local")
+    c = client_for("ivan@test.local")
+    cases = {"/raspored": "/raspored", "/profil": "/profil", None: "/profil", "": "/profil",
+             "https://evil.example/raspored": "/profil", "//evil.example/raspored": "/profil",
+             "/\\evil.example/raspored": "/profil", "javascript:alert(1)": "/profil", "http:/raspored": "/profil",
+             "/karton": "/profil", "/raspored?view=week": "/profil", "/raspored/": "/profil", "/Raspored": "/profil",
+             " /raspored": "/profil"}
+    for given, kept in cases.items():
+        r = c.get("/profil/kalendar/google", params={} if given is None else {"next": given}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].startswith(google.AUTH_ENDPOINT + "?"), given
+        assert session_of(c)["g_flow"]["next"] == kept, given
+
+
+def test_the_answer_lands_where_he_started_with_its_flash(on):
+    """Started on the raspored, every failure comes back to it with its
+    sentence, the card still there (he said no; he unticked the calendar's
+    access; another error of Google's; a state not the session's; no
+    refresh token; another account logged in meanwhile), and connected, to
+    it with its own ok flash, "Google kalendar je povezan.", and no card.
+    Started on the profile, back at its card, both ways."""
+    ivan = make_user("ivan@test.local")
+    make_user("ana@test.local")
+    booked(ivan, termin("Snaga i mobilnost"))
+    c = client_for("ivan@test.local")
+
+    def from_raspored(client) -> dict[str, str]:
+        r = client.get("/profil/kalendar/google?next=/raspored", follow_redirects=False)
+        return dict(parse_qsl(urlsplit(r.headers["location"]).query))
+
+    def answered(client, q, scope=GRANTED, refresh="1//0g-r") -> str:
+        on.answer = {"id_token": id_token(q["nonce"]), "scope": scope, "refresh_token": refresh}
+        return location(back(client, q))
+
+    q = from_raspored(c)
+    assert location(back(c, q, "&error=access_denied")) == f"/raspored?error={CARD_DENIED}"
+    q = from_raspored(c)
+    assert location(back(c, q, "&error=server_error")) == f"/raspored?error={CARD_FAILED}"
+    from_raspored(c)
+    r = c.get(f"/prijava/google/povratak?code={CODE}&state={'x' * 43}", follow_redirects=False)
+    assert location(r) == f"/raspored?error={CARD_FAILED}"
+    q = from_raspored(c)
+    assert answered(c, q, scope="openid https://www.googleapis.com/auth/userinfo.email") == f"/raspored?error={CARD_DENIED}"
+    q = from_raspored(c)
+    assert answered(c, q, refresh=None) == f"/raspored?error={CARD_FAILED}"
+    q = from_raspored(c)
+    c.post("/login", data={"email": "ana@test.local", "password": "lozinka123"})
+    assert answered(c, q) == f"/raspored?error={CARD_FAILED}"
+    assert row_of(ivan) is None
+    c = client_for("ivan@test.local")
+    page = c.get("/raspored", params={"error": CARD_FAILED}).text
+    alert = page.split('<div class="alert" role="alert">', 1)[1].split("</div>", 1)[0]
+    assert CARD_FAILED in unescape(alert) and GKAL_LEAD in gkal(page)
+    q = from_raspored(c)
+    on.answer = {"id_token": id_token(q["nonce"]), "scope": GRANTED, "refresh_token": "1//0g-ok"}
+    r = back(c, q)
+    assert location(r) == "/raspored?ok=Google kalendar je povezan."
+    assert gcal_sync.idle(10) and row_of(ivan).calendar_id
+    page = c.get(r.headers["location"]).text
+    ok = page.split('<div class="alert ok" role="status">', 1)[1].split("</div>", 1)[0]
+    assert "Google kalendar je povezan." in ok and 'id="gkal"' not in page
+    assert location(c.post("/profil/kalendar/google/odspoji", follow_redirects=False)) == \
+        "/profil?ok=Google kalendar je odspojen.#kalendar"
+    for asked in ("/profil/kalendar/google", "/profil/kalendar/google?next=/profil"):
+        r = c.get(asked, follow_redirects=False)
+        q = dict(parse_qsl(urlsplit(r.headers["location"]).query))
+        assert location(back(c, q, "&error=access_denied")) == f"/profil?error={CARD_DENIED}#kalendar", asked
+    q = start(c)
+    assert answered(c, q, refresh="1//0g-p") == "/profil?ok=Google kalendar je povezan.#kalendar"
+    assert gcal_sync.idle(10)
+
+
+def test_the_links_routes_are_gone_and_nothing_reads_its_token():
+    """The calendar link went on 8.12.2026: a link's address (GET and HEAD)
+    and the profile's three writes are a 404, a member's and a guest's
+    alike; db.py has none of the link's functions, kalendar.py is gone and
+    no file of the app imports it, and the acting guard lets no such
+    address be. The account's token column stays one release, unused (a
+    rollback to the image before finds it; migration f74b0a3dc5e6 drops it
+    in the release after): the model's own definition, as it was, is the
+    one place of the app that names it, so nothing reads or writes it."""
+    from qmt.web import app as web
+
+    make_user("ivan@test.local")
+    c, guest = client_for("ivan@test.local"), TestClient(app)
+    for who in (c, guest):
+        assert who.get("/kalendar/" + "A" * 43 + ".ics").status_code == 404
+        assert who.head("/kalendar/" + "A" * 43 + ".ics").status_code == 404
+        for path in ("/profil/kalendar", "/profil/kalendar/novi", "/profil/kalendar/iskljuci"):
+            assert who.post(path, follow_redirects=False).status_code == 404, path
+    col = User.__table__.columns["calendar_token"]                       # kept, as on master: nullable, unique
+    assert col.nullable and col.unique and str(col.type) == "VARCHAR(64)"
+    assert "calendar_token" in {c["name"] for c in sa_inspect(db.engine).get_columns("users")}
+    for name in ("calendar_on", "calendar_renew", "calendar_off", "calendar_feed", "CALENDAR_TOKEN_BYTES"):
+        assert not hasattr(db, name), name
+    assert not (ROOT / "src" / "qmt" / "kalendar.py").exists()
+    assert not [p for p in web._ACTING_FREE if "kalendar" in p] and web._page_kind("/kalendar/x.ics") is None
+    for path in sorted((ROOT / "src").rglob("*")):
+        if path.suffix == ".py":
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            allowed = set()                                              # the model's own definition alone
+            if path == ROOT / "src" / "qmt" / "models.py":
+                user = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "User")
+                allowed = {id(n.target) for n in user.body if isinstance(n, ast.AnnAssign)
+                           and isinstance(n.target, ast.Name) and n.target.id == "calendar_token"}
+                assert len(allowed) == 1
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    assert not (node.module or "").endswith("kalendar"), path
+                    assert "kalendar" not in [a.name for a in node.names], path
+                elif isinstance(node, ast.Import):
+                    assert not [a.name for a in node.names if a.name.endswith("kalendar")], path
+                assert not (isinstance(node, ast.Attribute) and node.attr == "calendar_token"), path
+                assert not (isinstance(node, ast.Name) and node.id == "calendar_token" and id(node) not in allowed), path
+                assert not (isinstance(node, ast.keyword) and node.arg == "calendar_token"), path
+                assert not (isinstance(node, ast.Constant) and node.value == "calendar_token"), path
+        elif path.suffix in (".html", ".css", ".js"):
+            assert "calendar_token" not in path.read_text(encoding="utf-8"), path
 
 
 # ---------- the migration ----------
@@ -1295,7 +1529,64 @@ def test_an_event_id_is_ours_and_the_same_at_every_write():
         assert not gcal.is_ours(other), other
 
 
-def test_an_event_says_what_the_feed_says():
+def test_a_text_is_one_line_and_an_address_keeps_the_apps_own():
+    """(tests/test_kalendar.py's until the link went, 8.12.2026) one_line:
+    whitespace and line breaks one space, no control character, nothing for
+    none; _address: the app's address (config.PUBLIC_BASE_URL) and a path,
+    its port and its own path kept, a trailing slash not doubled."""
+    assert gcal.one_line(" Snaga\x07 i\tmobilnost\r\n  večer ") == "Snaga i mobilnost večer"
+    assert gcal.one_line(None) == "" and gcal.one_line("\x00\x1f\x7f") == ""
+    assert gcal._address("https://qmtraining.eu", "/raspored") == "https://qmtraining.eu/raspored"
+    assert gcal._address("http://127.0.0.1:8100/", "/raspored") == "http://127.0.0.1:8100/raspored"
+    assert gcal._address("https://primjer.hr/qmt/", "/raspored") == "https://primjer.hr/qmt/raspored"
+    t = Termin(44, "Snaga", datetime(2026, 12, 9, 18, 0, tzinfo=ZG), 60)
+    assert gcal.event(t, base_url="http://127.0.0.1:8100/", location="", description="Termin u aplikaciji:")[
+        "description"] == "Termin u aplikaciji: http://127.0.0.1:8100/raspored"
+
+
+def test_the_events_texts_are_the_slots_as_a_guest_reads_them(on):
+    """(tests/test_kalendar.py's for the link's feed until it went) The
+    calendar's name, the studio's address and the line before the
+    raspored's address are slots (profil.kalendar.*): edited ones as
+    edited, an emptied address none; a slash form stays both forms (an
+    event says nothing of him, his sex neither) and {grupa} is the group's
+    size."""
+    ivan = make_user("ivan@test.local")
+    db.update_profile(ivan, "Ivan", "Test", date(1990, 1, 1), "", sex="m")
+    sid = termin("Snaga i mobilnost")
+    booked(ivan, sid)
+    db.set_copy("profil.kalendar.name", "Moji QMT treninzi", None)
+    db.set_copy("profil.kalendar.location", "", None)
+    db.set_copy("profil.kalendar.description", "Ako nisi mogao/la doći, javi se. Grupa: {grupa}.", None)
+    connected(on, ivan)
+    assert gcal_sync.sync(ivan) == "done"
+    cid = row_of(ivan).calendar_id
+    assert on.calendars[cid]["summary"] == "Moji QMT treninzi"
+    (event,) = on.live(cid).values()
+    assert "location" not in event and event["description"] == (
+        f"Ako nisi mogao/la doći, javi se. Grupa: {db.group_size()}. {config.PUBLIC_BASE_URL}/raspored")
+
+
+def test_nothing_of_the_member_is_in_his_calendar(on):
+    """(tests/test_kalendar.py's for the feed until it went) What the app
+    writes into his Google Calendar is his termini alone: no name, no
+    email, no plan, nothing of the karton; an event's id is the termin's
+    (gcal.event_id), never his."""
+    ivan = make_user("ivan@test.local", first="Vedran")
+    db.update_profile(ivan, "Vedran", "Kovačević", date(1990, 1, 1), "0911234567", sex="m")
+    db.set_limitations(ivan, "Bol u lijevom koljenu")
+    sid = termin("Snaga i mobilnost")
+    booked(ivan, sid)
+    connected(on, ivan)
+    assert gcal_sync.sync(ivan) == "done"
+    cid = row_of(ivan).calendar_id
+    assert list(on.live(cid)) == [gcal.event_id(sid)]
+    written = json.dumps([on.calendars[cid]["summary"], *on.live(cid).values()], ensure_ascii=False)
+    for his in ("Vedran", "Kovačević", "ivan@test.local", GMAIL, "0911234567", "Grupni trening", "koljenu"):
+        assert his not in written, his
+
+
+def test_an_event_says_a_termins_title_time_address_and_line():
     """Its title, its start and end in Zagreb's time (the end its start plus
     its minutes in UTC, so true across both clock changes), the studio's
     address (none when empty), the line about the app with the raspored's
@@ -1400,12 +1691,12 @@ INSIDE = """() => { const c = document.getElementById('kalendar').getBoundingCli
 
 
 def test_the_card_in_each_state_on_a_phone(server, on):
-    """At 390 and 360px, a touch phone, both themes, the card not connected,
-    connected (a long address) and broken: nothing in it past its edge, the
-    page never sideways, every control 32px tall at least, each state's
-    words and controls shown. "Poveži Google kalendar" goes to Google's
-    consent (the request stopped before it leaves); "Odspoji" asks first and
-    disconnects. No page errors."""
+    """At 390 and 360px, a touch phone, both themes, the profile's card not
+    connected, connected (a long address) and broken: nothing in it past
+    its edge, the page never sideways, every control 32px tall at least,
+    each state's words and controls shown. "Poveži Google kalendar" goes to
+    Google's consent (the request stopped before it leaves); "Odspoji" asks
+    first and disconnects. No page errors."""
     pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
     ivan = make_user("ivan@test.local")
@@ -1420,7 +1711,7 @@ def test_the_card_in_each_state_on_a_phone(server, on):
         if name == "broken":
             db.break_google_calendar(ivan, row_of(ivan).refresh_sealed)
 
-    seen = {"off": ".kal-g a.btn", "on": ".kal-g-on", "broken": ".kal-g-broken"}
+    seen = {"off": "#kalendar a.btn", "on": ".kal-g-on", "broken": ".kal-g-broken"}
     with sync_playwright() as p:
         browser = p.chromium.launch()
         for width in (390, 360):
@@ -1447,14 +1738,14 @@ def test_the_card_in_each_state_on_a_phone(server, on):
                     m = pg.evaluate(INSIDE)
                     if pg.evaluate(OVERFLOW) or m["out"] or m["small"]:
                         problems.append(f"{width} {theme} {name}: {m}")
-                    if not pg.locator(seen[name]).is_visible() or not pg.locator("#kalendar .kal-other").is_visible():
+                    if not pg.locator(seen[name]).is_visible():
                         problems.append(f"{width} {theme} {name}: its state is not shown")
                     if name == "on" and long_mail not in pg.locator(".kal-g-on").inner_text():
                         problems.append(f"{width} {theme}: the address")
                 if (width, theme) == (390, "dark"):
                     state("off")
                     pg.goto(server + "/profil?v=go#kalendar")
-                    pg.locator(".kal-g a.btn").tap()
+                    pg.locator("#kalendar a.btn").tap()
                     pg.wait_for_url(re.compile(r"https://accounts\.google\.com/.*"))
                     q = dict(parse_qsl(urlsplit(asked[-1]).query)) if asked else {}
                     if q.get("scope") != f"openid email {google.CALENDAR_SCOPE}" or q.get("client_id") != CLIENT_ID:
@@ -1465,8 +1756,110 @@ def test_the_card_in_each_state_on_a_phone(server, on):
                     pg.wait_for_selector("#confirmDlg[open]")
                     with pg.expect_navigation(url=re.compile(r".*/profil\?ok=[^#]+#kalendar$")):
                         pg.locator("#confirmGo").tap()
-                    if row_of(ivan) is not None or not pg.locator(".kal-g a.btn").is_visible():
+                    if row_of(ivan) is not None or not pg.locator("#kalendar a.btn").is_visible():
                         problems.append("Odspoji")
+                problems += errors
+                ctx.close()
+        browser.close()
+    assert problems == []
+
+
+# the raspored's card against the screen and the next termin's card above it
+GKAL_BOX = """() => { const c = document.getElementById('gkal'), n = document.querySelector('.next-termin');
+  const h = document.querySelector('.week-head').getBoundingClientRect();
+  if (!c || c.hidden || !c.getClientRects().length) return {shown: false};
+  const r = c.getBoundingClientRect(), x = c.querySelector('.gk-x');
+  const kids = [...c.querySelectorAll('*')].filter(e => e.getClientRects().length);
+  return {shown: true, height: r.height, top: r.top - (n ? n.getBoundingClientRect().bottom : h.bottom),
+          next: n ? n.getBoundingClientRect().height : null, x: !!x && !x.hidden && x.getClientRects().length > 0,
+          out: kids.map(e => e.getBoundingClientRect()).filter(b => b.right > r.right + 0.5 || b.right > innerWidth).length,
+          small: kids.filter(e => e.matches('a, button')).map(e => e.getBoundingClientRect().height).filter(v => v < 32)}; }"""
+
+
+def _phone_in(browser, server: str, email: str, width: int, theme: str):
+    """A logged-in touch phone at `width` in `theme`, the install banner
+    and the two reminders out of its way: (context, page, its page errors)."""
+    ctx = browser.new_context(viewport={"width": width, "height": 844}, has_touch=True, is_mobile=True)
+    pg = ctx.new_page()
+    errors: list[str] = []
+    pg.on("pageerror", lambda e: errors.append(f"page error: {e}"))
+    pg.goto(server + "/login")
+    pg.evaluate("t => { localStorage.setItem('qmt-theme', t); localStorage.setItem('qmt-a2hs', 'installed'); "
+                "localStorage.setItem('qmt-phone', String(Date.now())); "
+                "localStorage.setItem('qmt-push-ask', String(Date.now())); }", theme)
+    pg.fill("main input[name=email]", email)
+    pg.fill("main input[name=password]", "lozinka123")
+    pg.click("main button[type=submit]")
+    pg.wait_for_load_state("networkidle")
+    return ctx, pg, errors
+
+
+def test_the_raspored_card_on_a_phone_and_its_x(server, on):
+    """At 390 and 360px, a touch phone, both themes, the month and the week:
+    the card right under the next termin's (its margin apart), nothing in
+    it past its edge, the page never sideways, its pill and its ✕ 32px tall
+    at least; with no termin ahead, in the next termin's place. Its ✕ hides
+    it on this device: gone at once and after a reload, in both views,
+    while another device still shows it and Profil still offers the
+    connection; the connection broken, the card is back on this device
+    too, with no ✕. No page errors."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    ivan, sara = make_user("ivan@test.local"), make_user("sara@test.local")
+    booked(ivan, termin("Snaga i mobilnost", days=2))
+    problems: list[str] = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for width in (390, 360):
+            for theme in ("dark", "light"):
+                where = f"{width} {theme}"
+                db.drop_google_calendar(ivan)
+                ctx, pg, errors = _phone_in(browser, server, "ivan@test.local", width, theme)
+                for view in ("/raspored", "/raspored?view=week"):
+                    pg.goto(server + view)
+                    pg.wait_for_load_state("networkidle")
+                    m = pg.evaluate(GKAL_BOX)
+                    if (not m["shown"] or not m["x"] or m["out"] or m["small"] or pg.evaluate(OVERFLOW)
+                            or not 0 <= m["top"] <= 20):
+                        problems.append(f"{where} {view}: {m}")
+                pg.goto(server + "/raspored")
+                pg.locator("#gkal .gk-x").tap()
+                if pg.evaluate(GKAL_BOX)["shown"] or not pg.evaluate("localStorage.getItem('qmt-gkal')"):
+                    problems.append(f"{where}: the ✕ did not hide it")
+                for view in ("/raspored", "/raspored?view=week"):
+                    pg.goto(server + view)
+                    pg.wait_for_load_state("networkidle")
+                    if pg.evaluate(GKAL_BOX)["shown"] or pg.evaluate(OVERFLOW):
+                        problems.append(f"{where} {view}: back after a reload")
+                pg.goto(server + "/profil")
+                if not pg.locator("#kalendar a.btn", has_text="Poveži Google kalendar").is_visible():
+                    problems.append(f"{where}: Profil no longer offers it")
+                if (width, theme) == (390, "dark"):
+                    other, opg, oerr = _phone_in(browser, server, "ivan@test.local", width, theme)
+                    opg.goto(server + "/raspored")
+                    if not opg.evaluate(GKAL_BOX)["shown"]:
+                        problems.append("another device does not show it")
+                    problems += oerr
+                    other.close()
+                connected(on, ivan)
+                db.break_google_calendar(ivan, row_of(ivan).refresh_sealed)
+                for view in ("/raspored", "/raspored?view=week"):
+                    pg.goto(server + view)
+                    pg.wait_for_load_state("networkidle")
+                    m = pg.evaluate(GKAL_BOX)
+                    if not m["shown"] or m["x"] or m["out"] or m["small"] or pg.evaluate(OVERFLOW):
+                        problems.append(f"{where} {view} broken: {m}")
+                    if not pg.locator("#gkal", has_text=GKAL_BROKEN).is_visible():
+                        problems.append(f"{where} {view}: the broken sentence")
+                problems += errors
+                ctx.close()
+                ctx, pg, errors = _phone_in(browser, server, "sara@test.local", width, theme)
+                for view in ("/raspored", "/raspored?view=week"):
+                    pg.goto(server + view)
+                    pg.wait_for_load_state("networkidle")
+                    m = pg.evaluate(GKAL_BOX)
+                    if not m["shown"] or m["next"] is not None or not 0 <= m["top"] <= 20 or pg.evaluate(OVERFLOW):
+                        problems.append(f"{where} {view} sara: {m}")
                 problems += errors
                 ctx.close()
         browser.close()

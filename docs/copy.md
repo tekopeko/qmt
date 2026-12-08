@@ -143,14 +143,13 @@ app works (`data/amir/Nacrt-za-pravnika.docx` lists where the papers and the app
 differ). A lawyer is still to read them. **What they state about the app must stay
 true**: the 4 h cancellation, the 4 weeks ahead, the grace week, termini lasting a month,
 the processors (Scaleway, Cloudflare, Resend, the push services, Google's fonts,
-Stripe), the backups, and since 7.12.2026 what a member's calendar link lets the
-calendar service he adds it to read (his termini's title, time and the studio's address;
-`docs/booking.md`), since 8.12.2026 what connecting his Google Calendar does (a calendar
-of the app's own in his Google account with his termini in it, his other calendars
-neither read nor changed, what is kept (the encrypted key, that account's address and
-id, the calendar's id), shared with nobody, the key deleted at "Odspoji" or when he
-takes the access away at Google: its own
-sentences between the link's and the sign-in's, `docs/booking.md`) and what a sign-in
+Stripe), the backups, and since 8.12.2026 what connecting his Google Calendar does (a
+calendar of the app's own in his Google account with his termini in it, his other
+calendars neither read nor changed, what is kept (the encrypted key, that account's
+address and id, the calendar's id), shared with nobody, the key deleted at "Odspoji" or
+when he takes the access away at Google: its own sentences before the sign-in's,
+`docs/booking.md`; the calendar link's sentence of 7.12.2026, what the calendar service
+he added it to could read, went with the link the same day) and what a sign-in
 with Google tells us and Google (his address and
 name; that he uses the app; never his Google password: `docs/shell.md`); a change to
 any of these changes the text (a test reads the
@@ -166,14 +165,16 @@ questionnaire's health consent (`upitnik.privacy_*`) link them too.
   `auth.*`, `app.*` (base.html's own pieces: a plan's door, the install banner, the phone
   reminder, the confirm dialog's default words), `period.*`, `landing.*`, `clanarina.*`,
   `prehrana.*`, `upitnik.*`, `vodic.*`. Where the same words do the same job in two
-  places, ONE slot prints in both.
+  places, ONE slot prints in both (since 8.12.2026 the raspored's Google calendar card,
+  `raspored.gkal.*`, prints the profile's "Poveži Google kalendar" and "Poveži ponovno",
+  `profil.kalendar.g_connect` and `.g_again`).
 - **What stays code**: a sentence built around a value ("3 od 8 mjesta zauzeto", "Krug
   2"); what a model prints (`PLAN_LABELS`, `SECTIONS`, the weekdays and months); the
   routes' flashes and refusals; the emails; every aria-label, alt and `<title>`; the nav
   and the crumbs; the editor's own controls; staff's own chrome (the strip, "Otvori kao
   član", "Vidi samo trener"); the studio's address, phone and email (but the address a
-  member's calendar shows with each termin, a slot since 7.12.2026,
-  `profil.kalendar.location`: the feed has no page to print code on, and its words are
+  member's Google Calendar shows with each termin, a slot since 7.12.2026,
+  `profil.kalendar.location`: an event has no page to print code on, and its words are
   all the trainer's to edit, on `/tekstovi`). Staff-only templates are literals.
 - **`/tekstovi`** lists every plain slot by page and area (`copy.text_pages`; the card
   payments' own, `copy.CARD_TEXTS`, only with Stripe's keys), with a search, so the texts

@@ -1,18 +1,21 @@
 """A member's booked termini as the events of his Google Calendar, and what
 to change there to make it so.
 
-8.12.2026, the second step of docs/booking.md's "His termini in his own
-calendar". The owner, who added the first step's link to Google Calendar
-and booked three termini that were not there ("I booked 3 slots but still
-not there": Google reads a link when it wants, up to a day later), had
-expected "do the users then need to just click this toggle somewhere and
-allow the app to add events to their calendar"; then "Lets start with step B
-then". So the app writes into a calendar of its own in his Google account,
-one way only, the app to Google: one approval, and every booking,
-cancellation and change of a termin is there within seconds.
+8.12.2026, docs/booking.md's "His termini in his own calendar". The owner,
+who added the first step's link to Google Calendar and booked three termini
+that were not there ("I booked 3 slots but still not there": Google reads a
+link when it wants, up to a day later), had expected "do the users then need
+to just click this toggle somewhere and allow the app to add events to their
+calendar"; then "Lets start with step B then". So the app writes into a
+calendar of its own in his Google account, one way only, the app to Google:
+one approval, and every booking, cancellation and change of a termin is
+there within seconds. The same day the link went (the owner: "I prefer
+google only, remove it completely"): its module, kalendar.py, with it, and
+what the events still use of it is here (Termin, one_line, _address,
+TIMEZONE).
 
-Pure, as kalendar.py: no database, no request, no clock. gcal_sync.py reads
-his termini and the texts and hands them here; google.py talks to Google.
+Pure: no database, no request, no clock. gcal_sync.py reads his termini and
+the texts and hands them here; google.py talks to Google.
 
 - An event's id is OURS and the same at every write (event_id): "qmt" and
   the termin's id in base 32hex (Google's rule for an id a client gives:
@@ -20,11 +23,10 @@ his termini and the texts and hands them here; google.py talks to Google.
   writing a termin twice is one event and no id is stored. An event whose
   id has another shape is not the app's (one he added by hand): never
   touched.
-- Each event says what the link's feed says of a termin (kalendar.py's
-  helpers): its title, its start and end (Europe/Zagreb's time, the end its
-  start plus its minutes counted in UTC, as the feed's), the studio's
+- Each event says of a termin its title, its start and end (Europe/Zagreb's
+  time, the end its start plus its minutes counted in UTC), the studio's
   address (none when the slot is empty) and the line about the app with the
-  raspored's address.
+  raspored's address; each text one line. Nothing of the member.
 - What to change (diff) is decided by state, not by a queue: the termini he
   should have against what the calendar holds now. Missing: inserted. One
   that differs in its title, start, end, address or line, or that is not
@@ -40,15 +42,45 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from .kalendar import TIMEZONE, Termin, _address, one_line
-
+TIMEZONE = "Europe/Zagreb"
 ZONE = ZoneInfo(TIMEZONE)
 PREFIX = "qmt"
 DIGITS = 10                      # 32 ** 10, about 10 ** 15: every termin's id there will ever be
 _B32HEX = "0123456789abcdefghijklmnopqrstuv"
 _OURS = re.compile(rf"{PREFIX}[0-9a-v]{{{DIGITS}}}")
+
+
+@dataclass(frozen=True)
+class Termin:
+    """One booked termin as an event needs it: the session's id, its title
+    as the raspored shows it, its start (aware) and its minutes."""
+
+    id: int
+    title: str
+    starts_at: datetime
+    minutes: int
+
+
+# every control character but the tab and the line feed, which one_line
+# makes a space with the rest of the whitespace
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def one_line(text: str) -> str:
+    """A text as one line: its whitespace, line breaks too, one space
+    between words, no control character (an event's title, address and
+    line carry none)."""
+    return " ".join(_CONTROL.sub(" ", text or "").split())
+
+
+def _address(base_url: str, path: str) -> str:
+    """An address of the app's (config.PUBLIC_BASE_URL, its own path kept
+    before `path`): "https://qmtraining.eu/raspored"."""
+    parts = urlsplit(base_url)
+    return f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}{path}"
 
 
 def event_id(session_id: int) -> str:
@@ -86,9 +118,9 @@ def event(t: Termin, *, base_url: str, location: str, description: str) -> dict:
     its minutes counted in UTC, true across the clock's changes), "location"
     `location` (left out when empty), "description" `description` and the
     raspored's address after it (one line), "status" confirmed (which also
-    brings back an event Google holds as deleted). The texts as the feed
-    writes them (one_line), nothing of the member. A naive start is
-    refused (ValueError), before astimezone could guess its clock."""
+    brings back an event Google holds as deleted). Each text one line
+    (one_line), nothing of the member. A naive start is refused
+    (ValueError), before astimezone could guess its clock."""
     if t.starts_at.tzinfo is None or t.starts_at.utcoffset() is None:
         raise ValueError("an aware time is needed")
     end = t.starts_at.astimezone(timezone.utc) + timedelta(minutes=t.minutes)

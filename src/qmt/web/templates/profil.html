@@ -36,37 +36,24 @@
   .push-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .push-say { margin-top: 10px; font-size: .9rem; overflow-wrap: anywhere; }
   .push button[disabled] { opacity: .5; cursor: default; }
-  /* "Kalendar" (#kalendar, 7.12.2026): Obavijesti's card and caption, its
-     rows of actions as Obavijesti's (the three ways to the link, then the
-     two quiet ones under the hint). Its pills may wrap (.act is nowrap
-     everywhere else: "Dodaj u kalendar na ovom uređaju" nearly fills a
-     360px card, and a retyped text may be longer); the link's address is
-     printed only in the copy's fallback field, the card's width, so it
-     never widens the page. /profil#kalendar (the raspored's link, a write's
-     way back) lands clear of the floating pill. */
+  /* "Kalendar" (#kalendar): Obavijesti's card and caption. Since 8.12.2026
+     his Google Calendar alone (the calendar's link of 7.12.2026 went that
+     day, its two blocks and their hairline with it). Its one filled button
+     is "Poveži" (an <a> to the consent's start: a block, as the install
+     card's, so no line's strut pads it); connected, the state in
+     Obavijesti's on-state look (--good, 600: "you have this"), the address
+     breaking anywhere, and the quiet "Odspoji" (its pill may wrap: .act is
+     nowrap everywhere else, and a retyped text may be long); broken, the
+     state in the alert's ink beside her red dot (_dizajn.css's .cl-off, the
+     same values). /profil#kalendar (a consent's way back) lands clear of
+     the floating pill. */
   .kal { max-width: 560px; padding: 16px 20px; margin-bottom: 26px; scroll-margin-top: 96px; }
   .kal h2 { font: 600 .76rem var(--font-body); text-transform: uppercase; letter-spacing: .06em;
             color: var(--muted); margin-bottom: 5px; }
-  .kal-on { margin-top: 12px; }
-  .kal-do, .kal-quiet { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .kal-quiet { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .kal .act { white-space: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
-  .kal-field { margin-top: 10px; font-size: .85rem; }
-  .kal-say { margin-top: 10px; font-size: .9rem; font-weight: 600; color: var(--good); overflow-wrap: anywhere; }
   .kal .hint { overflow-wrap: anywhere; }
-  .kal .kal-hint { margin-top: 10px; font-size: .86rem; }
-  /* the card's two blocks while the Google Calendar connection is offered
-     (8.12.2026): "Google kalendar" first, then the link above under
-     "Drugi kalendari (iPhone, Outlook)", a hairline between them. Each
-     block's title a small one in the body's face (the card's caption, the
-     h2, stays its one uppercase line), in the card's text. Its one filled
-     button is "Poveži" (an <a> to the consent's start: a block, as the
-     install card's, so no line's strut pads it); connected, the state in
-     Obavijesti's on-state look (--good, 600: "you have this"), the address
-     breaking anywhere; broken, the state in the alert's ink beside her red
-     dot (_dizajn.css's .cl-off, the same values). */
-  .kal h3 { font: 600 .95rem/1.3 var(--font-body); text-transform: none; letter-spacing: 0; margin: 6px 0 2px; }
-  .kal h3.kal-other { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
-  .kal-g .btn { display: flex; width: fit-content; max-width: 100%; margin-top: 12px; white-space: normal; text-align: left; }
+  .kal .btn { display: flex; width: fit-content; max-width: 100%; margin-top: 12px; white-space: normal; text-align: left; }
   .kal-g-on { margin-top: 2px; font-size: .9rem; font-weight: 600; color: var(--good); overflow-wrap: anywhere; }
   .kal-g-broken { margin-top: 2px; font-size: .9rem; font-weight: 600; color: var(--alert-ink); padding-left: .8em;
                   background: radial-gradient(circle, var(--accent-fill) 62%, transparent 66%) 0 .4em / .5em .5em no-repeat; }
@@ -173,87 +160,43 @@
   {{ install_steps("install") }}
   {{ install_button("installGo") }}
 </section>
+{%- if gcal %}
 
-{# his booked termini in his own calendar (7.12.2026, the owner: "A first,
-   B later": a private link every calendar app subscribes to; the feed and
-   its rules are docs/booking.md's). Off: a lead and "Uključi kalendar".
-   On: the three ways to the link (Google's page that adds it, in a new
-   tab; webcal://, which an iPhone or a Mac offers to subscribe to; the
-   address copied, its button the script's, with the address in a read-only
-   field, selected, where the clipboard refuses), the hint, and the two
-   quiet actions, each asking first. Any account's, staff's own too; never
-   while staff act as a member (this block): the link is his secret and its
-   consent his, and the routes refuse them too. #}
+{# his Google Calendar written by the app (8.12.2026, the owner: "Lets
+   start with step B then"; docs/booking.md), and since the same day this
+   alone: of the calendar's link of 7.12.2026, "I prefer google only,
+   remove it completely", and of disconnecting, "can we implement a desync
+   option in the "profil" tab instead?". Drawn while the connection is
+   offered to him or works (gcal: app._google_block; none, no card). Not
+   connected: the lead and the card's one filled button, "Poveži Google
+   kalendar" (to Google's consent and back here; a plain button, not
+   Google's sign-in button: a member who hid the raspored's card still
+   finds it here). Connected: which Google account, and the quiet
+   "Odspoji", asking first. Broken (Google refused the token): the
+   sentence and "Poveži ponovno". Never while staff act as a member (gcal
+   is None then, and the whole block is not drawn): the consent and the key
+   are his, and the routes refuse them too. #}
 <section class="card kal" id="kalendar" aria-labelledby="kalTitle">
   <h2 id="kalTitle">{{ c.t("profil.kalendar.title") }}</h2>
-  {% if gcal %}
-  {# his Google Calendar written by the app (8.12.2026, the second step:
-     the owner, "Lets start with step B then"; docs/booking.md), the card's
-     first block while the connection is offered to him or works (gcal:
-     app._google_block). Not connected: the lead and the card's one filled
-     button, "Poveži Google kalendar" (to Google's consent; a plain button,
-     not Google's sign-in button). Connected: which Google account, and the
-     quiet "Odspoji", asking first. Broken (Google refused the token): the
-     sentence and "Poveži ponovno". Then the link above under its caption,
-     its lead and hint its own (other_lead, other_hint: nothing of Google),
-     without its "Dodaj u Google kalendar" (one way to Google, not two) and
-     its "Uključi kalendar" a grey pill (one filled button a card). #}
-  <div class="kal-g">
-    <h3>{{ c.t("profil.kalendar.g_title") }}</h3>
-    {% if gcal.state == "on" %}
-    <p class="kal-g-on">{{ c.t("profil.kalendar.g_on") }} <span class="kal-mail">{{ gcal.email }}</span>.</p>
-    <div class="kal-quiet">
-      <form method="post" action="/profil/kalendar/google/odspoji"
-            data-confirm-title="{{ copy_text('profil.kalendar.g_off_title', copy_texts) }}"
-            data-confirm="{{ copy_text('profil.kalendar.g_off_text', copy_texts) }}"
-            data-confirm-cta="{{ copy_text('profil.kalendar.g_off_cta', copy_texts) }}">
-        <button type="submit" class="act act-quiet">{{ c.t("profil.kalendar.g_off") }}</button>
-      </form>
-    </div>
-    {% elif gcal.state == "broken" %}
-    {{ c.opt("profil.kalendar.g_broken", "p", ' class="kal-g-broken"') }}
-    <a class="btn btn-sm" href="/profil/kalendar/google">{{ c.t("profil.kalendar.g_again") }}</a>
-    {% else %}
-    {{ c.opt("profil.kalendar.g_lead", "p", ' class="hint"') }}
-    <a class="btn btn-sm" href="/profil/kalendar/google">{{ c.t("profil.kalendar.g_connect") }}</a>
-    {% endif %}
-  </div>
-  <h3 class="kal-other">{{ c.t("profil.kalendar.other") }}</h3>
-  {% endif %}
-  {% if calendar %}
-  <div class="kal-do">
-    {% if not gcal %}
-    <a class="act" href="{{ calendar.google }}" target="_blank" rel="noopener">{{ c.t("profil.kalendar.google") }}</a>
-    {% endif %}
-    <a class="act" href="{{ calendar.webcal }}">{{ c.t("profil.kalendar.device") }}</a>
-    <button type="button" class="act" id="kalCopy" data-link="{{ calendar.https }}" hidden>{{ c.t("profil.kalendar.copy") }}</button>
-  </div>
-  <input class="kal-field" id="kalField" type="text" value="{{ calendar.https }}" readonly aria-label="Link kalendara" hidden>
-  <div role="status"><p class="kal-say" id="kalSaid" hidden>{{ c.t("profil.kalendar.copied") }}</p></div>
-  {#- under the Google block the link's own hint, which says nothing of Google (8.12.2026) #}
-  {{ c.opt("profil.kalendar.other_hint" if gcal else "profil.kalendar.hint", "p", ' class="hint kal-hint"') }}
+  {% if gcal.state == "on" %}
+  <p class="kal-g-on">{{ c.t("profil.kalendar.g_on") }} <span class="kal-mail">{{ gcal.email }}</span>.</p>
   <div class="kal-quiet">
-    <form method="post" action="/profil/kalendar/novi"
-          data-confirm-title="{{ copy_text('profil.kalendar.new_title', copy_texts) }}"
-          data-confirm="{{ copy_text('profil.kalendar.new_text', copy_texts) }}"
-          data-confirm-cta="{{ copy_text('profil.kalendar.new_cta', copy_texts) }}">
-      <button type="submit" class="act act-quiet">{{ c.t("profil.kalendar.new") }}</button>
-    </form>
-    <form method="post" action="/profil/kalendar/iskljuci"
-          data-confirm-title="{{ copy_text('profil.kalendar.off_title', copy_texts) }}"
-          data-confirm="{{ copy_text('profil.kalendar.off_text', copy_texts) }}"
-          data-confirm-cta="{{ copy_text('profil.kalendar.off_cta', copy_texts) }}">
-      <button type="submit" class="act act-quiet">{{ c.t("profil.kalendar.off") }}</button>
+    <form method="post" action="/profil/kalendar/google/odspoji"
+          data-confirm-title="{{ copy_text('profil.kalendar.g_off_title', copy_texts) }}"
+          data-confirm="{{ copy_text('profil.kalendar.g_off_text', copy_texts) }}"
+          data-confirm-cta="{{ copy_text('profil.kalendar.g_off_cta', copy_texts) }}">
+      <button type="submit" class="act act-quiet">{{ c.t("profil.kalendar.g_off") }}</button>
     </form>
   </div>
+  {% elif gcal.state == "broken" %}
+  {{ c.opt("profil.kalendar.g_broken", "p", ' class="kal-g-broken"') }}
+  <a class="btn btn-sm" href="/profil/kalendar/google?next=/profil">{{ c.t("profil.kalendar.g_again") }}</a>
   {% else %}
-  {#- under the Google block the link's own lead, which says nothing of Google (8.12.2026) #}
-  {{ c.opt("profil.kalendar.other_lead" if gcal else "profil.kalendar.lead", "p", ' class="hint"') }}
-  <form method="post" action="/profil/kalendar" class="kal-on">
-    <button type="submit" class="{{ 'act' if gcal else 'btn btn-sm' }}">{{ c.t("profil.kalendar.on") }}</button>
-  </form>
+  {{ c.opt("profil.kalendar.g_lead", "p", ' class="hint"') }}
+  <a class="btn btn-sm" href="/profil/kalendar/google?next=/profil">{{ c.t("profil.kalendar.g_connect") }}</a>
   {% endif %}
 </section>
+{%- endif %}
 {% endif %}
 
 {% if not can_edit_copy %}
@@ -269,35 +212,6 @@
   (function () {
     var field = location.hash === "#p-phone" && document.getElementById("p-phone");
     if (field) field.focus();
-  })();
-  // "Kopiraj link" on the calendar's card (7.12.2026): the button is the
-  // script's (none without it), the address to the clipboard, and where the
-  // browser refuses (no secure context, an old one) it stands in its
-  // read-only field, selected, for the browser's own copy (and the old
-  // command, which still copies in most); "Link je kopiran." once it is.
-  (function () {
-    var go = document.getElementById("kalCopy");
-    if (!go) return;
-    var field = document.getElementById("kalField"), said = document.getElementById("kalSaid");
-    go.hidden = false;
-    function copied() { said.hidden = false; }
-    function byHand() {
-      field.hidden = false;
-      field.focus();
-      field.select();
-      field.setSelectionRange(0, field.value.length);
-      var ok = false;
-      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-      if (ok) copied();
-    }
-    go.addEventListener("click", function () {
-      said.hidden = true;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(go.dataset.link).then(copied, byHand);
-      } else {
-        byHand();
-      }
-    });
   })();
 </script>
 {% if push_key %}

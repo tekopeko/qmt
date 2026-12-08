@@ -566,7 +566,8 @@ def test_the_privacy_notice_says_what_google_tells(on):
                 "aplikaciju; tvoju Google lozinku nikad ne vidimo.")
     text = copy.SLOTS["pravno.privatnost.text"].default
     line = next(line for line in text.splitlines() if sentence in line)
-    assert line.startswith("Ako u profilu uključiš kalendar,") and line.endswith(sentence)
+    # (the paragraph began with the calendar link's sentence until the link went, 8.12.2026)
+    assert line.startswith("Ako povežeš Google kalendar,") and line.endswith(sentence)
     assert sentence in unescape(TestClient(app).get("/privatnost").text)
 
 

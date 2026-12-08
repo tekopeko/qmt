@@ -129,12 +129,14 @@
      audit's tap rule); its hover is a faint wash, never the base button's red
      flood. Not `.sess form`'s 7px top margin: it is pinned to the corner. */
   .sess .unbook { position: absolute; top: 6px; right: 6px; margin: 0; }
-  .sess .unbook-x, .next-termin .unbook-x {
+  /* (since 8.12.2026 the Google calendar card's ✕ too, the same look) */
+  .sess .unbook-x, .next-termin .unbook-x, .gkal .gk-x {
                     width: 32px; height: 32px; padding: 0; border: none; border-radius: 50%;
                     background: none; box-shadow: none; color: var(--muted);
                     font: 600 .9rem var(--font-body); display: grid; place-items: center; }
   .sess .unbook-x:hover, .sess .unbook-x:focus-visible,
-  .next-termin .unbook-x:hover, .next-termin .unbook-x:focus-visible {
+  .next-termin .unbook-x:hover, .next-termin .unbook-x:focus-visible,
+  .gkal .gk-x:hover, .gkal .gk-x:focus-visible {
     background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); transform: none; }
   /* the time never runs under the ✕, which reaches 27px into the card's
      content box (6px inset + 32px − the card's 11px padding). Not more: 36px
@@ -176,11 +178,39 @@
   .next-termin .nt-late { margin-top: 2px; color: var(--muted); font-size: .8rem; }
   /* its gym training's way in (26.11.2026), under the title while open */
   .next-termin .nt-gym { margin-top: 8px; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
-  /* the way to his calendar's card on /profil while his calendar is off
-     (7.12.2026): a quiet pill under it, which may wrap as that one does */
-  .next-termin .nt-cal { margin-top: 6px; white-space: normal; overflow-wrap: anywhere; max-width: 100%;
-                         text-align: left; }
   .next-termin .unbook { flex: none; margin: 0; }
+
+  /* ===== his Google Calendar (#gkal, 8.12.2026, the owner: "put the google
+     sync option for people who are eligible for that on the raspored
+     tab"): a member's own raspored, under the next termin (in its place
+     when he has none). Compact, so the calendar stays up: the next
+     termin's caption (.sec-kicker), one muted sentence, then "Poveži
+     Google kalendar" a grey .act (the page's filled button is booking's).
+     Its ✕ is the next termin's (32px, muted), pinned in the corner on the
+     caption's row, so the sentence keeps the card's whole width (one line
+     on a phone: "Termini odmah u tvom kalendaru."). Whether this device hid it is decided before
+     the card is parsed, on <html> (data-gkal, the script before it: the
+     theme's way), so a hidden card is never painted: "hidden" hides it,
+     "shown" shows its ✕, which is the script's (none without it, nor where
+     the storage cannot be read). Broken: the state in the alert's ink
+     beside her red dot (_dizajn.css's .cl-off, as the profile's),
+     "Poveži ponovno", no ✕ and no script: shown whatever the device hid.
+     From 861px the pill stands right of the words, as the questionnaire
+     card's actions do, clear of the ✕. ===== */
+  .gkal { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+          gap: 8px 20px; padding: 14px 16px; margin-bottom: 18px; }
+  .gkal .gk-body { flex: 1 1 300px; min-width: 0; }
+  /* the ✕'s room on the first row alone: the caption's, or the sentence's
+     where the caption is emptied (an optional slot) */
+  .gkal .gk-body > :first-child { padding-right: 30px; }
+  .gkal .sec-kicker { overflow-wrap: anywhere; }
+  .gkal .gk-say { margin-top: 2px; overflow-wrap: anywhere; }
+  .gkal .gk-say.cl-off { font-size: .85rem; font-weight: 600; }
+  .gkal .gk-go { white-space: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+  .gkal .gk-x { position: absolute; top: 6px; right: 6px; }
+  html:not([data-gkal="shown"]) .gkal .gk-x { display: none; }
+  html[data-gkal="hidden"] .gkal { display: none; }
+  @media (min-width: 861px) { html[data-gkal="shown"] .gkal { padding-right: 52px; } }
 
   /* ===== phones (≤860px): one day at a time (17.10.2026) =====
      The day strip (Shape's "Moj napredak" week, patterns.md §9) picks the
@@ -541,12 +571,46 @@
     {# its gym training's way in while the training is open (26.11.2026,
        build 3), the karton's slot: the same words doing the same job #}
     {% if nb.gym_open %}<a class="act nt-gym" href="/dvoranski/termin/{{ nb.id }}">{{ c.t("karton.termini.gym_link") }}</a>{% endif %}
-    {# his termini in his own calendar (7.12.2026): the quiet way to its
-       card on /profil while it is off (calendar_ask: never staff's, never
-       while staff act as him); once it is on, nothing #}
-    {% if calendar_ask %}<a class="act act-quiet nt-cal" href="/profil#kalendar">{{ c.t("raspored.next.calendar") }}</a>{% endif %}
   </div>
   {% if nb.can_cancel %}{{ unbook(nb) }}{% endif %}
+</section>
+{% endif %}
+
+{% if gkal and gkal.state != "on" %}
+{# his Google Calendar (8.12.2026, the owner: "I prefer google only, remove
+   it completely and put the google sync option for people who are
+   eligible for that on the raspored tab"; the calendar link of 7.12.2026
+   and its "Termini u tvom kalendaru →" went that day). gkal is the
+   profile's state of it (app._google_block): a member's own raspored, the
+   month and the week alike, never staff's nor while staff act as him.
+   Not connected ("off"): the caption, the sentence and "Poveži Google
+   kalendar", to Google's consent and back here; its ✕ hides it on this
+   device (the profile's card still offers it). Broken (Google refused the
+   token): the card again whatever this device hid, the sentence and
+   "Poveži ponovno", no ✕. Connected: nothing (his calendar is the proof).
+   Its two buttons' words are the profile's (one slot each). #}
+{% if gkal.state == "off" %}
+<script>
+  // whether this device hid the card (its ✕: qmt-gkal holds when), read
+  // before the card is parsed and said on <html>, so a hidden card is
+  // never painted: the theme's way (base.html's head sets data-theme
+  // before the first paint, in a try). "hidden" hides the card, "shown"
+  // shows its ✕ (the CSS above); a storage that cannot be read says
+  // neither: the card, and no ✕ it could not remember
+  try { document.documentElement.setAttribute("data-gkal", localStorage.getItem("qmt-gkal") ? "hidden" : "shown"); } catch (e) {}
+</script>
+{% endif %}
+<section class="card gkal" id="gkal" aria-labelledby="gkalKicker">
+  <div class="gk-body">
+    {{ c.opt("raspored.gkal.kicker", "div", ' class="sec-kicker" id="gkalKicker"') }}
+    {% if gkal.state == "broken" %}
+    {{ c.opt("raspored.gkal.broken", "p", ' class="gk-say cl-off"') }}
+    {% else %}
+    {{ c.opt("raspored.gkal.lead", "p", ' class="hint gk-say"') }}
+    {% endif %}
+  </div>
+  <a class="act gk-go" href="/profil/kalendar/google?next=/raspored">{{ c.t("profil.kalendar.g_again" if gkal.state == "broken" else "profil.kalendar.g_connect") }}</a>
+  {% if gkal.state == "off" %}<button type="button" class="gk-x" aria-label="Sakrij">✕</button>{% endif %}
 </section>
 {% endif %}
 
@@ -937,6 +1001,20 @@
       if (e.target.closest("#sheet [data-sheet-close]")) sheet.close();
     });
     sheet.addEventListener("click", function (e) { if (e.target === sheet) sheet.close(); });
+  })();
+
+  // The Google calendar card's ✕ (#gkal, 8.12.2026): the card goes, and
+  // this device remembers (qmt-gkal: when), the phone reminder's way
+  // (base.html's qmtPhoneLater); the next load hides it before it is
+  // painted (the script before the card). The profile's card still offers
+  // the connection.
+  (function () {
+    var x = document.querySelector("#gkal .gk-x");
+    if (!x) return;
+    x.addEventListener("click", function () {
+      document.documentElement.setAttribute("data-gkal", "hidden");
+      try { localStorage.setItem("qmt-gkal", String(Date.now())); } catch (e) {}
+    });
   })();
 
   // #seriesDlg: rendered open (without the script, a card in the page); here

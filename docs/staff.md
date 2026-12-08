@@ -162,15 +162,14 @@ owner).
 - **Closed while acting**: the three `/placanje` routes ("Plaćanje karticom pokreće član
   sam."), `POST /pretplata/{tier}` (he ticks its boxes himself), `POST /upitnik` (the
   consent must be his) and `POST /upitnik/odgodi` (so is his reminder), and push notifications: the profile's card is not drawn, for the
-  browser is the staff member's and his reminders would come to it. Since 7.12.2026 his
-  calendar's link too (`docs/booking.md`): the profile's card "Kalendar" is not drawn and
-  its three writes refuse ("Kalendar član uključuje sam."), for the link is his secret and
-  its consent his; the feed itself (`/kalendar/…`) is none of the acting guard's
-  (`_ACTING_FREE`: the token says whose it is, never the session). Since 8.12.2026 his
-  Google Calendar the same: no Google block, the consent's start and "Odspoji" refuse with
-  that sentence, and a consent's answer that comes back while acting stores nothing
-  (`docs/booking.md`, "The direct Google connection"). A booking staff make or drop as
-  him reaches his Google calendar as his own does.
+  browser is the staff member's and his reminders would come to it. Since 8.12.2026 his
+  Google Calendar (`docs/booking.md`, "His termini in his own calendar"): neither its
+  card on the profile ("Kalendar") nor its card on the raspored (`#gkal`) is drawn, the
+  consent's start (from either) and "Odspoji" refuse ("Kalendar član uključuje sam."),
+  and a consent's answer that comes back while acting stores nothing: the consent and
+  the key are his. (His calendar link, 7.12.2026, was closed to them the same way until
+  it went on 8.12.2026.) A booking staff make or drop as him reaches his Google calendar
+  as his own does.
 - **The record** (`ActingLog`): a row for the entry and for every write that runs while
   acting (the exit too; none for a GET): when, who, as whom, the method, the path, the
   status. Writing it never fails the request. The owner reads it on `/kao/zapisi`.

@@ -1552,28 +1552,32 @@ def as_member_reads(page: str) -> str:
     since 3.12.2026 the chat's bubble and window (his messages are his);
     since 5.12.2026 the notifications reminder (the browser is theirs), and
     the profile's card a preview; since 7.12.2026 the profile's install
-    card (the device is theirs), and his calendar's link: the profile's
-    card "Kalendar" and the raspored's way to it under his next termin
-    (the link is his secret and its consent his: neither is drawn for
-    staff, tests/test_kalendar.py)."""
+    card (the device is theirs), and his calendar: since 8.12.2026 his
+    Google Calendar's cards, the profile's "Kalendar" and the raspored's
+    under his next termin (#gkal) with the script before it (the consent is his:
+    neither is drawn while staff act as him, tests/test_gcal.py; the
+    calendar link's card and the raspored's way to it until then)."""
     page = page.split("<body", 1)[0] + page.split('<header class="topbar', 1)[1]
     page = re.sub(r'\n\n<section class="card push" .*?</section>\n', "", page, flags=re.S)
     page = re.sub(r'\n\n<section class="card install" .*?</section>\n', "", page, flags=re.S)
     page = re.sub(r'\n\n<section class="card kal" .*?</section>\n', "", page, flags=re.S)
-    page = re.sub(r'<a class="act act-quiet nt-cal" [^>]*>.*?</a>', "", page, flags=re.S)
+    page = re.sub(r'\n\n\n(?:<script>\n  // whether this device hid the card .*?</script>\n\n)?'
+                  r'<section class="card gkal" .*?</section>\n', "", page, flags=re.S)
     page = re.sub(r'\n<script>\n  // The card "Obavijesti":.*?</script>\n', "", page, flags=re.S)
     page = re.sub(r'\s*(?:<div id="pushCard" |<a id="chatFab" |<div id="a2hs" ).*?(?=<dialog id="confirmDlg")', "", page, flags=re.S)
     return re.sub(r'\s*(?=<dialog id="confirmDlg")', "\n", page, count=1)
 
 
-def test_the_whole_apps_way_in_is_as_before_but_for_the_two_titles():
+def test_the_whole_apps_way_in_is_as_before_but_for_the_two_titles(monkeypatch):
     """The whole app (Gledaj kao član, a roster's "Kao član →", the read-only
     karton's "Otvori kao član") is untouched by the tab's view: no as_scope,
     the member's own bar, and a page of it is, byte for byte, the page the
     member himself reads but for what was always the view's (the strip, its
     script, the page's marker, the install banner, the profile's
     "Obavijesti" and, since 7.12.2026, its install card and his calendar's
-    link); past the two
+    cards: since 8.12.2026 his Google Calendar's, the profile's and the
+    raspored's, read here once more with the connection switched on, so
+    they are drawn for him); past the two
     areas the view goes on. The two titles name him while staff act as him, either way
     in ("Karton — Ivan Horvat", "Dvoranski treninzi — Ivan Horvat"); the
     member himself reads "Moj karton" and "Dvoranski treninzi" exactly as
@@ -1595,6 +1599,18 @@ def test_the_whole_apps_way_in_is_as_before_but_for_the_two_titles():
         assert h1(seen(c.get("/karton").text)) == "<h1>Karton — Ivan Horvat</h1>"
         assert h1(seen(c.get("/dvoranski").text)) == '<h1><span class="t">Dvoranski treninzi</span> — Ivan Horvat</h1>'
         c.post(f"/kao/izlaz?kao={ivan}")
+    # his Google Calendar offered (8.12.2026): its cards drawn for him, never
+    # while staff act as him, and the pages otherwise the same
+    monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "1234-test.apps.googleusercontent.com")
+    monkeypatch.setattr(config, "GOOGLE_CLIENT_SECRET", "test-secret-value")
+    monkeypatch.setenv("GOOGLE_CALENDAR", "on")
+    enter(c, ivan)
+    for path in ("/raspored", "/raspored?view=week", "/profil"):
+        page, his = c.get(path, headers=PAGE).text, own.get(path).text
+        assert ('id="gkal"' in his) == path.startswith("/raspored") and ('id="kalendar"' in his) == (path == "/profil")
+        assert 'id="gkal"' not in page and 'id="kalendar"' not in page, path
+        assert as_member_reads(page) == as_member_reads(his), path
+    c.post(f"/kao/izlaz?kao={ivan}")
     mine = {path: own.get(path).text for path in ("/karton", "/dvoranski")}
     assert h1(mine["/karton"]) == '<h1><span class="t">Moj karton</span></h1>'
     assert h1(mine["/dvoranski"]) == '<h1><span class="t">Dvoranski treninzi</span></h1>'

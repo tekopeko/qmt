@@ -39,6 +39,9 @@ from qmt.web import app as web
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "src" / "qmt" / "web" / "templates"
 APP = Path(web.__file__).read_text()
+# (8.12.2026) what writes a member's Google Calendar: the slots its
+# calendar and events show (gcal_sync.TEXT_KEYS) are printed there
+GCAL_SYNC = (Path(__file__).resolve().parents[1] / "src" / "qmt" / "gcal_sync.py").read_text()
 
 ATTRS = ("placeholder", "data-confirm", "data-confirm-title", "data-confirm-cta")
 LETTER = re.compile(r"[^\W\d_]")
@@ -414,7 +417,9 @@ BUILD = [k for k in copy.SLOTS if k.startswith(BUILD_PREFIXES) or k in BUILD_KEY
 
 def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     """Each one's key is written in a template or in app.py (PLAN_LINKS' doors),
-    but the two families a template names by a value: the reasons a date
+    or since 8.12.2026 in gcal_sync.py (what his Google Calendar shows of a
+    termin, TEXT_KEYS: the calendar link's feed printed them in app.py
+    until it went), but the two families a template names by a value: the reasons a date
     was not booked (raspored.report.why_<key>: the redirect's reason keys,
     app.SKIP_KEYS) and a plan's chip (clanarina.chip.<kind>: the kinds
     app.py gives it). Every one a plain Slot of every text's cap, its label
@@ -449,9 +454,12 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     (profil.account.google); 351 since 8.12.2026, his Google calendar's
     block on the card, the caption over the link under it and the link's
     own lead and hint there (profil.kalendar.g_*, .other, .other_lead,
-    .other_hint, thirteen)."""
-    assert len(BUILD) == 351
-    sources = APP + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
+    .other_hint, thirteen); 334 the same day, the link gone: its card's
+    texts (profil.kalendar.*, eighteen), the Google block's own title and
+    the next termin's way to the card (raspored.next.calendar) went, the
+    raspored's Google calendar card came (raspored.gkal.*, three)."""
+    assert len(BUILD) == 334
+    sources = APP + GCAL_SYNC + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}
     assert why == {f"raspored.report.why_{key}" for key in web.SKIP_KEYS.values()}

@@ -18,8 +18,7 @@ training's own pages and rules are in `docs/gym-training.md`; the questionnaire 
 | `POST /karton/log/{id}/edit`, `…/delete` | own | an old `TrainingLog` row's napor, osjećaj, komentar (and date, outside a termin) |
 | `GET /karton/termin/{id}/trening`, `/karton/trening/{id}`, `…/osvrt` | anyone | the gym training's first addresses: each 303s to its `/dvoranski` one |
 | `GET/POST /profil` | any | the basic data |
-| `POST /profil/kalendar`, `…/novi`, `…/iskljuci` | any, not while acting | his calendar's link: on, a new one, off (`docs/booking.md`) |
-| `GET /profil/kalendar/google`, `POST …/google/odspoji` | any, not while acting; 404 while the connection is off | his Google Calendar written by the app: Google's consent, "Odspoji" (`docs/booking.md`) |
+| `GET /profil/kalendar/google?next=…`, `POST …/google/odspoji` | any, not while acting; 404 while the connection is off | his Google Calendar written by the app: Google's consent (from the raspored's card or this page's, and back there), "Odspoji" (`docs/booking.md`) |
 | `GET /media/{name}` | by the file | stored files, never public |
 
 "Own" is the effective user: the member himself, or the member staff act as (every write
@@ -232,30 +231,25 @@ and the card's manual steps come back. For every account with a profile, staff t
 banner for them: here the trainer installs the app himself and shows a member where the
 steps are); never while staff act as a member (it is about the device, theirs).
 
-**"Kalendar"** (`#kalendar`, 7.12.2026, the owner: "A first, B later": a private link
-every calendar app subscribes to; its rules and the feed are `docs/booking.md`'s, "His
-termini in his own calendar"): the card after the install steps, Obavijesti's look. Off:
-a lead and "Uključi kalendar". On: "Dodaj u Google kalendar", "Dodaj u kalendar na ovom
-uređaju", "Kopiraj link" (the script's), the hint, and the quiet "Novi link" and
-"Isključi", each asking first. Its words `profil.kalendar.*`. For every account, staff
-too; never while staff act as a member (the link is his secret and its consent his).
-The raspored's "Termini u tvom kalendaru →" leads here while it is off.
-**Since 8.12.2026 two blocks in the card** while the direct Google connection is offered
-to him or works (`app._google_block`; its rules `docs/booking.md`, "The direct Google
-connection"): first **"Google kalendar"**: not connected, its lead and the card's one
-filled button, "Poveži Google kalendar" (`.btn.btn-sm`, an `<a>` to the consent; a
-plain button, not Google's sign-in button); connected, "Povezano s računom <address>."
-(the Google account's, which need not be the login's) and the quiet "Odspoji", asking
-first; broken (Google refused the token), "Veza s Google kalendarom je prekinuta.
-Poveži ga ponovno." and "Poveži ponovno". Then the link under the caption "Drugi
-kalendari (iPhone, Outlook)", its lead (off) and its hint (on) its own, which say
-nothing of Google (`profil.kalendar.other_lead`, `.other_hint`), without its "Dodaj u
-Google kalendar" (one way to Google, not two), its "Uključi kalendar" a grey `.act`
-(one filled button a card). An
-account the test mode's list leaves out sees its working connection and "Odspoji",
-never "Poveži" (a broken one, no block). With the connection off the card is exactly
-the link's. Its words `profil.kalendar.g_*`, `.other`, `.other_lead`, `.other_hint`.
-Never while staff act as a member.
+**"Kalendar"** (`#kalendar`): his Google Calendar written by the app (8.12.2026; its
+rules are `docs/booking.md`'s, "His termini in his own calendar"), the card after the
+install steps, Obavijesti's look, its caption "Kalendar" and nothing else above the
+state (no second block, no hairline). Not connected: its lead and the card's one filled
+button, "Poveži Google kalendar" (`.btn.btn-sm`, an `<a>` to the consent with
+`next=/profil`, back here; a plain button, not Google's sign-in button): the raspored
+offers the same under the next termin, and a member who hid that card on his phone
+finds it here. Connected: "Povezano s računom <address>." (the Google account's, which
+need not be the login's) and the quiet "Odspoji", asking first: the owner's "desync
+option" ("can we implement a desync option in the "profil" tab instead?"). Broken
+(Google refused the token): "Veza s Google kalendarom je prekinuta. Poveži ga
+ponovno." and "Poveži ponovno". Drawn while the connection is offered to him or works
+(`app._google_block`): an account the test mode's list leaves out sees its working
+connection and "Odspoji", never "Poveži" (a broken one, no card); with the connection
+off, or not offered and no connection, no card at all. Any account's, staff's own too;
+never while staff act as a member (the consent and the key are his). Its words
+`profil.kalendar.title`, `.g_*`. Until 8.12.2026 the card held the calendar link of
+7.12.2026 (a private link every calendar app subscribes to), from that morning under
+the Google block; the owner: "I prefer google only, remove it completely".
 
 **Spol is asked of everyone** since 3.12.2026 (the owner: "lets make the "Spol" mandatory
 on signup with a third option for users which dont want to give that info"):
@@ -291,5 +285,5 @@ the banner's too).
 ## Tests
 
 `tests/test_karton.py`, `test_spol.py` (the profile's "Spol" and the grammar),
-`test_kao.py` (the install card, with the banner's order), `test_kalendar.py` (the card
-"Kalendar"), `test_gcal.py` (its Google block, in each state on a phone).
+`test_kao.py` (the install card, with the banner's order), `test_gcal.py` (the card
+"Kalendar", in each state, on a phone too).

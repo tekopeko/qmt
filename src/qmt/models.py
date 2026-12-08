@@ -217,13 +217,13 @@ class User(Base):
     # One Stripe Customer per account, created on the first checkout and reused
     # for every subscription and the billing portal after that.
     stripe_customer_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
-    # The secret of his calendar link (7.12.2026, migration c41e7d0a92b3; the
-    # owner: "A first, B later": a private link every calendar app subscribes
-    # to): GET /kalendar/<token>.ics gives his booked termini to whoever holds
-    # it, no login asked (a calendar app cannot log in). Made when he turns
-    # the calendar on (/profil, db.calendar_on: secrets.token_urlsafe, 43
-    # characters), replaced by "Novi link", NULL while it is off; it goes
-    # with the account. Never in a log nor a flash.
+    # The secret of his calendar link (7.12.2026, migration c41e7d0a92b3).
+    # Since 8.12.2026 nothing reads or writes it: the link went (the owner:
+    # "I prefer google only, remove it completely"). The column stays for
+    # one release, so that a rollback of that release to the image before it
+    # (deploy.sh rolls back to the previous image when the new one is
+    # unhealthy), whose model selects it, still finds it; migration
+    # f74b0a3dc5e6 drops it in the release after.
     calendar_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     # His Google account, by its subject (7.12.2026, migration d52f8e1ba3c4;
     # the owner: "I would implement google prijava now as well, yes"): the
@@ -1152,12 +1152,13 @@ class PushDevice(Base):
 
 
 class GoogleCalendar(Base):
-    """A member's Google Calendar, connected from his profile (8.12.2026,
-    migration e63a9f2cb4d5; the owner: "Lets start with step B then", one
-    approval on Google's page and every booking of his in his Google
-    Calendar within seconds): one row a member at most. The Google account
-    he connected, by its subject and its address (shown to him: "Povezano
-    s računom …"; it need not be the one he logs in with); the refresh
+    """A member's Google Calendar, connected from his raspored or his
+    profile (8.12.2026, migration e63a9f2cb4d5; the owner: "Lets start
+    with step B then", one approval on Google's page and every booking of
+    his in his Google Calendar within seconds): one row a member at most.
+    The Google account he connected, by its subject and its address (shown
+    to him: "Povezano s računom …"; it need not be the one he logs in
+    with); the refresh
     token Google gave the app, ENCRYPTED (gcal_sync.seal: never the token
     itself, never an access token, which lives in memory for one sync);
     the id of the calendar the app made in his Google account (NULL until

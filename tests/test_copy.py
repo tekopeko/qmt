@@ -2524,18 +2524,20 @@ NEW_OPTIONAL = {
     "app.install.lead", "app.install.ios_press", "app.install.ios_share", "app.install.ios_where",
     "app.install.android_menu", "app.install.pick", "app.install.pick_item", "app.feedback.one", "app.feedback.note",
     "app.phone.lead", "app.push.lead",
-    # a member's calendar (7.12.2026): the card's lead and hint, and what
-    # the calendar shows of a termin besides its title and time
-    "profil.kalendar.lead", "profil.kalendar.hint", "profil.kalendar.location", "profil.kalendar.description",
+    # a member's calendar (7.12.2026): what it shows of a termin besides its
+    # title and time (since 8.12.2026 his Google Calendar; the link's card's
+    # lead and hint went with the link)
+    "profil.kalendar.location", "profil.kalendar.description",
     # logging in with Google (7.12.2026): the word over its button, the
     # completion page's line before the address, the profile's line for an
     # account with no password
     "auth.google.or", "auth.google.as", "profil.account.google",
-    # his Google calendar (8.12.2026): the block's lead, the words before
-    # the Google account's address, the broken connection's sentence, and
-    # the link's own lead and hint under it
-    "profil.kalendar.g_lead", "profil.kalendar.g_on", "profil.kalendar.g_broken", "profil.kalendar.other_lead",
-    "profil.kalendar.other_hint"}
+    # his Google calendar (8.12.2026): the card's lead, the words before the
+    # Google account's address, the broken connection's sentence (the
+    # link's own lead and hint under it went the same day); the raspored's
+    # card: its caption, its sentence, its broken connection's sentence
+    "profil.kalendar.g_lead", "profil.kalendar.g_on", "profil.kalendar.g_broken",
+    "raspored.gkal.kicker", "raspored.gkal.lead", "raspored.gkal.broken"}
 # texts the pages printed before they were slots (at 72238fa), copied from
 # them character for character: their defaults
 NEW_BEFORE = {
@@ -2632,15 +2634,21 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     under it and the link's own lead and hint there (profil.kalendar.g_*,
     .other, .other_lead, .other_hint, thirteen: the block's lead, the words
     before the Google account's address, the broken connection's sentence
-    and the link's lead and hint optional)."""
-    assert len(NEW) == 351
+    and the link's lead and hint optional); 334 the same day, the link gone
+    (the owner: "I prefer google only, remove it completely"): its card's
+    texts (profil.kalendar.*, eighteen), the Google block's own title (the
+    card is the block alone) and the next termin's way to the card
+    (raspored.next.calendar) went, the raspored's Google calendar card came
+    (raspored.gkal.*, three, optional: its caption, its sentence, the
+    broken connection's; its buttons are the profile's)."""
+    assert len(NEW) == 334
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 145
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 144
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),

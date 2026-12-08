@@ -427,7 +427,7 @@ KINDS = {
     "/uplata/{plan}": "shared", "/uplata/{plan}/podaci": "shared", "/uplata/{plan}/kod.png": "shared",
     "/pretplata/{tier}": "shared", "/uvjeti-koristenja": "shared", "/ugovor-o-pretplati": "shared",
     "/privatnost": "shared",                                                    # 6.12.2026
-    "/kalendar/{token}.ics": "shared",              # 7.12.2026: a member's calendar, which no bar draws
+    # (/kalendar/{token}.ics, a member's calendar link, 7.12.2026, went on 8.12.2026)
     "/prijava/google": "shared", "/prijava/google/povratak": "shared",          # 7.12.2026: logging in with Google
     "/prijava/google/dovrsi": "shared",
     "/profil/kalendar/google": "shared",            # 8.12.2026: to Google's consent for his Google calendar
@@ -464,7 +464,7 @@ def test_every_get_route_is_one_kind_of_page():
         sample = re.sub(r"\{\w+\}", "7", path)
         assert web._page_kind(sample) == kind, path
         assert web._page_kind(sample + "/") == kind, path
-    for path in ("/nepostoji", "/kartoni/7", "/programi/7", "/kartonx"):
+    for path in ("/nepostoji", "/kartoni/7", "/programi/7", "/kartonx", "/kalendar/7.ics"):
         assert web._page_kind(path) is None, path
 
 
