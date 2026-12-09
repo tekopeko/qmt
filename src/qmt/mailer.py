@@ -237,9 +237,11 @@ def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, 
     29.11.2026 what stops is the plan's (`plan`, its key): a plan that books
     termini (models.SESSION_KINDS) its bookings, the online plan the online
     trainings, prehrana nothing said; and an uplata extends the membership
-    by a month from the date of the next payment (`next_payment`, the rule
-    db.next_cycle follows), said with its date, not "od dospijeća", which
-    is a week after it."""
+    by a month from the date of the next payment (`next_payment`: since
+    9.12.2026 his payment day, Membership.pay_day, the date his page calls
+    "Sljedeća uplata", which staff may set after the period's end; an
+    uplata moves it on by a month as it moves the period, db.next_cycle),
+    said with its date, not "od dospijeća", which is a week after it."""
     from .models import PAY_PLANS, SESSION_KINDS
 
     # a plan paid to the account leads to its payment window (30.11.2026)

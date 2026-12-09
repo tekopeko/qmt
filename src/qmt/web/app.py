@@ -2173,7 +2173,7 @@ def moja_clanarina(request: Request):
         # class; the relative day after "dospijeva", code: "sutra", "za 3 dana").
         # "dospijeva" is Membership.is_due since 28.11.2026, the test a
         # member's status asks too (amber): until then `dospijeće − today ≤ 7`
-        # here, the same days (dospijeće is next_payment + GRACE_DAYS)
+        # here, the same days (dospijeće is the payment day + GRACE_DAYS)
         slots = _slots_view(m, today) if m.per_slot else None
         if slots and slots["ended"]:
             chip = ("lapsed", "lapsed", "")      # at once, though the plan runs the day after his last training
@@ -2189,14 +2189,19 @@ def moja_clanarina(request: Request):
             chip = ("active", "ok", "")
         # the card's heading is the plan.<plan>.name slot (the template)
         plans.append({"key": m.plan, "active": active, "chip": chip,
-                      # the grace week: next_payment has passed, dospijeće has not
-                      "overdue": not m.per_slot and active and today > m.next_payment,
-                      # lapsed while the month that began at the due date still
-                      # runs: an uplata buys that month (db.next_cycle), not one from today
+                      # the grace week: the payment day has passed (Kraj, or the
+                      # day staff set after it: 9.12.2026), dospijeće has not
+                      "overdue": not m.per_slot and active and today > m.pay_day,
+                      # lapsed while the month that began at the due date (Kraj)
+                      # still runs: an uplata buys that month (db.next_cycle), not one from today
                       "continues": not m.per_slot and not active and today < add_month(m.next_payment),
                       # held by termini (30.11.2026): what is left and until when
                       "slots": slots,
-                      "paid_on": m.paid_on, "next_payment": m.next_payment, "dospijece": m.dospijece,
+                      # next_payment is Kraj, where the paid period ends (where a
+                      # new uplata starts, a card's renewal); pay_day "Sljedeća
+                      # uplata", the day the payment is expected (9.12.2026)
+                      "paid_on": m.paid_on, "next_payment": m.next_payment, "pay_day": m.pay_day,
+                      "dospijece": m.dospijece,
                       "sessions": m.sessions_per_cycle,
                       # the online plan's QMove tier, its Paket fact (NULL: the base tier);
                       # "tier" below is Stripe's, a card subscription's
@@ -9147,10 +9152,36 @@ def _clanarine_back(request: Request, **flash: str) -> RedirectResponse:
     return _back_with_search(request, "/clanarine", **flash)
 
 
-def _undo_text(label: str, who: str, p) -> str:
+def _pay_said(m, end: date | None = None) -> str:
+    """"15.1.2027. (vrijedi do 22.1.2027.)": the payment day ("sljedeća
+    uplata", 9.12.2026: Membership.pay_day) and dospijeće of `m`'s period
+    that ends on `end` (its own Kraj by default), as staff's sentences say
+    them after "sljedeća uplata"; where the payment day is after Kraj,
+    ", razdoblje do 1.1.2027." after them, so staff see where the paid
+    period ends. Where the two are one day, the words of before it, letter
+    for letter."""
+    end = m.next_payment if end is None else end
+    pay = m.pay_day_for(end)
+    said = f"{pay:%-d.%-m.%Y.} (vrijedi do {m.dospijece_for(end):%-d.%-m.%Y.})"
+    return said + (f", razdoblje do {end:%-d.%-m.%Y.}" if pay != end else "")
+
+
+def _back_to(m, nxt: date) -> str:
+    """What an undo's question says the plan goes back to: the payment day
+    and dospijeće of the Kraj it restores, the plan's days after Kraj as
+    they are now (no undo changes them, 9.12.2026), and that Kraj where the
+    payment day is after it."""
+    pay = m.pay_day_for(nxt)
+    said = (f"Članarina se vraća na: sljedeća uplata {pay.strftime('%-d.%-m.%Y.')}, "
+            f"vrijedi do {m.dospijece_for(nxt).strftime('%-d.%-m.%Y.')}")
+    return said + (f", razdoblje do {nxt.strftime('%-d.%-m.%Y.')}" if pay != nxt else "")
+
+
+def _undo_text(label: str, who: str, p, m) -> str:
     """"Poništi zadnju uplatu"'s question (29.11.2026): whose uplata of
     which plan and of which day is undone, and what the plan goes back to
-    (its `before`: the next payment and dospijeće it had, or, when the plan
+    (its `before`: the next payment it had, with the payment day and
+    dospijeće that gives `m`, the plan as it is, _back_to; or, when the plan
     was not held before it, that it is removed). A date's own full stop
     ends its sentence ("uplata od 29.11.2026. Članarina …")."""
     said = f"{label} za {who} — uplata od {p.paid_on.strftime('%-d.%-m.%Y.')}"
@@ -9162,30 +9193,28 @@ def _undo_text(label: str, who: str, p) -> str:
     nxt = prior["next_payment"]
     if nxt is None:                          # held by termini before it too
         return said + " Termini te uplate se brišu; rezervirani ostaju rezervirani."
-    due = nxt + timedelta(days=db.Membership.GRACE_DAYS)
-    return said + f" Članarina se vraća na: sljedeća uplata {nxt.strftime('%-d.%-m.%Y.')}, vrijedi do {due.strftime('%-d.%-m.%Y.')}"
+    return said + " " + _back_to(m, nxt)
 
 
-def _undo_offer(row, label: str, who: str) -> dict:
+def _undo_offer(row, label: str, who: str, m) -> dict:
     """The undo a plan's row offers on /clanarine (db.undoable): an uplata's
     or, since 30.11.2026, an extension's. Where its form posts, the field
-    that names the row it shows, its button and its question."""
+    that names the row it shows, its button and its question. `m`: the
+    plan as it is (its payment day's days after Kraj, which the undo keeps)."""
     if isinstance(row, db.PlanExtension):
         nxt = row.prior_next_payment
         when = row.created_at.astimezone(config.TZ).strftime("%-d.%-m.%Y.")
         if nxt is None:                      # one uplata's termini
             back = "Termini se vraćaju na prijašnji datum."
         else:
-            due = nxt + timedelta(days=db.Membership.GRACE_DAYS)
-            back = (f"Članarina se vraća na: sljedeća uplata {nxt.strftime('%-d.%-m.%Y.')}, "
-                    f"vrijedi do {due.strftime('%-d.%-m.%Y.')}")
+            back = _back_to(m, nxt)
         return {"id": row.id, "to": "ponisti-produljenje", "field": "extension",
                 "button": "Poništi produljenje", "title": "Poništiti produljenje?", "cta": "Poništi produljenje",
                 "text": f"{label} za {who} — produljenje za {_extension_text(row.days, row.extra_sessions)}, "
                         f"upisano {when} {back}"}
     return {"id": row.id, "to": "ponisti", "field": "payment",
             "button": "Poništi zadnju uplatu", "title": "Poništiti uplatu?", "cta": "Poništi uplatu",
-            "text": _undo_text(label, who, row)}
+            "text": _undo_text(label, who, row, m)}
 
 
 def _extendable(m, today: date) -> list[dict]:
@@ -9233,9 +9262,14 @@ def clanarine_page(request: Request):
         # rows the overview read
         row["status"] = member_status(row["plans"], today)
         # what an uplata recorded now buys, said beside its button
-        # (db.next_cycle, the rule record_payment follows); a plan sold by
-        # termini takes their number instead (30.11.2026)
-        row["next"] = {m.plan: db.next_cycle(m, today) for m in row["plans"] if m.plan not in SLOT_PLANS}
+        # (db.next_cycle, the rule record_payment follows): its Kraj, the
+        # payment day that gives (the plan's days after Kraj, 9.12.2026) and
+        # dospijeće; a plan sold by termini takes their number instead (30.11.2026)
+        row["next"] = {}
+        for m in row["plans"]:
+            if m.plan not in SLOT_PLANS:
+                nxt, dosp = db.next_cycle(m, today)
+                row["next"][m.plan] = (nxt, m.pay_day_for(nxt), dosp)
         # the uplata's dialog (7.12.2026): its three dates as the rule sets
         # them now (db.uplata_dates), which staff may change
         row["dates"] = {m.plan: db.uplata_dates(m, m.plan, today) for m in row["plans"]}
@@ -9246,7 +9280,7 @@ def clanarine_page(request: Request):
             if n:
                 row["trust"][m.plan] = f"{n} {_termin(n)} na povjerenje — neplaćeno"
         # the plan's newest change on its row while it can be undone
-        row["undo"] = {m.plan: _undo_offer(undo[(u.id, m.plan)], PLAN_LABELS[m.plan], row["who"])
+        row["undo"] = {m.plan: _undo_offer(undo[(u.id, m.plan)], PLAN_LABELS[m.plan], row["who"], m)
                        for m in row["plans"] if (u.id, m.plan) in undo}
         # the plans held by termini: what is left and until when, and what
         # "Produlji" may lengthen of them (its dialog's choices, JSON)
@@ -9280,8 +9314,13 @@ def clanarine_page(request: Request):
         typed_limits=(today - timedelta(days=db.TYPED_BACK_DAYS), db.TYPED_SPAN_DAYS),
         typed_words={"paid_ahead": db.PAID_AHEAD, "paid_old": db.PAID_TOO_OLD, "start_old": db.START_TOO_OLD,
                      "start_ahead": db.START_AHEAD, "start_ahead_but": db.START_AHEAD_BUT,
+                     "start_ahead_end": db.START_AHEAD_END,
                      "end_not_after": db.END_NOT_AFTER, "end_before_start": db.END_BEFORE_START,
-                     "end_far": db.END_TOO_FAR, "end_past": db.END_PAST},
+                     "end_far": db.END_TOO_FAR, "end_past": db.END_PAST,
+                     "pay_before": db.PAY_DAY_BEFORE_END, "pay_far": db.PAY_DAY_TOO_FAR},
+        # "Sljedeća uplata" (9.12.2026), the uplata's fourth date and "Odgodi
+        # uplatu"'s one: the most days it may be after Kraj
+        pay_shift_max=db.Membership.PAY_SHIFT_MAX,
         online_tier_names=copy.online_tier_names(texts)))
 
 
@@ -9304,7 +9343,8 @@ TYPED_DAY_BAD = "Datum nije ispravan — odaberi ga u kalendaru."
 @app.post("/clanarine/{user_id}/uplata")
 def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
                      sessions: int | None = Form(None), tier: str | None = Form(None),
-                     slots: str = Form(""), paid_on: str = Form(""), start: str = Form(""), end: str = Form("")):
+                     slots: str = Form(""), paid_on: str = Form(""), start: str = Form(""), end: str = Form(""),
+                     pay_day: str = Form("")):
     """"Evidentiraj uplatu", staff alone: the plan started or prolonged by a
     month, or, for a plan sold by termini (SLOT_PLANS, 30.11.2026), `slots`
     of them added (1 to SLOTS_MAX, else the error's sentence and nothing
@@ -9316,9 +9356,12 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
     staff left or typed them (`paid_on`, `start`, `end`, ISO days; the
     trainer: "trebalp bi mi da ja mogu staviti pocetak clanarine, zavrsetak
     i datum placanja"); a form sent without the script carries none and is
-    the rule's, as before. A date that is no date, or one that breaks a
-    rule (db._typed_refusal), comes back as the error's sentence, nothing
-    recorded."""
+    the rule's, as before. Since 9.12.2026, by the month, a fourth,
+    `pay_day` ("Sljedeća uplata"; none, or the one offered, changes
+    nothing); a plan sold by termini has none, and one sent for it is not
+    read (as `sessions` and `tier` where they do not fit). A date that is
+    no date, or one that breaks a rule (db._typed_refusal), comes back as
+    the error's sentence, nothing recorded."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -9330,6 +9373,7 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
         raise HTTPException(status_code=404)
     try:
         dates = {"paid_on": _typed_day(paid_on), "start": _typed_day(start), "end": _typed_day(end)}
+        pay = _typed_day(pay_day) if plan not in SLOT_PLANS else None
     except ValueError:
         return _clanarine_back(request, error=TYPED_DAY_BAD)
     if plan in SLOT_PLANS:
@@ -9348,14 +9392,14 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
     # the QMove tier only for online (none named: record_payment keeps the row's, START for a new one)
     online_tier = tier if (plan == "online" and tier in ONLINE_TIERS) else None
     try:
-        m = db.record_payment(user_id, plan, sessions_per_cycle=quota, tier=online_tier, **dates)
+        m = db.record_payment(user_id, plan, sessions_per_cycle=quota, tier=online_tier, pay_day=pay, **dates)
     except db.BookingError as e:
         return _clanarine_back(request, error=str(e))
     from urllib.parse import quote
     # the flash names the tier as grupni's names its treninga: by its card's title
     named = f" ({copy.online_tier_names(db.copy_texts())[m.tier]})" if plan == "online" else ""
     msg = (f"{PLAN_LABELS[plan]}{f' ({quota} treninga/mj)' if quota else ''}{named}: uplata evidentirana — "
-           f"sljedeća {m.next_payment.strftime('%-d.%-m.%Y.')} (vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})")
+           f"sljedeća {_pay_said(m)}")
     return _clanarine_back(request, ok=msg)
 
 
@@ -9392,7 +9436,7 @@ def clanarine_ponisti(request: Request, user_id: int, plan: str = Form(...), pay
         return _clanarine_back(request, error=str(e))
     now = ("plan je uklonjen." if m is None else
            f"preostalo termina: {m.slots_left(config.today())}." if m.per_slot else
-           f"sljedeća uplata {m.next_payment.strftime('%-d.%-m.%Y.')} (vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})")
+           f"sljedeća uplata {_pay_said(m)}")
     msg = f"{PLAN_LABELS[plan]}: uplata od {p.paid_on.strftime('%-d.%-m.%Y.')} je poništena — {now}"
     return _clanarine_back(request, ok=msg)
 
@@ -9526,9 +9570,7 @@ def clanarine_produlji(request: Request, user_id: int, plan: str = Form(...), da
                                            f"preostali termini vrijede: {_slots_said(m)}")
     # a plan without a paket takes no trainings, whatever was posted
     given = _extension_text(n, more if m.sessions_per_cycle else 0)
-    return _clanarine_back(request, ok=(
-        f"{PLAN_LABELS[plan]}: produljeno za {given} — sljedeća uplata {m.next_payment.strftime('%-d.%-m.%Y.')} "
-        f"(vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})"))
+    return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: produljeno za {given} — sljedeća uplata {_pay_said(m)}")
 
 
 @app.post("/clanarine/{user_id}/ponisti-produljenje")
@@ -9550,9 +9592,36 @@ def clanarine_ponisti_produljenje(request: Request, user_id: int, plan: str = Fo
     undone = f"{PLAN_LABELS[plan]}: produljenje za {_extension_text(ext.days, ext.extra_sessions)} je poništeno — "
     if m.per_slot:
         return _clanarine_back(request, ok=f"{undone}preostali termini vrijede: {_slots_said(m)}")
-    return _clanarine_back(request, ok=(
-        f"{undone}sljedeća uplata {m.next_payment.strftime('%-d.%-m.%Y.')} "
-        f"(vrijedi do {m.dospijece.strftime('%-d.%-m.%Y.')})"))
+    return _clanarine_back(request, ok=f"{undone}sljedeća uplata {_pay_said(m)}")
+
+
+@app.post("/clanarine/{user_id}/odgodi")
+def clanarine_odgodi(request: Request, user_id: int, plan: str = Form(...), typed: str = Form("", alias="date")):
+    """"Odgodi uplatu" (9.12.2026), staff alone, a plan held by the month:
+    "Sljedeća uplata", the day its next payment is expected, from its Kraj
+    to db.Membership.PAY_SHIFT_MAX days after it, without an uplata, for
+    every month until staff change it (db.set_pay_day, whose refusals show
+    as the error; a field `date` that is no date, or none, the uplata
+    dialog's sentence). Says the payment day, dospijeće and, where they
+    part, the period's end; the search kept."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    if plan not in PLAN_TYPES:
+        raise HTTPException(status_code=400, detail="Nepoznat plan.")
+    try:
+        day = _typed_day(typed)
+    except ValueError:
+        day = None
+    if day is None:
+        return _clanarine_back(request, error=TYPED_DAY_BAD)
+    try:
+        m = db.set_pay_day(user_id, plan, day)
+    except db.BookingError as e:
+        return _clanarine_back(request, error=str(e))
+    if m.pay_day != m.next_payment:                  # "… (vrijedi do …), razdoblje do 1.1.2027."
+        return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: sljedeća uplata {_pay_said(m)}")
+    return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: sljedeća uplata opet na kraju razdoblja, {_pay_said(m)}")
 
 
 # ---------- the error pages ----------

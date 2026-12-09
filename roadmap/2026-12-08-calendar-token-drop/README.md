@@ -11,7 +11,7 @@ whose `User` still has the column cannot start on a database without it.
    run on it.
 2. **The release after that:** add the migration (`f74b0a3dc5e6`, the file
    beside this one, to `alembic/versions/` as `.py`; `down_revision`
-   `e63a9f2cb4d5` unless a migration came in between) and its test (the
+   `a0e23ad136d0`, the payment day's of 9.12.2026, unless another migration came in between) and its test (the
    snippet beside this one, into `tests/test_gcal.py`). A rollback of that
    release finds an image that no longer names the column.
 

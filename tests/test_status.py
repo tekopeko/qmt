@@ -182,6 +182,42 @@ def test_the_rule_reads_a_members_plans_by_their_dates():
         assert not ms("grupni", today + DAY).is_due(today) and not ms("grupni", today - 8 * DAY).is_due(today)
 
 
+def test_a_payment_day_after_kraj_moves_what_is_due_not_the_period():
+    """9.12.2026, the owner: "a new date called 'datum iduceg placanja' when
+    the dospijece period of 7 days starts ticking for that particular user.
+    The default for 'datum iduceg placanja' for each user is the same as
+    'kraj', but he can change it for some users like the ones paying on the
+    15. of the month". Membership.pay_day, pure: with no days after Kraj
+    (next_payment) it is Kraj and every date and state is as before; with 14,
+    on a plan whose Kraj is past, it runs and nothing is due before that day
+    (green), its payment is due from it through its 7th day (amber,
+    dospijeće), lapsed after. The period stays Kraj's: its cycle and its last
+    paid day are the plan's without the days. By termini, no payment day."""
+    def held(kraj: date, shift: int | None = None) -> Membership:
+        return Membership(plan="grupni", paid_on=kraj - 30 * DAY, next_payment=kraj, pay_shift_days=shift)
+
+    for today in (date(2026, 11, 28), date(2026, 1, 1), date(2028, 2, 29), date(2027, 12, 31)):
+        plain = held(today - 3 * DAY)
+        assert (plain.pay_day, plain.dospijece) == (today - 3 * DAY, today + 4 * DAY), today
+        assert plain.dospijece_for(today) == today + 7 * DAY and plain.pay_day_for(today) == today
+        kraj = today - 10 * DAY                                      # its payment day in 4 days
+        m = held(kraj, 14)
+        assert (m.pay_day, m.dospijece) == (kraj + 14 * DAY, kraj + 21 * DAY)
+        assert m.is_active(today) and not m.is_due(today) and member_status([m], today) == "active"
+        assert held(today - 13 * DAY, 14).is_active(today) and not held(today - 13 * DAY, 14).is_due(today)
+        assert held(today - 14 * DAY, 14).is_due(today)                   # the payment day itself
+        assert member_status([held(today - 14 * DAY, 14)], today) == "grace"
+        assert held(today - 21 * DAY, 14).is_due(today)                   # dospijeće's day: still runs
+        assert member_status([held(today - 21 * DAY, 14)], today) == "grace"
+        late = held(today - 22 * DAY, 14)                                 # the day after dospijeće
+        assert not late.is_active(today) and not late.is_due(today) and member_status([late], today) == "lapsed"
+        same = held(kraj)                                                 # the period: Kraj's, whatever the days
+        assert m.cycle_bounds(today) == same.cycle_bounds(today) and m.last_paid_day(today) == same.last_paid_day(today)
+        assert m.cycle_bounds(kraj - DAY)[1] == kraj
+    slots = Membership(plan="reformer", paid_on=date(2026, 12, 1), packs="[]", pay_shift_days=None)
+    assert slots.pay_day is None and slots.dospijece is None
+
+
 def count_queries(fn) -> int:
     """How many statements `fn` sends to the database."""
     sent = []

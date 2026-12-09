@@ -1998,12 +1998,12 @@ def online_tier(user_id: int) -> str | None:
     """The tier of the client's online plan while it runs (one of
     ONLINE_TIERS: the landing's QMove card that is his), "start" for a row
     that names none; None without an active online plan. Active as
-    active_plan_kinds has it: until dospijeće passes."""
-    cutoff = config.today() - timedelta(days=Membership.GRACE_DAYS)
+    active_plan_kinds has it: until dospijeće passes (a week after the
+    row's payment day: Membership.dospijece_sql, 9.12.2026)."""
     with session_scope() as s:
         row = s.execute(select(Membership.tier).where(
             Membership.user_id == user_id, Membership.plan == "online",
-            Membership.next_payment >= cutoff)).first()
+            Membership.dospijece_sql() >= config.today())).first()
     if row is None:
         return None
     return row.tier if row.tier in ONLINE_TIERS else "start"
@@ -2060,32 +2060,33 @@ def covered_days(user_id: int, first: date, last: date) -> dict[date, str]:
 
 def memberships_expiring(within_days: int) -> list[tuple[User, Membership]]:
     """Members whose dospijeće falls inside the next `within_days` days —
-    the window in which a reminder is useful. Already-lapsed plans are not
-    nagged: past dospijeće the calendar itself says no."""
+    the window in which a reminder is useful; each plan's own, a week after
+    its payment day (Membership.dospijece_sql, 9.12.2026). Already-lapsed
+    plans are not nagged: past dospijeće the calendar itself says no."""
     today = config.today()
-    # dospijeće = next_payment + grace, so shift the window onto next_payment
-    lo = today - timedelta(days=Membership.GRACE_DAYS)
-    hi = today + timedelta(days=within_days) - timedelta(days=Membership.GRACE_DAYS)
+    due = Membership.dospijece_sql()
     with session_scope() as s:
         rows = s.execute(
             select(User, Membership).join(Membership, Membership.user_id == User.id)
-            .where(Membership.next_payment >= lo, Membership.next_payment <= hi,
+            .where(due >= today, due <= today + timedelta(days=within_days),
                    User.email_verified)
             .order_by(User.id)).all()
         return [(u, m) for u, m in rows]
 
 
 def memberships_entering_grace(today: date) -> list[tuple[User, Membership]]:
-    """The plans by the month whose paid month ends today (3.12.2026, the
+    """The plans by the month whose payment day is today (3.12.2026, the
     owner: "a push notification on the day their sub runs out telling them
-    they are in their grace period"): today is their next_payment, the
-    first day of the grace week; verified accounts alone, as every
-    reminder's. A plan held by termini has no grace week (next_payment
-    NULL), and one paid today has a later next_payment: neither is here."""
+    they are in their grace period"): today is their payment day, the
+    first day of the grace week (Membership.pay_day_sql: Kraj, or the day
+    staff set after it, 9.12.2026: not Kraj then); verified accounts alone,
+    as every reminder's. A plan held by termini has no grace week
+    (next_payment NULL), and one paid today has a later payment day:
+    neither is here."""
     with session_scope() as s:
         return [(u, m) for u, m in s.execute(
             select(User, Membership).join(Membership, Membership.user_id == User.id)
-            .where(Membership.next_payment == today, User.email_verified)
+            .where(Membership.pay_day_sql() == today, User.email_verified)
             .order_by(User.id, Membership.plan)).all()]
 
 
@@ -2634,23 +2635,28 @@ def claim_push_test(user_id: int, endpoint: str) -> PushDevice | None:
 def next_cycle(m: Membership | None, today: date) -> tuple[date, date]:
     """What an uplata recorded on `today` buys: the plan's new (next_payment,
     dospijeće). One rule, which record_payment() follows and /clanarine
-    states before the uplata is recorded.
+    states before the uplata is recorded. Since 9.12.2026 dospijeće is a
+    week after the new payment day, which keeps the plan's days after Kraj
+    (Membership.dospijece_for); a plan not held has none.
 
     The membership month is fixed (the owner, 29.10.2026): due 1.5., paying
     on 28.4., 1.5., 7.5. (the grace week, trained on trust) or 12.5. (locked
     out since 8.5.) all buy 1.5.-1.6., the month that began at the due date
     and has not ended. Only once that whole month has passed unpaid (a real
     gap) does a payment start a fresh month from that day: 2.6. buys
-    2.6.-2.7. A plan never held starts from today."""
+    2.6.-2.7. A plan never held starts from today. The month runs from Kraj
+    whatever the payment day: due on 15.5. for a period to 1.5., an uplata
+    buys 1.5.-1.6. too."""
     nxt = _add_month(_cycle_start(m, today))
-    return nxt, nxt + timedelta(days=Membership.GRACE_DAYS)
+    return nxt, (m.dospijece_for(nxt) if m is not None else nxt + timedelta(days=Membership.GRACE_DAYS))
 
 
 def _cycle_start(m: Membership | None, today: date) -> date:
     """The first day the month an uplata recorded on `today` buys
-    (next_cycle): the due date while the month that began there still
-    runs, else today (a gap, a plan never held, one held by termini, which
-    has no due date: record_payment refuses it a month)."""
+    (next_cycle): the due date, Kraj (next_payment, whatever payment day
+    staff set after it), while the month that began there still runs, else
+    today (a gap, a plan never held, one held by termini, which has no due
+    date: record_payment refuses it a month)."""
     due = m.next_payment if m is not None else None
     return due if due is not None and today < _add_month(due) else today
 
@@ -2661,8 +2667,11 @@ def uplata_dates(m: Membership | None, plan: str, today: date) -> tuple[date, da
     "trebalp bi mi da ja mogu staviti pocetak clanarine, zavrsetak i datum
     placanja"): (Datum uplate, Početak, Kraj). By the month (next_cycle):
     today, the first day of the month it buys, and the next payment (the
-    day the paid time ends and the next uplata is due; dospijeće a week
-    after it, as always). By termini (SLOT_PLANS, whatever the row held
+    day the paid time ends and, unless staff set a later payment day, the
+    next uplata is due; dospijeće a week after the payment day). The fourth
+    date, "Sljedeća uplata" (9.12.2026), is not the rule's to set: the
+    dialog offers Kraj and the plan's days after it (Membership.pay_day_for).
+    By termini (SLOT_PLANS, whatever the row held
     before): today, today, and their last day, the same day next month
     (Pack.until, that day included). record_payment compares what staff
     send against these: left as they are, the uplata is the rule's."""
@@ -2733,7 +2742,9 @@ def paid_spans(memberships, first: date) -> dict[int, list[tuple[date, date]]]:
                         spans.append((start, end_))
                     continue
                 end = spans[-1][1] if spans else None
-                nxt = next_cycle(SimpleNamespace(next_payment=end) if spans else None, day)[0]
+                # next_cycle's next payment, from a stand-in of the plan as it
+                # stood (its Kraj alone: the payment day is no part of it)
+                nxt = _add_month(_cycle_start(SimpleNamespace(next_payment=end) if spans else None, day))
                 if spans and day < _add_month(end):
                     spans[-1] = (spans[-1][0], nxt)
                 else:
@@ -2748,8 +2759,11 @@ def paid_spans(memberships, first: date) -> dict[int, list[tuple[date, date]]]:
 
 
 def trust_counts(memberships) -> dict[tuple[int, str], int]:
-    """Each membership's live termini in its grace week, next_payment
-    through dospijeće: booked and trained on trust (since 28.11.2026 with
+    """Each membership's live termini from Kraj (next_payment) through
+    dospijeće, unpaid: its grace week, and since 9.12.2026 the days before
+    a payment day staff set after Kraj too (Membership.pay_day; they belong
+    to the month that began at Kraj, which an uplata buys): booked and
+    trained on trust (since 28.11.2026 with
     the trainings staff made him outside a termin against the plan on those
     days), by (user_id, plan), in ONE statement for the whole list
     (29.11.2026: /clanarine asked trust_bookings, three queries of its own,
@@ -2820,6 +2834,18 @@ END_NOT_AFTER = "Kraj mora biti nakon početka."
 END_BEFORE_START = "Zadnji dan termina ne može biti prije prvog."
 END_TOO_FAR = f"Kraj može biti najviše {TYPED_SPAN_DAYS} dana nakon početka."
 END_PAST = "Kraj ne može biti prije današnjeg dana."
+# the same later Početak where the plan's payment day is after its Kraj
+# (9.12.2026): "sljedeća uplata" is that other day, so this one is named by
+# what it is, the end of the period
+START_AHEAD_END = "Početak ne može biti nakon današnjeg dana, osim {} (kraj razdoblja)."
+# "Sljedeća uplata", the fourth date (9.12.2026; Membership.pay_day): against
+# the Kraj it follows (the uplata's, or the plan's for "Odgodi uplatu"), never
+# before it, at most Membership.PAY_SHIFT_MAX days after it; a plan held by
+# termini has no such day
+PAY_DAY_BEFORE_END = "Sljedeća uplata ne može biti prije kraja razdoblja."
+PAY_DAY_TOO_FAR = (f"Sljedeća uplata može biti najviše {Membership.PAY_SHIFT_MAX} "
+                   f"{plural(Membership.PAY_SHIFT_MAX, 'dan', 'dana', 'dana')} nakon kraja razdoblja.")
+NO_PAY_DAY_BY_SLOT = "Plan po terminima nema datum sljedeće uplate."
 
 
 def _membership_state(m: Membership | None) -> dict:
@@ -2870,14 +2896,17 @@ def _rule_dates(m: Membership | None, by_slot: bool, today: date) -> tuple[date,
 
 
 def _typed_refusal(m: Membership | None, by_slot: bool, paid: date, start: date, end: date,
-                   today: date) -> str | None:
+                   today: date, pay_day: date | None = None) -> str | None:
     """The first rule an uplata's typed dates break (7.12.2026), its
     sentence; None when they keep every one. Datum uplate: not after today,
     at most TYPED_BACK_DAYS back. Početak: at most TYPED_BACK_DAYS back and
     not after today, but for the running plan's own next payment (by the
-    month, a renewal paid early: the rule's Početak). Kraj: after Početak
+    month, a renewal paid early: the rule's Početak; named "kraj razdoblja"
+    where the plan's payment day is after it, 9.12.2026). Kraj: after Početak
     (by termini, their last day, not before it), at most TYPED_SPAN_DAYS
-    after it, and not before today. The rule's own dates keep them all."""
+    after it, and not before today. Last, by the month, "Sljedeća uplata"
+    (`pay_day`, 9.12.2026, None as offered): _pay_day_refusal against this
+    Kraj. The rule's own dates keep them all."""
     oldest = today - timedelta(days=TYPED_BACK_DAYS)
     if paid > today:
         return PAID_AHEAD
@@ -2887,13 +2916,26 @@ def _typed_refusal(m: Membership | None, by_slot: bool, paid: date, start: date,
         return START_TOO_OLD
     due = m.next_payment if m is not None and not by_slot and not m.per_slot else None
     if start > today and start != due:
-        return START_AHEAD_BUT.format(f"{due:%-d.%-m.%Y.}") if due is not None and due > today else START_AHEAD
+        later = START_AHEAD_END if m is not None and m.pay_shift_days else START_AHEAD_BUT
+        return later.format(f"{due:%-d.%-m.%Y.}") if due is not None and due > today else START_AHEAD
     if end < start or (end == start and not by_slot):
         return END_BEFORE_START if by_slot else END_NOT_AFTER
     if end > start + timedelta(days=TYPED_SPAN_DAYS):
         return END_TOO_FAR
     if end < today:
         return END_PAST
+    return _pay_day_refusal(end, pay_day) if pay_day is not None else None
+
+
+def _pay_day_refusal(end: date, day: date) -> str | None:
+    """The rule "Sljedeća uplata" `day` breaks against the Kraj `end` it
+    follows (9.12.2026), its sentence; None when it keeps it: not before
+    Kraj, at most Membership.PAY_SHIFT_MAX days after it. The uplata's
+    fourth date and "Odgodi uplatu" (set_pay_day) ask it alike."""
+    if day < end:
+        return PAY_DAY_BEFORE_END
+    if day > end + timedelta(days=Membership.PAY_SHIFT_MAX):
+        return PAY_DAY_TOO_FAR
     return None
 
 
@@ -2945,7 +2987,7 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
                    sessions_per_cycle: int | None = None,
                    tier: str | None = None, slots: int | None = None,
                    paid_on: date | None = None, start: date | None = None,
-                   end: date | None = None) -> Membership:
+                   end: date | None = None, pay_day: date | None = None) -> Membership:
     """An uplata — recorded by staff in the gym, or a paid Stripe invoice:
     start the plan or prolong it by a month.
 
@@ -2989,7 +3031,10 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
     An extension (30.11.2026, extend_membership) stays with the cycle it
     lengthened: an uplata for the month after it keeps it (a member who pays
     ahead is still in that cycle), one that starts afresh from today drops
-    it (its boundaries are no longer the plan's).
+    it (its boundaries are no longer the plan's). The plan's payment day
+    after Kraj (Membership.pay_shift_days, 9.12.2026) stays as it is too,
+    whatever the uplata, Stripe's included: the new Kraj has the same days
+    after it. Only the fourth date below changes it.
 
     **The dates staff typed** (7.12.2026; the trainer: "treba mi ovlast da
     sve sve datume mogu rucno stavljati … ljudi su platili 1.12 za 12. mj";
@@ -3005,13 +3050,29 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
     `before`, nothing new set. Datum uplate alone typed: it is the
     membership's and the ledger's paid_on, the period the rule's. Početak or
     Kraj typed: by the month, next_payment is Kraj and [Početak, Kraj) a
-    cycle (_typed_marks; dospijeće a week after Kraj, as always); by
+    cycle (_typed_marks; dospijeće a week after its payment day, as
+    always); by
     termini, the uplata's termini last to Kraj and run from the start of
     Početak's day (Početak left as the rule's: from now, or from the first
     use no uplata covers, as the rule's do). The ledger's row keeps the
     period (Payment.period_start, period_end; NULL for the rule's), and
     `before` as any manual uplata: "Poništi zadnju uplatu" brings back
-    exactly what was.
+    exactly what was (but the payment day's distance, below).
+
+    **The fourth date, "Sljedeća uplata"** (9.12.2026; the owner: "a new
+    date called 'datum iduceg placanja' when the dospijece period of 7 days
+    starts ticking for that particular user. The default for 'datum iduceg
+    placanja' for each user is the same as 'kraj', but he can change it for
+    some users like the ones paying on the 15. of the month"): `pay_day`,
+    by the month alone (by termini, or on Stripe's path: a ValueError, as
+    the typed dates there). None, or the day the dialog offers (this Kraj
+    and the plan's days after it): nothing about the uplata changes. Typed:
+    the plan's days after Kraj become `pay_day` − this uplata's Kraj (0 is
+    NULL), the other three typed or not; it types no period. Checked after
+    the three (_typed_refusal: not before Kraj, at most PAY_SHIFT_MAX days
+    after it), nothing written when refused. An undo of the uplata does not
+    bring back the days it replaced: they are the plan's standing
+    arrangement, kept in no `before`.
 
     Under the member's row (_member_locked, FOR NO KEY UPDATE), then the
     membership's (FOR UPDATE), since 29.11.2026: two first uplate of one
@@ -3025,8 +3086,10 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
     if slots is not None and (plan not in SLOT_PLANS or not 1 <= slots <= SLOTS_MAX):
         raise ValueError(f"not an uplata of termini: {plan}, {slots}")
     typed = paid_on is not None or start is not None or end is not None
-    if typed and (method not in MANUAL_METHODS or stripe_invoice_id or stripe_subscription_id):
+    if (typed or pay_day is not None) and (method not in MANUAL_METHODS or stripe_invoice_id or stripe_subscription_id):
         raise ValueError("an uplata's dates are staff's to type: a card payment never carries them")
+    if pay_day is not None and slots is not None:
+        raise ValueError("termini have no payment day: an uplata of them never carries one")
     today = config.today()
     with session_scope() as s:
         _member_locked(s, user_id)
@@ -3038,8 +3101,8 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
         rule = _rule_dates(m, slots is not None, today)
         paid, start, end = (given if given is not None else ruled
                             for given, ruled in zip((paid_on, start, end), rule))
-        if typed:
-            refused = _typed_refusal(m, slots is not None, paid, start, end, today)
+        if typed or pay_day is not None:
+            refused = _typed_refusal(m, slots is not None, paid, start, end, today, pay_day)
             if refused:
                 raise BookingError(refused)
         period = (start, end) if (start, end) != rule[1:] else (None, None)       # (None, None): the rule's
@@ -3075,6 +3138,8 @@ def record_payment(user_id: int, plan: str, method: str = "dvorana",
             elif today >= _add_month(m.next_payment):    # next_cycle starts afresh: a grid of its own
                 m.extended = None
             m.paid_on, m.next_payment = paid, end
+        if pay_day is not None:                          # "Sljedeća uplata" typed: its days after this Kraj
+            m.pay_shift_days = (pay_day - end).days or None
         if stripe_subscription_id:
             # a paid invoice is proof the subscription is live again
             m.stripe_subscription_id = stripe_subscription_id
@@ -3102,7 +3167,9 @@ def void_last_payment(user_id: int, plan: str, by: int | None,
     stands (a plan since removed with "Ukloni" has nothing to undo). In one
     transaction the membership goes back to `before` (its paid_on,
     next_payment, sessions_per_cycle, tier, the two Stripe fields, its
-    extension and its termini), or is deleted when the plan was not held before it
+    extension and its termini; never its payment day's days after Kraj,
+    9.12.2026, which stay as they are, even ones the undone uplata typed),
+    or is deleted when the plan was not held before it
     (`existed` false), and the payment is marked void: `voided_at` now,
     `voided_by` `by` (the staff member). Nothing else changes: the bookings
     and trainings made meanwhile stay, and the grace week's count and the
@@ -3178,8 +3245,9 @@ def extend_membership(user_id: int, plan: str, days: int, extra: int = 0,
     given time for a certain amount of days. This means the 'datum
     dospijeca' and everything else just translates"): `days` (1 to
     EXTEND_MAX_DAYS) added to the plan's next payment, and with it to all
-    that is read from that date: dospijeće, the termini he may book, the
-    grace week, the reminder (a new date's own), his status, the tint.
+    that is read from that date: the payment day (its days after Kraj kept,
+    9.12.2026), dospijeće, the termini he may book, the grace week, the
+    reminder (a new date's own), his status, the tint.
 
     **The trainings stay the ones he paid for.** The cycle that holds today
     (in the grace week and after it the last paid one,
@@ -3258,7 +3326,8 @@ def void_last_extension(user_id: int, plan: str, by: int | None,
     plan's newest extension that is not void undone, while it is the plan's
     newest change (_extension_on_top: no uplata stands after it) and the
     membership stands: its next payment and its cycles go back to what they
-    were (PlanExtension.before), the row is marked void. Bookings and
+    were (PlanExtension.before; its payment day follows its Kraj back, its
+    days after Kraj kept), the row is marked void. Bookings and
     trainings made meanwhile stay, as after an undone uplata.
     `extension_id`, the one the page showed, must be that one, so two undo
     requests at once undo one extension. Under the member's row, then the
@@ -3277,6 +3346,56 @@ def void_last_extension(user_id: int, plan: str, by: int | None,
         s.flush()
         fill_slots(s, [m])
         return ext, m
+
+
+def set_pay_day(user_id: int, plan: str, day: date) -> Membership:
+    """"Odgodi uplatu" (9.12.2026, staff alone, on /clanarine; the owner: "a
+    new date called 'datum iduceg placanja' when the dospijece period of 7
+    days starts ticking for that particular user. The default for 'datum
+    iduceg placanja' for each user is the same as 'kraj', but he can change
+    it for some users like the ones paying on the 15. of the month"): the
+    day the next payment of a plan held by the month is expected,
+    "Sljedeća uplata" (Membership.pay_day), from its Kraj (next_payment)
+    to Membership.PAY_SHIFT_MAX days after it, without an uplata. Stored as
+    its days after Kraj (pay_shift_days; Kraj itself as NULL), so it
+    follows every later Kraj by itself: a standing arrangement, which
+    uplate that do not type it, "Produlji" and both undos keep, and which
+    goes only with the row.
+
+    **Why 20 days at most**: dospijeće, a week after it, must fall inside
+    the month that began at Kraj (the shortest has 28 days), because the
+    fixed month (next_cycle, _cycle_start) starts an uplata afresh from
+    today once that whole month has passed unpaid: a later lock would let a
+    member train a month unpaid and then be offered a fresh one.
+
+    Any time, a plan running, due or lapsed: one set to a day whose
+    dospijeće is today or later runs again (the intended use). From Kraj to
+    the day the plan simply runs, nothing due. Nothing else moves: no
+    booking, no uplata, not next_payment.
+
+    Locks, the house order: the member's row first (_member_locked, FOR NO
+    KEY UPDATE, as record_payment and extend_membership take it), then the
+    membership's (FOR UPDATE): an uplata, an extension, or a booking that
+    holds the row (book() takes its session row, his own FOR KEY SHARE,
+    which NO KEY UPDATE lets through, then this one: no circle) and this
+    take turns, the later one reading what the other left. Refused, each
+    with its sentence, nothing changed: before Kraj PAY_DAY_BEFORE_END,
+    past PAY_SHIFT_MAX days PAY_DAY_TOO_FAR, an account gone ACCOUNT_GONE,
+    a plan he does not hold NO_PLAN_TO_EXTEND, one held by termini
+    NO_PAY_DAY_BY_SLOT. Returns the membership as it is now."""
+    with session_scope() as s:
+        _member_locked(s, user_id)
+        m = _membership(s, user_id, plan, lock=True)
+        if m is None:
+            raise BookingError(NO_PLAN_TO_EXTEND)
+        if m.per_slot:
+            raise BookingError(NO_PAY_DAY_BY_SLOT)
+        refused = _pay_day_refusal(m.next_payment, day)
+        if refused:
+            raise BookingError(refused)
+        m.pay_shift_days = (day - m.next_payment).days or None
+        s.flush()
+        return m
 
 
 def undoable(user_ids) -> dict[tuple[int, str], Payment | PlanExtension]:

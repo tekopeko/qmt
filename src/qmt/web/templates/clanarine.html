@@ -64,10 +64,13 @@
      from the pill's data-*: whose plan, the days and, for a plan with a
      paket, the trainings added, two fields side by side, and one line that
      says where the dates land as they are typed. It is the question too, so
-     its form carries no data-confirm (the raspored's sheet's rule). */
-  :is(.ext-dlg, .upl-dlg) .fb-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em;
+     its form carries no data-confirm (the raspored's sheet's rule).
+     "Odgodi uplatu" (9.12.2026) is the same pill beside it and the same
+     dialog (.odg-dlg), its one field "Sljedeća uplata" the uplata's
+     calendar (.upl-fields, below) and its line. */
+  :is(.ext-dlg, .upl-dlg, .odg-dlg) .fb-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em;
                         text-transform: uppercase; color: var(--accent); margin-bottom: 6px; padding-right: 36px; }
-  :is(.ext-dlg, .upl-dlg) h2 { overflow-wrap: anywhere; }
+  :is(.ext-dlg, .upl-dlg, .odg-dlg) h2 { overflow-wrap: anywhere; }
   .ext-who { color: var(--muted); font-size: .92rem; overflow-wrap: anywhere; }
   .ext-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
   .ext-fields > div { display: flex; flex-direction: column; justify-content: flex-end; }
@@ -121,7 +124,7 @@
      form's selects 44px, base.html's padding inside them */
   @media (pointer: coarse) {
     .cl-card button, .cl-search button { min-height: 40px; }
-    :is(.ext-dlg, .upl-dlg) .fb-x button { min-width: 36px; min-height: 36px; }
+    :is(.ext-dlg, .upl-dlg, .odg-dlg) .fb-x button { min-width: 36px; min-height: 36px; }
     .cl-act select, .cl-act .cl-slots input { height: 40px; }
     .cl-add select { height: 44px; }
   }
@@ -136,9 +139,9 @@
      one muted line of its three dates, each after its caption, wrapping
      between them, never inside one; its form, the selects side by side and
      "Evidentiraj uplatu" under them at the card's width; then, quiet,
-     "Produlji", the undo and "Ukloni"; then the trust note
-     and what an uplata buys. The add form's button at the card's width
-     too. */
+     "Produlji", "Odgodi uplatu", the undo and "Ukloni" (wrapping); then
+     the trust note and what an uplata buys. The add form's button at the
+     card's width too. */
   @container cl (max-width: 650px) {
     .cl-wrap { overflow: visible; }
     .cl-plans, .cl-plans tbody { display: block; }
@@ -173,9 +176,13 @@
   dana kad je plaćeno. <strong>Dospijeće</strong> je tjedan nakon toga: do njega se trenira na
   povjerenje, a bez aktivne članarine nema rezervacija tog tipa. <strong>Produlji</strong>
   (bolest, put, zatvorena dvorana) pomiče oba datuma, a plaćeni treninzi ostaju isti.
+  <strong>Odgodi uplatu</strong> je za člana koji plaća kasnije (npr. 15. u mjesecu): postavi mu
+  kasniji datum sljedeće uplate, i tako svaki mjesec; razdoblje članarine ostaje isto, a dospijeće
+  je tjedan nakon tog datuma.
   <strong>Kupljeni termini</strong> (individualni, kineziterapija, reformer) vrijede mjesec dana od
   svoje uplate i dulje samo ako ih produljiš. Prije nego što evidentiraš uplatu, možeš promijeniti
-  njezine datume: datum uplate, početak i kraj. Zadnja uplata ili produljenje može se poništiti.
+  njezine datume: datum uplate, početak, kraj i sljedeću uplatu. Zadnja uplata ili produljenje može
+  se poništiti.
 </p>
 <p class="cl-details"><a class="act" href="/clanarine/podaci">Podaci za uplatu i cijene →</a></p>
 
@@ -205,7 +212,7 @@
       {# sold by termini (30.11.2026): its form takes their number. A row
          still held by the month from before shows its dates until then #}
       {% set by_slot = m.plan in slot_plans %}
-      {% set nxt, dosp = row["next"].get(m.plan, (none, none)) %}
+      {% set nxt, pay, dosp = row["next"].get(m.plan, (none, none, none)) %}
       {% set undo = row["undo"].get(m.plan) %}
       <tr>
         <td class="cl-name"><strong>{{ plan_labels[m.plan] }}</strong></td>
@@ -215,7 +222,9 @@
         <td class="cl-d" colspan="2">Preostalo <strong>{{ sl.left }}</strong> od {{ sl.of }} termina{% if sl.dates %}<span class="cl-until">vrijede do {% for part in sl.dates.split(", ") %}<span>{{ part }}{% if not loop.last %},{% endif %}</span>{% if not loop.last %} {% endif %}{% endfor %}</span>{% elif sl.ended %}<span class="cl-until">neiskorišteni istekli {{ sl.ended.strftime("%-d.%-m.%Y.") }}</span>{% endif %}</td>
         <td class="cl-state">{% if sl.left %}<span class="cl-on">aktivna</span>{% elif sl.ended %}<span class="cl-off">istekla</span>{% else %}<span class="cl-off">iskorišteno</span>{% endif %}</td>
         {% else %}
-        <td class="cl-d"><span class="cl-cap">Sljedeća </span>{{ m.next_payment.strftime("%-d.%-m.%Y.") }}<span class="cl-sep" aria-hidden="true"> ·</span></td>
+        {# "Sljedeća uplata": the day the payment is expected, Kraj unless
+           staff set it later (9.12.2026; Kraj is then said under the plan) #}
+        <td class="cl-d"><span class="cl-cap">Sljedeća </span>{{ m.pay_day.strftime("%-d.%-m.%Y.") }}<span class="cl-sep" aria-hidden="true"> ·</span></td>
         <td class="cl-d"><span class="cl-cap">Dospijeće </span>{{ m.dospijece.strftime("%-d.%-m.%Y.") }}</td>
         <td class="cl-state">{% if m.is_active(today) %}<span class="cl-on">aktivna</span>{% else %}<span class="cl-off">istekla</span>{% endif %}</td>
         {% endif %}
@@ -224,17 +233,21 @@
              one dialog (#uplDlg, the script fills it from these data-*):
              whose, which plan, how it is held (data-by), the three dates
              the rule sets now (data-dates: Datum uplate, Početak, Kraj),
-             the next payment a Početak after today may be (data-due), and
+             the next payment a Početak after today may be (data-due),
              for a plan held by the month from before whose uplata is now
-             termini, that its month ends (data-legacy). Without the script
-             the form posts as it is, with no dates: the rule's #}
+             termini, that its month ends (data-legacy), and by the month
+             the plan's days from Kraj to its payment day (data-shift,
+             9.12.2026: the fourth date, "Sljedeća uplata", is offered that
+             many days after Kraj). Without the script the form posts as
+             it is, with no dates: the rule's #}
           {% set d = row["dates"][m.plan] %}
           <form class="cl-pay" method="post" action="/clanarine/{{ row.user.id }}/uplata"
                 data-upl="row" data-who="{{ who }}" data-label="{{ plan_labels[m.plan] }}"
                 data-by="{{ 'slots' if by_slot else 'month' }}"
                 data-dates="{{ d[0].isoformat() }} {{ d[1].isoformat() }} {{ d[2].isoformat() }}"
                 {%- if not by_slot and m.next_payment and m.next_payment > today %} data-due="{{ m.next_payment.isoformat() }}"{% endif %}
-                {%- if by_slot and not m.per_slot %} data-legacy="1"{% endif %}>
+                {%- if by_slot and not m.per_slot %} data-legacy="1"{% endif %}
+                {%- if not by_slot %} data-shift="{{ m.pay_shift_days or 0 }}"{% endif %}>
             <input type="hidden" name="plan" value="{{ m.plan }}">
             {% if by_slot %}
             <label class="cl-slots"><span>Termina</span>
@@ -258,14 +271,24 @@
           <div class="cl-quiet">
             {# "Produlji" (30.11.2026, staff alone; db.extend_membership): opens
                #extDlg for this plan. `data-paket`: it has a paket, so
-               trainings may be added; `data-next` its next payment. Held by
-               termini, `data-packs`: the uplate whose unused termini may be
-               lengthened (none, no button) #}
+               trainings may be added; `data-next` its next payment (Kraj)
+               and `data-shift` its payment day's days after it (9.12.2026).
+               Held by termini, `data-packs`: the uplate whose unused
+               termini may be lengthened (none, no button) #}
             {% if not m.per_slot or row["packs"].get(m.plan) %}<button type="button" class="act" data-extend hidden aria-haspopup="dialog"
                     data-action="/clanarine/{{ row.user.id }}/produlji" data-plan="{{ m.plan }}"
                     data-label="{{ plan_labels[m.plan] }}" data-who="{{ who }}"
-                    {% if m.per_slot %}data-packs="{{ row['packs'][m.plan] }}"{% else %}data-next="{{ m.next_payment.isoformat() }}"{% endif %} data-paket="{{ '1' if m.sessions_per_cycle else '0' }}"
+                    {% if m.per_slot %}data-packs="{{ row['packs'][m.plan] }}"{% else %}data-next="{{ m.next_payment.isoformat() }}" data-shift="{{ m.pay_shift_days or 0 }}"{% endif %} data-paket="{{ '1' if m.sessions_per_cycle else '0' }}"
                     aria-label="Produlji: {{ plan_labels[m.plan] }}, {{ who }}">Produlji</button>{% endif %}
+            {# "Odgodi uplatu" (9.12.2026, staff alone; db.set_pay_day): a plan
+               held by the month alone, opens #odgDlg for it with its Kraj
+               (`data-end`) and its payment day in force (`data-day`); shown
+               by the script as "Produlji" is #}
+            {% if not m.per_slot %}<button type="button" class="act" data-odgodi hidden aria-haspopup="dialog"
+                    data-action="/clanarine/{{ row.user.id }}/odgodi" data-plan="{{ m.plan }}"
+                    data-label="{{ plan_labels[m.plan] }}" data-who="{{ who }}"
+                    data-end="{{ m.next_payment.isoformat() }}" data-day="{{ m.pay_day.isoformat() }}"
+                    aria-label="Odgodi uplatu: {{ plan_labels[m.plan] }}, {{ who }}">Odgodi uplatu</button>{% endif %}
             {# the plan's newest change undone (an uplata, 29.11.2026; an
                extension, 30.11.2026; staff alone): only where it can be
                (db.undoable); its form names the row the page shows, so a
@@ -286,11 +309,13 @@
               <button class="btn-sm btn-ghost" type="submit">Ukloni</button>
             </form>
           </div>
+          {# the payment day after Kraj (9.12.2026): where the paid period ends #}
+          {% if not m.per_slot and m.pay_day != m.next_payment %}<div class="hint next-cycle">Razdoblje do {{ m.next_payment.strftime("%-d.%-m.%Y.") }}</div>{% endif %}
           {% if row["longer"][m.plan] %}<div class="hint next-cycle">Produljeno za {{ row["longer"][m.plan] }}</div>{% endif %}
           {% if row["trust"][m.plan] %}<div class="trust">{{ row["trust"][m.plan] }}</div>{% endif %}
           {% if m.per_slot and m.unpaid_uses %}<div class="trust">{{ m.unpaid_uses | length }} {{ termin_word(m.unpaid_uses | length) }} bez uplate</div>{% endif %}
           {% if by_slot %}<div class="hint next-cycle">Uplata dodaje upisani broj termina; vrijede do {{ slots_until.strftime("%-d.%-m.%Y.") }}</div>
-          {% else %}<div class="hint next-cycle">Uplata produljuje do {{ nxt.strftime("%-d.%-m.") }} (vrijedi do {{ dosp.strftime("%-d.%-m.") }})</div>{% endif %}
+          {% else %}<div class="hint next-cycle">Uplata produljuje do {{ nxt.strftime("%-d.%-m.") }}{% if pay != nxt %}, sljedeća uplata {{ pay.strftime("%-d.%-m.") }}{% endif %} (vrijedi do {{ dosp.strftime("%-d.%-m.") }})</div>{% endif %}
         </td>
       </tr>
     {% endfor %}
@@ -351,6 +376,10 @@
           <input id="uplStart" type="date" name="start" required></div>
         <div class="field"><label for="uplEnd">Kraj</label>
           <input id="uplEnd" type="date" name="end" required></div>
+        {# by the month alone (9.12.2026): the script hides it and leaves it
+           unsent for termini #}
+        <div class="field" id="uplPayField"><label for="uplPay">Sljedeća uplata</label>
+          <input id="uplPay" type="date" name="pay_day" required></div>
       </div>
       <p class="ext-says" id="uplSays" aria-live="polite"></p>
       <p class="cbx-err" id="uplErr" aria-live="polite"></p>
@@ -383,6 +412,27 @@
       <div class="fb-actions">
         <button type="button" class="btn-ghost btn-sm" data-ext-close>Odustani</button>
         <button type="submit" class="btn btn-sm">Produlji</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{# "Odgodi uplatu": one dialog for every monthly plan's pill (the script fills it) #}
+<dialog id="odgDlg" class="fb-modal odg-dlg" aria-labelledby="odgWhat">
+  <div class="fb-box">
+    <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
+    <p class="fb-kicker">Odgodi uplatu</p>
+    <h2 id="odgWhat"></h2>
+    <p class="ext-who" id="odgWho"></p>
+    <form id="odgForm" method="post">
+      <input type="hidden" name="plan" id="odgPlan">
+      <div class="upl-fields">
+        <div class="field"><label for="odgDay">Sljedeća uplata</label>
+          <input id="odgDay" type="date" name="date" required></div>
+      </div>
+      <p class="ext-says" id="odgSays" aria-live="polite"></p>
+      <div class="fb-actions">
+        <button type="button" class="btn-ghost btn-sm" data-odg-close>Odustani</button>
+        <button type="submit" class="btn btn-sm">Spremi</button>
       </div>
     </form>
   </div>
@@ -422,8 +472,13 @@
   // termini "Uplata dodaje N termina; vrijede do …", as they change; under
   // it the first rule they break, the server's own sentence, and
   // "Evidentiraj" waits until none. A new Početak moves Kraj a month after
-  // it until Kraj was picked by hand. The dialog's form carries the
-  // opener's fields (plan, paket, tier, termini) and posts to its address,
+  // it until Kraj was picked by hand. By the month a fourth date (9.12.2026,
+  // the owner's "datum iduceg placanja"): "Sljedeća uplata", offered as Kraj
+  // and the plan's days after it (the form's data-shift), following Kraj
+  // until it is picked by hand, its calendar from Kraj to PAY_SHIFT_MAX
+  // days on; the line names it where it is not Kraj, and dospijeće is a
+  // week after it. Termini have none: hidden, and not sent. The dialog's
+  // form carries the opener's fields (plan, paket, tier, termini) and posts to its address,
   // so one send goes (base.html's one-send guard). Escape and ✕ close it
   // natively, the backdrop and "Odustani" here. Without the script the
   // forms post as they are: the rule's dates.
@@ -432,10 +487,11 @@
     if (!dlg || !dlg.showModal) return;
     function el(id) { return document.getElementById(id); }
     var form = el("uplForm"), carry = el("uplCarry"), paid = el("uplPaid"), start = el("uplStart"),
-        end = el("uplEnd"), says = el("uplSays"), err = el("uplErr"), go = el("uplGo"),
+        end = el("uplEnd"), pay = el("uplPay"), says = el("uplSays"), err = el("uplErr"), go = el("uplGo"),
         WORDS = {{ typed_words | tojson }}, today = "{{ today.isoformat() }}",
         oldest = "{{ typed_limits[0].isoformat() }}", span = {{ typed_limits[1] }}, grace = {{ grace_days }},
-        opener = null, by = "month", due = "", count = 0, byHand = false;
+        payMax = {{ pay_shift_max }},
+        opener = null, by = "month", due = "", count = 0, byHand = false, shiftDays = 0, payByHand = false;
     function parts(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || "") ? [+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10)] : null; }
     function iso(t) {
       return t.getUTCFullYear() + "-" + ("0" + (t.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + t.getUTCDate()).slice(-2);
@@ -448,19 +504,28 @@
     function words(s) { var p = parts(s); return p ? p[2] + "." + p[1] + "." + p[0] + "." : ""; }
     function later(a, b) { return a > b ? a : b; }
     // the first rule the dates break: db._typed_refusal's, in its order
+    // (the later Početak named "kraj razdoblja" where the plan's payment day
+    // is after it; the fourth date last, by the month)
     function problem() {
-      var p = paid.value, a = start.value, b = end.value;
+      var p = paid.value, a = start.value, b = end.value, q = pay.value;
       if (!parts(p) || !parts(a) || !parts(b)) return "";
       if (p > today) return WORDS.paid_ahead;
       if (p < oldest) return WORDS.paid_old;
       if (a < oldest) return WORDS.start_old;
-      if (a > today && a !== due) return due > today ? WORDS.start_ahead_but.replace("{}", words(due)) : WORDS.start_ahead;
+      if (a > today && a !== due) {
+        return due > today ? (shiftDays ? WORDS.start_ahead_end : WORDS.start_ahead_but).replace("{}", words(due)) : WORDS.start_ahead;
+      }
       if (b < a || (b === a && by !== "slots")) return by === "slots" ? WORDS.end_before_start : WORDS.end_not_after;
       if (b > shift(a, span)) return WORDS.end_far;
       if (b < today) return WORDS.end_past;
+      if (by !== "slots" && parts(q)) {
+        if (q < b) return WORDS.pay_before;
+        if (q > shift(b, payMax)) return WORDS.pay_far;
+      }
       return "";
     }
-    // the calendars offer what may be picked (Kraj's bounds follow Početak)
+    // the calendars offer what may be picked (Kraj's bounds follow Početak,
+    // the fourth date's Kraj)
     function bounds() {
       paid.min = oldest; paid.max = today;
       start.min = oldest; start.max = due > today ? due : today;
@@ -468,25 +533,33 @@
         end.min = later(today, by === "slots" ? start.value : shift(start.value, 1));
         end.max = shift(start.value, span);
       }
+      if (parts(end.value)) { pay.min = end.value; pay.max = shift(end.value, payMax); }
+    }
+    // "Sljedeća uplata" follows Kraj, its days after it kept, until it is picked by hand
+    function follow() {
+      if (!payByHand && by !== "slots" && parts(end.value)) pay.value = shift(end.value, shiftDays);
     }
     function say() {
-      var b = end.value, bad = problem();
+      var b = end.value, q = parts(pay.value) ? pay.value : b, bad = problem();
+      // the fourth date named where it is not Kraj; dospijeće a week after it
+      var named = q !== b ? ", sljedeća uplata " + words(q) : "";
       if (by === "slots") {
         says.textContent = "Uplata dodaje " + count + " " + (count % 10 === 1 && count % 100 !== 11 ? "termin" : "termina")
           + "; vrijede do " + words(b) + "." + (opener && "legacy" in opener.dataset ? " Mjesečna članarina ovog plana time prestaje." : "");
       } else if (opener && "new" in opener.dataset) {
-        says.textContent = "Nova članarina od " + words(start.value) + " do " + words(b) + " (vrijedi do " + words(shift(b, grace)) + ")";
+        says.textContent = "Nova članarina od " + words(start.value) + " do " + words(b) + named + " (vrijedi do " + words(shift(q, grace)) + ")";
       } else {
-        says.textContent = "Uplata produljuje do " + words(b) + " (vrijedi do " + words(shift(b, grace)) + ")";
+        says.textContent = "Uplata produljuje do " + words(b) + named + " (vrijedi do " + words(shift(q, grace)) + ")";
       }
       err.textContent = bad;
       go.disabled = !!bad;
     }
     start.addEventListener("change", function () {
       if (!byHand && parts(start.value)) end.value = nextMonth(start.value);
-      bounds(); say();
+      follow(); bounds(); say();
     });
-    end.addEventListener("change", function () { byHand = true; say(); });
+    end.addEventListener("change", function () { byHand = true; follow(); bounds(); say(); });
+    pay.addEventListener("change", function () { payByHand = true; say(); });
     paid.addEventListener("change", say);
     function open(f) {
       var choice = f.querySelector('select[name="plan"]'), option = choice && choice.selectedOptions[0];
@@ -494,7 +567,10 @@
       opener = f;
       by = option ? ("slots" in option.dataset ? "slots" : "month") : f.dataset.by;
       due = f.dataset.due || "";
+      shiftDays = +f.dataset.shift || 0;               // a new plan's: none
       count = slots ? +slots.value : 0;
+      el("uplPayField").hidden = by === "slots";
+      pay.disabled = by === "slots";                   // a disabled field is not sent
       carry.textContent = "";
       new FormData(f).forEach(function (value, name) {
         var keep = document.createElement("input");
@@ -505,6 +581,7 @@
       el("uplWhat").textContent = option ? option.textContent : f.dataset.label;
       el("uplWho").textContent = f.dataset.who;
       paid.value = dates[0]; start.value = dates[1]; end.value = dates[2]; byHand = false;
+      payByHand = false; pay.value = by === "slots" ? "" : shift(dates[2], shiftDays);
       bounds(); say();
       dlg.showModal();
       if (!go.disabled) go.focus();
@@ -530,8 +607,10 @@
   })();
   // "Produlji": a plan's pill opens the one dialog for it, with the days it
   // starts from and no training added; as they are typed its line says
-  // where the dates land (db.extend_membership's rule: the next payment
-  // that many days later, dospijeće its grace week after it) and what
+  // where the dates land (db.extend_membership's rule: Kraj that many days
+  // later, the payment day its days after it (the pill's data-shift,
+  // 9.12.2026; where there are some, the line says Kraj too: "razdoblje do
+  // …"), dospijeće its grace week after that) and what
   // becomes of the trainings. Of a plan held by termini it is one uplata's
   // unused ones (a choice when there are more): so many days after their
   // last day, or after today once that has passed, the same rule. A number
@@ -543,7 +622,7 @@
     if (!dlg || !dlg.showModal) return;
     function el(id) { return document.getElementById(id); }
     var form = el("extForm"), days = el("extDays"), extra = el("extExtra"), pick = el("extPack"),
-        today = "{{ today.isoformat() }}", next = "", paket = false, packs = null;
+        today = "{{ today.isoformat() }}", next = "", shiftDays = 0, paket = false, packs = null;
     function at(n) {                                   // the next payment (the termini's last day) + n days, "8.1.2027."
       var p = next.split("-"), d = new Date(+p[0], +p[1] - 1, +p[2] + n);
       return d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear() + ".";
@@ -557,7 +636,8 @@
         el("extSays").textContent = "Vrijede do " + at(n);
         return;
       }
-      el("extSays").textContent = "Sljedeća uplata " + at(n) + ", vrijedi do " + at(n + +form.dataset.grace)
+      el("extSays").textContent = "Sljedeća uplata " + at(n + shiftDays) + ", vrijedi do " + at(n + shiftDays + +form.dataset.grace)
+        + (shiftDays ? ", razdoblje do " + at(n) : "")
         + (!paket ? "" : !more ? " Preostali treninzi ostaju isti."
            : " Uz preostale još " + more + (more % 10 === 1 && more !== 11 ? " trening." : " treninga."));
     }
@@ -565,7 +645,7 @@
     [].forEach.call(document.querySelectorAll("button[data-extend]"), function (b) {
       b.hidden = false;
       b.addEventListener("click", function () {
-        next = b.dataset.next; paket = b.dataset.paket === "1";
+        next = b.dataset.next; shiftDays = +b.dataset.shift || 0; paket = b.dataset.paket === "1";
         packs = b.dataset.packs ? JSON.parse(b.dataset.packs) : null;
         pick.textContent = "";
         (packs || []).forEach(function (p) { pick.add(new Option(p.text, p.id)); });
@@ -586,6 +666,65 @@
     });
     dlg.addEventListener("click", function (e) {
       if (e.target === dlg || e.target.closest("[data-ext-close]")) dlg.close();
+    });
+  })();
+  // "Odgodi uplatu" (9.12.2026; the owner: "The default for 'datum iduceg
+  // placanja' for each user is the same as 'kraj', but he can change it for
+  // some users like the ones paying on the 15. of the month"): a monthly
+  // plan's pill opens the one dialog for it, its one date "Sljedeća uplata"
+  // the app's calendar from the plan's Kraj to PAY_SHIFT_MAX days on, set to
+  // the day in force; as it is picked its line says what it gives
+  // (db.set_pay_day: dospijeće a week after it, every month). A day out of
+  // range keeps the last line; the field's own check says what it takes.
+  // Escape and ✕ close it natively, the backdrop and "Odustani" here.
+  // Without the script there is no pill.
+  (function () {
+    var dlg = document.getElementById("odgDlg");
+    if (!dlg || !dlg.showModal) return;
+    function el(id) { return document.getElementById(id); }
+    var form = el("odgForm"), day = el("odgDay"), end = "",
+        grace = {{ grace_days }}, payMax = {{ pay_shift_max }};
+    function parts(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || "") ? [+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10)] : null; }
+    function shift(s, n) {                             // a day n days on, "YYYY-MM-DD", in UTC: no clock change in it
+      var p = parts(s), t = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
+      return t.getUTCFullYear() + "-" + ("0" + (t.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + t.getUTCDate()).slice(-2);
+    }
+    function words(s) { var p = parts(s); return p ? p[2] + "." + p[1] + "." + p[0] + "." : ""; }
+    function say() {
+      var q = day.value;
+      if (!parts(q) || q < end || q > shift(end, payMax)) return;
+      el("odgSays").textContent = q === end
+        ? "Sljedeća uplata na kraju razdoblja, " + words(end) + ", vrijedi do " + words(shift(end, grace))
+        : "Razdoblje do " + words(end) + ", sljedeća uplata " + words(q) + ", vrijedi do " + words(shift(q, grace))
+          + " Tako svaki mjesec dok ne promijeniš.";
+    }
+    day.addEventListener("change", say);
+    [].forEach.call(document.querySelectorAll("button[data-odgodi]"), function (b) {
+      b.hidden = false;
+      b.addEventListener("click", function () {
+        end = b.dataset.end;
+        form.setAttribute("action", b.dataset.action);
+        el("odgPlan").value = b.dataset.plan;
+        el("odgWhat").textContent = b.dataset.label;
+        el("odgWho").textContent = b.dataset.who;
+        day.min = end; day.max = shift(end, payMax);
+        day.value = b.dataset.day;
+        say();
+        dlg.showModal();
+        form.querySelector("[type=submit]").focus();
+      });
+    });
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg || e.target.closest("[data-odg-close]")) dlg.close();
+    });
+    // a calendar opened low in the dialog: its days scrolled into view
+    dlg.addEventListener("click", function (e) {
+      var field = e.target.closest(".dp-field");
+      if (!field) return;
+      requestAnimationFrame(function () {
+        var pop = field.parentNode.querySelector(".dp-pop");
+        if (pop && !pop.hidden) pop.scrollIntoView({block: "nearest"});
+      });
     });
   })();
   // The search over the cards (29.11.2026), base.html's qmtFilter (/kao's

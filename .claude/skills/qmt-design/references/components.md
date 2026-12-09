@@ -869,10 +869,12 @@ the line, the three date cells as one muted .82rem line, each its caption
 line wraps between dates, never inside one; then the action cell at the row's
 width: the uplata's form (`.cl-pay`) its selects side by side (`flex: 1 1 0`) and
 "Evidentiraj uplatu" under them at the form's width (`.btn-sm.btn-quiet`, no
-glow), then `.cl-quiet`, "Produlji" (`.act`, 30.11.2026), the undo of the plan's
+glow), then `.cl-quiet`, "Produlji" (`.act`, 30.11.2026), "Odgodi uplatu" (`.act`,
+9.12.2026, a plan held by the month), the undo of the plan's
 newest change, "Poništi zadnju uplatu" or "Poništi produljenje" (`.act.act-quiet`,
-only where there is one), and "Ukloni" (`.btn-sm.btn-ghost`; at 360px on a second
-line), then "Produljeno za …" (`.next-cycle`) while that cycle is his, the trust note (`.trust`, amber) and "Uplata produljuje do …"
+only where there is one), and "Ukloni" (`.btn-sm.btn-ghost`; the row wraps on a
+phone), then "Razdoblje do …" (`.next-cycle`) while the plan's payment day is after
+its Kraj, "Produljeno za …" (`.next-cycle`) while that cycle is his, the trust note (`.trust`, amber) and "Uplata produljuje do …"
 (`.next-cycle`); a hairline over each block and under the last. Every control one
 footprint: 32px, 40px on a coarse pointer (a select's `height`: WebKit, Forms
 above), the add form's selects 44px there. The undo asks first (`data-confirm`:
@@ -896,7 +898,8 @@ three dates the rule sets now; `data-due`, the next payment a later Početak may
 `data-legacy`, a plan held by the month whose uplata is termini now), and its submit
 opens the dialog in place of sending (its own checks first: the number of termini).
 The `.fb-kicker` "Evidentiraj uplatu", the plan, the member muted, then **Datum
-uplate, Početak, Kraj** one under the other (`.upl-fields`, each the app's calendar,
+uplate, Početak, Kraj** and, by the month, **Sljedeća uplata** (9.12.2026; hidden and
+unsent for termini) one under the other (`.upl-fields`, each the app's calendar,
 `qmtDatePicker`; in the dialog the calendar opens in its flow, `position: static`, as
 wide as its field, scrolled into view: a modal dialog scrolls inside itself and a
 calendar hung below the last field was cut at its edge), the `.ext-says` box saying
@@ -907,7 +910,11 @@ under it the first rule they break (base.html's `.cbx-err`, the layer's red "!")
 focus). A new Početak moves Kraj a month on until Kraj is picked by hand; the
 calendars' min and max follow. Its form carries the opener's fields as hidden inputs
 and posts to its address (one send: base.html's guard). No `data-confirm` on the two
-forms; without the script they post as they are, with no dates. The search over the cards
+forms; without the script they post as they are, with no dates. **"Odgodi uplatu" opens
+ONE dialog** (9.12.2026; `#odgDlg`, `.fb-modal.odg-dlg`, "Produlji"'s look): the
+`.fb-kicker`, the plan, the member muted, one date "Sljedeća uplata" in `.upl-fields`
+(the uplata dialog's calendar, in the dialog's flow, from Kraj to 20 days on), the
+`.ext-says` line, "Odustani" and "Spremi" (the focus). The search over the cards
 (`form.cl-search`, visible without JS, "Traži" sending `?q=` to the server's
 filter) is `qmtFilter`'s (Forms above): the count line `.cl-found`, the none line
 `.cl-none`. Staff's own words (a staff-only template).

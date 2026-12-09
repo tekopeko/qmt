@@ -136,6 +136,31 @@ def test_each_email_goes_only_while_staff_have_it_on_and_its_days_are_staff_s(ou
     assert reminders.run_once(evening())["clanarina"] == 1
 
 
+def test_a_payment_day_after_kraj_is_reminded_by_its_own_dospijece_once(outbox):
+    """9.12.2026 ("Sljedeća uplata" after Kraj, db.set_pay_day): the
+    membership's reminder goes by dospijeće a week after the payment day
+    (db.memberships_expiring, a statement), the email's "datum sljedeće
+    uplate" that payment day; by Kraj alone the plan lapsed a week ago and
+    nothing would go. Its ref stays the cycle's Kraj, so the payment day
+    moved after the reminder went sends no second one."""
+    ivan = make_user("ivan@test.local")
+    db.record_payment(ivan, "grupni")
+    today = config.today()
+    kraj = today - timedelta(days=15)
+    with db.session_scope() as s:
+        s.query(Membership).filter_by(user_id=ivan, plan="grupni").one().next_payment = kraj
+    assert db.memberships_expiring(3) == [] and reminders.run_once(evening())["clanarina"] == 0
+    pay = kraj + timedelta(days=10)                         # dospijeće in 2 days
+    db.set_pay_day(ivan, "grupni", pay)
+    assert [u.id for u, _ in db.memberships_expiring(3)] == [ivan] and db.memberships_expiring(1) == []
+    assert reminders.run_once(evening())["clanarina"] == 1
+    assert outbox["clanarina"] == [("ivan@test.local", "Grupni trening", pay + timedelta(days=Membership.GRACE_DAYS))]
+    assert outbox["clanarina_plan"] == [("grupni", pay)]
+    db.set_pay_day(ivan, "grupni", pay + timedelta(days=1))   # moved after it went: the same cycle
+    assert [u.id for u, _ in db.memberships_expiring(3)] == [ivan]
+    assert reminders.run_once(evening())["clanarina"] == 0
+
+
 def test_membership_outside_window_is_silent(outbox):
     ivan = make_user("ivan@test.local")
     expiring_membership(ivan, days_to_dospijece=15)        # far away

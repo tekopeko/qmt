@@ -13,8 +13,9 @@ Two kinds, one idempotent pass:
   default), once a date: one that staff move on is a new date. None
   unused, none.
 - **poček** (3.12.2026, a notification alone, no email): on the day a plan
-  by the month runs out (its next_payment), that the grace week has begun
-  and until when it still books (the owner: "a push notification on the
+  by the month runs out (its payment day: next_payment, or since 9.12.2026
+  the day staff set after it, Membership.pay_day), that the grace week has
+  begun and until when it still books (the owner: "a push notification on the
   day their sub runs out telling them they are in their grace period"),
   once per plan per cycle, at the membership reminders' hours.
 - **termin**: booked, live sessions happening TOMORROW → one mail per client per
@@ -97,14 +98,17 @@ class Due(NamedTuple):
 def _memberships(days: int) -> list[Due]:
     """The plans whose dospijeće is within `days` (staff's, 5.12.2026). A
     cycle's ref is the same whatever the days, so a change of them never
-    sends one twice."""
+    sends one twice; it is the cycle's Kraj (next_payment), so neither does
+    a payment day staff move after the reminder went (9.12.2026). The
+    email's "datum sljedeće uplate" is that payment day (Membership.pay_day:
+    what his page calls "Sljedeća uplata")."""
     found = []
     for user, m in db.memberships_expiring(days):
         label = PLAN_LABELS.get(m.plan, m.plan)
         found.append(Due(
             user.id, f"{m.plan}:{m.next_payment.isoformat()}",
             lambda user=user, m=m, label=label: mailer.send_membership_reminder(
-                user.email, label, m.dospijece, plan=m.plan, next_payment=m.next_payment, name=user.name,
+                user.email, label, m.dospijece, plan=m.plan, next_payment=m.pay_day, name=user.name,
                 sex=user.sex),
             {"title": "Članarina uskoro ističe", "body": f"{label}: vrijedi do {m.dospijece:%-d.%-m.%Y.}",
              "url": f"/uplata/{m.plan}" if m.plan in PAY_PLANS else "/moja-clanarina",
@@ -130,9 +134,11 @@ def _slots(days: int) -> list[Due]:
 
 
 def _grace(today) -> list[tuple[int, str, dict]]:
-    """The notifications of the plans whose grace week begins today: (whose,
-    the ref, the message). Its ref carries the cycle's next_payment, as the
-    membership reminder's does: a plan paid and lapsed again is a new one."""
+    """The notifications of the plans whose grace week begins today, on
+    their payment day (since 9.12.2026 the day staff may set after Kraj:
+    db.memberships_entering_grace): (whose, the ref, the message). Its ref
+    carries the cycle's next_payment, as the membership reminder's does: a
+    plan paid and lapsed again is a new one."""
     found = []
     for user, m in db.memberships_entering_grace(today):
         label = PLAN_LABELS.get(m.plan, m.plan)

@@ -960,6 +960,37 @@ def test_the_day_the_paid_month_ends_says_the_grace_week_began_once(service, mai
             f"grupni:{today.isoformat()}", f"online:{today.isoformat()}"]
 
 
+def test_a_payment_day_after_kraj_brings_the_grace_notification_on_that_day(service, mails):
+    """9.12.2026 ("Sljedeća uplata" after Kraj, db.set_pay_day): the
+    notification that the grace week began goes on the payment day
+    (db.memberships_entering_grace, a statement), not on Kraj: on Kraj the
+    plan simply runs. Its words say dospijeće, a week after the payment
+    day; its ref is the cycle's Kraj, as every reminder's."""
+    from qmt.models import Membership
+
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    db.add_push_device(ivan, address(1), UA_PUBLIC, SECRET)
+    today = config.today()
+
+    def kraj(day) -> None:
+        with db.session_scope() as s:
+            s.scalar(select(Membership).where(Membership.user_id == ivan)).next_payment = day
+
+    kraj(today)                                                              # Kraj today, the payment day in 3
+    db.set_pay_day(ivan, "grupni", today + timedelta(days=3))
+    assert db.memberships_entering_grace(today) == [] and not any(reminders.run_once(at(9)).values())
+    kraj(today - timedelta(days=3))                                          # the same 3 days: today is the day
+    assert [u.id for u, _ in db.memberships_entering_grace(today)] == [ivan]
+    assert reminders.run_once(at(9)) == {"clanarina": 0, "termin": 0, "push": 1, "failed": 0}
+    due = today + timedelta(days=Membership.GRACE_DAYS)
+    assert [(m["title"], m["body"]) for _, m, _ in service["posts"]] == [
+        ("Članarina je istekla", f"Grupni trening: do {due:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.")]
+    with db.session_scope() as s:
+        assert list(s.scalars(select(ReminderLog.ref).where(ReminderLog.user_id == ivan))) == [
+            f"grupni:{(today - timedelta(days=3)).isoformat()}"]
+    assert mails == []
+
+
 def test_the_grace_notification_fails_and_comes_again_and_two_passes_send_it_once(service, mails):
     """Its claim goes back when no device took it, so the next pass tries
     again that day; two passes at once send it once."""

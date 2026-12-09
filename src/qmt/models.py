@@ -386,10 +386,14 @@ class Membership(Base):
 
     **By the month** (`next_payment`): the trainer records each uplata by
     hand, in the gym; dates do the gating. `next_payment` lands a month
-    after a payment, dospijeće (the grace deadline) a week after that, and
-    the plan admits booking of its session kind until dospijeće passes.
-    Staff may push both on by some days ("Produlji": db.extend_membership,
-    `extended`).
+    after a payment: it is Kraj, where the paid period ends (its cycles,
+    its paket, what the next uplata buys). The day the next payment is
+    expected, "Sljedeća uplata" (`pay_day`), is Kraj itself unless staff
+    set it later for this member (9.12.2026, `pay_shift_days`); dospijeće
+    (the grace deadline) is a week after it, and the plan admits booking of
+    its session kind until dospijeće passes. Staff may push Kraj on by some
+    days ("Produlji": db.extend_membership, `extended`), the payment day
+    with it.
 
     **By termini** (`packs`, SLOT_PLANS): what each uplata bought, with a
     date of its own, a month after it (Pack; staff's "Produlji" moves one).
@@ -401,6 +405,9 @@ class Membership(Base):
     __tablename__ = "memberships"
 
     GRACE_DAYS = 7
+    # the most days "Sljedeća uplata" may be after Kraj (9.12.2026;
+    # db.set_pay_day says why 20)
+    PAY_SHIFT_MAX = 20
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -436,11 +443,28 @@ class Membership(Base):
     # first cycle: Extension), for the same reason: a cycle that is not a
     # month cannot be counted back from its end.
     extended: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # "Sljedeća uplata" after Kraj (9.12.2026, migration a0e23ad136d0; the
+    # owner: "I would have four dates tied to each user. We have 'datum
+    # uplate' when the user paid, 'početak' and 'kraj' which denote the
+    # period of the subscription and a new date called 'datum iduceg
+    # placanja' when the dospijece period of 7 days starts ticking for that
+    # particular user. The default for 'datum iduceg placanja' for each user
+    # is the same as 'kraj', but he can change it for some users like the
+    # ones paying on the 15. of the month"): how many days after Kraj
+    # (next_payment) his next payment is expected, 1 to PAY_SHIFT_MAX; NULL
+    # the same day as Kraj. Kept as the distance, not as a date: it is a
+    # standing arrangement, and every later uplata (typed or by the rule,
+    # staff's or Stripe's) and every "Produlji" moves Kraj, which the
+    # payment day follows by itself (Kraj 1.2., payment 15.2.) with nobody
+    # typing it each month. Read through pay_day, never alone.
+    pay_shift_days: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
         UniqueConstraint("user_id", "plan", name="uq_membership_user_plan"),
         CheckConstraint("(packs IS NULL) = (next_payment IS NOT NULL)", name="ck_memberships_month_or_slots"),
+        CheckConstraint(f"pay_shift_days IS NULL OR pay_shift_days BETWEEN 1 AND {PAY_SHIFT_MAX}",
+                        name="ck_memberships_pay_shift_days"),
     )
 
     @property
@@ -582,19 +606,58 @@ class Membership(Base):
         return self.sessions_per_cycle + (ext.extra if ext is not None else 0)
 
     def last_paid_day(self, today: SADate) -> SADate:
-        """`today`, or once next_payment has come (the grace week, a lapsed
-        plan) the last paid day, the one before it: the day whose cycle is
-        the member's own now (its extension, its tint in the month view). A
-        plan held by termini has no cycle: `today`."""
+        """`today`, or once next_payment has come (the days to a later
+        payment day, the grace week, a lapsed plan) the last paid day, the
+        one before it: the day whose cycle is the member's own now (its
+        extension, its tint in the month view). A plan held by termini has
+        no cycle: `today`."""
         return today if self.per_slot else min(today, self.next_payment - timedelta(days=1))
 
     user: Mapped[User] = relationship()
 
+    def pay_day_for(self, end: SADate) -> SADate:
+        """The payment day of a period of this plan that ends on `end` (a
+        Kraj): `end` itself, or the days staff set after it
+        (pay_shift_days, 9.12.2026). ONE place for the date: pay_day,
+        dospijeće, what an uplata or an undo would leave (db.next_cycle,
+        /clanarine's words), and in SQL pay_day_sql."""
+        return end + timedelta(days=self.pay_shift_days or 0)
+
+    def dospijece_for(self, end: SADate) -> SADate:
+        """The dospijeće of a period that ends on `end`: the last of the 7
+        days (GRACE_DAYS) that begin on its payment day."""
+        return self.pay_day_for(end) + timedelta(days=self.GRACE_DAYS)
+
+    @property
+    def pay_day(self) -> SADate | None:
+        """"Sljedeća uplata" (9.12.2026): the day his next payment is
+        expected, from which the 7 days to dospijeće count. Kraj
+        (next_payment) unless staff set it later (db.set_pay_day, or the
+        uplata's fourth date): between the two the plan simply runs, nothing
+        due. Due-ness reads it (is_due, the chip, the status's amber, the
+        reminders, his page's "Sljedeća uplata"); the paid period and its
+        cycles read next_payment. None for a plan held by termini."""
+        return None if self.per_slot else self.pay_day_for(self.next_payment)
+
     @property
     def dospijece(self) -> SADate | None:
-        """The last day of the grace week; None for a plan held by termini,
-        which has none."""
-        return None if self.per_slot else self.next_payment + timedelta(days=self.GRACE_DAYS)
+        """The last day of the grace week, the 7th after pay_day; None for a
+        plan held by termini, which has none."""
+        return None if self.per_slot else self.dospijece_for(self.next_payment)
+
+    @classmethod
+    def pay_day_sql(cls):
+        """pay_day as a statement reads it beside each row (9.12.2026:
+        db.memberships_entering_grace): next_payment and the row's own days
+        after it (Postgres adds them to the date); NULL for a plan held by
+        termini, whose next_payment is NULL."""
+        return cls.next_payment + func.coalesce(cls.pay_shift_days, 0)
+
+    @classmethod
+    def dospijece_sql(cls):
+        """dospijece in a statement (db.online_tier,
+        db.memberships_expiring): pay_day_sql and the grace week."""
+        return cls.pay_day_sql() + cls.GRACE_DAYS
 
     def is_active(self, today: SADate) -> bool:
         """Does the plan run? By the month until dospijeće passes; by termini
@@ -609,13 +672,14 @@ class Membership(Base):
 
     def is_due(self, today: SADate) -> bool:
         """Its payment is due: the plan runs (is_active) and today is its
-        next_payment or later, the grace week (next_payment through
-        dospijeće). ONE test (28.11.2026, build 3 of
+        payment day or later, the grace week (pay_day through dospijeće;
+        since 9.12.2026 pay_day, which staff may set after Kraj: from Kraj
+        to it the plan runs and nothing is due). ONE test (28.11.2026, build 3 of
         roadmap/2026-11-28-admin-view-plan.md), asked by /moja-clanarina's
         chip ("dospijeva", within GRACE_DAYS of dospijeće) and by a member's
         status (member_status: amber), so the two never disagree. Termini
         are paid before they are booked: a plan held by them is never due."""
-        return not self.per_slot and self.is_active(today) and today >= self.next_payment
+        return not self.per_slot and self.is_active(today) and today >= self.pay_day
 
 
 # A member's status (28.11.2026, build 3 of roadmap/2026-11-28-admin-view-plan.md;
@@ -657,8 +721,11 @@ def covered_days(memberships, first: SADate, last: SADate, today: SADate,
     the day of the last of them: never a grace week. A plan held by the
     month covers its paid period, from the start of its cycle (Membership.cycle_bounds,
     anchored on next_payment, an extended cycle whole) to next_payment, then
-    its grace week from next_payment through dospijeće (is_due's days),
-    inclusive: it books until dospijeće passes (is_active). The cycle is the
+    since 9.12.2026 the days from Kraj to a later payment day staff set
+    (Membership.pay_day) "active" too: covered by arrangement, not paid,
+    the plan simply running; then its grace week from the payment day
+    through dospijeće (is_due's days), inclusive: it books until dospijeće
+    passes (is_active). The cycle is the
     one today falls in, cycle_usage's "ovaj ciklus", so a member who paid a
     month ahead is covered from the cycle he is in now; once next_payment
     has passed (the grace week, a lapsed plan) it is the last paid cycle.
@@ -667,8 +734,10 @@ def covered_days(memberships, first: SADate, last: SADate, today: SADate,
 
     `spans` (the night of 30.11.2026, the owner: "Why are the previous dates
     not in green?"): by a membership's id, every stretch it was paid for
-    (db.paid_spans), each [start, end) and its grace week after it; a
-    renewal no longer takes the colour off the months before it. A plan
+    (db.paid_spans), each [start, end), its days to the payment day and its
+    grace week after it (the plan's days after Kraj as they are now: none
+    of before is kept); a renewal no longer takes the colour off the months
+    before it. A plan
     without (its records do not add up to its dates) is its running period
     alone, as above. A day any plan has paid
     for is "active", "grace" only where none has: with the due one first
@@ -688,9 +757,10 @@ def covered_days(memberships, first: SADate, last: SADate, today: SADate,
             continue
         for start, end in ((spans or {}).get(m.id)
                            or [(m.cycle_bounds(m.last_paid_day(today))[0], m.next_payment)]):
-            day, stop = max(start, first), min(end + timedelta(days=m.GRACE_DAYS), last)
+            pay = m.pay_day_for(end)                     # Kraj, or the payment day staff set after it
+            day, stop = max(start, first), min(m.dospijece_for(end), last)
             while day <= stop:
-                if day < end:
+                if day < pay:
                     days[day] = "active"
                 else:
                     days.setdefault(day, "grace")
@@ -1199,7 +1269,9 @@ class Payment(Base):
     "sessions_per_cycle", "tier", "stripe_subscription_id",
     "cancel_at_period_end", "extended", "packs" (these two since
     30.11.2026, none before: NULL; "next_payment" is null for a plan held by
-    termini)}; what an undo puts back. `slots` is how many termini
+    termini)}; what an undo puts back. Never the plan's payment day after
+    Kraj (Membership.pay_shift_days, 9.12.2026): a standing arrangement,
+    which no undo takes back. `slots` is how many termini
     the uplata bought (30.11.2026), NULL for a month's. NULL on a Stripe
     payment and on every row from before 29.11.2026 (migration
     7f2c9e4b1a63): those cannot be undone.

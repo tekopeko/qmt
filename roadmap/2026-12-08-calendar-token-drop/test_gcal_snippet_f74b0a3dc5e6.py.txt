@@ -4,8 +4,8 @@
 # the column. Apply together, in one change:
 #
 #   1. alembic/versions/f74b0a3dc5e6_drop_calendar_token.py, the file beside
-#      this one, as it is (down_revision e63a9f2cb4d5; re-check that
-#      e63a9f2cb4d5 is still the head before it, and fix the "Create Date"
+#      this one, as it is (down_revision a0e23ad136d0; re-check that
+#      a0e23ad136d0 is still the head before it, and fix the "Create Date"
 #      and the dates of its docstring to the day it ships if wanted);
 #   2. in src/qmt/models.py, User.calendar_token and its comment removed
 #      (the model must match the table after the migration: this test's
@@ -30,7 +30,7 @@
 
 
 def test_the_migration_drops_the_links_token_and_brings_it_back_empty():
-    """f74b0a3dc5e6 after e63a9f2cb4d5, run on qmt_test as before it (the
+    """f74b0a3dc5e6 after a0e23ad136d0, run on qmt_test as before it (the
     link's column as c41e7d0a92b3 made it, its unique rule, a token in it):
     the column and its rule go, the accounts stay, the table is the model's;
     downgrade brings the column back as it was made (64 characters, NULL,
@@ -38,7 +38,7 @@ def test_the_migration_drops_the_links_token_and_brings_it_back_empty():
     from alembic.autogenerate import compare_metadata
 
     mig = _migration("f74b0a3dc5e6_drop_calendar_token.py")
-    assert (mig.revision, mig.down_revision) == ("f74b0a3dc5e6", "e63a9f2cb4d5")
+    assert (mig.revision, mig.down_revision) == ("f74b0a3dc5e6", "a0e23ad136d0")
     ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
 
     def columns() -> dict:

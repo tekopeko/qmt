@@ -14,7 +14,7 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `GET /admin`, `POST /admin/templates`, `GET /admin/templates/{id}`, `POST …/edit`, `…/delete`, `…/toggle`, `POST /admin/oneoff` | staff | "Termini": the weekly timetable as an editable grid, one-off termini |
 | `POST /admin/grupa` | staff | "Veličina grupe" on Termini: how many every group termin takes |
 | `GET /admin/session/{id}`, `POST …/cancel` | staff | a termin's roster; cancelling a termin |
-| `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan removed |
+| `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/odgodi`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan's payment day set after its Kraj ("Odgodi uplatu", since 9.12.2026), a plan removed |
 | `GET /moja-clanarina` | member; staff see it to edit its texts | a member's own plans, his "Računi" |
 | `GET /cjenik` | everyone (while `PUBLIC_PRICES=off`, members) | the price list, a card a service: it sells nothing |
 | `POST /cjenik/stavka/nova`, `POST /cjenik/stavka/{id}/obrisi` | staff | a service of the price list: add, delete (`docs/copy.md`) |
@@ -235,8 +235,50 @@ they came to be is in `roadmap/STATUS.md` and git.
     from before keeps it so until his next uplata of it (its undo brings the month back).
     No card subscription sells them (`payments.sellable_plans`).
 - **`Membership` by the month holds only the current cycle**: `paid_on`, `next_payment`, and
-  `dospijece` = `next_payment` + `GRACE_DAYS` (7). The plan admits booking until
+  `dospijece` = `pay_day` + `GRACE_DAYS` (7). The plan admits booking until
   dospijeće passes, termini up to dospijeće.
+- **Four dates a plan, "Sljedeća uplata" the fourth** (9.12.2026, the owner: "I would
+  have four dates tied to each user. We have 'datum uplate' when the user paid, 'početak'
+  and 'kraj' which denote the period of the subscription and a new date called 'datum
+  iduceg placanja' when the dospijece period of 7 days starts ticking for that particular
+  user. The default for 'datum iduceg placanja' for each user is the same as 'kraj', but he
+  can change it for some users like the ones paying on the 15. of the month").
+  `next_payment` meant two things at once; they are parted:
+  - **Kraj** (`next_payment`): where the paid period ends. The cycles, the paket and what
+    the next uplata buys read it: `cycle_bounds`, `quota_on`, `last_paid_day`,
+    `_cycle_start` / `next_cycle`'s anchor (an uplata in January buys the month from 1.1.,
+    whatever the payment day), `/moja-clanarina`'s "Nova uplata počinje od …" (and a card's
+    renewal), `paid_spans`, the start of `trust_counts`' window, the reminders' refs,
+    Stripe, the uplata dialog's Početak and Kraj and `Payment.period_*`.
+  - **"Sljedeća uplata"** (`Membership.pay_day`): the day the next payment is expected,
+    from which the 7 days to dospijeće count. Kraj itself unless staff set it later, at most
+    `PAY_SHIFT_MAX` (20) days, never earlier. Due-ness reads it: `is_due` (amber from it,
+    not from Kraj), the status, the chip "dospijeva", `/moja-clanarina`'s "Sljedeća uplata",
+    "Sljedeću uplatu obavi do …" and "Uplata je dospjela …", `/clanarine`'s columns, staff's
+    sentences, the push "Članarina je istekla" (on that day), the reminder by dospijeće,
+    the reminder email's payment day, `online_tier`. Between Kraj and it the plan simply
+    runs: active, green, bookable, nothing due; the raspored tints those days green,
+    covered by arrangement, not paid (`models.covered_days`), amber from it through
+    dospijeće.
+  - **Stored as the distance, shown and typed as a date**: `memberships.pay_shift_days`,
+    1 to 20 (a CHECK), NULL the same day as Kraj (migration `a0e23ad136d0`). It is a standing
+    arrangement ("the ones paying on the 15. of the month"): every later uplata (typed or
+    by the rule, staff's or Stripe's) and every "Produlji" moves Kraj, and the payment day
+    follows by itself (Kraj 1.2., payment 15.2.) with nobody typing it each month. One
+    place computes the dates: `Membership.pay_day_for(kraj)` / `dospijece_for(kraj)`, the
+    properties `pay_day` and `dospijece`, and their SQL twins `pay_day_sql()` /
+    `dospijece_sql()` for the statements (`online_tier`, `memberships_expiring`,
+    `memberships_entering_grace`).
+  - **Why 20**: dospijeće (that day + 7) must fall inside the month that began at Kraj (the
+    shortest has 28 days), because `next_cycle` / `_cycle_start` start an uplata afresh from
+    today once that whole month has passed unpaid; a later lock would let a member train a
+    month unpaid and then be offered a fresh one.
+  - **What keeps it**: an uplata that does not type it, "Produlji", "Poništi zadnju uplatu"
+    and "Poništi produljenje" never change the distance (`before` does not hold it, and an
+    undo does not bring back an older distance, not even one the undone uplata typed). It
+    goes only with the row: "Ukloni", or an undo that removes the plan. Set it with
+    "Odgodi uplatu" (`db.set_pay_day`, below) or as an uplata's fourth date.
+  - With no distance every reading gives the dates of before it, to the letter.
 - **The membership month is fixed** (`db.next_cycle`): it runs from due date to due date
   and never moves while the member keeps paying. Paying early, in the grace week, or after
   dospijeće while that month still runs all buy the month that began at the due date;
@@ -244,7 +286,8 @@ they came to be is in `roadmap/STATUS.md` and git.
   on the last grace day every month and gets five weeks for four).
 - **The grace week is on trust**: due 1.5., the member books and trains through 8.5.
   unpaid, and is locked out after it. `/clanarine` counts a lapsed plan's termini of that
-  week in amber.
+  week in amber (since 9.12.2026 from Kraj through dospijeće: the days before a later
+  payment day are unpaid too, and belong to the month that began at Kraj).
 - **Grupni is tiered**, 8 / 12 / 16 treninga a month (`Membership.sessions_per_cycle`,
   NULL = unlimited). ONE count, `db._cycle_used`, read by `book()`, the series,
   `cycle_usage` ("n od N u ovom ciklusu"), the trust count and staff's add: the cycle's
@@ -281,7 +324,8 @@ they came to be is in `roadmap/STATUS.md` and git.
   mj. Znaci trebalp bi mi da ja mogu staviti pocetak clanarine, zavrsetak i datum
   placanja"): `record_payment`'s `paid_on` (**Datum uplate**), `start` (**Početak**, the
   first day it covers) and `end` (**Kraj**: by the month the next payment, the day the
-  paid time ends and the next uplata is due, dospijeće a week after it as always; by
+  paid time ends and, unless the plan's payment day is later, the next uplata is due,
+  dospijeće a week after the payment day as always; by
   termini the last day they can be used, that day included). The dialog on `/clanarine`
   offers them as the rule would set them today (`db.uplata_dates`): today; by the month
   what `next_cycle` starts from (the due date while the month that began there still
@@ -292,11 +336,30 @@ they came to be is in `roadmap/STATUS.md` and git.
   - **Refused**, each its sentence (`db._typed_refusal`, in this order; the dialog says
     the same sentence as the dates are picked, "Evidentiraj" waiting): Datum uplate after
     today or more than 366 days back; Početak more than 366 days back, or after today but
-    for the running plan's own next payment (a renewal paid early); Kraj not after Početak
+    for the running plan's own next payment (a renewal paid early; the sentence names
+    that day "(sljedeća uplata)", and "(kraj razdoblja)" where the plan's payment day is
+    after it); Kraj not after Početak
     (by termini: before it; the same day is one day), more than 400 days after it, or
-    before today. A date that is no date: "Datum nije ispravan — odaberi ga u kalendaru.".
+    before today; last, by the month, the fourth date below. A date that is no date:
+    "Datum nije ispravan — odaberi ga u kalendaru.".
     Checked under the locks against the plan as it is then, so a typed uplata racing
     another takes turns with it like any.
+  - **The fourth date, "Sljedeća uplata"** (9.12.2026, Memberships above): by the month
+    alone, `record_payment`'s `pay_day` (the form's `pay_day`). The dialog offers the
+    uplata's Kraj and the plan's days after it (Kraj itself for a plan without, and for a
+    new plan), and follows Kraj as Kraj changes until it is picked by hand (as Kraj follows
+    Početak); its calendar offers Kraj to Kraj + 20. Left as offered, nothing about the
+    uplata changes (the same rows, the same `before`). Typed, the plan's days become it
+    minus the uplata's Kraj (0 is NULL), whether or not the other three were typed; it
+    types no period. Refused after the three, each its sentence: before Kraj "Sljedeća
+    uplata ne može biti prije kraja razdoblja."; more than 20 days after it "Sljedeća
+    uplata može biti najviše 20 dana nakon kraja razdoblja.". By termini the dialog hides
+    it and sends none; the route does not read one sent for a plan by termini (as
+    `sessions` and `tier` where they do not fit), and `record_payment` refuses it with a
+    ValueError for termini and on Stripe's path, as it refuses typed dates there. The
+    dialog's line names it where it is not Kraj: "Uplata produljuje do 1.1.2027., sljedeća
+    uplata 15.1.2027. (vrijedi do 22.1.2027.)", and the same in "Nova članarina od … do …".
+    An undo of the uplata does not bring back the days it replaced.
   - **What is stored.** Datum uplate alone typed: the membership's and the ledger's
     `paid_on`, the period the rule's. Početak or Kraj typed, **by the month**: `paid_on`,
     `next_payment` = Kraj, and **the cycle [Početak, Kraj) in `Membership.extended`'s
@@ -327,8 +390,9 @@ they came to be is in `roadmap/STATUS.md` and git.
   before 29.11.2026 has no `before` and cannot be undone.
 - **"Produlji"** (staff only, any plan, any time, 1 to 180 days;
   `db.extend_membership`): for extraordinary circumstances. The next payment moves on by
-  the days typed, and everything read from it with it: dospijeće, what he may book, the
-  grace week, the reminder, his status. **The trainings stay the ones he paid for**: the
+  the days typed, and everything read from it with it: the payment day (its days after
+  Kraj kept), dospijeće, what he may book, the grace week, the reminder, his status.
+  **The trainings stay the ones he paid for**: the
   cycle that holds today (in the grace week and after it the last paid one) keeps its
   start and its paket and ends that much later, so what is used stays used. Nothing is
   scaled. Staff may add trainings on purpose ("Dodatni treninzi", 0 to 16, a plan with a
@@ -355,13 +419,40 @@ they came to be is in `roadmap/STATUS.md` and git.
   the member and the plan, offers the three dates as the rule sets them, each the app's
   calendar, says where they land in the row's words as they change and the first rule they
   break; a new Početak moves Kraj a month after it until Kraj is picked by hand; it carries
-  the row's form, paket, tier and termini, and posts it; the add form's too), "Produlji" (one dialog
+  the row's form, paket, tier and termini, and posts it; the add form's too; by the month a
+  fourth date, "Sljedeća uplata", above), "Produlji" (one dialog
   for every plan, `#extDlg`, which says where the dates land as the days are typed and is
   the question itself; its pill is shown by the script), "Produljeno za 10 dana i 2
   treninga" while that cycle is his, the undo of the newest change where there is one,
   "Ukloni" (deletes the membership; the ledger keeps its
   rows), and in amber the termini trained on trust (`db.trust_counts`, one statement for
-  the page). Where the card is narrower than the table needs (a container query: under
+  the page).
+  **"Sljedeća uplata" on the page** (9.12.2026): the column "Sljedeća uplata" is the
+  plan's payment day and "Dospijeće" its 7th day after; while the payment day is after
+  Kraj, a line under the plan says where the paid period ends ("Razdoblje do 1.1.2027.");
+  "Uplata produljuje do … (vrijedi do …)" keeps meaning the Kraj and dospijeće of the
+  cycle an uplata would buy, the days in it, and names the payment day where it differs
+  ("Uplata produljuje do 1.2., sljedeća uplata 15.2. (vrijedi do 22.2.)"). Every staff
+  sentence that says "sljedeća uplata {date} (vrijedi do {date})" (an uplata's flash,
+  "Produlji"'s and its dialog's line, both undos' flashes and questions) says the payment
+  day and, where it differs from Kraj, ", razdoblje do {Kraj}" after it; where they are
+  one day, the sentence of before, letter for letter. **"Odgodi uplatu"** (a plan held by
+  the month, after "Produlji" among the quiet actions, its pill shown by the script):
+  one dialog for the page, `#odgDlg` (`#extDlg`'s idiom), the kicker "Odgodi uplatu",
+  the plan, the member, one date "Sljedeća uplata" (the app's calendar, from Kraj to 20
+  days after it, set to the day in force), a line ("Razdoblje do 1.1.2027., sljedeća uplata
+  15.1.2027., vrijedi do 22.1.2027. Tako svaki mjesec dok ne promijeniš."; on Kraj:
+  "Sljedeća uplata na kraju razdoblja, 1.1.2027., vrijedi do 8.1.2027."), "Odustani" /
+  "Spremi"; `POST /clanarine/{user_id}/odgodi` (`plan`, `date`), `db.set_pay_day`: the
+  member's row, then the membership's; any time, a lapsed plan too (set to a day whose
+  dospijeće is today or later, it runs again: the intended use); no booking moves, no
+  uplata is written, `next_payment` stays. Refused, each its sentence: the two of the
+  fourth date, "Datum nije ispravan — odaberi ga u kalendaru.", "Član više nema račun.",
+  "Član više nema ovu članarinu.", and for a plan by termini "Plan po terminima nema datum
+  sljedeće uplate.". Done: "Grupni trening: sljedeća uplata 15.1.2027. (vrijedi do
+  22.1.2027.), razdoblje do 1.1.2027.", back on Kraj "Grupni trening: sljedeća uplata
+  opet na kraju razdoblja, 1.1.2027. (vrijedi do 8.1.2027.)".
+  Where the card is narrower than the table needs (a container query: under
   about a 745 px window) a plan is a stacked block; nothing scrolls sideways. A styled
   select takes `height`, never `min-height` (Safari's engine ignores the latter). The add
   form's `sessions` and `tier` selects show only for their plan. The page reads the same
@@ -465,6 +556,13 @@ tomorrow gets none). `scripts/send_reminders.py` forces a pass whatever the hour
 an email notifies the owner, once (`send_new_user_notice`); a failed send never blocks a
 verification.
 
+**A payment day after Kraj** (9.12.2026, Memberships above): "Članarina uskoro ističe" goes
+by the plan's own dospijeće, a week after its payment day (`db.memberships_expiring`), and
+its email's "datum sljedeće uplate" is that payment day, the date the member's page calls
+"Sljedeća uplata"; "Članarina je istekla" goes on the payment day, not on Kraj
+(`db.memberships_entering_grace`). Both refs stay the cycle's Kraj (`next_payment`), so a
+payment day staff move after a reminder went sends no second one of that cycle.
+
 **The emails' look** (5.12.2026, the owner: "With a QMT logo, a friendly form saying Bok
 "name", dobrodošao!"): one layout, `mailer._page`: the logo over a white card in the app's
 light look (its colours the light tokens' values, `tests/test_colours.py`), a kicker, the
@@ -482,7 +580,8 @@ disabled.
 
 - **"Članarina je istekla"** (3.12.2026, the owner: "a push notification on the day their
   sub runs out telling them they are in their grace period"): a notification alone, no
-  email, on a plan's `next_payment` day (the grace week's first, amber day), from 09:00,
+  email, on a plan's payment day (`Membership.pay_day`: its `next_payment`, or the day staff
+  set after it, 9.12.2026; the grace week's first, amber day), from 09:00,
   once per plan per cycle (`p:pocek`, `db.memberships_entering_grace`): until when it
   still books, and the way to its payment window. Plans by the month only.
 - **Staff switch them** (5.12.2026, the owner: "a section in the "poruke" tab where Amir can
@@ -722,7 +821,9 @@ needs a booking inside the cutoff makes the booking row directly.
 ## Data and code
 
 `models.py`: `SessionTemplate`, `TrainingSession`, `Booking`, `Membership` (`is_active`,
-`is_due`, `dospijece`, `cycle_bounds`, `extension`, `extended_on`, `quota_on`,
+`is_due`, `dospijece`, `pay_day`, `pay_day_for`, `dospijece_for`, `pay_day_sql`,
+`dospijece_sql`, `pay_shift_days` and `PAY_SHIFT_MAX` since 9.12.2026, migration
+`a0e23ad136d0`; `cycle_bounds`, `extension`, `extended_on`, `quota_on`,
 `last_paid_day`), `Payment` (`period_start`, `period_end`), `PlanExtension`, `ReminderLog`, `PaymentDetails`, `PushKeys`,
 `PushDevice`, `GoogleCalendar`; `PAY_PLANS`, `PAKETI`, `PRICE_KEYS`, `PLAN_TYPES`,
 `SESSION_KINDS`, `PLAN_LABELS`, `ONLINE_TIERS`, `PAYMENT_METHODS`, `member_status`.
@@ -745,7 +846,11 @@ Calendar". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
 `tests/test_booking.py`, `test_termini.py` (the plans held by termini),
 `test_uplata.py` (the account, the windows, the confirmation, the login window),
 `test_push.py` (the notifications),
-`test_raspored_ui.py`, `test_clanarina.py` (an uplata's typed dates at its end), `test_payments.py`,
+`test_raspored_ui.py`, `test_clanarina.py` (an uplata's typed dates; since 9.12.2026 at
+its end "Sljedeća uplata": its migration, `set_pay_day` and its refusals, what keeps the
+days and what drops them, the uplata's fourth date, the termini on trust, the two
+connections, the page and staff's sentences, `#uplDlg`'s fourth field and `#odgDlg` in a
+browser), `test_payments.py`,
 `test_reminders.py`, `test_one_send.py` (double taps on the forms here), `test_korisnici.py`
 (Korisnici, deleting an account), `test_gcal.py` (his Google Calendar, with an in-memory
 Google in `google._send`'s place: the switch and its modes, the consent and where it

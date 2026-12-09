@@ -193,8 +193,9 @@ owner).
 `models.member_status` over his membership rows and a day:
 
 - **grace** (amber): a plan of his runs and its payment is due (`Membership.is_due`:
-  running and today ≥ `next_payment`; the same test as the chip "dospijeva" on Moja
-  članarina, so the two never disagree);
+  running and today ≥ its payment day, `Membership.pay_day`: `next_payment`, or since
+  9.12.2026 the later day staff set, `docs/booking.md`; the same test as the chip
+  "dospijeva" on Moja članarina, so the two never disagree);
 - else **active** (green) while one runs;
 - else **lapsed** (red) when he holds a row and none runs;
 - else **none** (grey): he never had a plan.

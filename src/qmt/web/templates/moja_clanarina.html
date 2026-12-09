@@ -141,7 +141,10 @@
   {% for p in plans %}
     {% set pr = prices.get(p.key) %}{% set cur = pp.currency(pr) %}
     {% set paid_on = p.paid_on.strftime("%-d.%-m.%Y.") %}
-    {% set next_payment, dospijece = ("", "") if p.slots else (p.next_payment.strftime("%-d.%-m.%Y."), p.dospijece.strftime("%-d.%-m.%Y.")) %}
+    {# next_payment is Kraj, where the paid period ends (where a new uplata
+       starts, a card's renewal); pay_day the day the payment is expected,
+       "Sljedeća uplata", Kraj unless staff set it later (9.12.2026) #}
+    {% set next_payment, pay_day, dospijece = ("", "", "") if p.slots else (p.next_payment.strftime("%-d.%-m.%Y."), p.pay_day.strftime("%-d.%-m.%Y."), p.dospijece.strftime("%-d.%-m.%Y.")) %}
     <section class="card plan-card {{ 'is-active' if p.active else 'is-lapsed' }}" id="plan-{{ p.key }}" aria-labelledby="pc-{{ p.key }}">
       <div class="pc-head">
         <div class="pc-name">
@@ -163,7 +166,7 @@
         {% if p.slots %}<div><dt>{{ c.t("clanarina.fact.slots") }}</dt><dd>{{ p.slots.left }} od {{ p.slots.of }}</dd></div>
         {% if p.slots.dates %}<div><dt>{{ c.t("clanarina.fact.slots_until") }}</dt><dd>{{ p.slots.dates }}</dd></div>{% endif %}
         {% else %}
-        <div><dt>{{ c.t("clanarina.fact.next") }}</dt><dd>{{ next_payment }}</dd></div>
+        <div><dt>{{ c.t("clanarina.fact.next") }}</dt><dd>{{ pay_day }}</dd></div>
         <div><dt>{{ c.t("clanarina.fact.until") }}</dt><dd>{{ dospijece }}</dd></div>
         {% endif %}
         {% if p.sessions %}<div><dt>{{ c.t("clanarina.fact.paket") }}</dt><dd>{{ p.sessions }} treninga mjesečno</dd></div>{% endif %}
@@ -183,8 +186,8 @@
         {%- elif not p.active %}{{ c.t("clanarina.status.lapsed") }} {{ dospijece }} {{ c.t("clanarina.status.restart") }} {% if p.continues %}{{ next_payment }}{% else %}{{ c.t("clanarina.status.restart_now") }}{% endif %}
         {%- elif p.cancelling %}{{ c.t("clanarina.status.cancelling") }} {{ dospijece }}
         {%- elif p.auto_renew %}{{ c.t("clanarina.status.renews") }} {{ next_payment }} {{ c.t("clanarina.status.by_card") }}
-        {%- elif p.overdue %}{{ c.t("clanarina.status.overdue") }} {{ next_payment }} {{ c.t("clanarina.status.grace") }} {{ dospijece }} {{ c.t("clanarina.status.pay_gym") }}
-        {%- else %}{{ c.t("clanarina.status.valid") }} {{ dospijece }} {{ c.t("clanarina.status.next") }} {{ next_payment }} {{ c.t("clanarina.status.where") }}
+        {%- elif p.overdue %}{{ c.t("clanarina.status.overdue") }} {{ pay_day }} {{ c.t("clanarina.status.grace") }} {{ dospijece }} {{ c.t("clanarina.status.pay_gym") }}
+        {%- else %}{{ c.t("clanarina.status.valid") }} {{ dospijece }} {{ c.t("clanarina.status.next") }} {{ pay_day }} {{ c.t("clanarina.status.where") }}
         {%- endif -%}
       </p>
       {# only what this member can do: the door the plan opens while it runs;

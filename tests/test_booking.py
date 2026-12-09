@@ -337,6 +337,45 @@ def test_a_termin_after_dospijece_is_refused_and_the_calendar_says_until_when():
     assert "za kasnije termine" not in c.get("/raspored").text   # this week holds no termin after it
 
 
+def test_a_payment_day_after_kraj_books_through_its_own_dospijece_and_no_further():
+    """9.12.2026 ("Sljedeća uplata" after Kraj: db.set_pay_day): a plan whose
+    Kraj was 10 days ago is lapsed by its own dates (dospijeće 3 days ago)
+    and books nothing; its payment day set 14 days after Kraj, it runs again
+    and dospijeće is that day's 7th after it. book() takes a termin up to
+    it and refuses one after it with its own sentence; the weekly series
+    stops at it; a training staff add outside a termin (gym_after_due)
+    follows the same day; the week says it."""
+    uid = make_user("ivan@test.local")
+    today = config.today()
+    kraj = today - timedelta(days=10)
+    _due(uid, kraj)
+    pay = kraj + timedelta(days=14)                    # in 4 days
+    due = pay + timedelta(days=7)                      # in 11 days
+    inside = db.add_oneoff_session("Grupni trening", _at(due), 60, 8, None)
+    after_day = due + timedelta(days=1)
+    after = db.add_oneoff_session("Grupni trening", _at(after_day, 7), 60, 8, None)
+    with pytest.raises(db.MembershipRequired):
+        db.book(uid, inside)                           # lapsed: no running plan
+    m = db.set_pay_day(uid, "grupni", pay)
+    assert (m.next_payment, m.pay_day, m.dospijece) == (kraj, pay, due)
+    db.book(uid, inside)                               # dospijeće's own day
+    with pytest.raises(db.BookingError) as refused:
+        db.book(uid, after)
+    assert str(refused.value) == f"Članarina vrijedi do {due:%-d.%-m.} — za kasnije termine treba nova uplata."
+    tid, sid, day = _weekly(days_ahead=1)              # tomorrow's slot: one week more fits before dospijeće
+    db.book(uid, sid)
+    assert db.series_preview(uid, sid) == {"n": 1, "last": day + timedelta(days=7), "until": due}
+    res = db.book_series(uid, sid)
+    assert res["booked"] == [day + timedelta(days=7)] and res["until"] == due
+    db.add_gym_outside(uid, due, plan="grupni")        # staff's training on dospijeće's day: counted
+    with pytest.raises(db.BookingError) as refused:
+        db.add_gym_outside(uid, after_day, plan="grupni")
+    assert str(refused.value) == db.gym_after_due(due)
+    page = client_for("ivan@test.local").get(
+        f"/raspored?week={after_day - timedelta(days=after_day.weekday())}&day={after_day}").text
+    assert f'<span class="t">Članarina vrijedi do</span> {due:%-d.%-m.} ' in page
+
+
 def test_an_empty_termin_closes_four_hours_before_it_starts():
     """The owner (29.10.2026): no booking 4 h before the start
     (CLOSE_EMPTY_HOURS) and the termin closes itself, every kind alike; one
@@ -2361,6 +2400,23 @@ def test_covered_days_are_the_paid_periods_and_the_grace_weeks_of_the_plans_that
     _due(both, date(2026, 11, 1))                                # grupni due inside individualni's paid days, until 5.11.
     assert db.covered_days(both, *autumn) == _covered((date(2026, 10, 1), date(2026, 11, 4)),
                                                       (date(2026, 11, 5), date(2026, 11, 12)))
+
+
+def test_the_days_to_a_later_payment_day_are_green_and_its_grace_week_amber(monkeypatch):
+    """9.12.2026: the days from Kraj to a payment day staff set after it are
+    covered by arrangement, not paid: "active" (green) as the paid month
+    before them; amber from the payment day through dospijeće, its 7th day
+    after; nothing after it. Back on Kraj, the days as before."""
+    monkeypatch.setattr(config, "today", lambda: date(2026, 10, 18))
+    autumn = (date(2026, 8, 1), date(2026, 12, 31))
+    uid = make_user("ivan@test.local")
+    _due(uid, date(2026, 10, 15))                                # Kraj 15.10., the cycle 15.9.–14.10.
+    db.set_pay_day(uid, "grupni", date(2026, 10, 29))            # the payment day 14 days after it
+    assert db.covered_days(uid, *autumn) == _covered((date(2026, 9, 15), date(2026, 10, 28)),
+                                                     (date(2026, 10, 29), date(2026, 11, 5)))
+    db.set_pay_day(uid, "grupni", date(2026, 10, 15))
+    assert db.covered_days(uid, *autumn) == _covered((date(2026, 9, 15), date(2026, 10, 14)),
+                                                     (date(2026, 10, 15), date(2026, 10, 22)))
 
 
 def test_month_view_tints_the_paid_period_dots_my_bookings_and_links_every_day_to_its_week():
