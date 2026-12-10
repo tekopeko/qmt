@@ -1,4 +1,12 @@
-# Where the last session left off — 9.12.2026 (QMT on qmtraining.eu).
+# Where the last session left off — 10.12.2026 (QMT on qmtraining.eu).
+
+## 10.12.2026, 18:20 — the owner's questions after "Sljedeća uplata"; mojimakrosi's sign-up closed on his word (no QMT code changed; Fable 5.2, direct)
+
+- **A paket in a period longer than a month: a design sent, nothing built.** Six group plans now have a typed period of 36 to 54 days with a paket of 8 or 12 (four on 9.12.), which the app counts once for the whole period. The owner: "we will need to adjust the 8 and 12 to more trainings i.e. scale it somehow or Amir should have a button to choose the number of trainings I guess since that is a custom pacekt". Proposed: a field "Treninga u razdoblju" in "Evidentiraj uplatu" for a plan with a paket, offered as the paket, scaled by the period's length once it is longer than a month (12 over 45 days: 18), any number typed; for that period alone. Waiting for his word (and on what happens to the plans already recorded).
+- **Where the word "poček" stands, told to him**: the page Uvjeti korištenja (the default text, never edited on production: three sentences of the payment part), read by members; and the hint under "Članarina je istekla" on Poruke → Obavijesti, read by staff. Nothing changed; his word first (a legal text).
+- **The two extras explained again** (one-tap periods in the uplata's dialog; a note on an uplata): not built.
+- **The local copy of production stays** on his laptop (his word): `qmt_kopija`, 13 MB, at the new schema.
+- **mojimakrosi.com is invite-only since 18:17** (the sibling app; its own repo and database; the owner: "can you please close the signup on mojimakrosi.com? A user signeup there probavbly coming from the qmttraining website", then "for the two new users … please disable their access"). There, `OPEN_SIGNUP` off admits only the invite list, on every request, so six accounts from the summer that were not on it were added first: all 11 earlier accounts work as before, the two made on 10.12. are locked out (kept, not deleted), a stranger is refused. An env-only change: the laptop's `../webhost/env/mojimakrosi.env` edited (a copy of the file before it beside it), copied to the box, the same image recreated; dump `mojimakrosi-pre-signup-closed-20261210T181602` first; healthy, no error; nothing of macro_tracker's `main` deployed. QMT's live texts name MojiMakrosi in Cjenik's "Prehrana" and the three online offers.
 
 ## 9.12.2026, 12:40 — LIVE: "Sljedeća uplata", a plan's payment day after its period's end (6a9dbfa; Fable 5.2, built by the opus-worker)
 
