@@ -12,12 +12,14 @@ Two kinds, one idempotent pass:
   a month) the unused ones, staff's days before their last day (7 by
   default), once a date: one that staff move on is a new date. None
   unused, none.
-- **poček** (3.12.2026, a notification alone, no email): on the day a plan
-  by the month runs out (its payment day: next_payment, or since 9.12.2026
-  the day staff set after it, Membership.pay_day), that the grace week has
-  begun and until when it still books (the owner: "a push notification on the
-  day their sub runs out telling them they are in their grace period"),
-  once per plan per cycle, at the membership reminders' hours.
+- **istekla** (3.12.2026, a notification alone, no email; its name since
+  10.12.2026, the owner: "the 'istekla' is an okay internal name"): on the
+  day a plan by the month runs out (its payment day: next_payment, or since
+  9.12.2026 the day staff set after it, Membership.pay_day), that the 7 days
+  to dospijeće have begun and until when it still books (the owner: "a push
+  notification on the day their sub runs out telling them they are in their
+  grace period"), once per plan per cycle, at the membership reminders'
+  hours.
 - **termin**: booked, live sessions happening TOMORROW → one mail per client per
   day listing them (each session is claimed individually, so a booking made
   after today's run still gets picked up by tomorrow morning's).
@@ -145,7 +147,7 @@ def _grace(today) -> list[tuple[int, str, dict]]:
         found.append((user.id, f"{m.plan}:{m.next_payment.isoformat()}", {
             "title": "Članarina je istekla",
             "body": f"{label}: do {m.dospijece:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.",
-            "url": f"/uplata/{m.plan}" if m.plan in PAY_PLANS else "/moja-clanarina", "tag": f"pocek-{m.plan}"}))
+            "url": f"/uplata/{m.plan}" if m.plan in PAY_PLANS else "/moja-clanarina", "tag": f"istekla-{m.plan}"}))
     return found
 
 
@@ -178,9 +180,9 @@ def run_once(now: datetime | None = None, force: bool = False) -> dict[str, int]
                 _reminders(find(days), push_on, email_on, devices, counts)
         if cfg.grace_on and devices:
             for uid, ref, message in _grace(now.date()):
-                refs = _claim(uid, "p:pocek", [ref], devices)
+                refs = _claim(uid, "p:istekla", [ref], devices)
                 if refs:
-                    _deliver(uid, "p:pocek", refs, devices[uid], message, TTL_MEMBERSHIP, counts)
+                    _deliver(uid, "p:istekla", refs, devices[uid], message, TTL_MEMBERSHIP, counts)
     push_on, email_on = ways(cfg.termin_on, cfg.termin_email_on)
     if (force or now.hour >= TERMIN_FROM) and (push_on or email_on):
         _termini(db.bookings_on(now.date() + timedelta(days=1)), push_on, email_on, devices, counts)

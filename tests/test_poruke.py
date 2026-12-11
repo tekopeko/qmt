@@ -981,3 +981,129 @@ def test_a_long_email_fits_a_phone_on_staffs_two_pages(server, width):
         assert pg.locator(".ib-mail").count() == 1 and pg.locator(".ib-mail").first.is_visible()
         browser.close()
     assert errors == []
+
+
+# ---------- the number on the installed app's icon (10.12.2026) ----------
+#
+# The owner: "can we have a notification on the app when downloaded to show
+# the number of notifications which were not read. The number of messages
+# that are unread for now". A browser's badge calls and this app's waiting
+# notifications, stubbed before any script of a page runs: what the page
+# asks of them is kept in window.__badge and window.__closed.
+
+BADGE_STUB = """
+window.__badge = []; window.__closed = [];
+navigator.setAppBadge = n => { window.__badge.push(["set", n]); return Promise.resolve(); };
+navigator.clearAppBadge = () => { window.__badge.push(["clear"]); return Promise.resolve(); };
+const __notes = TAGS.map(tag => ({ tag, close() { window.__closed.push(tag); } }));
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.getRegistration = () => Promise.resolve({ getNotifications: () => Promise.resolve(__notes) });
+}
+try {
+  localStorage.setItem('qmt-a2hs', 'installed'); localStorage.setItem('qmt-phone', String(Date.now()));
+  localStorage.setItem('qmt-push-ask', String(Date.now()));
+} catch (e) {}
+"""
+
+
+def _badge_page(p, tags: list[str]):
+    """A phone's page whose badge calls and notifications are the stub's."""
+    browser = p.chromium.launch()
+    ctx = browser.new_context(viewport={"width": 390, "height": 800}, has_touch=True)
+    ctx.add_init_script(BADGE_STUB.replace("TAGS", json.dumps(tags)))
+    return browser, ctx.new_page()
+
+
+def _log_in(pg, server: str, email: str) -> None:
+    pg.goto(server + "/login")
+    form = pg.locator("main form").first
+    form.locator("input[name=email]").fill(email)
+    form.locator("input[name=password]").fill("lozinka123")
+    form.locator("button[type=submit]").click()
+    pg.wait_for_load_state()
+
+
+def test_a_members_pages_set_his_number_and_reading_clears_it(server):
+    """A member with two unread messages from the trainer: every page sets
+    the app's number to them as it loads; the bubble's window reads them,
+    closes his waiting message notifications (poruka-…, no other kind) and
+    clears the number; /poruke the same; a guest's page (after Odjava)
+    clears it. No script error."""
+    from playwright.sync_api import sync_playwright
+
+    ivan = make_user("ivan@test.local")
+    amir = make_user("studio@test.local", is_trainer=True)
+    for text in ("Prvo", "Drugo"):
+        db.send_staff_message(amir, ivan, text)
+    tags = ["poruka-41", "poruka-42", "termin", "istekla-grupni"]
+    with sync_playwright() as p:
+        browser, pg = _badge_page(p, tags)
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        _log_in(pg, server, "ivan@test.local")
+        pg.goto(server + "/raspored")
+        pg.wait_for_function("window.__badge.length > 0")
+        assert pg.evaluate("window.__badge") == [["set", 2]] and pg.evaluate("window.__closed") == []
+        pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d => d.close())")
+        pg.click("#chatFab")
+        pg.wait_for_function("window.__closed.length === 2 && window.__badge.length === 2")
+        assert sorted(pg.evaluate("window.__closed")) == ["poruka-41", "poruka-42"]
+        assert pg.evaluate("window.__badge") == [["set", 2], ["clear"]] and db.member_unread(ivan) == 0
+        db.send_staff_message(amir, ivan, "Treće")
+        pg.goto(server + "/poruke")
+        pg.wait_for_function("window.__closed.length === 2")
+        assert pg.evaluate("window.__badge") == [["clear"]] and db.member_unread(ivan) == 0
+        pg.goto(server + "/")
+        pg.wait_for_function("window.__badge.length > 0")
+        assert pg.evaluate("window.__badge") == [["clear"]]
+        with pg.expect_navigation():
+            pg.evaluate("document.querySelector('form[action=\"/logout\"]').submit()")
+        pg.wait_for_load_state()
+        pg.wait_for_function("window.__badge.length > 0")
+        assert pg.evaluate("window.__badge") == [["clear"]] and "/login" not in pg.url
+        browser.close()
+    assert errors == []
+
+
+def test_staffs_pages_set_the_members_number_and_a_thread_clears_its_own(server):
+    """Staff with two members' unread messages: a page sets the number to
+    them, in the member view too; opening one member's thread closes his
+    waiting notifications alone (poruka-<his id>-…) and sets what is left;
+    while staff act as a member the number is left alone (no call). No
+    script error."""
+    from playwright.sync_api import sync_playwright
+
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    make_user("studio@test.local", is_trainer=True)
+    db.send_member_message(ivan, "Pitanje")
+    db.send_member_message(ana, "I ja")
+    tags = [f"poruka-{ivan}-1", f"poruka-{ivan}-2", f"poruka-{ana}-3", "proba"]
+    with sync_playwright() as p:
+        browser, pg = _badge_page(p, tags)
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        _log_in(pg, server, "studio@test.local")
+        pg.goto(server + "/poruke/clanovi")
+        pg.wait_for_function("window.__badge.length > 0")
+        assert pg.evaluate("window.__badge") == [["set", 2]]
+        pg.goto(server + f"/poruke/clan/{ivan}")
+        pg.wait_for_function("window.__closed.length === 2")
+        assert sorted(pg.evaluate("window.__closed")) == [f"poruka-{ivan}-1", f"poruka-{ivan}-2"]
+        assert pg.evaluate("window.__badge") == [["set", 1]] and db.staff_unread() == 1
+        with pg.expect_navigation():
+            pg.evaluate("document.querySelector('form[action=\"/pogled\"]').submit()")   # the member view
+        pg.wait_for_load_state()
+        pg.wait_for_function("window.__badge.length > 0")
+        assert pg.evaluate("window.__badge") == [["set", 1]]
+        pg.goto(server + "/kao")
+        with pg.expect_navigation():
+            pg.evaluate(f"document.querySelector('form[action=\"/kao/{ana}\"]').submit()")   # into Ana's account
+        pg.wait_for_load_state()
+        assert pg.evaluate("document.body.dataset.kao") == str(ana)
+        pg.goto(server + "/raspored")
+        pg.wait_for_load_state()
+        pg.wait_for_timeout(300)
+        assert pg.evaluate("document.body.dataset.kao") == str(ana)
+        assert pg.evaluate("window.__badge") == [] and pg.evaluate("window.__closed") == []
+        browser.close()
+    assert errors == []

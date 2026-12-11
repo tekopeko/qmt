@@ -851,6 +851,18 @@ def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **ext
     kao = acting[1] if acting else None
     statuses = {user.id: member_status(rows, today)} if member else {}
     bar_status = _status_of(bar, statuses, admin=view == "admin") if bar is not None else None
+    # the chat's unread counts, each read once (below: what reads them); the
+    # members' for the admin bar, and since 10.12.2026 for a staff account's
+    # own badge in its member view too
+    chat_unread = db.member_unread(user.id) if member else 0
+    staff_self = user is not None and not member and acting is None
+    inbox_unread = db.staff_unread() if view == "admin" or staff_self else 0
+    # the number on the installed app's icon (10.12.2026; base.html's
+    # script, navigator.setAppBadge): this account's unread messages, a
+    # member's or the members' for staff; 0 for a guest (cleared: logged
+    # out). While staff act as a member it is his, as his page is, and the
+    # script leaves the icon alone (body data-kao: the browser is theirs)
+    app_badge = chat_unread if member else inbox_unread if user else 0
     return {"request": request, "user": user, "weekdays_short": WEEKDAYS_SHORT,
             "actor": acting[0] if acting else None, "kao": kao,
             "kao_tab": tab, "bar_user": bar, "bar_staff": bar_staff, "bar_owner": _is_owner(bar),
@@ -881,8 +893,9 @@ def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **ext
             # the chat (3.12.2026): a member's unread replies (his bubble's
             # dot), and for the admin bar the members' unread messages
             # (5.12.2026: while staff act as him too, as he sees it)
-            "chat_unread": db.member_unread(user.id) if member else 0,
-            "inbox_unread": db.staff_unread() if view == "admin" else 0,
+            "chat_unread": chat_unread,
+            "inbox_unread": inbox_unread if view == "admin" else 0,
+            "app_badge": app_badge,
             "is_owner": _is_owner(user), **extra}
 
 
@@ -1025,7 +1038,7 @@ def signup_page(request: Request):
 
 @app.post("/signup")
 def signup(request: Request, background: BackgroundTasks, name: str = Form(""), email: str = Form(...),
-           password: str = Form(...), sex: str = Form("")):
+           password: str = Form(...), sex: str = Form(""), comment: str = Form("")):
     """A new account. Since 3.12.2026 "Spol" is asked (the owner: "lets make
     the "Spol" mandatory on signup with a third option for users which dont
     want to give that info"): f, m or x, refused without one (db.NO_SEX),
@@ -1034,16 +1047,33 @@ def signup(request: Request, background: BackgroundTasks, name: str = Form(""), 
     looks whether the address has an account, so the answer for one with
     an account costs what one without does; and a sign-up for an address
     whose account is not verified is that account's sign-up anew
-    (_account_exists)."""
+    (_account_exists).
+
+    Since 10.12.2026 (a bot's account on production, its name an advert
+    with a link; the owner: "yes, add both guards") two more refusals. The
+    forms' trap: `comment`, a field both sign-up forms carry clipped to
+    nothing (base.html's .hp-field: no person sees it, reaches it by Tab or
+    hears it; no browser or password manager fills it), comes filled only from a
+    program that fills every field. Such a form makes no account and sends
+    no email, and is answered with the page a sign-up gets, so the program
+    learns nothing; one line in the log, no address in it. And a name that
+    holds markup or a web address is refused and says so (auth.name_ok)."""
+    from urllib.parse import quote
+
     if config.signup_mode() == "closed":
         # the page itself says registration is closed; nothing is created
         return RedirectResponse(SIGNUP_CLOSED, status_code=303)
     email = email.strip().lower()
     if not auth.email_ok(email):                      # its column's 320 characters too
         return RedirectResponse(SIGNUP_BAD_EMAIL, status_code=303)
+    if comment.strip():                               # the trap: nothing made, nothing sent, the page as for one sent
+        print("[signup] the hidden field came filled: no account, no email")
+        return _verify_page(request, email)
     # the name's column, as /profil (29.11.2026: past it the broad except below said "Račun već postoji")
     if len(name.strip()) > PROFILE_NAME_MAX:
         return RedirectResponse(f"/signup?error=Najviše+{PROFILE_NAME_MAX}+znakova.", status_code=303)
+    if not auth.name_ok(name):
+        return RedirectResponse("/signup?error=" + quote(NAME_REFUSED), status_code=303)
     if not config.email_allowed(email):
         return RedirectResponse(SIGNUP_NOT_INVITED, status_code=303)
     if not auth.password_ok(password):
@@ -1076,6 +1106,9 @@ def signup(request: Request, background: BackgroundTasks, name: str = Form(""), 
 
 # past the sign-ups' throttle (auth.signup_limits)
 SIGNUP_THROTTLED = "Previše pokušaja registracije. Pokušaj ponovno za 15 minuta."
+# a name with markup or a web address in it (auth.name_ok, 10.12.2026): the
+# sign-up's, the profile's and the Google sign-up's completion page's
+NAME_REFUSED = "Ime i prezime ne mogu sadržavati poveznicu ni znakove < i >."
 # a sign-up's refusals of the address, each its way back (7.12.2026: a new
 # address from Google meets the same ones, _google_signup_refusal): closed,
 # the page says so; an address that is none; one not invited
@@ -3454,6 +3487,8 @@ def google_finish(request: Request, name: str = Form(""), last_name: str = Form(
     back = "/prijava/google/dovrsi?error="
     if len(name.strip()) > PROFILE_NAME_MAX or len(last_name.strip()) > PROFILE_NAME_MAX:
         return RedirectResponse(back + quote(f"Najviše {PROFILE_NAME_MAX} znakova."), status_code=303)
+    if not (auth.name_ok(name) and auth.name_ok(last_name)):       # 10.12.2026, as /signup
+        return RedirectResponse(back + quote(NAME_REFUSED), status_code=303)
     try:
         chosen = db.read_sex(sex)
         if chosen is None:
@@ -4080,6 +4115,11 @@ def session_roster(request: Request, session_id: int):
         raise HTTPException(status_code=404)
     people = db.roster(session_id)
     statuses = db.member_statuses(p.id for p in people if not _can_edit_copy(p))
+    # "Dodaj člana" (10.12.2026, db.add_late): on a termin that has begun,
+    # LATE_DAYS back at most, not cancelled; offered every member who is
+    # not on the roster (_kao_members: its one read)
+    can_add = db.late_refusal(sess, datetime.now(config.TZ)) is None
+    on_roster = {p.id for p in people}
     return templates.TemplateResponse(request, "roster.html", _ctx(
         request, user, sess=sess, places=db.places(sess, db.group_size()),
         local_time=sess.starts_at.astimezone(config.TZ),
@@ -4089,6 +4129,10 @@ def session_roster(request: Request, session_id: int):
         # each name's colour (28.11.2026, build 3 of the admin view): the
         # booked members' statuses in one read, a staff member's the admin's
         status_of={p.id: _status_of(p, statuses) for p in people},
+        # the rows staff added (10.12.2026): marked, each its "Ukloni"
+        added=db.added_late(session_id),
+        can_add=can_add,
+        candidates=[m for m in _kao_members() if m["user"].id not in on_roster] if can_add else [],
     ))
 
 
@@ -4104,6 +4148,57 @@ def cancel_session(request: Request, session_id: int, background: BackgroundTask
     db.set_session_canceled(session_id, undo != "1")
     background.add_task(gcal_sync.soon_holders, session_id)
     return RedirectResponse(f"/admin/session/{session_id}", status_code=303)
+
+
+@app.post("/admin/session/{session_id}/dodaj")
+def roster_add(request: Request, session_id: int, background: BackgroundTasks, user_id: int = Form(...)):
+    """"Dodaj člana" (10.12.2026; the trainer, through the owner: "Dodati
+    mogucnost da ja mogu prijaviti osobu koja je dosla naknadno u termin.
+    Samo admin."): staff add a member to a termin that has begun
+    (db.add_late: its rules and their sentences), back to the roster saying
+    how it went. Staff alone, never while acting as a member (the request is
+    then the member's: _require_trainer refuses it). Nobody is told; his
+    Google calendar follows after the response (gcal_sync.soon_termin). A
+    termin that is not there: 404. One log line, ids alone."""
+    from urllib.parse import quote
+
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    back = f"/admin/session/{session_id}"
+    try:
+        member = db.add_late(user.id, user_id, session_id)
+    except LookupError:
+        raise HTTPException(status_code=404)
+    except db.BookingError as e:
+        return RedirectResponse(back + "?error=" + quote(str(e)), status_code=303)
+    print(f"[roster] member {user_id} added to termin {session_id} by {user.id}")
+    background.add_task(gcal_sync.soon_termin, user_id, session_id)
+    return RedirectResponse(back + "?ok=" + quote(f"Dodano u termin: {member.full_name or member.email}."),
+                            status_code=303)
+
+
+@app.post("/admin/session/{session_id}/ukloni")
+def roster_remove(request: Request, session_id: int, background: BackgroundTasks, user_id: int = Form(...)):
+    """"Ukloni" on a row staff added (10.12.2026, db.remove_late): the
+    booking goes, his paket's place or his bought termin his again; a
+    booking he made himself is never removed here. Back to the roster
+    saying how it went; his Google calendar follows after the response.
+    Staff alone, as "Dodaj člana". One log line, ids alone."""
+    from urllib.parse import quote
+
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    back = f"/admin/session/{session_id}"
+    try:
+        member = db.remove_late(user_id, session_id)
+    except db.BookingError as e:
+        return RedirectResponse(back + "?error=" + quote(str(e)), status_code=303)
+    print(f"[roster] member {user_id} removed from termin {session_id} by {user.id}")
+    background.add_task(gcal_sync.soon_termin, user_id, session_id)
+    name = (member.full_name or member.email) if member is not None else ""
+    return RedirectResponse(back + "?ok=" + quote(f"Uklonjeno iz termina: {name}."), status_code=303)
 
 
 @app.post("/admin/oneoff")
@@ -4256,8 +4351,8 @@ def push_trial(request: Request, endpoint: str = Form("")):
 # link: "I prefer google only, remove it completely and put the google sync
 # option for people who are eligible for that on the raspored tab", and of
 # disconnecting: "can we implement a desync option in the "profil" tab
-# instead?". So the link went (its routes, kalendar.py; its column, unused,
-# goes in the next release: models.User.calendar_token), and
+# instead?". So the link went (its routes, kalendar.py; its column, unused
+# and since 10.12.2026 in no model, goes in the release after), and
 # connecting is offered on the raspored (its card #gkal) and on the profile
 # (the card "Kalendar", _google_block), disconnecting on the profile alone.
 # GET /profil/kalendar/google starts Google's consent
@@ -4505,6 +4600,9 @@ def _profil_save(request: Request, form, name: str, last_name: str, birth_date: 
     # the columns' lengths (29.11.2026: past them the save was a 500), as stored: stripped
     if len(name.strip()) > PROFILE_NAME_MAX or len(last_name.strip()) > PROFILE_NAME_MAX:
         return RedirectResponse(f"/profil?error=Najviše+{PROFILE_NAME_MAX}+znakova.", status_code=303)
+    if not (auth.name_ok(name) and auth.name_ok(last_name)):       # 10.12.2026, as /signup
+        from urllib.parse import quote
+        return RedirectResponse("/profil?error=" + quote(NAME_REFUSED), status_code=303)
     if len(phone.strip()) > PROFILE_PHONE_MAX:
         return RedirectResponse(f"/profil?error=Najviše+{PROFILE_PHONE_MAX}+znakova.", status_code=303)
     try:
@@ -5231,7 +5329,7 @@ def poruke_posalji(request: Request, background: BackgroundTasks, tekst: str = F
             error = grammar.gendered(str(e), _rod(user))
         else:
             if open_now:
-                background.add_task(_tell_staff, user.id, user.full_name or user.email, message.body)
+                background.add_task(_tell_staff, user.id, message.id, user.full_name or user.email, message.body)
     return _chat_answer(request, error, "Poruka je poslana.")
 
 
@@ -5260,16 +5358,24 @@ def _short(text: str, most: int = 140) -> str:
     return body[:most] + ("…" if len(body) > most else "")
 
 
-def _tell_staff(member_id: int, name: str, text: str) -> None:
+def _tell_staff(member_id: int, message_id: int, name: str, text: str) -> None:
     """A member's message, in the chat's working hours, to every staff
     device switched on (db.staff_push_devices): who wrote and its first
-    words, opening his thread. A failure is a log line."""
+    words, opening his thread. Since 10.12.2026 (the owner: "yes one
+    notification per message is fine") each message its own notification,
+    tag "poruka-<member>-<message>": a second no longer takes the first's
+    place, so Android's own number on the icon counts them, and staff
+    opening his thread close his alone (poruke_clan.html); `badge`, the
+    members' unread messages with this one (db.staff_unread), the number an
+    iPhone's or a computer's installed app shows (sw.js). A failure is a log
+    line."""
     devices = db.staff_push_devices()
     if not devices:
         return
     try:
         reminders.notify(devices, {"title": f"Nova poruka: {name}"[:120], "body": _short(text),
-                                   "url": f"/poruke/clan/{member_id}", "tag": f"poruka-{member_id}"},
+                                   "url": f"/poruke/clan/{member_id}", "tag": f"poruka-{member_id}-{message_id}",
+                                   "badge": db.staff_unread()},
                          reminders.TTL_MEMBERSHIP)
     except Exception as e:                               # noqa: BLE001 — a notification never fails the send
         print(f"[push] {type(e).__name__}")
@@ -5330,28 +5436,34 @@ def poruke_odgovor(request: Request, member_id: int, background: BackgroundTasks
         return redirect
     back = f"/poruke/clan/{member_id}"
     try:
-        db.send_staff_message(user.id, member_id, tekst)
+        sent = db.send_staff_message(user.id, member_id, tekst)
     except LookupError:
         raise HTTPException(status_code=404)
     except ValueError as e:
         return RedirectResponse(back + "?error=" + quote(str(e)), status_code=303)
-    background.add_task(_tell_member, member_id, tekst)
+    background.add_task(_tell_member, member_id, sent.id, tekst)
     return RedirectResponse(back + "?ok=" + quote("Odgovor je poslan."), status_code=303)
 
 
-def _tell_member(member_id: int, text: str) -> None:
+def _tell_member(member_id: int, message_id: int, text: str) -> None:
     """A staff message's notification to the member's devices (none
     switched on: nothing); a failure is a log line, never an error page.
     "Trener ti je odgovorio" when the member wrote last before it (a
-    reply), else "Poruka od trenera" (5.12.2026: staff write first too)."""
+    reply), else "Poruka od trenera" (5.12.2026: staff write first too).
+    Since 10.12.2026 each message its own notification, tag
+    "poruka-<message>" (a second no longer takes the first's place:
+    Android's own number on the icon counts them; his reading closes them,
+    base.html), with `badge`, his unread messages with this one
+    (db.member_unread), the number an iPhone's installed app shows (sw.js)."""
     devices = db.push_devices_of(member_id)
     if not devices:
         return
     talk = [m for m in db.thread(member_id) if not m.auto and m.broadcast_id is None]
     title = "Trener ti je odgovorio" if len(talk) > 1 and not talk[-2].from_staff else "Poruka od trenera"
     try:
-        reminders.notify(devices, {"title": title, "body": _short(text),
-                                   "url": "/poruke", "tag": "poruka"}, reminders.TTL_MEMBERSHIP)
+        reminders.notify(devices, {"title": title, "body": _short(text), "url": "/poruke",
+                                   "tag": f"poruka-{message_id}", "badge": db.member_unread(member_id)},
+                         reminders.TTL_MEMBERSHIP)
     except Exception as e:                               # noqa: BLE001 — a notification never fails the reply
         print(f"[push] {type(e).__name__}")
 
@@ -5442,22 +5554,31 @@ def poruke_obavijest(request: Request, background: BackgroundTasks, tekst: str =
         f"Obavijest je poslana: {n} {plural(n, 'član', 'člana', 'članova')}."), status_code=303)
 
 
-def _broadcast_message(text: str, tag: str) -> dict:
-    return {"title": BROADCAST_TITLE, "body": _short(text), "url": "/poruke", "tag": tag}
+def _broadcast_message(text: str, tag: str, badge: int | None = None) -> dict:
+    """A message to many as a notification; `badge`, a member's unread
+    messages with it (the number on the app's icon: sw.js), on a member's
+    own alone (the test to the sender's devices carries none)."""
+    message = {"title": BROADCAST_TITLE, "body": _short(text), "url": "/poruke", "tag": tag}
+    return message if badge is None else {**message, "badge": badge}
 
 
 def _push_broadcast(broadcast_id: int, member_ids: list[int], text: str) -> None:
     """Its notification to each member's devices, then on how many members'
-    phones it landed (db.set_broadcast_pushed). One member's failure is a
-    log line and stops nobody else's."""
+    phones it landed (db.set_broadcast_pushed). Since 10.12.2026 each
+    member's names his copy in his thread, "poruka-<its id>", as a message
+    from the trainer does (_tell_member: his reading closes it), and
+    carries his unread messages with it (db.broadcast_copies, one read for
+    all). One member's failure is a log line and stops nobody else's."""
     devices = db.push_devices()
-    message = _broadcast_message(text, f"obavijest-{broadcast_id}")
+    copies = db.broadcast_copies(broadcast_id)
     landed = 0
     for uid in member_ids:
-        if uid not in devices:
+        if uid not in devices or uid not in copies:
             continue
+        copy_id, unread = copies[uid]
         try:
-            landed += bool(reminders.notify(devices[uid], message, reminders.TTL_MEMBERSHIP))
+            landed += bool(reminders.notify(devices[uid], _broadcast_message(text, f"poruka-{copy_id}", unread),
+                                            reminders.TTL_MEMBERSHIP))
         except Exception as e:                           # noqa: BLE001 — one member never stops the rest
             print(f"[push] {type(e).__name__}")
     db.set_broadcast_pushed(broadcast_id, landed)
@@ -9254,6 +9375,15 @@ def clanarine_page(request: Request):
     q = request.query_params.get("q", "").strip()
     trust = db.trust_counts([m for row in rows for m in row["plans"] if not m.is_active(today)])
     undo = db.undoable([row["user"].id for row in rows])
+    # "Treninga u razdoblju" (10.12.2026): each plan with a paket's own
+    # period now, the cycle that holds his last paid day (the one
+    # "Produlji" lengthens and "Treninga" sets), and what is used in it,
+    # counted for the whole page in one statement (db.cycle_counts)
+    periods = {(row["user"].id, m.plan): m.cycle_bounds(m.last_paid_day(today))
+               for row in rows for m in row["plans"] if not m.per_slot and m.sessions_per_cycle}
+    used = db.cycle_counts(periods)
+    # "Napomena" (10.12.2026): the uplata each plan stands on, its note (one statement)
+    paid = db.newest_payments([row["user"].id for row in rows])
     for row in rows:
         u = row["user"]
         row["who"] = u.full_name or u.email
@@ -9291,6 +9421,21 @@ def clanarine_page(request: Request):
         longer = {m.plan: m.extended_on(m.last_paid_day(today)) for m in row["plans"]}
         row["longer"] = {plan: _extension_text(ext.days, ext.extra) if ext is not None else ""
                          for plan, ext in longer.items()}
+        # his own period's trainings (10.12.2026): the row's "Treninga" pill
+        # and dialog (its dates, what is used, the number in force: its own
+        # or the paket, the extension's trainings apart) and, while the
+        # period has a number of its own, the line under the plan
+        row["periods"] = {}
+        for m in row["plans"]:
+            if (u.id, m.plan) in periods:
+                day, (start, end) = m.last_paid_day(today), periods[(u.id, m.plan)]
+                own = m.period_number(day)
+                row["periods"][m.plan] = {
+                    "start": start, "end": end, "used": used.get((u.id, m.plan), 0), "own": own is not None,
+                    "n": own if own is not None else m.sessions_per_cycle, "quota": m.quota_on(day),
+                    "extra": longer[m.plan].extra if longer[m.plan] is not None else 0}
+        # the uplata the plan stands on, its note: the line and "Napomena"
+        row["paid"] = {m.plan: paid[(u.id, m.plan)] for m in row["plans"] if (u.id, m.plan) in paid}
     # the online tiers by name for the forms' Paket selects: the QMove
     # cards' titles, the gym owner's text (renaming a card renames the tier)
     return templates.TemplateResponse(request, "clanarine.html", _ctx(
@@ -9317,10 +9462,13 @@ def clanarine_page(request: Request):
                      "start_ahead_end": db.START_AHEAD_END,
                      "end_not_after": db.END_NOT_AFTER, "end_before_start": db.END_BEFORE_START,
                      "end_far": db.END_TOO_FAR, "end_past": db.END_PAST,
-                     "pay_before": db.PAY_DAY_BEFORE_END, "pay_far": db.PAY_DAY_TOO_FAR},
+                     "pay_before": db.PAY_DAY_BEFORE_END, "pay_far": db.PAY_DAY_TOO_FAR,
+                     "n_bad": db.PERIOD_SESSIONS_BAD},
         # "Sljedeća uplata" (9.12.2026), the uplata's fourth date and "Odgodi
         # uplatu"'s one: the most days it may be after Kraj
         pay_shift_max=db.Membership.PAY_SHIFT_MAX,
+        # "Treninga u razdoblju" and "Napomena" (10.12.2026): their fields' limits
+        period_max=db.PERIOD_SESSIONS_MAX, note_max=db.PAYMENT_NOTE_MAX,
         online_tier_names=copy.online_tier_names(texts)))
 
 
@@ -9344,7 +9492,7 @@ TYPED_DAY_BAD = "Datum nije ispravan — odaberi ga u kalendaru."
 def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
                      sessions: int | None = Form(None), tier: str | None = Form(None),
                      slots: str = Form(""), paid_on: str = Form(""), start: str = Form(""), end: str = Form(""),
-                     pay_day: str = Form("")):
+                     pay_day: str = Form(""), period_sessions: str = Form(""), note: str = Form("")):
     """"Evidentiraj uplatu", staff alone: the plan started or prolonged by a
     month, or, for a plan sold by termini (SLOT_PLANS, 30.11.2026), `slots`
     of them added (1 to SLOTS_MAX, else the error's sentence and nothing
@@ -9361,7 +9509,14 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
     nothing); a plan sold by termini has none, and one sent for it is not
     read (as `sessions` and `tier` where they do not fit). A date that is
     no date, or one that breaks a rule (db._typed_refusal), comes back as
-    the error's sentence, nothing recorded."""
+    the error's sentence, nothing recorded.
+
+    Since 10.12.2026 two more: `period_sessions` ("Treninga u razdoblju"),
+    the trainings of a period that is no whole number of months, read for
+    grupni with a paket alone (none sent, or a form without the script: the
+    rule's number, db.sessions_for_period; one that is no whole number from
+    1 to db.PERIOD_SESSIONS_MAX, db.PERIOD_SESSIONS_BAD); and `note`
+    ("Napomena"), staff's own words on the uplata, any plan (db.clean_note)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -9381,7 +9536,7 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
         if not 1 <= n <= SLOTS_MAX:
             return _clanarine_back(request, error=f"Upiši od 1 do {SLOTS_MAX} termina.")
         try:
-            m = db.record_payment(user_id, plan, slots=n, **dates)
+            m = db.record_payment(user_id, plan, slots=n, note=note, **dates)
         except db.BookingError as e:
             return _clanarine_back(request, error=str(e))
         return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: uplata evidentirana — {n} {_termin(n)} "
@@ -9391,15 +9546,22 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
     quota = sessions if (plan in config.STRIPE_TIER_PRICES and sessions in config.GRUPNI_TIERS) else None
     # the QMove tier only for online (none named: record_payment keeps the row's, START for a new one)
     online_tier = tier if (plan == "online" and tier in ONLINE_TIERS) else None
+    # the period's trainings (10.12.2026): a paket's alone; a value that is no number is none of 1 to the max
+    typed_n = _whole(period_sessions) if quota and period_sessions.strip() else None
     try:
-        m = db.record_payment(user_id, plan, sessions_per_cycle=quota, tier=online_tier, pay_day=pay, **dates)
+        m = db.record_payment(user_id, plan, sessions_per_cycle=quota, tier=online_tier, pay_day=pay,
+                              period_sessions=typed_n, note=note, **dates)
     except db.BookingError as e:
         return _clanarine_back(request, error=str(e))
     from urllib.parse import quote
     # the flash names the tier as grupni's names its treninga: by its card's title
     named = f" ({copy.online_tier_names(db.copy_texts())[m.tier]})" if plan == "online" else ""
+    # the number of trainings the period just bought has of its own (10.12.2026), said at once:
+    # for a renewal paid early nothing on the page shows it until that period begins
+    own = m.period_number(m.next_payment - timedelta(days=1)) if m.next_payment is not None else None
+    counted = f", {own} {plural(own, 'trening', 'treninga', 'treninga')} u razdoblju" if own else ""
     msg = (f"{PLAN_LABELS[plan]}{f' ({quota} treninga/mj)' if quota else ''}{named}: uplata evidentirana — "
-           f"sljedeća {_pay_said(m)}")
+           f"sljedeća {_pay_said(m)}{counted}")
     return _clanarine_back(request, ok=msg)
 
 
@@ -9622,6 +9784,51 @@ def clanarine_odgodi(request: Request, user_id: int, plan: str = Form(...), type
     if m.pay_day != m.next_payment:                  # "… (vrijedi do …), razdoblje do 1.1.2027."
         return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: sljedeća uplata {_pay_said(m)}")
     return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: sljedeća uplata opet na kraju razdoblja, {_pay_said(m)}")
+
+
+@app.post("/clanarine/{user_id}/treninga")
+def clanarine_treninga(request: Request, user_id: int, plan: str = Form(...), n: str = Form("")):
+    """"Treninga" (10.12.2026), staff alone, a group plan with a paket: the
+    number of trainings of the member's own period now, in its paket's
+    place (db.set_period_sessions, whose refusals show as the error; `n`
+    that is no whole number, the range's sentence). Says what the period
+    allows now (an extension's trainings with it) and until when; the
+    search kept."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    if plan not in PLAN_TYPES:
+        raise HTTPException(status_code=400, detail="Nepoznat plan.")
+    try:
+        m = db.set_period_sessions(user_id, plan, _whole(n))
+    except db.BookingError as e:
+        return _clanarine_back(request, error=str(e))
+    day = m.last_paid_day(config.today())
+    quota, end = m.quota_on(day), m.cycle_bounds(day)[1]
+    return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: {quota} {plural(quota, 'trening', 'treninga', 'treninga')} "
+                                       f"u razdoblju do {end:%-d.%-m.%Y.}")
+
+
+@app.post("/clanarine/{user_id}/napomena")
+def clanarine_napomena(request: Request, user_id: int, plan: str = Form(...), payment: int | None = Form(None),
+                       note: str = Form("")):
+    """"Napomena" (10.12.2026), staff alone: staff's note on the uplata
+    `payment` of that member's plan, the one the page showed (an empty
+    text clears it; db.set_payment_note: one line, at most 200 characters;
+    an uplata undone, another member's or another plan's is refused with
+    its sentence). Says which uplata's note was kept or cleared; the
+    search kept. The member never reads it."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    if plan not in PLAN_TYPES:
+        raise HTTPException(status_code=400, detail="Nepoznat plan.")
+    try:
+        p = db.set_payment_note(user_id, plan, payment, note)
+    except db.BookingError as e:
+        return _clanarine_back(request, error=str(e))
+    done = "spremljena" if p.note else "obrisana"
+    return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: napomena uz uplatu od {p.paid_on:%-d.%-m.%Y.} je {done}.")
 
 
 # ---------- the error pages ----------

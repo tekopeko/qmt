@@ -19,8 +19,10 @@ front, nightly database dumps to Object Storage. Never on the trader's box.
            www.qmtraining.eu, qmt.mojimakrosi.com -> 308 to https://qmtraining.eu
       Postgres 18 in the compose service db: database and role qmt
 
-The image is this repo's `Dockerfile`; `start.sh` runs `alembic upgrade head`,
-then uvicorn on `$PORT`; `/healthz` is the healthcheck. Provisioning, DNS,
+The image is this repo's `Dockerfile`; `start.sh` runs the migration step
+(`python -m qmt.migrate`: `alembic upgrade head`, or nothing on a database a
+newer release already migrated, below), then uvicorn on `$PORT`; `/healthz`
+is the healthcheck. Provisioning, DNS,
 the env files, the first deploy, the restore of the Railway dumps and the
 cutover: `../webhost/README.md`.
 
@@ -37,6 +39,30 @@ waits up to 4 minutes for `healthy` and rolls back to `:prev` when it never
 gets there. A migration ships with its code (`start.sh`); a rollback cannot
 undo one. The script does not re-run QMT's suite (the review gate runs
 `pytest -q` before each commit; `DEPLOY_QMT_TESTS=1` runs it there too).
+
+### A rollback after a migration
+
+A rollback starts the previous image on the database the failed release
+already migrated. Until 10.12.2026 that image stopped there too: its start
+ran `alembic upgrade head`, which answers "Can't locate revision identified
+by …" for a revision it has no file for (found on 9.12.2026; the site would
+have stayed down until a dump was restored or a fix shipped). Since then the
+start's step is `qmt.migrate` (`src/qmt/migrate.py`, `tests/test_scripts.py`):
+on a database at a revision the image does not have it runs no migration,
+prints one line (`[migrate] THE DATABASE IS NEWER THAN THIS IMAGE: …`) and
+serves on the newer schema.
+
+- **It protects from the release after the one that first carries it.** An
+  image built before 10.12.2026 still stops on a newer database.
+- **It works where the newer release only added to the schema** (a column, a
+  table), the usual case. A release that drops or renames what the previous
+  code reads must be split in two, the code first and the migration one
+  release later (as `roadmap/2026-12-08-calendar-token-drop/` does); where it
+  was not, the dump is the way back.
+- **A data change is not undone either** (rows a migration rewrote stay
+  rewritten): the dump taken before every deploy is still taken.
+- After such a rollback the database stays ahead of the code until a fixed
+  release ships; the log line says which revision it is at.
 
 ### Library versions
 

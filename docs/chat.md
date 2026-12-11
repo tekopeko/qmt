@@ -71,6 +71,27 @@ the bubble while staff act as a member.
 - **Staff's notifications**: a staff account switches its own on in Postavke (the
   profile's routes and script, `_push_script.html`; its profile draws no card). Its test
   speaks of a member's message. Never while staff act as a member.
+- **One notification a message, and the number on the app's icon** (10.12.2026, the
+  owner: "can we have a notification on the app when downloaded to show the number of
+  notifications which were not read. The number of messages that are unread for now";
+  "yes one notification per message is fine"). Each chat notification has a tag of its
+  own, so a second no longer takes the first's place: a member's message to staff
+  `poruka-<member id>-<message id>` (`app._tell_staff`), a staff message to the member
+  `poruka-<message id>` (`_tell_member`), a message to many to each member
+  `poruka-<his copy's id>` (`_push_broadcast`, `db.broadcast_copies`). Each carries
+  `badge`, the receiver's unread messages with it in: the member's own
+  (`db.member_unread`, the bubble's dot), for staff the members' (`db.staff_unread`, the
+  count on Članovi ▾ and Poruke). `sw.js` sets the app's number from it as it shows the
+  notification (0 clears); no other kind of notification carries one or touches it.
+  Every page of a logged-in account sets the number as it loads (`_ctx`'s `app_badge`,
+  base.html's `qmtBadge`): a member's unread, a staff account's the members' in either of
+  its views; a guest's page clears it (logged out); **while staff act as a member nothing
+  is set or closed**: the browser and its icon are theirs. **Reading clears**: the
+  bubble's window and `/poruke` close this app's waiting `poruka-` notifications
+  (`qmtCloseNotes`) and set the number to what is left (the panel's `data-unread`, the
+  page's own count); staff opening one member's thread close his alone
+  (`poruka-<his id>-…`) and set what is left, the owner too (his opening marks nothing
+  read, so his number stays). What each phone shows: `docs/shell.md`, the PWA.
 - **Messages to many** (`broadcasts`, and a copy in each member's thread with
   `broadcast_id`; the owner: "an option to send a message via a push notification to all
   registered users … The same message they can read in their own chat as well … to only a
@@ -114,8 +135,11 @@ the bubble while staff act as a member.
 with the trainer"; `app.py`: the section of the same name; templates `_chat.html` (a
 thread, both sides), `_chat_panel.html`, `poruke.html`, `poruke_clanovi.html`,
 `poruke_clan.html`, `poruke_obavijesti.html`, `poruke_postavke.html`, `_poruke_nav.html`,
-`_push_script.html`, and base.html's bubble, window, script and `.chat-*` look. The demo
-seed's `seed_chat`. `tests/test_poruke.py`.
+`_push_script.html`, and base.html's bubble, window, script and `.chat-*` look (since
+10.12.2026 `qmtBadge` and `qmtCloseNotes`, the app's number). The demo seed's
+`seed_chat`. `tests/test_poruke.py` (since 10.12.2026 the number set and cleared in a
+browser, the badge's calls and the notifications stubbed); the notifications' tags and
+numbers `tests/test_push.py`.
 
 ## The owner's decisions
 

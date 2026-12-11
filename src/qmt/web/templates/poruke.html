@@ -10,3 +10,10 @@
   <div class="card chat-card">{% include "_chat_panel.html" %}</div>
 </div>
 {% endblock %}
+{% block scripts %}
+{# his messages read as this page was drawn (10.12.2026): their waiting
+   notifications close (the app's number is base.html's, set as the page
+   loads); never while staff act as him (body data-kao: the browser is
+   theirs, and nothing of his was read) #}
+<script>if (!document.body.hasAttribute("data-kao")) qmtCloseNotes("poruka-");</script>
+{% endblock %}

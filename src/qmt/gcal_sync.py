@@ -31,6 +31,11 @@ to the database (db.py's "a member's Google calendar") and decides when:
   database's commit and after the response): each member's sync goes to a
   small pool of its own (WORKERS threads), never the request's. A booking
   never waits on Google and never fails because of it.
+- soon_termin(member, termin) (10.12.2026): staff added him to a termin
+  that had begun, or took him off it (the roster's "Dodaj člana",
+  "Ukloni"): today's is the sync's; one of an earlier day, which the sync
+  never looks at, has its one event written or deleted, as it would be had
+  he booked it himself before it began.
 - run_pass(): every PASS_SECONDS (app._lifespan, beside the reminders'
   loop) every connected member whose connection works, as soon() does: it
   heals whatever a write's sync missed.
@@ -317,6 +322,87 @@ def soon_holders(session_id: int) -> None:
         _submit(_holders, session_id)
     except RuntimeError:
         pass
+
+
+def soon_termin(user_id: int, session_id: int) -> None:
+    """A termin staff added him to after it began, or took him off again
+    (10.12.2026, the roster's "Dodaj člana" and "Ukloni": db.add_late,
+    db.remove_late; a background task of the route, after its commit): his
+    calendar left as it would be had he booked that termin himself before it
+    began, or never. One that starts from today's start on is the sync's,
+    by state (its event inserted or deleted with the rest of his); one of an
+    earlier day the sync never looks at (his past stays as it was), so its
+    one event alone is written or deleted here, nothing else of his past
+    touched (_sync_termin). From the pool, under his lock; nothing while the
+    switch is off. Never waits, never raises."""
+    if not config.google_calendar():
+        return
+    try:
+        _submit(_termin_job, user_id, session_id)
+    except RuntimeError:                          # the pool shut down with the process
+        pass
+
+
+def _termin_job(user_id: int, session_id: int) -> None:
+    """soon_termin's job in the pool: _sync_termin under his lock, as a sync."""
+    try:
+        with _lock(user_id):
+            _sync_termin(user_id, session_id)
+    except Exception as e:                        # noqa: BLE001 — a bug or the database: never the pool's thread
+        _say(user_id, "sync failed", e)
+
+
+def _sync_termin(user_id: int, session_id: int) -> str:
+    """soon_termin's work, his lock held; sync()'s words for what happened.
+    A termin from today's start on (or one gone): _sync, by state. One
+    before it: its event (the app's id, gcal.event_id) inserted while he
+    holds it and the trainer has not cancelled it (a 409: there already, or
+    held as deleted, so written back, confirmed), else deleted (none there:
+    nothing to do). No calendar of his yet: nothing (its first sync writes
+    from today on, as it does for his own past bookings). The token as
+    _sync takes it (unreadable or refused: the connection broken). A
+    timeout, 429 or 5xx: "later", and since the pass looks from today on,
+    that event stays as it was."""
+    starts, termin = db.google_calendar_termin(user_id, session_id)
+    if starts is None or starts >= _today_start():
+        return _sync(user_id)
+    row = db.google_calendar_of(user_id)
+    if row is None or row.broken_at is not None or not row.refresh_sealed or row.calendar_id is None:
+        return "none"
+    refresh_token = unseal(row.refresh_sealed)
+    if refresh_token is None:
+        db.break_google_calendar(user_id, row.refresh_sealed)
+        _say(user_id, "broken: its token cannot be read (another SECRET_KEY?)")
+        return "broken"
+    try:
+        access = google.refresh(refresh_token)
+    except google.AccessRevoked as e:
+        db.break_google_calendar(user_id, row.refresh_sealed)
+        _say(user_id, "broken: Google refused the token", e)
+        return "broken"
+    except google.GoogleError as e:
+        _say(user_id, "no access token, a past termin's event is left as it was", e)
+        return "later"
+    event_id = gcal.event_id(session_id)
+    try:
+        if termin is None:
+            try:
+                google.event_delete(access, row.calendar_id, event_id)
+            except google.NotFound:               # never written, or gone already
+                pass
+        else:
+            texts = _texts()
+            body = gcal.event(Termin(*termin), base_url=config.PUBLIC_BASE_URL,
+                              location=texts["profil.kalendar.location"],
+                              description=texts["profil.kalendar.description"])
+            try:
+                google.event_insert(access, row.calendar_id, body)
+            except google.Conflict:               # there, or held as deleted: written back, confirmed
+                google.event_update(access, row.calendar_id, event_id, body)
+    except google.GoogleError as e:
+        _say(user_id, "a past termin's event is left as it was", e)
+        return "later"
+    return "done"
 
 
 def run_pass() -> int:

@@ -45,6 +45,27 @@ def password_ok(password: str) -> bool:
     return len(password) >= _MIN_PASSWORD_LEN
 
 
+# what no name holds: markup and a web address (name_ok)
+_NOT_IN_A_NAME = ("<", ">", "://", "www.")
+
+
+def name_ok(name: str | None) -> bool:
+    """Whether a name someone typed may be stored (10.12.2026: a bot signed
+    up on production with an advert and its link as the name, hoping the
+    confirmation email would carry it to the address it gave; the owner:
+    "yes, add both guards"). Refused: one that holds "<", ">", "://" or
+    "www." (whatever the case). Not a list of what a name IS: people's names
+    take the letters of every alphabet, hyphens, apostrophes, dots, and two
+    members' names on production that day held other signs still. The
+    emails were safe already (mailer._first greets a first name of letters
+    alone, 6.12.2026) and every page escapes a name; this keeps the advert
+    out of the account itself, so out of the owner's list of accounts too.
+    Asked wherever a person types a name: the sign-up, the profile, the
+    Google sign-up's completion page."""
+    low = (name or "").lower()
+    return not any(mark in low for mark in _NOT_IN_A_NAME)
+
+
 # Deliberately loose — the point is to reject junk, not to adjudicate RFC 5322.
 # The address is proven by the verification email either way.
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$")

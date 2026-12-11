@@ -196,6 +196,75 @@ def test_signup_refuses_a_name_past_its_column_and_says_so():
     assert 'id="as-name" type="text" name="name" autocomplete="name" maxlength="120"' in TestClient(app).get("/").text
 
 
+NAME_REFUSED = "Ime i prezime ne mogu sadržavati poveznicu ni znakove < i >."
+
+
+def test_a_name_holds_no_link_and_no_markup_wherever_it_is_typed():
+    """10.12.2026: a bot's account on production, its name an advert with a
+    link (the owner: "yes, add both guards"). auth.name_ok refuses a name
+    with "<", ">", "://" or "www." in it, whatever the case, and nothing
+    else: people's names keep every alphabet, hyphens, apostrophes, dots and
+    whatever a member already wrote. The sign-up says so and makes no
+    account; the profile says so and keeps the names it had."""
+    from html import unescape
+
+    for name in ('* * * <a href="https://x.example/">OGLAS 24/7</a> * * *', "Ana <b>", "ana>", "vidi https://x.example",
+                 "HTTP://X.EXAMPLE", "www.x.example", "Ana WWW.X.EXAMPLE", "ftp://x.example"):
+        assert not auth.name_ok(name), name
+    for name in ("Ana-Marija", "D'Ana", "O’Neil", "Ivan ml.", "Željka Čović", "Анна", "李", "Ivan (Ivo)", "Ana 2", "", None):
+        assert auth.name_ok(name), name
+    c = TestClient(app)
+    for name in ('<a href="https://x.example/">X</a>', "Ivan www.x.example"):
+        r = c.post("/signup", data={"name": name, "email": "ivan@test.local", "password": "lozinka123", "sex": "f"},
+                   follow_redirects=False)
+        assert unquote(r.headers["location"]) == "/signup?error=" + NAME_REFUSED, name
+        assert db.get_user_by_email("ivan@test.local") is None
+        assert NAME_REFUSED in unescape(c.get(r.headers["location"]).text)
+    # the profile: either name refused, said on the page, the stored ones kept
+    uid = member("ana@test.local")
+    assert said(log_in(c, "ana@test.local")) == "ok"
+    for names in ({"name": "Ivan", "last_name": "<b>Horvat</b>"}, {"name": "https://x.example", "last_name": "Horvat"}):
+        r = c.post("/profil", data=dict(names, birth_date="1990-01-01", phone="", sex="m"), follow_redirects=False)
+        assert unquote(r.headers["location"]) == "/profil?error=" + NAME_REFUSED, names
+        assert NAME_REFUSED in unescape(c.get(r.headers["location"]).text)
+    u = db.get_user(uid)
+    assert (u.name, u.last_name) == ("Ivan", "Horvat")
+
+
+def test_a_sign_up_with_the_hidden_field_filled_makes_no_account_and_sends_nothing(monkeypatch, capsys):
+    """The sign-up forms' trap (10.12.2026): both forms carry `comment`, a
+    field in a box of no size that clips it, out of the tab order and of a
+    screen reader, which no browser or password manager fills. A form that comes with it
+    filled is a program's: no account, no email, the per-address count
+    untouched, and the answer is the page a real sign-up gets (the address
+    it names aside), so the program learns nothing. The log says so in one
+    line without the address. Left empty, the sign-up is a sign-up."""
+    from qmt import mailer
+
+    sent = []
+    monkeypatch.setattr(mailer, "send_verification_email", lambda to, link, name=None, sex=None: sent.append(to) or True)
+    monkeypatch.setattr(config, "signup_mode", lambda: "open")
+    form = {"name": "Ivan", "password": "lozinka123", "sex": "f"}
+    c = TestClient(app)
+    trapped = c.post("/signup", data=dict(form, email="bot@test.local", comment="Kupi odmah"), follow_redirects=False)
+    assert trapped.status_code == 200 and db.get_user_by_email("bot@test.local") is None and sent == []
+    log = capsys.readouterr().out
+    assert "[signup] the hidden field came filled" in log and "bot@test.local" not in log
+    real = c.post("/signup", data=dict(form, email="novi@test.local", comment="  "), follow_redirects=False)
+    assert real.status_code == 200 and db.get_user_by_email("novi@test.local") is not None and sent == ["novi@test.local"]
+    assert trapped.text.replace("bot@test.local", "@") == real.text.replace("novi@test.local", "@")
+    # the field itself, in the page's form and in the login window's: clipped to nothing, unreachable, unannounced
+    field = ('<div class="hp-field" aria-hidden="true"><input type="text" name="comment" tabindex="-1" '
+             'autocomplete="off" aria-label="Ostavi prazno" data-1p-ignore data-lpignore="true" data-bwignore></div>')
+    page = TestClient(app).get("/signup").text
+    assert page.count(field) == 2                                   # the page's form and the window's
+    for sign_up_form in page.split('action="/signup"')[1:]:
+        body = sign_up_form.split("</form>", 1)[0]
+        assert body.index('type="password"') < body.index('name="comment"') < body.index('type="submit"')
+    assert ".hp-field { position: absolute; width: 0; height: 0; overflow: hidden; }" in page
+    assert TestClient(app).get("/").text.count(field) == 1          # the window's alone
+
+
 def test_owner_notified_once_on_first_verification(monkeypatch):
     from qmt import mailer
 

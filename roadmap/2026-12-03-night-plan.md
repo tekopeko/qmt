@@ -16,11 +16,11 @@ the decisions you took and the design you chose."
 **Built locally only. Nothing is committed, pushed or deployed** (a deploy needs his word;
 memory `qmt-deploy-needs-explicit-word`). The report at the end says what is done.
 
-## 1. "U počeku si": a push on the day the paid month ends
+## 1. "Članarina je istekla": a push on the day the paid month ends
 
 - **When**: on the day of `next_payment`, the first day of the grace week (the amber days),
   from 09:00 (the membership reminders' hour, none 21:00–08:00), once per plan per
-  cycle (claimed `p:pocek`, `<plan>:<next_payment>`). A plan paid before 09:00 that day
+  cycle (claimed `p:istekla`, `<plan>:<next_payment>`). A plan paid before 09:00 that day
   moves its date and gets none. Plans by the month only (grupni, poluindividualni,
   online, prehrana): plans held by termini have no grace week.
 - **Push only**, as asked; the email reminder three days before dospijeće stays as it is.

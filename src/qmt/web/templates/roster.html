@@ -15,6 +15,37 @@
   .roster-row strong { overflow-wrap: anywhere; }
   .roster-row .hint { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .roster-row form { margin: 0 0 0 auto; }
+  /* a row staff added after the termin began (10.12.2026, "Dodaj člana"):
+     a line of its own under his name, saying so and who added him, and
+     "Ukloni" beside "Kao član →" (its quiet pill: it asks first) */
+  .roster-late { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+  .roster-row form + form { margin-left: 0; }
+  /* "Dodaj člana" (10.12.2026; the trainer, through the owner: "Dodati
+     mogucnost da ja mogu prijaviti osobu koja je dosla naknadno u termin.
+     Samo admin."): on a termin that has begun, a week back at most, not
+     cancelled. Razgovori's "Nova poruka" (poruke_clanovi.html) as it is: a
+     details whose summary is the button; open, a card with a line saying
+     what the add does, the search (shown by the script) and every member
+     not on the roster, in a box that scrolls past six rows or so. Here a
+     row is a submit button of one form (its value his id), the whole row
+     its target, 48px tall, so a tap on a name adds him. */
+  .rd { max-width: 480px; margin: 0 0 18px; }
+  .rd > summary { list-style: none; width: fit-content; cursor: pointer; }
+  .rd > summary::-webkit-details-marker { display: none; }
+  .rd-box { margin-top: 10px; padding: 12px; }
+  .rd-lead { margin: 0 0 10px; font-size: .86rem; overflow-wrap: anywhere; }
+  .rd-find { margin: 0 0 8px; }
+  .rd form { margin: 0; }
+  .rd-list { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow-y: auto; overscroll-behavior: contain; }
+  .rd-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+                    min-height: 48px; padding: 6px 10px; border-radius: 8px; text-align: left;
+                    font: 600 .92rem var(--font-body); background: none; color: var(--text); box-shadow: none; }
+  .rd-list button:hover { background: var(--surface-2); transform: none; }
+  .rd-list button:focus-visible { outline-offset: -2px; }
+  .rd-who { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .rd-plans { color: var(--muted); font-size: .8rem; font-weight: 400; }
+  .rd-go { color: var(--muted); flex: none; font-size: 1.1rem; }
+  .rd-none { padding: 10px; color: var(--muted); }
 </style>
 {% endblock %}
 {% block content %}
@@ -26,10 +57,29 @@
   {% if sess.canceled %} · <strong style="color:var(--danger);">OTKAZANO</strong>{% endif %}
 </p>
 
+{% if can_add %}
+<details class="rd">
+  <summary class="btn btn-sm">Dodaj člana</summary>
+  <div class="card rd-box">
+    <p class="hint rd-lead">Za člana koji je došao, a nije rezervirao: trening mu se broji u članarinu kao rezervirani. Član ne dobiva obavijest.</p>
+    <div class="rd-find" hidden><input type="search" aria-label="Traži člana" placeholder="Traži po imenu ili emailu" autocomplete="off"></div>
+    <form method="post" action="/admin/session/{{ sess.id }}/dodaj">
+      <ul class="rd-list">
+        {%- for m in candidates %}
+        <li data-find="{{ m.name }} · {{ m.user.email }}"><button type="submit" name="user_id" value="{{ m.user.id }}"><span class="rd-who">{{ st.name(m.name, m.status) }}<span class="rd-plans">{{ m.plans or "bez članarine" }}</span></span><span class="rd-go" aria-hidden="true">+</span></button></li>
+        {%- endfor %}
+        <li class="rd-none"{% if candidates %} hidden{% endif %}>{% if candidates %}Nitko s tim imenom.{% else %}Nema članova koje bi se moglo dodati.{% endif %}</li>
+      </ul>
+    </form>
+  </div>
+</details>
+{% endif %}
+
 <ul style="padding:0; max-width:480px;">
   {% for p in people %}
   <li class="roster-row">
     <strong>{{ st.name(p.full_name or "—", status_of[p.id]) }}</strong><span class="hint">{{ p.email }}</span>
+    {% if p.id in added %}<p class="roster-late">dodano naknadno{% if added[p.id] %} · {{ added[p.id] }}{% endif %}</p>{% endif %}
     {% if p.id not in staff_ids %}
     {# into his account, landing on his training of this termin (26.11.2026,
        build 3: rule 2 there; a termin canceled or a booking gone says its
@@ -38,6 +88,17 @@
       <input type="hidden" name="natrag" value="/admin/session/{{ sess.id }}">
       <input type="hidden" name="kamo" value="/dvoranski/termin/{{ sess.id }}">
       <button type="submit" class="act act-kao">Kao član →</button>
+    </form>
+    {% endif %}
+    {% if p.id in added %}
+    {# a row staff added (10.12.2026) and it alone: taken off again, his
+       paket's place or his bought termin his once more (db.remove_late) #}
+    <form method="post" action="/admin/session/{{ sess.id }}/ukloni"
+          data-confirm-title="Ukloniti iz termina?"
+          data-confirm="{{ p.full_name or p.email }} više neće biti na popisu, a termin mu se više ne broji u članarinu."
+          data-confirm-cta="Ukloni">
+      <input type="hidden" name="user_id" value="{{ p.id }}">
+      <button type="submit" class="act act-quiet">Ukloni</button>
     </form>
     {% endif %}
   </li>
@@ -62,4 +123,40 @@
     <button type="submit" class="btn">Otkaži termin</button>
   {% endif %}
 </form>
+{% endblock %}
+{% block scripts %}
+{% if can_add %}
+<script>
+  // "Dodaj člana" open (10.12.2026): the search (shown here) takes the
+  // focus and narrows the members by their data-find, folded (qmtFold), as
+  // Razgovori's "Nova poruka" does; Enter adds the one left alone, else
+  // lets the keyboard go. A tap on a name is the form's submit.
+  (function () {
+    var box = document.querySelector("details.rd");
+    if (!box) return;
+    var find = box.querySelector(".rd-find"), input = find.querySelector("input"), none = box.querySelector(".rd-none");
+    var rows = [].slice.call(box.querySelectorAll("li[data-find]"));
+    if (!rows.length) return;
+    var words = rows.map(function (li) { return qmtFold(li.dataset.find); });
+    find.hidden = false;
+    box.addEventListener("toggle", function () { if (box.open) input.focus(); });
+    input.addEventListener("input", function () {
+      var asked = qmtFold(input.value).split(/\s+/).filter(Boolean), shown = 0;
+      rows.forEach(function (li, i) {
+        var keep = asked.every(function (w) { return words[i].indexOf(w) >= 0; });
+        li.hidden = !keep;
+        shown += keep ? 1 : 0;
+      });
+      none.hidden = shown > 0;
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      var left = rows.filter(function (li) { return !li.hidden; });
+      if (left.length === 1) left[0].querySelector("button").click();
+      else input.blur();
+    });
+  })();
+</script>
+{% endif %}
 {% endblock %}

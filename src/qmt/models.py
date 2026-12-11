@@ -217,14 +217,12 @@ class User(Base):
     # One Stripe Customer per account, created on the first checkout and reused
     # for every subscription and the billing portal after that.
     stripe_customer_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
-    # The secret of his calendar link (7.12.2026, migration c41e7d0a92b3).
-    # Since 8.12.2026 nothing reads or writes it: the link went (the owner:
-    # "I prefer google only, remove it completely"). The column stays for
-    # one release, so that a rollback of that release to the image before it
-    # (deploy.sh rolls back to the previous image when the new one is
-    # unhealthy), whose model selects it, still finds it; migration
-    # f74b0a3dc5e6 drops it in the release after.
-    calendar_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    # The calendar link's secret (7.12.2026, migration c41e7d0a92b3; the link
+    # went on 8.12.2026, the owner: "I prefer google only, remove it
+    # completely") is a column of the database alone since 10.12.2026,
+    # unused and in no model (step 1 of roadmap/2026-12-08-calendar-token-drop):
+    # a rollback to the image before this one, whose model still selects it,
+    # finds it; migration f74b0a3dc5e6 drops it in the release after.
     # His Google account, by its subject (7.12.2026, migration d52f8e1ba3c4;
     # the owner: "I would implement google prijava now as well, yes"): the
     # id Google gives the account in every sign-in, which never changes when
@@ -310,11 +308,19 @@ class Booking(Base):
         ForeignKey("training_sessions.id", ondelete="CASCADE"), index=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # The staff account that added him after the termin began (10.12.2026,
+    # migration 93ad451b36ea; the roster's "Dodaj člana", db.add_late), set
+    # by that add alone: NULL for every booking a member made himself. The
+    # roster marks such a row and offers "Ukloni" on it alone. SET NULL: a
+    # deleted staff account takes no booking with it (the row then reads as
+    # one he made himself).
+    added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
     __table_args__ = (UniqueConstraint("user_id", "session_id", name="uq_booking_user_session"),)
 
     session: Mapped[TrainingSession] = relationship(back_populates="bookings")
-    user: Mapped[User] = relationship()
+    # two keys to users since added_by: the member's is user_id
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
 
 
 class Extension(NamedTuple):
@@ -458,6 +464,20 @@ class Membership(Base):
     # payment day follows by itself (Kraj 1.2., payment 15.2.) with nobody
     # typing it each month. Read through pay_day, never alone.
     pay_shift_days: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # "Treninga u razdoblju" (10.12.2026, migration 5b2e8d4c7a19; the owner:
+    # "proportional scaling by days … The default in that box is scaled as we
+    # agreed, but he can change it whenever"): the number of trainings a paid
+    # period of a plan with a paket allows in its paket's place, a JSON
+    # object {"<the period's first day, ISO>": n} that period_numbers reads;
+    # NULL for none (every period counts the paket). Keyed by the cycle's
+    # first day (cycle_bounds), because a period is one cycle, also one of
+    # two months ("Is 24 as one count for two months right?": "yes"). A
+    # column of its own, not in `extended`: every rebuild of the marks (a
+    # typed uplata, "Produlji", both undos, an uplata that starts afresh,
+    # Stripe's too) would have to carry it; only what the number's rules
+    # name touches it (db.record_payment, void_last_payment,
+    # extend_membership, void_last_extension, set_period_sessions).
+    period_sessions: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -595,15 +615,45 @@ class Membership(Base):
         ext = self.extension
         return ext if ext is not None and ext.days and ext.marks[0] <= on < ext.marks[1] else None
 
+    @staticmethod
+    def read_periods(text: str | None) -> dict[SADate, int]:
+        """A `period_sessions` text read (the row's, or the one a
+        Payment.before kept): each paid period's own number of trainings, by
+        its first day; {} for none, or for text that is no such object."""
+        if not text:
+            return {}
+        try:
+            found = {SADate.fromisoformat(day): int(n) for day, n in json.loads(text).items()}
+        except (ValueError, TypeError, AttributeError):
+            return {}
+        return {day: n for day, n in found.items() if n >= 1}
+
+    @property
+    def period_numbers(self) -> dict[SADate, int]:
+        """`period_sessions` read (read_periods): a new dict, the caller's to change."""
+        return self.read_periods(self.period_sessions)
+
+    def period_number(self, on: SADate) -> int | None:
+        """The number of trainings the cycle that holds `on` has of its own
+        (10.12.2026, "Treninga u razdoblju"); None where it counts the paket.
+        A plan without a paket and one held by termini have none."""
+        if not self.sessions_per_cycle or not self.period_sessions:
+            return None
+        return self.period_numbers.get(self.cycle_bounds(on)[0])
+
     def quota_on(self, on: SADate) -> int | None:
-        """The trainings the cycle that holds `on` allows: the paket, and in
-        an extended cycle what staff added to it (`Extension.extra`); None
-        for a plan without a paket. ONE rule (30.11.2026) for booking, the
-        series, a training staff add and every "n od N"."""
+        """The trainings the cycle that holds `on` allows: the paket, or
+        since 10.12.2026 the number that period has of its own
+        (period_number: a period longer or shorter than a month, scaled or
+        typed by staff), and in an extended cycle what staff added to it
+        (`Extension.extra`) on top of either; None for a plan without a
+        paket. ONE rule (30.11.2026) for booking, the series, a training
+        staff add and every "n od N"."""
         if not self.sessions_per_cycle:
             return None
         ext = self.extended_on(on)
-        return self.sessions_per_cycle + (ext.extra if ext is not None else 0)
+        own = self.period_number(on)
+        return (own if own is not None else self.sessions_per_cycle) + (ext.extra if ext is not None else 0)
 
     def last_paid_day(self, today: SADate) -> SADate:
         """`today`, or once next_payment has come (the days to a later
@@ -774,6 +824,9 @@ def covered_days(memberships, first: SADate, last: SADate, today: SADate,
 # record is "dvorana", and one recorded before that day keeps the gotovina
 # or kartica it was recorded with.
 PAYMENT_METHODS = ("dvorana", "gotovina", "kartica", "stripe")
+# the most characters of staff's note on an uplata (10.12.2026, Payment.note;
+# its column is that long)
+PAYMENT_NOTE_MAX = 200
 
 
 class SiteCopy(Base):
@@ -1284,6 +1337,15 @@ class Payment(Base):
     bought). NULL where the app's own rule set the dates (db.next_cycle, a
     month of termini), as on every row before, a Stripe invoice's always:
     db.paid_spans replays a row by the rule that set it.
+
+    `note` (10.12.2026, migration 5b2e8d4c7a19; the owner: "I would add a
+    note on uplata feature", "Yes, the note for the staff is okay"): staff's
+    own words on an uplata, one line, at most PAYMENT_NOTE_MAX characters
+    (db.clean_note), NULL for none; typed in "Evidentiraj uplatu" or later
+    on /clanarine (db.set_payment_note). Staff's alone: no page, email or
+    notification of the member's prints it. Stripe's path writes none.
+    `before` keeps the plan since 10.12.2026 with its periods' numbers of
+    trainings (Membership.period_sessions) where it had some.
     """
 
     __tablename__ = "payments"
@@ -1308,6 +1370,8 @@ class Payment(Base):
     # the period a typed uplata set (7.12.2026); NULL: the app's own rule's
     period_start: Mapped[SADate | None] = mapped_column(Date, nullable=True)
     period_end: Mapped[SADate | None] = mapped_column(Date, nullable=True)
+    # staff's note on the uplata (10.12.2026); NULL: none
+    note: Mapped[str | None] = mapped_column(String(PAYMENT_NOTE_MAX), nullable=True)
 
     # two keys to users since voided_by: the member's is user_id
     user: Mapped[User | None] = relationship(foreign_keys=[user_id])

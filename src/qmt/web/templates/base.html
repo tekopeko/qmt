@@ -733,6 +733,15 @@
     label { font: 600 .76rem var(--font-body); text-transform: uppercase; letter-spacing: .06em;
             color: var(--muted); display: block; margin-bottom: 5px; }
     .field { margin-bottom: 14px; }
+    /* the sign-up forms' trap (10.12.2026, app.signup): a field in a box of
+       no size that clips it, so no person sees it (out of the tab order and
+       of a screen reader too, in the markup), while a program that fills
+       every field fills it; such a form makes no account. Clipped, not
+       display:none: some of those programs skip a field that is not drawn.
+       Where it stands in the form, not thrown off the page: a box at
+       -9999px "leaves" the login window and one of 1px "overflows" for the
+       layout checks (tests/test_copy.py's, which found both on 11.12.2026) */
+    .hp-field { position: absolute; width: 0; height: 0; overflow: hidden; }
 
     /* a card (5.12.2026): everything of its look is the theme's --card-*
        block (the light theme's says what each does); its edge's colour is
@@ -1973,6 +1982,9 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
           </button></div></div>
       {{ sex_field("as-sex") }}
+      {# the trap (.hp-field): last in the form, after the password, so no
+         password manager takes it for the username #}
+      <div class="hp-field" aria-hidden="true"><input type="text" name="comment" tabindex="-1" autocomplete="off" aria-label="Ostavi prazno" data-1p-ignore data-lpignore="true" data-bwignore></div>
       <button type="submit" class="btn">{{ c.t("auth.signup.submit") }}</button>
       {# what opening an account accepts (6.12.2026): the two pages, in a new tab so the form keeps what was typed #}
       <p class="hint auth-legal">{{ c.t("auth.signup.legal_a") }} <a class="tlink" href="/uvjeti-koristenja" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_terms") }}</a>. {{ c.t("auth.signup.legal_b") }} <a class="tlink" href="/privatnost" target="_blank" rel="noopener">{{ c.t("auth.signup.legal_privacy") }}</a>.</p>
@@ -2611,6 +2623,14 @@
         var dot = fab.querySelector(".chat-dot");
         if (dot) dot.remove();
         fab.setAttribute("aria-label", "Poruke treneru");
+        // the trainer's messages read now (10.12.2026): their waiting
+        // notifications close and the app's number is what is left (the
+        // panel's data-unread); never while staff act as him (body
+        // data-kao: his window a preview, nothing read, the browser theirs)
+        if (!document.body.hasAttribute("data-kao")) {
+          qmtCloseNotes("poruka-");
+          qmtBadge(parseInt(thread && thread.getAttribute("data-unread"), 10) || 0);
+        }
         [].forEach.call(body.querySelectorAll("[data-chat-form]"), function (form) { form.addEventListener("submit", send); });
         // "Uredi poruku" opened: its box takes the focus, the cursor after the text
         var edit = body.querySelector(".chat-edit");
@@ -3796,6 +3816,41 @@
     navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
       .then(function (sub) { if (sub) qmtPushMark(sub.endpoint); }).catch(function () {});
   }
+  // ---- the number on the installed app's icon (10.12.2026) ----
+  // The owner: "can we have a notification on the app when downloaded to
+  // show the number of notifications which were not read. The number of
+  // messages that are unread for now". An iPhone or an iPad (the app on its
+  // Home Screen, notifications allowed) and an installed desktop app show
+  // the number navigator.setAppBadge gives (sw.js sets it too, from a chat
+  // message's notification); Android has no such call for a web app and
+  // counts the app's notifications still waiting, one a message. Every page
+  // of a logged-in account sets it to that account's unread messages
+  // (_ctx's app_badge: a member's, the members' for staff), a guest's page
+  // clears it (logged out), and while staff act as a member (body
+  // data-kao) it is left alone: the browser and its icon are theirs, and
+  // the page stays his, byte for byte. Where messages become read, their
+  // waiting notifications are closed (qmtCloseNotes: the bubble's window
+  // below, /poruke, a thread staff open) and the number follows. A browser
+  // without the calls does nothing.
+  function qmtBadge(n) {
+    try {
+      var p = n > 0 ? navigator.setAppBadge && navigator.setAppBadge(n)
+                    : navigator.clearAppBadge && navigator.clearAppBadge();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+  }
+  // this app's waiting notifications whose tag begins with `prefix`, closed
+  // (a member's messages "poruka-", one member's for staff "poruka-<id>-")
+  function qmtCloseNotes(prefix) {
+    if (!("serviceWorker" in navigator) || !navigator.serviceWorker.getRegistration) return;
+    navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (!reg || !reg.getNotifications) return;
+      return reg.getNotifications().then(function (list) {
+        [].forEach.call(list, function (note) { if (String(note.tag || "").indexOf(prefix) === 0) note.close(); });
+      });
+    }).catch(function () {});
+  }
+  {% if app_badge is defined %}if (!document.body.hasAttribute("data-kao")) qmtBadge({{ app_badge | int }});{% endif %}
 </script>
 {% block scripts %}{% endblock %}
 </body>

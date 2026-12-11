@@ -870,11 +870,15 @@ line wraps between dates, never inside one; then the action cell at the row's
 width: the uplata's form (`.cl-pay`) its selects side by side (`flex: 1 1 0`) and
 "Evidentiraj uplatu" under them at the form's width (`.btn-sm.btn-quiet`, no
 glow), then `.cl-quiet`, "Produlji" (`.act`, 30.11.2026), "Odgodi uplatu" (`.act`,
-9.12.2026, a plan held by the month), the undo of the plan's
+9.12.2026, a plan held by the month), "Treninga" (`.act`, 10.12.2026, a plan with a
+paket), "Napomena" (`.act`, 10.12.2026, a plan with a live uplata), the undo of the plan's
 newest change, "Poništi zadnju uplatu" or "Poništi produljenje" (`.act.act-quiet`,
 only where there is one), and "Ukloni" (`.btn-sm.btn-ghost`; the row wraps on a
-phone), then "Razdoblje do …" (`.next-cycle`) while the plan's payment day is after
-its Kraj, "Produljeno za …" (`.next-cycle`) while that cycle is his, the trust note (`.trust`, amber) and "Uplata produljuje do …"
+phone, every pill one height), then "Razdoblje do …" (`.next-cycle`) while the plan's payment day is after
+its Kraj, "Produljeno za …" (`.next-cycle`) while that cycle is his, "Treninga u
+razdoblju: 5 od 18" (`.next-cycle`) while the period has a number of its own,
+"Napomena: …" (`.next-cycle.cl-note`, staff's words breaking anywhere) while the uplata
+the plan stands on has one, the trust note (`.trust`, amber) and "Uplata produljuje do …"
 (`.next-cycle`); a hairline over each block and under the last. Every control one
 footprint: 32px, 40px on a coarse pointer (a select's `height`: WebKit, Forms
 above), the add form's selects 44px there. The undo asks first (`data-confirm`:
@@ -914,7 +918,21 @@ forms; without the script they post as they are, with no dates. **"Odgodi uplatu
 ONE dialog** (9.12.2026; `#odgDlg`, `.fb-modal.odg-dlg`, "Produlji"'s look): the
 `.fb-kicker`, the plan, the member muted, one date "Sljedeća uplata" in `.upl-fields`
 (the uplata dialog's calendar, in the dialog's flow, from Kraj to 20 days on), the
-`.ext-says` line, "Odustani" and "Spremi" (the focus). The search over the cards
+`.ext-says` line, "Odustani" and "Spremi" (the focus). **"Treninga" and "Napomena" open
+ONE dialog each** (10.12.2026; `#trnDlg`, `.fb-modal.trn-dlg`, and `#napDlg`,
+`.fb-modal.nap-dlg`, "Odgodi uplatu"'s look): the `.fb-kicker` ("Treninga u razdoblju",
+"Napomena"), the plan, the member muted and a second muted line (`.ext-who +
+.ext-who`: "Razdoblje od … do …", "Uplata od …"), one field in `.upl-fields` (a number,
+"Broj treninga", 1 to 300; a text, at most 200 characters), for "Treninga" the
+`.ext-says` line ("Iskorišteno 5 od 18.", and under what is used that nothing is
+cancelled), "Odustani" and "Spremi" (the focus on a touch screen, the field on a fine
+pointer). The uplata's dialog has two more fields since that day, under the dates:
+"Treninga u razdoblju" (a number field the script shows while the period is no whole
+number of months, `hidden` and disabled otherwise, so it is never sent) and "Napomena"
+(a text field); on a screen under 760px tall its gaps close in (fields 8px apart, the
+line 10px under them), so the four dates, the note and the buttons fit a 360 × 740
+phone without the dialog scrolling (with the box shown it scrolls inside itself, as
+every dialog where the screen is short). The search over the cards
 (`form.cl-search`, visible without JS, "Traži" sending `?q=` to the server's
 filter) is `qmtFilter`'s (Forms above): the count line `.cl-found`, the none line
 `.cl-none`. Staff's own words (a staff-only template).

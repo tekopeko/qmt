@@ -100,9 +100,10 @@ the owner's alone, a wide table, until then): `GET /korisnici` is `_require_trai
   storage, after the transaction commits (a file with no row is harmless, a row with no
   file is not). What stays, its key to him NULL (SET NULL): the ledger's rows (the
   statistics keep the money, no longer whose it was), the rows where he was only the
-  actor (a former trainer's `updated_by`, `created_by`, `voided_by`, a message's
-  `sender_id`), and the acting record's rows of staff acting as him (`member_id`): what staff
-  did stays the owner's record, the name the record wrote of him does not (`db.DELETED_NAME`,
+  actor (a former trainer's `updated_by`, `created_by`, `voided_by`, since 10.12.2026 a
+  booking's `added_by`, a message's `sender_id`), and the acting record's rows of staff
+  acting as him (`member_id`): what staff did stays the owner's record, the name the
+  record wrote of him does not (`db.DELETED_NAME`,
   "obrisan račun", in its place: "completely" is the owner's word). A deletion that meets a
   deadlock (a write of his that takes its row before his membership's) deletes nothing and
   says "Račun se upravo mijenjao pa nije obrisan — pokušaj ponovno." A place he held frees
@@ -136,7 +137,11 @@ owner).
 
 1. **The whole app** (`app._enter_member`): Članovi → Gledaj kao član; a termin's
    roster's "Kao član →" (landing on his gym training of that termin); the read-only
-   karton's "Otvori kao član".
+   karton's "Otvori kao član". A termin still ahead is booked for him this way, by every
+   rule of a booking; one that has begun is not (`book()` refuses it): since 10.12.2026
+   the roster itself adds him to that one, "Dodaj člana", and marks the row it added
+   ("dodano naknadno · <who>", its "Ukloni"), staff as themselves, never while acting
+   (`docs/booking.md`, Booking).
 2. **One tab's view** (`as_scope`): from Kartoni ("Otvori karton →") and the admin's
    Dvoranski treninzi ("Otvori treninge →"). The request is the member's on his two areas
    alone (`/karton…`, `/dvoranski…`, `/media/…`; `app._in_member_tab`), read and write.

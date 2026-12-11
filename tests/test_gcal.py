@@ -80,7 +80,7 @@ from sqlalchemy import inspect as sa_inspect, text as sa_text
 
 from qmt import auth, config, copy, db, gcal, gcal_sync, google
 from qmt.gcal import Termin
-from qmt.models import Base, Booking, GoogleCalendar, TrainingSession, User
+from qmt.models import Base, Booking, GoogleCalendar, Membership, TrainingSession, User
 from qmt.web.app import app
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -817,6 +817,42 @@ def test_the_trainer_cancelling_restoring_or_changing_a_termin_reaches_every_hol
     assert eid not in on.calendars[cals[sara]]["events"]
 
 
+def test_a_termin_staff_add_him_to_after_it_began_is_there_as_his_own_booking_would_be(on):
+    """10.12.2026, the roster's "Dodaj člana" and "Ukloni" (db.add_late,
+    gcal_sync.soon_termin): a termin that began earlier today is the sync's,
+    by state, its event in after the add; one of three days back, which the
+    sync never looks at, has its one event written, as it would be had he
+    booked it before it began, and his own booking of two days back (made
+    before he connected) stays out of it; "Ukloni" takes each away again.
+    Nobody else's calendar is touched."""
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    make_user("coach@test.local", is_trainer=True, plans=())
+    with db.session_scope() as s:                        # his plan's cycle holds the week back, whatever the date
+        s.scalar(db.select(Membership).where(Membership.user_id == ivan)).next_payment = config.today() + timedelta(days=20)
+    own_past = termin("Njegov prošli", days=-2)
+    booked(ivan, own_past)
+    for uid, sub in ((ivan, "1"), (ana, "2")):
+        connected(on, uid, sub=sub)
+        assert gcal_sync.sync(uid) == "done"
+    cid, hers = row_of(ivan).calendar_id, row_of(ana).calendar_id
+    start = datetime.combine(config.today(), datetime.min.time(), tzinfo=config.TZ)
+    this_morning = db.add_oneoff_session("Jutros", start + (datetime.now(config.TZ) - start) / 2, 60, None, None)
+    days_back = db.add_oneoff_session("Prije tri dana", datetime.combine(
+        config.today() - timedelta(days=3), datetime.min.time(), tzinfo=config.TZ) + timedelta(hours=18), 60, None, None)
+    t = client_for("coach@test.local")
+    mark = len(on.calls)
+    for sid in (this_morning, days_back):
+        r = t.post(f"/admin/session/{sid}/dodaj", data={"user_id": str(ivan)}, follow_redirects=False)
+        assert location(r) == f"/admin/session/{sid}?ok=Dodano u termin: Ivan Test."
+    assert gcal_sync.idle(10)
+    assert on.live(cid) == {gcal.event_id(this_morning): event_of(this_morning), gcal.event_id(days_back): event_of(days_back)}
+    for sid in (this_morning, days_back):
+        r = t.post(f"/admin/session/{sid}/ukloni", data={"user_id": str(ivan)}, follow_redirects=False)
+        assert location(r) == f"/admin/session/{sid}?ok=Uklonjeno iz termina: Ivan Test."
+    assert gcal_sync.idle(10) and on.live(cid) == {}
+    assert not any(c == hers for _, c in on.calls[mark:]) and on.live(hers) == {}
+
+
 def test_an_event_deleted_moved_or_renamed_by_hand_comes_back_and_his_own_stay(on):
     """In Google, by hand: the app's event deleted, moved, renamed, made an
     all-day one: each comes back as the app has it at the next sync. An
@@ -1355,10 +1391,11 @@ def test_the_links_routes_are_gone_and_nothing_reads_its_token():
     and the profile's three writes are a 404, a member's and a guest's
     alike; db.py has none of the link's functions, kalendar.py is gone and
     no file of the app imports it, and the acting guard lets no such
-    address be. The account's token column stays one release, unused (a
-    rollback to the image before finds it; migration f74b0a3dc5e6 drops it
-    in the release after): the model's own definition, as it was, is the
-    one place of the app that names it, so nothing reads or writes it."""
+    address be. The account's token column stays in the database one
+    release more, unused (a rollback to the image before finds it;
+    migration f74b0a3dc5e6 drops it in the release after); since 10.12.2026
+    the model no longer names it either (step 1 of
+    roadmap/2026-12-08-calendar-token-drop), so no file of the app does."""
     from qmt.web import app as web
 
     make_user("ivan@test.local")
@@ -1368,9 +1405,7 @@ def test_the_links_routes_are_gone_and_nothing_reads_its_token():
         assert who.head("/kalendar/" + "A" * 43 + ".ics").status_code == 404
         for path in ("/profil/kalendar", "/profil/kalendar/novi", "/profil/kalendar/iskljuci"):
             assert who.post(path, follow_redirects=False).status_code == 404, path
-    col = User.__table__.columns["calendar_token"]                       # kept, as on master: nullable, unique
-    assert col.nullable and col.unique and str(col.type) == "VARCHAR(64)"
-    assert "calendar_token" in {c["name"] for c in sa_inspect(db.engine).get_columns("users")}
+    assert not hasattr(User, "calendar_token") and "calendar_token" not in User.__table__.columns
     for name in ("calendar_on", "calendar_renew", "calendar_off", "calendar_feed", "CALENDAR_TOKEN_BYTES"):
         assert not hasattr(db, name), name
     assert not (ROOT / "src" / "qmt" / "kalendar.py").exists()
@@ -1378,12 +1413,6 @@ def test_the_links_routes_are_gone_and_nothing_reads_its_token():
     for path in sorted((ROOT / "src").rglob("*")):
         if path.suffix == ".py":
             tree = ast.parse(path.read_text(encoding="utf-8"))
-            allowed = set()                                              # the model's own definition alone
-            if path == ROOT / "src" / "qmt" / "models.py":
-                user = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "User")
-                allowed = {id(n.target) for n in user.body if isinstance(n, ast.AnnAssign)
-                           and isinstance(n.target, ast.Name) and n.target.id == "calendar_token"}
-                assert len(allowed) == 1
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom):
                     assert not (node.module or "").endswith("kalendar"), path
@@ -1391,7 +1420,7 @@ def test_the_links_routes_are_gone_and_nothing_reads_its_token():
                 elif isinstance(node, ast.Import):
                     assert not [a.name for a in node.names if a.name.endswith("kalendar")], path
                 assert not (isinstance(node, ast.Attribute) and node.attr == "calendar_token"), path
-                assert not (isinstance(node, ast.Name) and node.id == "calendar_token" and id(node) not in allowed), path
+                assert not (isinstance(node, ast.Name) and node.id == "calendar_token"), path
                 assert not (isinstance(node, ast.keyword) and node.arg == "calendar_token"), path
                 assert not (isinstance(node, ast.Constant) and node.value == "calendar_token"), path
         elif path.suffix in (".html", ".css", ".js"):

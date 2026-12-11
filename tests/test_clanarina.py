@@ -3334,7 +3334,10 @@ def test_the_uplata_dialogs_fourth_date_in_a_browser(server):
                   f"{where} it follows Kraj: {seen}")
             set_day(pg, "uplPay", end + 3 * DAY)                                          # on Kraj: the line as before
             seen = pg.evaluate(SEEN)
-            check(seen["says"] == f"Uplata produljuje do {end + 3 * DAY:{D}} (vrijedi do {end + 10 * DAY:{D}})"
+            # (since 10.12.2026 a period three days past a month has a number of
+            # its own, which the line says after it: "Treninga u razdoblju")
+            own = db.sessions_for_period(8, rule[1], end + 3 * DAY)
+            check(seen["says"] == f"Uplata produljuje do {end + 3 * DAY:{D}} (vrijedi do {end + 10 * DAY:{D}}), {own} treninga u razdoblju"
                   and not seen["err"] and not seen["go"], f"{where} on Kraj: {seen}")
             set_day(pg, "uplEnd", end)                                                    # picked by hand: it stays
             seen = pg.evaluate(SEEN)
@@ -3467,6 +3470,857 @@ def test_odgodi_uplatu_in_a_browser(server):
                             f"razdoblje do {kraj:{D}}")
                   and plan_of(ivan).pay_shift_days == 14 and len(sent) == 1, f"{where} sent: {flash!r} {sent}")
             check(f"Razdoblje do {kraj:{D}}" in pg.locator(".cl-card").first.inner_text(), f"{where} the row's line")
+            ctx.close()
+        browser.close()
+    print("\n".join(problems + errors))
+    assert not problems and not errors, f"{len(problems + errors)} problems, listed above"
+
+
+# ---------- "Treninga u razdoblju": a period's own number of trainings (10.12.2026) ----------
+#
+# The owner: "we will need to adjust the 8 and 12 to more trainings i.e.
+# scale it somehow or Amir should have a button to choose the number of
+# trainings I guess since that is a custom pacekt"; "Yes, proportional
+# scaling by days … Then a new box appears where he can enter the number of
+# trainings the user paid for. The default in that box is scaled as we
+# agreed, but he can change it whenever"; "not the 1. but if its not an exact
+# integer number of months. I also wouldnt show the box is its 1.12. - 1.2.
+# since its obvious what the number of trainings should be. Can Amir edit
+# then number of trainings of each user?"; "Is 24 as one count for two months
+# right?": "yes". Membership.period_sessions, by the period's first day;
+# Membership.quota_on reads it, and with it every reader of the paket.
+# "Napomena" on an uplata is at the end: Payment.note.
+
+def periods(uid: int, plan: str = "grupni") -> dict:
+    """A plan's periods' own numbers of trainings, by their first day."""
+    return plan_of(uid, plan).period_numbers
+
+
+def pills_of(html: str, mark: str) -> list[dict]:
+    """The buttons of a page or a card that carry `mark`, each its attributes (unescaped)."""
+    return [{k: unescape(v) for k, v in re.findall(r'([\w-]+)="([^"]*)"', tag)}
+            for tag in re.findall(r"<button[^>]*" + mark + r"[^>]*>", html)]
+
+
+def test_the_note_and_period_migration_adds_its_two_columns_and_takes_them_away():
+    """5b2e8d4c7a19 after a0e23ad136d0, run on qmt_test as before it (payments
+    without a note, memberships without their periods' numbers, rows in
+    both): the columns as the models have them, a 200-character text and a
+    text, nullable, NULL on every row there (nothing is scaled: every period
+    recorded before counts its paket, as it did); downgrade drops both, the
+    rows staying; a second upgrade makes them again."""
+    from alembic.autogenerate import compare_metadata
+
+    mig = _migration("5b2e8d4c7a19_payment_note_period_sessions.py")
+    assert (mig.revision, mig.down_revision) == ("5b2e8d4c7a19", "a0e23ad136d0")
+    today = config.today()
+    ivan = make_user("ivan@test.local")
+    db.record_payment(ivan, "grupni", sessions_per_cycle=12, start=today - 10 * DAY, end=today + 40 * DAY)
+    db.record_payment(ivan, "online")
+    with db.engine.begin() as conn:                                          # the tables as before the revision
+        conn.execute(sa_text("ALTER TABLE payments DROP COLUMN note"))
+        conn.execute(sa_text("ALTER TABLE memberships DROP COLUMN period_sessions"))
+    _run(mig.upgrade)
+    with db.engine.connect() as conn:
+        diffs = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    assert [d for d in diffs if "payments" in repr(d) or "period_sessions" in repr(d)] == []
+    cols = {c["name"]: c for c in sa_inspect(db.engine).get_columns("payments")}
+    assert cols["note"]["nullable"] and str(cols["note"]["type"]) == "VARCHAR(200)"
+    cols = {c["name"]: c for c in sa_inspect(db.engine).get_columns("memberships")}
+    assert cols["period_sessions"]["nullable"] and str(cols["period_sessions"]["type"]) == "TEXT"
+    with db.engine.connect() as conn:
+        assert conn.execute(sa_text("SELECT note FROM payments WHERE user_id = :u"), {"u": ivan}).scalars().all() == [None, None]
+        assert conn.execute(sa_text("SELECT period_sessions FROM memberships WHERE user_id = :u"),
+                            {"u": ivan}).scalars().all() == [None, None]
+    assert plan_of(ivan).quota_on(today) == 12                              # a period from before: its paket, once
+    db.set_period_sessions(ivan, "grupni", 18)
+    db.set_payment_note(ivan, "grupni", ledger(ivan)[0].id, "prije povratka")
+    _run(mig.downgrade)
+    assert "note" not in {c["name"] for c in sa_inspect(db.engine).get_columns("payments")}
+    assert "period_sessions" not in {c["name"] for c in sa_inspect(db.engine).get_columns("memberships")}
+    with db.engine.connect() as conn:
+        assert conn.execute(sa_text("SELECT count(*) FROM payments")).scalar() == 2
+        assert conn.execute(sa_text("SELECT count(*) FROM memberships")).scalar() == 2
+    _run(mig.upgrade)
+    assert "note" in {c["name"] for c in sa_inspect(db.engine).get_columns("payments")}
+    assert "period_sessions" in {c["name"] for c in sa_inspect(db.engine).get_columns("memberships")}
+
+
+def test_the_rule_counts_whole_months_and_scales_what_is_left_by_days():
+    """db.sessions_for_period over db.whole_months: the brief's examples (a
+    paket of 12 from 1.12. to 15.1. is 18, to 24.1. 21; 15.12.–1.1. is 7;
+    7.12.–15.1. 15; a paket of 8 from 7.12. to 12.1. is 9); a plain month
+    from any day of two years (the 29th, 30th, 31st, February, a leap
+    year's) is nothing, the paket itself; two or more whole months are the
+    paket times them, chained as uplate in a row move Kraj (31.1. → 28.2. →
+    28.3.); a period shorter than a month is scaled down, at least one; no
+    paket, none."""
+    rule, months = db.sessions_for_period, db.whole_months
+    for paket, start, end, n in ((12, date(2026, 12, 1), date(2027, 1, 15), 18), (12, date(2026, 12, 1), date(2027, 1, 24), 21),
+                                 (12, date(2026, 12, 15), date(2027, 1, 1), 7), (12, date(2026, 12, 7), date(2027, 1, 15), 15),
+                                 (8, date(2026, 12, 7), date(2027, 1, 12), 9)):
+        assert rule(paket, start, end) == n, (paket, start, end)
+    day = date(2027, 1, 1)
+    while day < date(2029, 1, 1):
+        assert months(day, add_month(day)) == (1, 0) and rule(12, day, add_month(day)) is None, day
+        day += DAY
+    assert months(date(2026, 12, 1), date(2027, 2, 1)) == (2, 0) and rule(12, date(2026, 12, 1), date(2027, 2, 1)) == 24
+    assert rule(16, date(2026, 12, 1), date(2027, 3, 1)) == 48
+    assert months(date(2027, 1, 31), date(2027, 3, 28)) == (2, 0) and rule(8, date(2027, 1, 31), date(2027, 3, 28)) == 16
+    assert months(date(2027, 1, 30), date(2027, 3, 30)) == (2, 2) and rule(12, date(2027, 1, 30), date(2027, 3, 30)) == 25
+    assert months(date(2026, 12, 15), date(2027, 1, 1)) == (0, 17)
+    assert rule(12, date(2026, 12, 10), date(2026, 12, 11)) == 1 and rule(8, date(2027, 2, 1), date(2027, 2, 16)) == 4
+    assert rule(None, date(2026, 12, 1), date(2027, 1, 15)) is None and rule(0, date(2026, 12, 1), date(2027, 2, 1)) is None
+
+
+def test_an_uplata_gives_its_period_the_rules_number_or_the_one_typed():
+    """record_payment by the month with a paket: a period that is no whole
+    number of months keeps the rule's number when none is sent (a form
+    without the script, or without the box), the one typed when one is; two
+    whole months keep the paket twice, one count, a number sent for them
+    not read; the paket itself and a plain month store nothing (the column
+    stays NULL). The number is that period's alone: the cycle before it and
+    the one after it count the paket. A number out of range is refused with
+    its sentence, after the dates' own, nothing written. Termini, a plan
+    without a paket and Stripe's path never carry one (a ValueError)."""
+    today = config.today()
+    start, end = today - 10 * DAY, today + 40 * DAY                        # one month and some days, whatever the month
+    a, b, c, d = (make_user(f"{n}@test.local") for n in ("ivan", "ana", "sara", "marko"))
+    db.record_payment(a, "grupni", sessions_per_cycle=12, start=start, end=end)
+    rule = db.sessions_for_period(12, start, end)
+    assert rule not in (None, 12) and periods(a) == {start: rule}
+    m = plan_of(a)
+    assert m.quota_on(today) == m.quota_on(start) == m.quota_on(end - DAY) == rule and m.period_number(today) == rule
+    assert m.quota_on(start - DAY) == m.quota_on(end) == 12 and m.period_number(end) is None
+    db.record_payment(b, "grupni", sessions_per_cycle=12, start=start, end=end, period_sessions=20)
+    assert periods(b) == {start: 20} and plan_of(b).quota_on(today) == 20
+    two = add_month(add_month(start))
+    db.record_payment(c, "grupni", sessions_per_cycle=12, start=start, end=two, period_sessions=7)
+    assert periods(c) == {start: 24} and plan_of(c).cycle_bounds(today) == (start, two) and plan_of(c).quota_on(two - DAY) == 24
+    db.record_payment(d, "grupni", sessions_per_cycle=12, start=start, end=end, period_sessions=12)
+    db.record_payment(d, "grupni", sessions_per_cycle=12, start=end, end=add_month(end))     # a renewal, a plain month
+    assert plan_of(d).period_sessions is None and plan_of(d).quota_on(today) == plan_of(d).quota_on(end) == 12
+    was = (whole(d, "grupni"), plan_of(d).period_sessions, len(ledger(d)))
+    for n in (0, 301, -1):
+        with pytest.raises(db.BookingError) as e:
+            db.record_payment(d, "grupni", sessions_per_cycle=12, start=today, end=today + 40 * DAY, period_sessions=n)
+        assert str(e.value) == db.PERIOD_SESSIONS_BAD == "Upiši od 1 do 300 treninga.", n
+        assert (whole(d, "grupni"), plan_of(d).period_sessions, len(ledger(d))) == was, n
+    with pytest.raises(db.BookingError) as e:                                # the dates' refusal comes first
+        db.record_payment(d, "grupni", sessions_per_cycle=12, start=today - 40 * DAY, end=today - DAY, period_sessions=0)
+    assert str(e.value) == db.END_PAST
+    for plan, kw in (("individualni", dict(slots=2)), ("online", {}), ("grupni", dict(method="stripe", stripe_invoice_id="in_7",
+                                                                                      stripe_subscription_id="sub_7",
+                                                                                      sessions_per_cycle=12))):
+        with pytest.raises(ValueError):
+            db.record_payment(d, plan, period_sessions=5, **kw)
+    assert (whole(d, "grupni"), len(ledger(d))) == was[::2] and {m.plan for m in db.memberships_for(d)} == {"grupni"}
+
+
+def test_the_periods_number_is_what_booking_and_every_count_read():
+    """quota_on reads the period's number, and every reader with it: a paket
+    of 12 in a period typed with 18 books its 13th training and refuses the
+    19th with booking's own sentence, naming 18 and the period; cycle_usage
+    says 18 (the member's "Iskorišteno … u ovom ciklusu", his paket still
+    "12 treninga mjesečno"), and a training staff add is refused at 18 too.
+    The period after it counts the paket again: a termin after Kraj is
+    booked, one of 12."""
+    uid = make_user("ivan@test.local")
+    today = config.today()
+    start, end = today - 40 * DAY, today + 5 * DAY                         # one month and some days, whatever the month
+    db.record_payment(uid, "grupni", sessions_per_cycle=12, start=start, end=end, period_sessions=18)
+    trained(uid, *(start + k * DAY for k in range(12)))
+    assert db.cycle_usage(uid, "grupni") == {"used": 12, "quota": 18, "start": start, "end": end}
+    now, after = datetime.now(config.TZ), today + 6 * DAY
+    s13, s19, later = (db.add_oneoff_session("Trening", at, 60, 8, None) for at in (
+        now + timedelta(days=1), now + timedelta(days=2), datetime(after.year, after.month, after.day, 18, tzinfo=config.TZ)))
+    db.book(uid, s13)                                                        # the 13th
+    trained(uid, *(start + k * DAY for k in range(12, 17)))
+    assert db.cycle_usage(uid, "grupni")["used"] == 18
+    with pytest.raises(db.BookingError) as e:
+        db.book(uid, s19)                                                    # the 19th
+    assert str(e.value) == (f"Iskoristio/la si svih 18 treninga u ciklusu {start:%-d.%-m.}–{end - DAY:%-d.%-m.} — "
+                            "otkaži neki termin ili pričekaj sljedeći ciklus.")
+    with pytest.raises(db.BookingError) as e:
+        db.add_gym_outside(uid, today, plan="grupni")
+    assert str(e.value) == db.gym_paket_full(18, start, end)
+    page = text(card(client_for("ivan@test.local").get("/moja-clanarina").text, "grupni"))
+    assert "Iskorišteno 18 od 18 u ovom ciklusu" in page and "Paket 12 treninga mjesečno" in page
+    db.book(uid, later)                                                      # after Kraj: the paket's period
+    assert db.cycle_usage(uid, "grupni", after) == {"used": 1, "quota": 12, "start": end, "end": add_month(end)}
+    assert db.user_booking_ids(uid, [s13, s19, later]) == {s13, later}
+
+
+def test_a_renewal_paid_early_keeps_the_running_periods_number_and_has_its_own():
+    """The running period's number stays through a renewal recorded early,
+    by the rule (a plain month: none of its own, the paket) or typed (its
+    own number, from its first day): each period its own, the one after
+    them the paket. The renewal's period is its own cycle, so the count of
+    the running one is not mixed with it."""
+    today = config.today()
+    start, end = today - 10 * DAY, today + 40 * DAY
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    for uid in (ivan, ana):
+        db.record_payment(uid, "grupni", sessions_per_cycle=12, start=start, end=end, period_sessions=20)
+    db.record_payment(ivan, "grupni", sessions_per_cycle=12)                # by the rule: the month from Kraj
+    m = plan_of(ivan)
+    assert periods(ivan) == {start: 20} and m.next_payment == add_month(end)
+    assert (m.quota_on(today), m.quota_on(end), m.cycle_bounds(today)) == (20, 12, (start, end))
+    later = end + 45 * DAY                                                  # typed: Početak the plan's next payment
+    db.record_payment(ana, "grupni", sessions_per_cycle=12, start=end, end=later, period_sessions=17)
+    m = plan_of(ana)
+    assert periods(ana) == {start: 20, end: 17} and m.cycle_bounds(today) == (start, end) and m.cycle_bounds(end) == (end, later)
+    assert (m.quota_on(today), m.quota_on(end), m.quota_on(later - DAY), m.quota_on(later)) == (20, 17, 17, 12)
+
+
+def test_an_undone_uplata_takes_its_periods_number_and_leaves_the_earlier_ones():
+    """"Poništi zadnju uplatu" takes the number of the period that uplata
+    bought away with it and leaves the earlier period's as it is, also one
+    staff changed after that uplata ("Treninga"); an uplata typed again over
+    a period's own first day, undone, gives that day back the number it had
+    before. An undo that removes the plan takes everything with the row."""
+    today = config.today()
+    start, end = today - 10 * DAY, today + 40 * DAY
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni", sessions_per_cycle=12, start=start, end=end, period_sessions=20)
+    db.set_period_sessions(uid, "grupni", 22)
+    db.record_payment(uid, "grupni", sessions_per_cycle=12, start=end, end=end + 45 * DAY, period_sessions=17)
+    assert periods(uid) == {start: 22, end: 17}
+    db.set_period_sessions(uid, "grupni", 21)                                # the running period, after that uplata
+    db.void_last_payment(uid, "grupni", None)
+    assert periods(uid) == {start: 21} and plan_of(uid).next_payment == end and plan_of(uid).quota_on(today) == 21
+    db.record_payment(uid, "grupni", sessions_per_cycle=12, start=start, end=end + 5 * DAY, period_sessions=30)
+    assert periods(uid) == {start: 30} and plan_of(uid).cycle_bounds(today) == (start, end + 5 * DAY)
+    db.void_last_payment(uid, "grupni", None)
+    assert periods(uid) == {start: 21} and plan_of(uid).cycle_bounds(today) == (start, end)
+    db.void_last_payment(uid, "grupni", None)                                # the plan's first: it goes
+    assert db.memberships_for(uid) == []
+    db.record_payment(uid, "grupni", sessions_per_cycle=12)
+    assert plan_of(uid).period_sessions is None
+
+
+def test_produlji_keeps_a_periods_number_and_its_undo_leaves_it_as_it_is():
+    """"Produlji" of a period with its own number keeps the number, the
+    trainings added on top (quota = number + extra); a month paid ahead,
+    moved on whole, takes its own number to its new first day.
+    "Poništi produljenje" leaves the number as it is at that moment, also
+    one staff changed after the extension, and the month paid ahead takes
+    its own back to its first day of before."""
+    today = config.today()
+    start, end = today - 10 * DAY, today + 40 * DAY
+    later = end + 45 * DAY
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni", sessions_per_cycle=12, start=start, end=end, period_sessions=20)
+    db.record_payment(uid, "grupni", sessions_per_cycle=12, start=end, end=later, period_sessions=17)   # paid ahead
+    m = db.extend_membership(uid, "grupni", 10, 2)
+    assert m.cycle_bounds(today) == (start, end + 10 * DAY) and m.cycle_bounds(end + 10 * DAY) == (end + 10 * DAY, later + 10 * DAY)
+    assert periods(uid) == {start: 20, end + 10 * DAY: 17}
+    assert (m.quota_on(today), m.quota_on(end + 5 * DAY), m.quota_on(end + 10 * DAY), m.quota_on(later + 10 * DAY)) == (22, 22, 17, 12)
+    db.set_period_sessions(uid, "grupni", 15)                                # after the extension: 15 and the 2 added
+    assert plan_of(uid).quota_on(today) == 17
+    _, m = db.void_last_extension(uid, "grupni", None)
+    assert periods(uid) == {start: 15, end: 17} and m.cycle_bounds(today) == (start, end)
+    assert (m.quota_on(today), m.quota_on(end), m.quota_on(later)) == (15, 17, 12)
+
+
+def test_ukloni_drops_the_number_and_stripes_path_neither_sets_nor_clears_one():
+    """Stripe's uplata leaves the periods' numbers as they are, the running
+    period's and the older ones (after a whole month unpaid it starts afresh
+    and still clears none), and gives its own month none. "Ukloni" drops
+    them with the row: the plan added again counts its paket."""
+    today = config.today()
+    start, end = today - 10 * DAY, today + 40 * DAY
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni", sessions_per_cycle=12, start=start, end=end, period_sessions=20)
+    m = db.record_payment(uid, "grupni", "stripe", stripe_invoice_id="in_1", stripe_subscription_id="sub_1",
+                          sessions_per_cycle=12)
+    assert periods(uid) == {start: 20} and m.next_payment == add_month(end) and m.quota_on(end) == 12
+    set_membership(uid, "grupni", next_payment=today - 40 * DAY, extended=None)       # a whole month unpaid
+    m = db.record_payment(uid, "grupni", "stripe", stripe_invoice_id="in_2", stripe_subscription_id="sub_1",
+                          sessions_per_cycle=12)
+    assert periods(uid) == {start: 20} and m.next_payment == add_month(today) and m.quota_on(today) == 12
+    assert db.remove_membership(uid, "grupni")
+    assert db.record_payment(uid, "grupni", sessions_per_cycle=12).period_sessions is None
+
+
+def test_a_number_below_what_is_booked_cancels_nothing():
+    """Lowering a period's number below what is booked in it: no booking
+    moves, the count says more used than allowed, and booking's own
+    sentence refuses the next one, naming the new number. The paket itself
+    stores nothing; a plan by termini, one without a paket, one he does not
+    hold and a number out of range are refused, each with its sentence,
+    nothing changed."""
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni", sessions_per_cycle=12)
+    db.record_payment(uid, "online")
+    db.record_payment(uid, "reformer", slots=2)
+    now = datetime.now(config.TZ)
+    sids = [db.add_oneoff_session("Trening", now + timedelta(days=k), 60, 8, None) for k in (1, 2, 3, 4)]
+    for sid in sids[:3]:
+        db.book(uid, sid)
+    m = db.set_period_sessions(uid, "grupni", 2)
+    start, end = m.cycle_bounds(m.last_paid_day(config.today()))
+    assert periods(uid) == {start: 2} and db.user_booking_ids(uid, sids) == set(sids[:3])
+    assert db.cycle_usage(uid, "grupni") == {"used": 3, "quota": 2, "start": start, "end": end}
+    with pytest.raises(db.BookingError) as e:
+        db.book(uid, sids[3])
+    assert str(e.value).startswith("Iskoristio/la si svih 2 treninga u ciklusu ")
+    for plan, n, said in (("reformer", 5, db.NO_PERIOD_SESSIONS_BY_SLOT), ("online", 5, db.NO_PERIOD_SESSIONS_NO_PAKET),
+                          ("prehrana", 5, db.NO_PLAN_TO_EXTEND), ("grupni", 0, db.PERIOD_SESSIONS_BAD),
+                          ("grupni", 301, db.PERIOD_SESSIONS_BAD)):
+        with pytest.raises(db.BookingError) as e:
+            db.set_period_sessions(uid, plan, n)
+        assert str(e.value) == said and periods(uid) == {start: 2}, plan
+    assert db.NO_PERIOD_SESSIONS_BY_SLOT == "Plan po terminima nema broj treninga u razdoblju."
+    assert db.NO_PERIOD_SESSIONS_NO_PAKET == "Plan bez paketa nema broj treninga u razdoblju."
+    with pytest.raises(db.BookingError) as e:
+        db.set_period_sessions(uid + 1000, "grupni", 5)
+    assert str(e.value) == db.ACCOUNT_GONE
+    assert db.set_period_sessions(uid, "grupni", 12).period_sessions is None          # the paket: nothing
+    assert db.set_period_sessions(uid, "grupni", 300).quota_on(config.today()) == 300  # the limit passes
+
+
+def test_the_periods_number_and_a_booking_of_its_last_place_take_turns():
+    """The number's setter (the member's row, then his membership's) and a
+    booking that would take the period's last place (the session row, his
+    row FOR KEY SHARE, then the membership's) take turns with a third
+    connection holding the membership row, in both orders, no deadlock, no
+    other error: the number lowered first, the booking is refused with its
+    sentence; booked first, it stays, the number lowered after it."""
+    uid = make_user("ivan@test.local")
+    db.record_payment(uid, "grupni", sessions_per_cycle=12)
+    db.set_period_sessions(uid, "grupni", 2)
+    now = datetime.now(config.TZ)
+    first, last = (db.add_oneoff_session("Trening", now + timedelta(days=k), 60, 8, None) for k in (1, 2))
+    db.book(uid, first)
+    book, lower = (lambda: db.book(uid, last)), (lambda: db.set_period_sessions(uid, "grupni", 1))
+    out = plan_held_while(uid, "grupni", lower, book)                       # lowered first: refused
+    assert isinstance(out[0], Membership) and isinstance(out[1], db.BookingError), out
+    assert str(out[1]).startswith("Iskoristio/la si svih 1 treninga u ciklusu ") and db.user_booking_ids(uid, [last]) == set()
+    db.set_period_sessions(uid, "grupni", 2)
+    out = plan_held_while(uid, "grupni", book, lower)                       # booked first: it stays
+    assert out[0] is None and isinstance(out[1], Membership), out
+    assert db.user_booking_ids(uid, [first, last]) == {first, last} and db.cycle_usage(uid, "grupni")["quota"] == 1
+
+
+def test_treninga_on_the_page_sets_the_periods_number_and_says_it():
+    """/clanarine: a plan with a paket has "Treninga", a pill that opens the
+    page's one dialog (#trnDlg, shown by its script alone) with its own
+    period now (the cycle of his last paid day), what is used in it and the
+    number in force (the paket while it has none of its own), and an
+    extension's trainings apart; a plan without a paket and one held by
+    termini have none. POST …/treninga (staff alone) sets the number and
+    says what the period allows and until when, the search kept; the row
+    then says "Treninga u razdoblju: n od N". The paket itself takes the
+    line away. Each refusal shows on the page; a member is refused (403),
+    an unknown plan 400. The uplata's own field: read for grupni with a
+    paket, not read for one without and for termini."""
+    make_user("trener@test.local", is_trainer=True)
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    db.record_payment(ivan, "grupni", sessions_per_cycle=12)
+    db.record_payment(ivan, "online")
+    db.record_payment(ivan, "reformer", slots=3)
+    t, member = client_for("trener@test.local"), client_for("ivan@test.local")
+    here = {"referer": "http://testserver/clanarine?q=ivan"}
+    m = plan_of(ivan)
+    start, end = m.cycle_bounds(m.last_paid_day(config.today()))
+    db.book(ivan, db.add_oneoff_session("Trening", datetime.now(config.TZ) + timedelta(days=1), 60, 8, None))
+
+    def treninga(client=t, **data):
+        return client.post(f"/clanarine/{ivan}/treninga", data=data, headers=here, follow_redirects=False)
+
+    page = t.get("/clanarine").text
+    mine = member_card(page, "ivan@test.local")
+    assert page.count('<dialog id="trnDlg"') == 1 and all("data-treninga hidden" in tag for tag in
+                                                          re.findall(r"<button[^>]*data-treninga[^>]*>", page))
+    assert [(b["data-action"], b["data-plan"], b["data-label"], b["data-who"], b["data-start"], b["data-end"], b["data-used"],
+             b["data-n"], b["data-extra"], b["aria-label"]) for b in pills_of(mine, "data-treninga")] == [
+        (f"/clanarine/{ivan}/treninga", "grupni", "Grupni trening", "ivan Test", start.isoformat(), end.isoformat(), "1",
+         "12", "0", "Treninga: Grupni trening, ivan Test")]
+    assert "Treninga u razdoblju:" not in mine
+    r = treninga(plan="grupni", n="18")
+    assert r.status_code == 303 and unquote(r.headers["location"]) == (
+        f"/clanarine?q=ivan&ok=Grupni trening: 18 treninga u razdoblju do {end:{D}}")
+    assert periods(ivan) == {start: 18}
+    mine = member_card(t.get("/clanarine").text, "ivan@test.local")
+    assert '<div class="hint next-cycle">Treninga u razdoblju: 1 od 18</div>' in mine
+    assert [b["data-n"] for b in pills_of(mine, "data-treninga")] == ["18"]
+    db.extend_membership(ivan, "grupni", 5, 2)                              # an extension's trainings on top
+    mine = member_card(t.get("/clanarine").text, "ivan@test.local")
+    assert '<div class="hint next-cycle">Treninga u razdoblju: 1 od 20</div>' in mine
+    assert [(b["data-n"], b["data-extra"]) for b in pills_of(mine, "data-treninga")] == [("18", "2")]
+    db.void_last_extension(ivan, "grupni", None)
+    for data, said in (({"plan": "grupni", "n": "0"}, db.PERIOD_SESSIONS_BAD), ({"plan": "grupni", "n": "301"}, db.PERIOD_SESSIONS_BAD),
+                       ({"plan": "grupni", "n": "x"}, db.PERIOD_SESSIONS_BAD), ({"plan": "grupni"}, db.PERIOD_SESSIONS_BAD),
+                       ({"plan": "reformer", "n": "5"}, db.NO_PERIOD_SESSIONS_BY_SLOT),
+                       ({"plan": "online", "n": "5"}, db.NO_PERIOD_SESSIONS_NO_PAKET),
+                       ({"plan": "prehrana", "n": "5"}, db.NO_PLAN_TO_EXTEND)):
+        r = treninga(**data)
+        assert unquote(r.headers["location"]) == f"/clanarine?q=ivan&error={said}", data
+        assert f'<div class="alert" role="alert">\n      <span>{said}</span>' in t.get(r.headers["location"]).text, data
+    assert treninga(member, plan="grupni", n="5").status_code == 403
+    assert treninga(plan="bogus", n="5").status_code == 400
+    assert periods(ivan) == {start: 18}
+    r = treninga(plan="grupni", n="12")                                     # the paket: the line goes
+    assert unquote(r.headers["location"]) == f"/clanarine?q=ivan&ok=Grupni trening: 12 treninga u razdoblju do {end:{D}}"
+    assert plan_of(ivan).period_sessions is None
+    assert "Treninga u razdoblju:" not in member_card(t.get("/clanarine").text, "ivan@test.local")
+
+    today = config.today()                                                  # the uplata's own field
+    start, end = today - 10 * DAY, today + 40 * DAY
+    for sessions, typed, said, kept in (("12", "19", "ok=", {start: 19}), ("12", "500", f"error={db.PERIOD_SESSIONS_BAD}", {}),
+                                        ("12", "x", f"error={db.PERIOD_SESSIONS_BAD}", {}), ("", "19", "ok=", {})):
+        db.remove_membership(ana, "grupni")
+        r = t.post(f"/clanarine/{ana}/uplata", follow_redirects=False, data={
+            "plan": "grupni", "sessions": sessions, "start": start.isoformat(), "end": end.isoformat(), "period_sessions": typed})
+        assert said in unquote(r.headers["location"]), (sessions, typed, r.headers["location"])
+        assert ({x.plan: x for x in db.memberships_for(ana)}.get("grupni") is None
+                or plan_of(ana).period_numbers == kept), (sessions, typed)
+    r = t.post(f"/clanarine/{ana}/uplata", follow_redirects=False,
+               data={"plan": "reformer", "slots": "2", "period_sessions": "19"})
+    assert "ok=Reformer: uplata evidentirana" in unquote(r.headers["location"])
+
+
+def test_a_note_on_an_uplata_is_staffs_alone():
+    """"Napomena" (Payment.note): typed with the uplata (its dialog's field,
+    any plan), kept as one line, its spaces single; shown to staff under the
+    plan the uplata stands on ("Napomena: …", escaped), with a pill
+    "Napomena" that opens the page's one dialog (#napDlg) with the uplata
+    and its text; POST …/napomena changes it (cut at 200 characters),
+    clears it with an empty text, and a second send changes nothing more.
+    Refused, with its sentence: another member's uplata, another plan's, an
+    uplata undone, none; a member (403). Stripe's path writes none. None of
+    the member's pages prints it."""
+    make_user("trener@test.local", is_trainer=True)
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    t, member = client_for("trener@test.local"), client_for("ivan@test.local")
+    here = {"referer": "http://testserver/clanarine?q=ivan"}
+    mark = "Platio unaprijed <b>QX7</b>"
+    r = t.post(f"/clanarine/{ivan}/uplata", follow_redirects=False,
+               data={"plan": "grupni", "sessions": "12", "note": "  Platio   unaprijed\n<b>QX7</b> "})
+    assert "ok=" in r.headers["location"]
+    p = ledger(ivan)[-1]
+    assert p.note == mark
+    db.record_payment(ivan, "reformer", slots=2, note="  za reformer ")
+    assert ledger(ivan)[-1].note == "za reformer"
+    db.record_payment(ana, "grupni", sessions_per_cycle=8)
+    page = t.get("/clanarine").text
+    mine = member_card(page, "ivan@test.local")
+    assert '<div class="hint next-cycle cl-note">Napomena: Platio unaprijed &lt;b&gt;QX7&lt;/b&gt;</div>' in mine
+    assert '<div class="hint next-cycle cl-note">Napomena: za reformer</div>' in mine
+    assert page.count('<dialog id="napDlg"') == 1
+    assert [(b["data-action"], b["data-plan"], b["data-payment"], b["data-paid"], b["data-note"], b["aria-label"])
+            for b in pills_of(mine, "data-napomena")] == [
+        (f"/clanarine/{ivan}/napomena", "grupni", str(p.id), f"{p.paid_on:{D}}", mark, "Napomena: Grupni trening, ivan Test"),
+        (f"/clanarine/{ivan}/napomena", "reformer", str(ledger(ivan)[-1].id), f"{config.today():{D}}", "za reformer",
+         "Napomena: Reformer, ivan Test")]
+    assert "cl-note" not in member_card(page, "ana@test.local") and len(pills_of(member_card(page, "ana@test.local"), "data-napomena")) == 1
+
+    def napomena(client=t, **data):
+        return client.post(f"/clanarine/{ivan}/napomena", data=data, headers=here, follow_redirects=False)
+
+    r = napomena(plan="grupni", payment=str(p.id), note="druga " * 50)
+    assert unquote(r.headers["location"]) == f"/clanarine?q=ivan&ok=Grupni trening: napomena uz uplatu od {p.paid_on:{D}} je spremljena."
+    assert ledger(ivan)[0].note == ("druga " * 50)[:200].strip() and len(ledger(ivan)[0].note) <= 200
+    r = napomena(plan="grupni", payment=str(p.id), note="treća")
+    assert napomena(plan="grupni", payment=str(p.id), note="treća").headers["location"] == r.headers["location"]
+    assert ledger(ivan)[0].note == "treća"
+    other = ledger(ana)[-1].id
+    for data in ({"plan": "grupni", "payment": str(other)}, {"plan": "reformer", "payment": str(p.id)},
+                 {"plan": "grupni"}, {"plan": "grupni", "payment": "999999"}):
+        r = napomena(note="tuđa", **data)
+        assert unquote(r.headers["location"]) == f"/clanarine?q=ivan&error={db.NOTE_NO_PAYMENT}", data
+    assert db.NOTE_NO_PAYMENT == "Uplata nije pronađena ili je poništena."
+    assert (ledger(ivan)[0].note, ledger(ana)[-1].note) == ("treća", None)
+    assert napomena(member, plan="grupni", payment=str(p.id), note="moja").status_code == 403
+    assert napomena(plan="bogus", payment=str(p.id), note="x").status_code == 400
+    r = napomena(plan="grupni", payment=str(p.id), note="   ")
+    assert unquote(r.headers["location"]) == f"/clanarine?q=ivan&ok=Grupni trening: napomena uz uplatu od {p.paid_on:{D}} je obrisana."
+    assert ledger(ivan)[0].note is None
+    db.set_payment_note(ivan, "grupni", p.id, mark)
+    db.record_payment(ivan, "grupni", sessions_per_cycle=12)               # a newer one: the line is its (none)
+    assert "Platio unaprijed" not in member_card(t.get("/clanarine").text, "ivan@test.local")
+    db.void_last_payment(ivan, "grupni", None)                              # undone: the older one's again
+    voided = ledger(ivan)[-1].id
+    assert "Platio unaprijed" in member_card(t.get("/clanarine").text, "ivan@test.local")
+    r = napomena(plan="grupni", payment=str(voided), note="nakon poništenja")
+    assert unquote(r.headers["location"]) == f"/clanarine?q=ivan&error={db.NOTE_NO_PAYMENT}"
+    assert [x.note for x in ledger(ivan) if x.id == voided] == [None]
+    with pytest.raises(ValueError):
+        db.record_payment(ivan, "grupni", "stripe", stripe_invoice_id="in_3", stripe_subscription_id="sub_3", note="x")
+    db.record_payment(ivan, "online", "stripe", stripe_invoice_id="in_4", stripe_subscription_id="sub_4")
+    assert ledger(ivan)[-1].note is None
+    for path in ("/", "/moja-clanarina", "/raspored", "/profil", "/karton", "/dvoranski", "/poruke", "/cjenik",
+                 "/uplata/grupni", "/uplata/grupni?okvir=1", "/uplata/grupni/podaci?n=12", "/uplata/reformer"):
+        r = member.get(path)
+        assert r.status_code == 200 and "QX7" not in r.text and "za reformer" not in r.text, path
+
+
+def test_the_uplata_dialog_carries_the_new_fields_and_the_page_reads_them_at_once():
+    """#uplDlg's two fields (10.12.2026): "Treninga u razdoblju", a number
+    from 1 to 300 hidden and unsent until the dates leave days over whole
+    months (the script's), and "Napomena", at most 200 characters; the
+    server's sentence for a number out of range is the dialog's too. The
+    page reads the periods' counts and the uplate's notes in one statement
+    each: as many statements for three members with a paket, a period of
+    their own and a note as for nine."""
+    from sqlalchemy import event
+
+    make_user("trener@test.local", is_trainer=True)
+    t = client_for("trener@test.local")
+
+    def members(start: int, n: int) -> None:
+        for i in range(start, start + n):
+            uid = make_user(f"clan{i}@test.local")
+            db.record_payment(uid, "grupni", sessions_per_cycle=12, note=f"napomena {i}")
+            db.set_period_sessions(uid, "grupni", 14)
+            trained(uid, config.today())
+
+    def statements() -> tuple[int, str]:
+        seen: list[str] = []
+
+        def count(conn, cursor, statement, *args):
+            seen.append(statement)
+
+        t.get("/clanarine")                                                  # anything a first page reads once
+        event.listen(db.engine, "before_cursor_execute", count)
+        try:
+            page = t.get("/clanarine").text
+        finally:
+            event.remove(db.engine, "before_cursor_execute", count)
+        return len(seen), page
+
+    members(0, 3)
+    three, page = statements()
+    members(3, 6)
+    nine, page = statements()
+    assert three == nine, (three, nine)
+    assert page.count('<div class="hint next-cycle">Treninga u razdoblju: 1 od 14</div>') == 9
+    assert page.count('<div class="hint next-cycle cl-note">Napomena: napomena ') == 9
+    assert ('<div class="field" id="uplNField" hidden><label for="uplN">Treninga u razdoblju</label>\n'
+            '          <input id="uplN" type="number" name="period_sessions" min="1" max="300" step="1"\n'
+            '                 inputmode="numeric" required disabled></div>') in page
+    assert ('<label for="uplNote">Napomena</label>\n          <input id="uplNote" type="text" name="note" maxlength="200" '
+            'autocomplete="off">') in page
+    assert '"n_bad": ' + json.dumps(db.PERIOD_SESSIONS_BAD) in page
+
+
+def test_the_uplatas_message_names_the_number_its_period_got():
+    """The message after "Evidentiraj uplatu" (10.12.2026, the review of
+    "Treninga u razdoblju": for a renewal paid early nothing on the page
+    shows the new period's number until that period begins, so the uplata
+    says it at once). Where the period just bought has a number of its own,
+    the rule's or the one typed, the message ends ", N treninga u
+    razdoblju" ("trening" after 21); a plain month's says nothing more."""
+    make_user("trener@test.local", is_trainer=True)
+    t = client_for("trener@test.local")
+    today = config.today()
+    end = db._add_month(today) + timedelta(days=14)
+    dates = {"paid_on": today.isoformat(), "start": today.isoformat(), "end": end.isoformat(), "pay_day": end.isoformat()}
+
+    def recorded(email: str, **more) -> str:
+        r = t.post(f"/clanarine/{make_user(email)}/uplata", data=dict({"plan": "grupni", "sessions": "12"}, **more),
+                   follow_redirects=False)
+        return unquote(r.headers["location"])
+
+    by_rule = db.sessions_for_period(12, today, end)
+    assert by_rule not in (None, 12)
+    said = recorded("ana@test.local", **dates)
+    assert said.startswith("/clanarine?ok=Grupni trening (12 treninga/mj): uplata evidentirana — sljedeća "), said
+    assert said.endswith(f"), {by_rule} treninga u razdoblju"), said
+    assert recorded("iva@test.local", period_sessions="21", **dates).endswith("), 21 trening u razdoblju")
+    plain = recorded("eva@test.local")
+    assert plain.startswith("/clanarine?ok=Grupni trening (12 treninga/mj): uplata evidentirana — sljedeća ")
+    assert "u razdoblju" not in plain and plain.endswith(")")
+
+
+# The script's copy of the rule against the server's (db.sessions_for_period):
+# the brief's examples, two whole months, plain months from the 29th, 30th
+# and 31st (February's too, a leap year's), and chained months
+RULE_EXAMPLES = ((12, date(2026, 12, 1), date(2027, 1, 15)), (12, date(2026, 12, 1), date(2027, 1, 24)),
+                 (12, date(2026, 12, 15), date(2027, 1, 1)), (12, date(2026, 12, 7), date(2027, 1, 15)),
+                 (8, date(2026, 12, 7), date(2027, 1, 12)), (12, date(2026, 12, 1), date(2027, 2, 1)),
+                 (16, date(2027, 1, 29), date(2027, 2, 28)), (12, date(2027, 1, 30), date(2027, 2, 28)),
+                 (8, date(2027, 1, 31), date(2027, 2, 28)), (12, date(2027, 3, 31), date(2027, 4, 30)),
+                 (12, date(2028, 2, 29), date(2028, 3, 29)), (12, date(2027, 1, 30), date(2027, 3, 30)),
+                 (12, date(2027, 1, 31), date(2027, 3, 28)), (16, date(2027, 2, 10), date(2027, 2, 25)))
+
+
+def test_treninga_u_razdoblju_in_the_uplata_dialog(server):
+    """"Treninga u razdoblju" in "Evidentiraj uplatu" (#uplDlg) on a phone
+    (390 dark, 360 light, touch) and a desktop (1280 light): a member's
+    grupni with a paket of 12 opens on the rule's dates, a plain month: no
+    box (not sent), the line as before. A Kraj that leaves days over a month
+    shows it with the rule's number (db.sessions_for_period) and the line
+    says it; a new Kraj moves it; typed in, it stays as the dates change;
+    two whole months hide it and the line says the paket twice; back, the
+    typed number is there. Out of range or empty: the server's sentence,
+    "Evidentiraj" waiting. "Neograničeno" and termini have none; the add
+    form's grupni with a paket has it. The dialog fits the window, nothing
+    past it, every target 32px at least on a phone. At 1280px the script's
+    number equals the server's for RULE_EXAMPLES, and sent, the number and
+    the note are the uplata's."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+
+    make_user("trener@test.local", is_trainer=True)
+    ivan = make_user("ivan@test.local")
+    db.update_profile(ivan, "Aleksandra Magdalena", "Vukovićević Horvatović", date(1990, 1, 1), "")
+    db.record_payment(ivan, "grupni", sessions_per_cycle=12)
+    db.record_payment(ivan, "reformer", slots=2)
+    sara = make_user("sara@test.local")
+    today = config.today()
+    rule = db.uplata_dates(plan_of(ivan), "grupni", today)                  # a renewal: Kraj, a month on
+    problems, errors = [], []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    SEEN = r"""() => { const d = document.getElementById('uplDlg'), r = d.getBoundingClientRect();
+      const shown = e => e.getBoundingClientRect().height > 0, n = document.getElementById('uplN');
+      const els = [...d.querySelectorAll('button, input:not([type=hidden])')].filter(shown);
+      return {open: d.open, says: uplSays.textContent, err: uplErr.textContent, go: uplGo.disabled,
+        box: shown(uplNField), value: n.value, off: n.disabled,
+        small: innerWidth < 600 ? els.filter(e => e.getBoundingClientRect().height < 32).map(e => e.outerHTML.slice(0, 80)) : [],
+        out: [...d.querySelectorAll('*')].filter(e => shown(e) && (e.getBoundingClientRect().right > r.right + 1
+                  || e.getBoundingClientRect().left < r.left - 1)).map(e => e.outerHTML.slice(0, 90)),
+        fits: r.left >= 0 && r.right <= innerWidth,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth}; }"""
+
+    def set_day(pg, field: str, day: date) -> None:
+        """A day set as the calendar's pick sets it (its value, then input and change)."""
+        pg.evaluate("([id, v]) => { const el = document.getElementById(id); el.value = v;"
+                    " el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); }",
+                    [field, day.isoformat()])
+
+    def number(seen: dict) -> int | None:
+        """The period's number as the dialog has it: the box's, else the line's."""
+        if seen["box"]:
+            return int(seen["value"])
+        said = re.search(r", ([0-9]+) treninga? u razdoblju$", seen["says"])
+        return int(said.group(1)) if said else None
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for w, h, theme in ((390, 844, "dark"), (360, 740, "light"), (1280, 900, "light")):
+            where, phone = f"[{w}px {theme}]", w < 600
+            ctx = browser.new_context(viewport={"width": w, "height": h}, has_touch=phone, is_mobile=phone)
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e, where=where: errors.append(f"{where}: {e}"))
+            sent = []
+            pg.on("request", lambda r: sent.append(r.post_data or "") if r.method == "POST" and "/uplata" in r.url else None)
+            pg.goto(server + "/login")
+            pg.evaluate(f"() => {{ localStorage.setItem('qmt-theme', '{theme}'); localStorage.setItem('qmt-a2hs', 'installed'); }}")
+            pg.fill("main input[name=email]", "trener@test.local"); pg.fill("main input[name=password]", "lozinka123")
+            pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
+            pg.goto(server + "/clanarine"); pg.wait_for_load_state("networkidle"); pg.evaluate("document.fonts.ready")
+            press = (lambda loc: loc.tap()) if phone else (lambda loc: loc.click())
+            row = f'form.cl-pay[action="/clanarine/{ivan}/uplata"]'
+            press(pg.locator(f"{row}[data-by=month] button[type=submit]"))
+            seen = pg.evaluate(SEEN)
+            check(seen["open"] and not seen["box"] and seen["off"] and not seen["err"] and not seen["go"]
+                  and seen["says"] == f"Uplata produljuje do {rule[2]:{D}} (vrijedi do {rule[2] + 7 * DAY:{D}})",
+                  f"{where} opened: {seen}")
+            longer = rule[2] + 14 * DAY
+            n14 = db.sessions_for_period(12, rule[1], longer)
+            set_day(pg, "uplEnd", longer)                                                 # days over a month: the box
+            seen = pg.evaluate(SEEN)
+            check(seen["box"] and not seen["off"] and seen["value"] == str(n14) and not seen["err"] and not seen["go"]
+                  and seen["says"] == f"Uplata produljuje do {longer:{D}} (vrijedi do {longer + 7 * DAY:{D}}), {n14} treninga u razdoblju",
+                  f"{where} the box: {seen}")
+            check(seen["fits"] and not seen["small"] and not seen["out"] and not seen["overflow"], f"{where} the dialog: {seen}")
+            set_day(pg, "uplEnd", rule[2] + 20 * DAY)                                     # it follows Kraj
+            seen = pg.evaluate(SEEN)
+            check(seen["value"] == str(db.sessions_for_period(12, rule[1], rule[2] + 20 * DAY)), f"{where} it follows: {seen}")
+            pg.fill("#uplN", "25")                                                        # typed in: it stays
+            set_day(pg, "uplEnd", rule[2] + 10 * DAY)
+            seen = pg.evaluate(SEEN)
+            check(seen["value"] == "25" and seen["says"].endswith(", 25 treninga u razdoblju") and not seen["go"],
+                  f"{where} typed: {seen}")
+            set_day(pg, "uplEnd", add_month(rule[2]))                                     # two whole months: no box
+            seen = pg.evaluate(SEEN)
+            check(not seen["box"] and seen["off"] and seen["says"].endswith(", 24 treninga u razdoblju") and not seen["go"],
+                  f"{where} two months: {seen}")
+            set_day(pg, "uplEnd", rule[2] + 10 * DAY)
+            check(pg.evaluate(SEEN)["value"] == "25", f"{where} the typed number back: {pg.evaluate(SEEN)}")
+            for bad in ("0", "301", ""):
+                pg.fill("#uplN", bad)
+                seen = pg.evaluate(SEEN)
+                check(seen["err"] == db.PERIOD_SESSIONS_BAD and seen["go"], f"{where} {bad!r}: {seen}")
+            pg.fill("#uplN", "25")
+            check(not pg.evaluate(SEEN)["err"] and not pg.evaluate(SEEN)["go"], f"{where} 25 again")
+            pg.keyboard.press("Escape")
+            check(not pg.evaluate(SEEN)["open"] and not sent, f"{where} Escape: {sent}")
+            if phone:
+                pg.locator(f'{row} select[name="sessions"]').select_option("")             # neograničeno: none
+                press(pg.locator(f"{row}[data-by=month] button[type=submit]"))
+                set_day(pg, "uplEnd", longer)
+                seen = pg.evaluate(SEEN)
+                check(not seen["box"] and seen["off"] and "u razdoblju" not in seen["says"], f"{where} neograničeno: {seen}")
+                pg.keyboard.press("Escape")
+                slot_form = pg.locator(f"{row}[data-by=slots]")                            # termini: none
+                slot_form.locator("input[name=slots]").fill("2")
+                press(slot_form.locator("button[type=submit]"))
+                seen = pg.evaluate(SEEN)
+                check(seen["open"] and not seen["box"] and seen["off"], f"{where} termini: {seen}")
+                pg.keyboard.press("Escape")
+                add = pg.locator(f'form.cl-add[action="/clanarine/{sara}/uplata"]')        # a new plan's paket of 8
+                add.locator('select[name="plan"]').select_option("grupni")
+                add.locator('select[name="sessions"]').select_option("8")
+                press(add.locator("button[type=submit]"))
+                set_day(pg, "uplEnd", add_month(today) + 5 * DAY)
+                seen = pg.evaluate(SEEN)
+                n = db.sessions_for_period(8, today, add_month(today) + 5 * DAY)
+                check(seen["box"] and seen["value"] == str(n) and seen["says"].startswith(f"Nova članarina od {today:{D}}")
+                      and seen["says"].endswith(f", {n} treninga u razdoblju"), f"{where} a new plan: {seen}")
+                pg.keyboard.press("Escape")
+            else:
+                for paket, start, end in RULE_EXAMPLES:                                   # the script's rule is the server's
+                    pg.locator(f'{row} select[name="sessions"]').select_option(str(paket))
+                    press(pg.locator(f"{row}[data-by=month] button[type=submit]"))
+                    set_day(pg, "uplStart", start)
+                    set_day(pg, "uplEnd", end)
+                    got, want = number(pg.evaluate(SEEN)), db.sessions_for_period(paket, start, end)
+                    check(got == want, f"{where} {paket} for {start}–{end}: the script {got}, the server {want}")
+                    pg.keyboard.press("Escape")
+                pg.locator(f'{row} select[name="sessions"]').select_option("12")
+                press(pg.locator(f"{row}[data-by=month] button[type=submit]"))
+                set_day(pg, "uplEnd", longer)
+                pg.fill("#uplN", "19")
+                pg.fill("#uplNote", "  Platio za   45 dana  ")
+                with pg.expect_navigation():
+                    press(pg.locator("#uplGo"))
+                pg.wait_for_load_state("networkidle")
+                flash = pg.locator(".alert.ok").inner_text()
+                check(flash.startswith(f"Grupni trening (12 treninga/mj): uplata evidentirana — sljedeća {longer:{D}}")
+                      and periods(ivan) == {rule[1]: 19} and ledger(ivan)[-1].note == "Platio za 45 dana" and len(sent) == 1
+                      and "period_sessions=19" in sent[0], f"{where} sent: {flash!r} {periods(ivan)} {sent}")
+            ctx.close()
+        browser.close()
+    print("\n".join(problems + errors))
+    assert not problems and not errors, f"{len(problems + errors)} problems, listed above"
+
+
+def test_treninga_and_napomena_in_a_browser(server):
+    """The row's "Treninga" and "Napomena" on a phone (390 dark, 360 light,
+    touch) and a desktop (1280 dark): each pill shown by the script opens
+    its dialog for its own plan: "Treninga" with the period's dates, the
+    number in force and "Iskorišteno 2 od 20."; a number below what is used
+    says nothing is cancelled and no more are booked; one out of range keeps
+    the line. "Napomena" with the uplata's day and its text. "Odustani",
+    Escape, ✕ and the backdrop close them with nothing sent. Nothing past a
+    dialog or the window, every target 32px at least on a phone; on a phone
+    the row's pills wrap, each at least 40px tall, nothing scrolls sideways.
+    Sent (1280px): the number and the note, the row's two lines saying
+    them."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+
+    make_user("trener@test.local", is_trainer=True)
+    ivan = make_user("ivan@test.local")
+    db.update_profile(ivan, "Aleksandra Magdalena", "Vukovićević Horvatović", date(1990, 1, 1), "")
+    today = config.today()
+    start, end = today - 10 * DAY, today + 40 * DAY
+    db.record_payment(ivan, "grupni", sessions_per_cycle=12, start=start, end=end, period_sessions=20, note="Prva napomena")
+    db.record_payment(ivan, "online")
+    trained(ivan, today - DAY, today - 2 * DAY)
+    paid = ledger(ivan)[0]
+    problems, errors = [], []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    SEEN = r"""id => { const d = document.getElementById(id), r = d.getBoundingClientRect(), k = id.slice(0, 3);
+      const shown = e => e.getBoundingClientRect().height > 0, text = s => document.getElementById(k + s).textContent;
+      const field = d.querySelector('.upl-fields input');
+      const els = [...d.querySelectorAll('button, input:not([type=hidden])')].filter(shown);
+      return {open: d.open, what: text('What'), who: text('Who'), when: text('When'), value: field.value,
+        says: k === 'trn' ? text('Says') : '',
+        small: innerWidth < 600 ? els.filter(e => { const b = e.getBoundingClientRect(); return b.height < 32 || b.width < 32; })
+                                         .map(e => e.outerHTML.slice(0, 80)) : [],
+        out: [...d.querySelectorAll('*')].filter(e => shown(e) && (e.getBoundingClientRect().right > r.right + 1
+                  || e.getBoundingClientRect().left < r.left - 1)).map(e => e.outerHTML.slice(0, 90)),
+        fits: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth}; }"""
+    PILLS = r"""() => [...document.querySelectorAll('tr:has(button[data-treninga]) .cl-quiet > *')].map(e => {
+      const el = e.matches('button') ? e : e.querySelector('button'), b = el.getBoundingClientRect();
+      return [el.textContent.trim(), Math.round(b.height), Math.round(b.left), Math.round(b.right)]; })"""
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for w, h, theme in ((390, 844, "dark"), (360, 740, "light"), (1280, 900, "dark")):
+            where, phone = f"[{w}px {theme}]", w < 600
+            ctx = browser.new_context(viewport={"width": w, "height": h}, has_touch=phone, is_mobile=phone)
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e, where=where: errors.append(f"{where}: {e}"))
+            sent = []
+            pg.on("request", lambda r: sent.append(r.url) if r.method == "POST" and "/clanarine/" in r.url else None)
+            pg.goto(server + "/login")
+            pg.evaluate("t => localStorage.setItem('qmt-theme', t)", theme)
+            pg.fill("main input[name=email]", "trener@test.local"); pg.fill("main input[name=password]", "lozinka123")
+            pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
+            pg.goto(server + "/clanarine"); pg.wait_for_load_state("networkidle"); pg.evaluate("document.fonts.ready")
+            press = (lambda loc: loc.tap()) if phone else (lambda loc: loc.click())
+            trn, nap = pg.locator('button[data-treninga][data-plan="grupni"]'), pg.locator('button[data-napomena][data-plan="grupni"]')
+            check(trn.is_visible() and nap.is_visible() and pg.locator('button[data-napomena][data-plan="online"]').is_visible()
+                  and pg.locator('button[data-treninga][data-plan="online"]').count() == 0, f"{where} the pills")
+            pills = pg.evaluate(PILLS)                          # the new two at the height of the pills beside them
+            check(all(h >= (40 if phone else 30) and left >= 0 and right <= w for _, h, left, right in pills)
+                  and len({h for name, h, *_ in pills if name in ("Produlji", "Odgodi uplatu", "Treninga", "Napomena")}) == 1
+                  and {"Treninga", "Napomena"} <= {name for name, *_ in pills}
+                  and pg.evaluate(SEEN, "trnDlg")["overflow"] == 0, f"{where} the row's pills: {pills}")
+            press(trn)
+            seen = pg.evaluate(SEEN, "trnDlg")
+            check(seen["open"] and (seen["what"], seen["who"]) == ("Grupni trening", "Aleksandra Magdalena Vukovićević Horvatović")
+                  and seen["when"] == f"Razdoblje od {start:{D}} do {end:{D}}" and seen["value"] == "20"
+                  and seen["says"] == "Iskorišteno 2 od 20.", f"{where} Treninga opened: {seen}")
+            check(seen["fits"] and not seen["small"] and not seen["out"] and not seen["overflow"], f"{where} Treninga's dialog: {seen}")
+            pg.fill("#trnN", "1")
+            below = "Iskorišteno 2 od 1. Ništa se ne otkazuje, ali do kraja razdoblja član ne može rezervirati nove treninge."
+            check(pg.evaluate(SEEN, "trnDlg")["says"] == below, f"{where} below what is used: {pg.evaluate(SEEN, 'trnDlg')}")
+            pg.fill("#trnN", "0")                                                          # out of range: the line stays
+            check(pg.evaluate(SEEN, "trnDlg")["says"] == below, f"{where} out of range")
+            press(pg.locator("[data-trn-close]"))
+            check(not pg.evaluate(SEEN, "trnDlg")["open"], f"{where} Odustani")
+            press(trn)
+            pg.keyboard.press("Escape")
+            check(not pg.evaluate(SEEN, "trnDlg")["open"], f"{where} Escape")
+            press(trn)
+            press(pg.locator("#trnDlg .fb-x button"))
+            check(not pg.evaluate(SEEN, "trnDlg")["open"], f"{where} the ✕")
+            press(nap)
+            seen = pg.evaluate(SEEN, "napDlg")
+            check(seen["open"] and (seen["what"], seen["who"]) == ("Grupni trening", "Aleksandra Magdalena Vukovićević Horvatović")
+                  and seen["when"] == f"Uplata od {paid.paid_on:{D}}" and seen["value"] == "Prva napomena", f"{where} Napomena opened: {seen}")
+            check(seen["fits"] and not seen["small"] and not seen["out"] and not seen["overflow"], f"{where} Napomena's dialog: {seen}")
+            if phone:
+                pg.touchscreen.tap(4, 4)                                                   # the backdrop
+            else:
+                pg.mouse.click(4, 4)
+            check(not pg.evaluate(SEEN, "napDlg")["open"], f"{where} the backdrop")
+            press(nap)
+            press(pg.locator("[data-nap-close]"))
+            check(not pg.evaluate(SEEN, "napDlg")["open"] and not sent, f"{where} nothing sent: {sent}")
+            if not phone:
+                press(trn)
+                pg.fill("#trnN", "22")
+                with pg.expect_navigation():
+                    press(pg.locator("#trnForm [type=submit]"))
+                pg.wait_for_load_state("networkidle")
+                flash, row = pg.locator(".alert.ok").inner_text(), pg.locator(".cl-card").first.inner_text()
+                check(flash == f"Grupni trening: 22 treninga u razdoblju do {end:{D}}" and "Treninga u razdoblju: 2 od 22" in row
+                      and periods(ivan) == {start: 22}, f"{where} Treninga sent: {flash!r}")
+                press(pg.locator('button[data-napomena][data-plan="grupni"]'))
+                pg.fill("#napText", "Druga napomena")
+                with pg.expect_navigation():
+                    press(pg.locator("#napForm [type=submit]"))
+                pg.wait_for_load_state("networkidle")
+                flash, row = pg.locator(".alert.ok").inner_text(), pg.locator(".cl-card").first.inner_text()
+                check(flash == f"Grupni trening: napomena uz uplatu od {paid.paid_on:{D}} je spremljena."
+                      and "Napomena: Druga napomena" in row and ledger(ivan)[0].note == "Druga napomena" and len(sent) == 2,
+                      f"{where} Napomena sent: {flash!r} {sent}")
             ctx.close()
         browser.close()
     print("\n".join(problems + errors))

@@ -421,6 +421,10 @@ def test_the_completion_page_asks_what_the_signup_asks_and_makes_the_account(on,
     assert location(r) == f"/prijava/google/dovrsi?error={db.NO_SEX}"
     r = c.post("/prijava/google/dovrsi", data={"name": "x" * 121, "sex": "m"}, follow_redirects=False)
     assert location(r) == "/prijava/google/dovrsi?error=Najviše 120 znakova."
+    # a name with a link or markup in it (10.12.2026, auth.name_ok): the sign-up's sentence
+    for names in ({"name": "<b>Ivo</b>", "last_name": "Horvat"}, {"name": "Ivo", "last_name": "www.x.example"}):
+        r = c.post("/prijava/google/dovrsi", data=dict(names, sex="m"), follow_redirects=False)
+        assert location(r) == "/prijava/google/dovrsi?error=Ime i prezime ne mogu sadržavati poveznicu ni znakove < i >."
     assert db.get_user_by_email("ivan@test.local") is None
     r = c.post("/prijava/google/dovrsi", data={"name": "Ivo", "last_name": "Horvat", "sex": "m"}, follow_redirects=False)
     assert r.headers["location"] == "/profil?dopuni=1" and who_is_in(c) == "ivan@test.local"

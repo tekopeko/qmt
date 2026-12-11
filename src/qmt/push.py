@@ -166,7 +166,8 @@ def _post(url: str, body: bytes, headers: dict[str, str]) -> int:
 
 
 def send(device, message: dict, ttl: int, keys: Keys, subject: str) -> str:
-    """Send `message` (title, body, url, tag: sw.js reads them) to one device
+    """Send `message` (title, body, url, tag, and a chat message's badge
+    since 10.12.2026: sw.js reads them) to one device
     (its endpoint, p256dh and secret): "sent"; "gone" when its push service
     no longer knows it (404 or 410: switched off, uninstalled), which the
     caller forgets; "failed" for anything else, to try again later. `ttl`

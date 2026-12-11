@@ -13,8 +13,8 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `POST /cancel/{session_id}` | member | drops a booking (its gym training with it: `docs/gym-training.md`, rule 3) |
 | `GET /admin`, `POST /admin/templates`, `GET /admin/templates/{id}`, `POST …/edit`, `…/delete`, `…/toggle`, `POST /admin/oneoff` | staff | "Termini": the weekly timetable as an editable grid, one-off termini |
 | `POST /admin/grupa` | staff | "Veličina grupe" on Termini: how many every group termin takes |
-| `GET /admin/session/{id}`, `POST …/cancel` | staff | a termin's roster; cancelling a termin |
-| `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/odgodi`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan's payment day set after its Kraj ("Odgodi uplatu", since 9.12.2026), a plan removed |
+| `GET /admin/session/{id}`, `POST …/cancel`, `POST …/dodaj`, `POST …/ukloni` | staff | a termin's roster; cancelling a termin; since 10.12.2026 "Dodaj člana", a member added to a termin that has begun, and "Ukloni" of a row so added (Booking, below) |
+| `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/odgodi`, `…/treninga`, `…/napomena`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan's payment day set after its Kraj ("Odgodi uplatu", since 9.12.2026), the number of trainings of the member's own period ("Treninga", since 10.12.2026), staff's note on an uplata ("Napomena", since 10.12.2026), a plan removed |
 | `GET /moja-clanarina` | member; staff see it to edit its texts | a member's own plans, his "Računi" |
 | `GET /cjenik` | everyone (while `PUBLIC_PRICES=off`, members) | the price list, a card a service: it sells nothing |
 | `POST /cjenik/stavka/nova`, `POST /cjenik/stavka/{id}/obrisi` | staff | a service of the price list: add, delete (`docs/copy.md`) |
@@ -109,6 +109,62 @@ they came to be is in `roadmap/STATUS.md` and git.
   cancelled, closed and already-held dates are skipped and reported, a spent paket stops
   the run. A run that left a date out opens the dialog `#seriesDlg` (the redirect carries
   `booked=`, `skipped=`, `paket=`).
+- **"Dodaj člana": staff add a member to a termin that has begun** (10.12.2026, the
+  trainer through the owner: "Dodati mogucnost da ja mogu prijaviti osobu koja je dosla
+  naknadno u termin. Samo admin. Npr netko dodje jer misli da je prijavio ili zaboravi
+  prijaviti da ga mogu prijaviti ja"; the owner agreed each rule below the same day).
+  Until then nobody, staff included, could book a termin that had started.
+  - **Where and who**: the termin's roster, `POST /admin/session/{id}/dodaj` (`user_id`),
+    staff alone (`_require_trainer`; while acting as a member the request is the
+    member's: refused). A termin still ahead is booked as the member ("Gledaj kao član"),
+    by every rule of `book()`.
+  - **Which termini** (`db.late_refusal`): one that has begun or passed (`starts_at` ≤
+    now), at most `db.LATE_DAYS` (7) Zagreb days back, not cancelled. Else, each its
+    sentence: "Termin još nije počeo — rezerviraj ga kao član (Članovi → Gledaj kao
+    član).", "Termin je stariji od 7 dana.", "Termin ne postoji ili je otkazan."; no such
+    termin, 404.
+  - **Waived**, because he stood in the hall: the start itself, a closed termin
+    (`is_closed`), the booking window and the places (the roster may then read 9/8).
+  - **What still holds** (`db.add_late`, in this order, each its sentence): an account
+    that is gone ("Član više nema račun."); a member's account alone, never staff's or the
+    owner's ("U termin se dodaje samo član."); not on the roster already ("Član je već na
+    popisu."); a plan of the termin's kind that covers that day, whatever its state today:
+    by the month a day his calendar tints as paid or due (`models.covered_days` over
+    `db.paid_spans`: the paid time and the 7 days to dospijeće; a day after dospijeće or
+    before the plan began is not covered: "Član nema članarinu „Grupni trening” koja
+    pokriva taj dan — evidentiraj uplatu s početkom na taj dan ili ranije."); by termini
+    one of his bought termini for that day (`Membership.takes`, booking's rule), which the
+    add then uses as his own booking would ("Član nema termin za taj dan — evidentiraj
+    uplatu s početkom na taj dan ili ranije."; both sentences name the way out since the
+    review of 11.12.2026: an uplata recorded after the termin's day, or termini bought
+    after it began, start too late to cover it unless staff type its Početak back); and a
+    place in his paket in
+    the cycle that holds the day (`_cycle_used` against `quota_on`: "Paket je iskorišten (8
+    od 8) — povećaj „Treninga u razdoblju” na Članarinama pa ga dodaj.").
+  - **For him it is an ordinary `Booking`**: his history, his count and his gym training
+    of that termin follow by themselves. **Nobody is told**: no notification, no email.
+    His Google Calendar is left as it would be had he booked it himself before it began
+    (`gcal_sync.soon_termin`, "His termini in his own calendar" below).
+  - **The trace**: `bookings.added_by`, the staff account (SET NULL with it; migration
+    `93ad451b36ea`), set by this add alone. The roster marks such a row ("dodano naknadno ·
+    Amir Trener") and gives it alone "Ukloni" (`POST …/ukloni`, `db.remove_late`, asking
+    first): the booking goes, so its place in the paket, or his bought termin, is his
+    again, and its gym training goes as a cancelled booking's does (`docs/gym-training.md`,
+    rule 3). A member's own booking is never removed there ("Ukloniti se može samo član
+    dodan naknadno."). A staff account deleted takes its key with it: the row then reads
+    as his own. The flashes: "Dodano u termin: Ivan Horvat." / "Uklonjeno iz termina: Ivan
+    Horvat."; the log one line each, ids alone (`[roster] member 12 added to termin 345 by
+    3`).
+  - **Locks**, `book()`'s order: the session row FOR UPDATE (two adds of one member take
+    turns: the second finds him on the roster), his row as `_refusal` holds it
+    (`_member_held`), then his membership row of the termin's kind FOR UPDATE before his
+    paket or his termini are counted: an add and his own booking of another termin for
+    the paket's last place take turns on it, and one goes in. "Ukloni": the booking row FOR
+    UPDATE, then its training's.
+  - **The page**: on a termin that qualifies, "Dodaj člana" above the roster (Razgovori's
+    "Nova poruka": a details whose summary is the button; open, a card with one line on
+    what the add does, the search shown by the script, every member not on the roster,
+    each name one submit); nowhere else.
 
 ## `/raspored`
 
@@ -295,7 +351,60 @@ they came to be is in `roadmap/STATUS.md` and git.
   against that plan (`GymTraining.plan`, by `held_on`). Cycles are anchored on
   `next_payment` (`Membership.cycle_bounds`), so an early renewal never mixes two months.
   How many a cycle allows is `Membership.quota_on(day)`, never `sessions_per_cycle`
-  itself: an extended cycle may hold more (below).
+  itself: an extended cycle may hold more (below), and a period may have a number of its own.
+- **A period's own number of trainings, "Treninga u razdoblju"** (10.12.2026). Since
+  7.12.2026 staff type an uplata's period, and a paket counted once for the whole period
+  however long it was (12 trainings for 45 days). The owner: "we will need to adjust the 8
+  and 12 to more trainings i.e. scale it somehow or Amir should have a button to choose
+  the number of trainings I guess since that is a custom pacekt"; "Yes, proportional
+  scaling by days … Then a new box appears where he can enter the number of trainings the
+  user paid for. The default in that box is scaled as we agreed, but he can change it
+  whenever"; "not the 1. but if its not an exact integer number of months. I also wouldnt
+  show the box is its 1.12. - 1.2. since its obvious what the number of trainings should
+  be. Can Amir edit then number of trainings of each user? That way he can edit the
+  trainings for those four running plans"; asked "Is 24 as one count for two months
+  right?": "yes".
+  - **It belongs to one paid period** `[Početak, Kraj)` of one plan with a paket, one
+    cycle (`cycle_bounds`; two months typed are one cycle, one count), and replaces the
+    paket for it alone; the next period counts the paket again. `quota_on` stays the one
+    rule every reader asks (booking, the series, a training staff add, every "n od N",
+    the refusal's sentence): the period's number where it has one
+    (`Membership.period_number`), else the paket, and an extension's `extra` on top of
+    either. A plan without a paket ("neograničeno") and one held by termini have none,
+    ever.
+  - **The rule** (`db.sessions_for_period(paket, start, end)` over `db.whole_months`): `k`,
+    the whole months, the most times Početak moves by `add_month` chained as k monthly
+    uplate in a row move Kraj (31.1. → 28.2. → 28.3.) without passing Kraj, and `rest`, the
+    days from there to Kraj. Nothing left and k 1: a plain month, nothing stored (the
+    uplata is exactly the rule's). Nothing left, k from 2 on: `paket × k`, stored, no box
+    (1.12.–1.2. with 12: 24). Days left: `paket × (k + rest / 30)`, rounded half up, at
+    least 1 (12 for 1.12.–15.1.: 18; 15.12.–1.1.: 7). The uplata's dialog has its own copy
+    of it (`clanarine.html`, `periodN`), held to the same answers by a browser test.
+  - **Stored** in `memberships.period_sessions` (migration `5b2e8d4c7a19`), a JSON object
+    `{"<the period's first day>": n}` read by `Membership.period_numbers`, NULL for none.
+    A column of its own, not a key of `extended`: every rebuild of the marks (a typed
+    uplata, "Produlji", both undos restoring their `before`, an uplata that starts afresh,
+    Stripe's too) would have had to carry it; only the writes its rules name touch it. An
+    image from before the column ignores it.
+  - **What keeps it and what drops it.** An uplata gives its own period the number (or,
+    where it is the paket or a plain month, nothing) and leaves every other period's as
+    it is: a renewal recorded early keeps the running period's. "Poništi zadnju uplatu"
+    takes the number of the period that uplata bought away with it (or puts back what
+    `before` held for that first day, where an older period began on it) and leaves the
+    earlier periods' as they are now, one staff changed after that uplata too.
+    "Produlji" keeps the number (quota = number + extra); a month paid ahead takes its own
+    along to its new first day. "Poništi produljenje" leaves the number as it is at that
+    moment, also one staff changed after the extension, and the month paid ahead takes its
+    own back. "Ukloni" drops it with the row. Stripe's path never sets one and never
+    clears one.
+  - **Nothing is rewritten at the release**: the periods typed before it have no number
+    and count their paket once, as they did, until staff set theirs with "Treninga"
+    (`/clanarine`, below). Lowering a number below what is booked cancels nothing: no
+    booking moves, he books no more in that period.
+  - The member's side has no text of its own: "Iskorišteno n od N u ovom ciklusu", the
+    booking refusal ("Iskoristio/la si svih 18 treninga u ciklusu …") and staff's count
+    of the gym trainings read `quota_on`; his card's "Paket 12 treninga mjesečno" stays
+    the plan's paket.
 - **Online is tiered**, QMove START / PRO / ELITE (`models.ONLINE_TIERS`,
   `Membership.tier`, NULL for every other plan). A tier's name is its landing card's title
   slot (`copy.online_tier_names`). Each uplata restates the tier; none named keeps the
@@ -360,6 +469,30 @@ they came to be is in `roadmap/STATUS.md` and git.
     dialog's line names it where it is not Kraj: "Uplata produljuje do 1.1.2027., sljedeća
     uplata 15.1.2027. (vrijedi do 22.1.2027.)", and the same in "Nova članarina od … do …".
     An undo of the uplata does not bring back the days it replaced.
+  - **"Treninga u razdoblju"** (10.12.2026, Memberships above): for grupni with a paket
+    (the one chosen in the row's select at that moment, the add form's too), a number
+    field the dialog shows only while Početak to Kraj is no whole number of months. It
+    shows the rule's number and follows it as the dates change until staff type in it
+    (as "Sljedeća uplata" follows Kraj); any whole number from 1 to
+    `db.PERIOD_SESSIONS_MAX` (300). Hidden and unsent for "neograničeno", for termini and
+    for whole months (from two on the server stores `paket × k` by itself). The line says
+    it after the dates wherever the period has one of its own: "Uplata produljuje do
+    15.1.2027. (vrijedi do 22.1.2027.), 18 treninga u razdoblju". A form without the
+    script or without the field gets the rule's number; one out of range is refused after
+    the dates' refusals, the dialog and the server saying the same sentence: "Upiši od 1
+    do 300 treninga.". The form's field is `period_sessions`, `record_payment`'s
+    `period_sessions`; the route reads it for grupni with a paket alone (a ValueError on
+    Stripe's path, for termini and without a paket). A number equal to the paket stores
+    nothing.
+  - **"Napomena"** (10.12.2026; the owner: "I would add a note on uplata feature", "Yes,
+    the note for the staff is okay"): an optional text field under the dates, any plan,
+    at most 200 characters, empty at every opening; `record_payment`'s `note`, the form's
+    `note`, kept on the ledger's row (`payments.note`, migration `5b2e8d4c7a19`) as one
+    line, its spaces single (`db.clean_note`, a slot hint's cleaning), NULL for none. An
+    uplata without a note is exactly as before. Stripe's path writes none (a ValueError).
+    **Staff's alone**: no page of the member's prints it (not `/moja-clanarina`'s
+    "Računi", not the payment window), nor an email or a notification. The app has no
+    export of a member's data.
   - **What is stored.** Datum uplate alone typed: the membership's and the ledger's
     `paid_on`, the period the rule's. Početak or Kraj typed, **by the month**: `paid_on`,
     `next_payment` = Kraj, and **the cycle [Početak, Kraj) in `Membership.extended`'s
@@ -387,7 +520,10 @@ they came to be is in `roadmap/STATUS.md` and git.
   trainings made meanwhile stay. A void payment is in neither the member's "Računi" nor
   `/statistika`. The form posts the payment's id, so two requests at once, or a page
   drawn before a newer uplata, undo one uplata and the right one. An uplata recorded
-  before 29.11.2026 has no `before` and cannot be undone.
+  before 29.11.2026 has no `before` and cannot be undone. The periods' numbers of
+  trainings (10.12.2026) are not put back whole: the undone uplata's period's goes with
+  it, every other period's stays as it is (Memberships above); `before` holds them
+  (`period_sessions`) where the plan had some, and no key where it had none.
 - **"Produlji"** (staff only, any plan, any time, 1 to 180 days;
   `db.extend_membership`): for extraordinary circumstances. The next payment moves on by
   the days typed, and everything read from it with it: the payment day (its days after
@@ -398,7 +534,9 @@ they came to be is in `roadmap/STATUS.md` and git.
   scaled. Staff may add trainings on purpose ("Dodatni treninzi", 0 to 16, a plan with a
   paket only), for that cycle alone. A month paid ahead moves on whole by the same days.
   A second extension of the same cycle adds to the first; an uplata keeps it, one that
-  starts afresh drops it. No booking moves, no uplata is written.
+  starts afresh drops it. No booking moves, no uplata is written. A period's own number
+  of trainings (10.12.2026) stays with it, the added trainings on top; a month paid ahead
+  takes its own along, and the undo takes it back, leaving the number as it is then.
 - **How an extension is stored**: `Membership.extended` (`{"marks", "days", "extra"}`)
   keeps the moved cycle boundaries, because an extended cycle is longer than a month and a
   month counted back from its end would drop its first days' trainings out of the count.
@@ -452,6 +590,33 @@ they came to be is in `roadmap/STATUS.md` and git.
   sljedeće uplate.". Done: "Grupni trening: sljedeća uplata 15.1.2027. (vrijedi do
   22.1.2027.), razdoblje do 1.1.2027.", back on Kraj "Grupni trening: sljedeća uplata
   opet na kraju razdoblja, 1.1.2027. (vrijedi do 8.1.2027.)".
+  **"Treninga"** (10.12.2026, Memberships above; a plan with a paket, after "Odgodi
+  uplatu", its pill shown by the script, its `aria-label` "Treninga: Grupni trening, Ivan
+  Horvat"): one dialog for the page, `#trnDlg` (`#odgDlg`'s idiom), the kicker "Treninga
+  u razdoblju", the plan, the member, "Razdoblje od 1.12.2026. do 15.1.2027." (the
+  member's own period now: the cycle of his last paid day, the one "Produlji"
+  lengthens), one field "Broj treninga" (the number in force: the period's own, else the
+  paket; 1 to 300), a line "Iskorišteno 5 od 18." (an extension's trainings apart: "(16 +
+  2 iz produljenja)"; under what is used: "Ništa se ne otkazuje, ali do kraja razdoblja
+  član ne može rezervirati nove treninge."), "Odustani" / "Spremi"; `POST
+  /clanarine/{user_id}/treninga` (`plan`, `n`), `db.set_period_sessions`: the member's
+  row, then the membership's; also a plain month (a custom paket for this month); the
+  paket itself stores nothing. Refused, each its sentence: "Upiši od 1 do 300 treninga.",
+  "Član više nema račun.", "Član više nema ovu članarinu.", "Plan po terminima nema broj
+  treninga u razdoblju.", "Plan bez paketa nema broj treninga u razdoblju.". Done:
+  "Grupni trening: 18 treninga u razdoblju do 15.1.2027.". While the period has a number
+  of its own, a line under the plan: "Treninga u razdoblju: 5 od 18" (used of what it
+  allows). What is used is counted for the page in one statement (`db.cycle_counts`).
+  **"Napomena"** (10.12.2026; a plan with a live uplata, its pill shown by the script):
+  one dialog, `#napDlg`, the kicker "Napomena", the plan, the member, "Uplata od
+  10.12.2026." (the uplata the plan stands on, its newest live one: `db.newest_payments`,
+  one statement for the page), one text field with its note, "Odustani" / "Spremi";
+  `POST /clanarine/{user_id}/napomena` (`plan`, `payment` the uplata the page showed,
+  `note`; empty clears it), `db.set_payment_note`: the member's row, then the uplata's;
+  the same text twice changes nothing more. Refused: "Uplata nije pronađena ili je
+  poništena." (another member's, another plan's, one undone, none). Done: "Grupni
+  trening: napomena uz uplatu od 10.12.2026. je spremljena." (or "… je obrisana."). The
+  note under the plan: "Napomena: …" (escaped, breaking anywhere on a phone).
   Where the card is narrower than the table needs (a container query: under
   about a 745 px window) a plan is a stacked block; nothing scrolls sideways. A styled
   select takes `height`, never `min-height` (Safari's engine ignores the latter). The add
@@ -582,8 +747,10 @@ disabled.
   sub runs out telling them they are in their grace period"): a notification alone, no
   email, on a plan's payment day (`Membership.pay_day`: its `next_payment`, or the day staff
   set after it, 9.12.2026; the grace week's first, amber day), from 09:00,
-  once per plan per cycle (`p:pocek`, `db.memberships_entering_grace`): until when it
-  still books, and the way to its payment window. Plans by the month only.
+  once per plan per cycle (`p:istekla`, its tag `istekla-<plan>`, since 10.12.2026 by
+  that name, migration `621e08e48502` renaming the claims already made;
+  `db.memberships_entering_grace`): until when it still books, and the way to its payment
+  window. Plans by the month only.
 - **Staff switch them** (5.12.2026, the owner: "a section in the "poruke" tab where Amir can
   turn on/control the automated push notifications"; `db.push_settings`, one row, Poruke →
   Obavijesti → "Automatske obavijesti"): each reminder's notification and email on or off
@@ -605,6 +772,12 @@ disabled.
   one went is not told again. They go without email configured. No device took one: its
   claim is released and the next pass tries again; a device its service no longer knows
   is forgotten, so the next pass emails him.
+- **What a notification carries** (`push.send`; `sw.js` reads it): `title`, `body`, `url`
+  (a tap opens it), `tag` (a newer one with the same tag takes the older's place: a
+  reminder's its kind and plan, `clanarina-<plan>`, `termini-<plan>`, `istekla-<plan>`,
+  `termin`, `nedjelja`; a test `proba`), and since 10.12.2026 a chat message's `badge`,
+  the receiver's unread messages with it, and a tag of its own per message
+  (`docs/chat.md`). A reminder carries no number and leaves the app's icon as it is.
 - **The server posts only to the browser makers' push services** (`push.HOSTS`), over
   https, with no port, asked when an address is stored and again before every send, and
   follows no redirect: the address comes from anyone logged in. No log line names one.
@@ -648,7 +821,10 @@ tab instead?". So the link went: its routes are a 404, `kalendar.py` with it (wh
 events use of it is `gcal.py`'s), its texts and the raspored's "Termini u tvom kalendaru
 →" too. Its column is unused and goes in the next release (migration `f74b0a3dc5e6`,
 held back so that a rollback of this release to the image before it, which reads the
-column, finds it; production held three tokens, test accounts').
+column, finds it; production held three tokens, test accounts'). Since 10.12.2026 the
+model no longer names it (`models.User`; step 1 of
+`roadmap/2026-12-08-calendar-token-drop`): the column is the database's alone until that
+migration.
 
 - **One Calendar scope, the narrowest**: `calendar.app.created` (`google.CALENDAR_SCOPE`;
   Google's words: "Make secondary Google calendars, and see, create, change, and
@@ -747,14 +923,24 @@ column, finds it; production held three tokens, test accounts').
      `POST /book/{id}` (and its `series=1`), `POST /book/{id}/series`, `POST
      /cancel/{id}` (each a member's, staff acting as him the same routes), `POST
      /admin/session/{id}/cancel` (cancel and restore: every connected member who
-     holds it, `gcal_sync.soon_holders`), the consent's answer (the first sync), and
-     `POST /korisnici/{id}/obrisi` (below). No route moves, renames, shortens or
-     deletes a booked termin (a weekly slot's edit, deletion or pause prunes unbooked
-     termini alone; "Ukloni" of a plan drops no booking): a change of one, were it
-     made, reaches its holders at the next pass.
+     holds it, `gcal_sync.soon_holders`), since 10.12.2026 `POST
+     /admin/session/{id}/dodaj` and `…/ukloni` (3. below), the consent's answer (the
+     first sync), and `POST /korisnici/{id}/obrisi` (below). No route moves, renames,
+     shortens or deletes a booked termin (a weekly slot's edit, deletion or pause
+     prunes unbooked termini alone; "Ukloni" of a plan drops no booking): a change of
+     one, were it made, reaches its holders at the next pass.
   2. **A pass every 10 minutes** (`PASS_SECONDS`, app._lifespan beside the reminders'
      loop, started only while the switch is on): every connected member whose
      connection works, through the same pool; it heals whatever a write's sync missed.
+  3. **A termin staff add him to after it began, or take him off** (10.12.2026,
+     `gcal_sync.soon_termin`, from the pool under his lock): his calendar is left as it
+     would be had he booked it himself before it began (or never). One that starts
+     today is the sync's, by state. One of an earlier day the sync never looks at (his
+     past stays as it was), so its one event alone is written (the app's id; a 409:
+     written back, confirmed) or deleted, nothing else of his past touched; no calendar
+     made yet: nothing; Google failing: left so (the pass looks from today on). A
+     member connected only after that day gets the event all the same, where his own
+     bookings of that time are not in his calendar.
   Two syncs of one member at once are harmless (the ids are the app's) and take turns
   on a lock of his in this process; asked for while one runs, one more runs after it,
   never more.
@@ -820,15 +1006,22 @@ needs a booking inside the cutoff makes the booking row directly.
 
 ## Data and code
 
-`models.py`: `SessionTemplate`, `TrainingSession`, `Booking`, `Membership` (`is_active`,
+`models.py`: `SessionTemplate`, `TrainingSession`, `Booking` (`added_by` since
+10.12.2026, migration `93ad451b36ea`: "Dodaj člana"), `Membership` (`is_active`,
 `is_due`, `dospijece`, `pay_day`, `pay_day_for`, `dospijece_for`, `pay_day_sql`,
 `dospijece_sql`, `pay_shift_days` and `PAY_SHIFT_MAX` since 9.12.2026, migration
 `a0e23ad136d0`; `cycle_bounds`, `extension`, `extended_on`, `quota_on`,
-`last_paid_day`), `Payment` (`period_start`, `period_end`), `PlanExtension`, `ReminderLog`, `PaymentDetails`, `PushKeys`,
+`last_paid_day`; since 10.12.2026 `period_sessions`, `read_periods`, `period_numbers`,
+`period_number`, migration `5b2e8d4c7a19`), `Payment` (`period_start`, `period_end`;
+`note` and `PAYMENT_NOTE_MAX` since 10.12.2026, the same migration), `PlanExtension`, `ReminderLog`, `PaymentDetails`, `PushKeys`,
 `PushDevice`, `GoogleCalendar`; `PAY_PLANS`, `PAKETI`, `PRICE_KEYS`, `PLAN_TYPES`,
 `SESSION_KINDS`, `PLAN_LABELS`, `ONLINE_TIERS`, `PAYMENT_METHODS`, `member_status`.
-`db.py`: the sections "timetable", "booking", "a member's Google calendar", "weekly
-series", "memberships", "push notifications". `uplatnica.py` (a transfer and its code),
+`db.py`: the sections "timetable", "booking", "staff add a member to a termin that has
+begun" (since 10.12.2026: `late_refusal`, `add_late`, `remove_late`, `added_late`,
+`LATE_DAYS` and the sentences), "a member's Google calendar", "weekly series",
+"memberships" (since 10.12.2026 `whole_months`, `sessions_for_period`,
+`set_period_sessions`, `cycle_counts`, `clean_note`, `set_payment_note`,
+`newest_payments`, `PERIOD_SESSIONS_MAX`), "push notifications". `uplatnica.py` (a transfer and its code),
 `push.py` and `gcal.py` (his termini as Google Calendar's events, and what to change;
 since 8.12.2026 also what the events took from `kalendar.py`, which went with the
 link) are pure; `gcal_sync.py` writes his Google calendar (the sync, the pool after a
@@ -845,15 +1038,25 @@ Calendar". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
 
 `tests/test_booking.py`, `test_termini.py` (the plans held by termini),
 `test_uplata.py` (the account, the windows, the confirmation, the login window),
-`test_push.py` (the notifications),
+`test_push.py` (the notifications; since 10.12.2026 the istekla claims' migration and a
+chat message's tag and number), `test_dodaj_clana.py` ("Dodaj člana", 10.12.2026: which
+termini, what is waived and what holds with each sentence, the count up and back,
+"Ukloni", who reaches the routes, nobody told, the page, two connections at once, the
+migration, a name searched and tapped on a phone),
 `test_raspored_ui.py`, `test_clanarina.py` (an uplata's typed dates; since 9.12.2026 at
 its end "Sljedeća uplata": its migration, `set_pay_day` and its refusals, what keeps the
 days and what drops them, the uplata's fourth date, the termini on trust, the two
 connections, the page and staff's sentences, `#uplDlg`'s fourth field and `#odgDlg` in a
-browser), `test_payments.py`,
+browser; since 10.12.2026 after them "Treninga u razdoblju" and "Napomena": the
+migration, the rule and its examples, the uplata's number, what booking and every count
+read, each thing that keeps or drops a number, a number below what is booked, the
+setter and a booking at once, the routes and the page, the note staff's alone, and the
+box, `#trnDlg` and `#napDlg` in a browser, the script's rule against the server's),
+`test_payments.py`,
 `test_reminders.py`, `test_one_send.py` (double taps on the forms here), `test_korisnici.py`
 (Korisnici, deleting an account), `test_gcal.py` (his Google Calendar, with an in-memory
 Google in `google._send`'s place: the switch and its modes, the consent and where it
 comes back to, the sync by state, the triggers, the pass, "Odspoji", the pure module,
 the raspored's card for each reader and its ✕ in a browser, Profil's card on a phone,
-the link's routes gone; `test_kalendar.py`, the link's, went with it on 8.12.2026).
+the link's routes gone; since 10.12.2026 a termin staff add him to after it began;
+`test_kalendar.py`, the link's, went with it on 8.12.2026).

@@ -39,7 +39,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, inspect as sa_inspect, select, text as sa_text
 
 from qmt import auth, config, db, mailer, push, reminders
-from qmt.models import Base, PushDevice, PushKeys, ReminderLog, User
+from qmt.models import Base, Message, PushDevice, PushKeys, ReminderLog, User
 from qmt.web.app import app
 
 # RFC 8291, section 5 and appendix A
@@ -940,9 +940,9 @@ def test_the_day_the_paid_month_ends_says_the_grace_week_began_once(service, mai
     due = today + timedelta(days=Membership.GRACE_DAYS)
     got = sorted((m["tag"], m["title"], m["body"], m["url"]) for _, m, _ in service["posts"])
     assert got == [
-        ("pocek-grupni", "Članarina je istekla",
+        ("istekla-grupni", "Članarina je istekla",
          f"Grupni trening: do {due:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.", "/uplata/grupni"),
-        ("pocek-online", "Članarina je istekla",
+        ("istekla-online", "Članarina je istekla",
          f"Online trening: do {due:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.", "/moja-clanarina")]
     assert {url for url, *_ in service["posts"]} == {address(1)} and mails == []
     assert all(h["TTL"] == str(reminders.TTL_MEMBERSHIP) for *_, h in service["posts"])
@@ -956,7 +956,7 @@ def test_the_day_the_paid_month_ends_says_the_grace_week_began_once(service, mai
     ends(ivan, "grupni", today + timedelta(days=31))                         # paid: a new cycle, its own day
     assert not any(reminders.run_once(at(12)).values()) and service["posts"] == []
     with db.session_scope() as s:
-        assert sorted(s.scalars(select(ReminderLog.ref).where(ReminderLog.kind == "p:pocek"))) == [
+        assert sorted(s.scalars(select(ReminderLog.ref).where(ReminderLog.kind == "p:istekla"))) == [
             f"grupni:{today.isoformat()}", f"online:{today.isoformat()}"]
 
 
@@ -1096,7 +1096,7 @@ def test_each_automatic_notification_goes_only_while_it_is_on(service, mails):
     settings()
     booked_tomorrow(ivan, 11)
     assert reminders.run_once(at(19)) == {"clanarina": 0, "termin": 0, "push": 2, "failed": 0}
-    assert sorted(tags(service)) == [(address(1), "termin"), (address(2), "pocek-grupni")]
+    assert sorted(tags(service)) == [(address(1), "termin"), (address(2), "istekla-grupni")]
     [termin] = [m["body"] for _, m, _ in service["posts"] if m["tag"] == "termin"]
     assert "11:00" in termin and "09:00" not in termin
 
@@ -1229,3 +1229,125 @@ def test_the_reminder_emails_migration_and_back():
                 with pytest.raises(Exception, match="ck_push_settings_slots_days"), conn.begin_nested():
                     conn.execute(sa_text("UPDATE push_settings SET slots_days = :d"), {"d": days})
             tx.rollback()
+
+
+def test_the_istekla_migration_renames_the_claims_and_back():
+    """621e08e48502 (10.12.2026, the notification's internal names under
+    "istekla"): every claim of "Članarina je istekla" under its old kind is
+    one under p:istekla, so a member told of a cycle is not told again;
+    one whose twin is there under the new kind already goes; another kind's
+    claims stay; downgrade back, the same way."""
+    path = pathlib.Path(__file__).resolve().parent.parent / "alembic" / "versions" / "621e08e48502_reminders_istekla.py"
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mig = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig)
+    assert (mig.revision, mig.down_revision, mig.NEW) == ("621e08e48502", "5b2e8d4c7a19", "p:istekla")
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+    claims = [(ivan, mig.OLD, "grupni:2026-12-01"), (ivan, mig.OLD, "online:2026-12-01"), (ana, mig.OLD, "grupni:2026-11-20"),
+              (ana, mig.NEW, "grupni:2026-11-20"), (ivan, "p:clanarina", "grupni:2026-12-01")]
+
+    def kinds() -> list[tuple]:
+        with db.session_scope() as s:
+            return sorted(s.execute(select(ReminderLog.user_id, ReminderLog.kind, ReminderLog.ref)).all())
+
+    with db.session_scope() as s:
+        s.add_all(ReminderLog(user_id=u, kind=k, ref=r) for u, k, r in claims)
+    with db.engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        mig.upgrade()
+    assert kinds() == sorted([(ivan, mig.NEW, "grupni:2026-12-01"), (ivan, mig.NEW, "online:2026-12-01"),
+                              (ana, mig.NEW, "grupni:2026-11-20"), (ivan, "p:clanarina", "grupni:2026-12-01")])
+    with db.engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        mig.downgrade()
+    assert kinds() == sorted([(ivan, mig.OLD, "grupni:2026-12-01"), (ivan, mig.OLD, "online:2026-12-01"),
+                              (ana, mig.OLD, "grupni:2026-11-20"), (ivan, "p:clanarina", "grupni:2026-12-01")])
+
+
+# ---------- a chat message's notification (10.12.2026) ----------
+
+def test_each_chat_message_is_its_own_notification_carrying_the_unread_count(service, monkeypatch):
+    """The owner: "yes one notification per message is fine", and the
+    number on the installed app's icon is the unread messages. A member's
+    message to every staff device: "poruka-<member>-<message>", `badge` the
+    members' unread messages with it (db.staff_unread), so two members'
+    are two notifications counting up, and a thread staff open lowers the
+    next; a staff message to the member's devices: "poruka-<message>",
+    `badge` his unread messages with it, each reply its own; read, the next
+    counts from none; a message to many: each member's own, his copy's id
+    in its tag, his count. The test of a message to many keeps its tag and
+    carries no number; so does every reminder (tests above)."""
+    monkeypatch.setattr(db, "chat_open", lambda now=None: True)
+    ivan, ana, sara = make_user("ivan@test.local"), make_user("ana@test.local"), make_user("sara@test.local")
+    amir = make_user("studio@test.local", is_trainer=True)
+    owner = make_user("trener@test.local")
+    for uid, n in ((ivan, 1), (ana, 2), (amir, 3), (owner, 4)):
+        db.add_push_device(uid, address(n), UA_PUBLIC, SECRET)
+
+    def posts(to: str) -> list[tuple]:
+        got = [(m["tag"], m.get("badge")) for url, m, _ in service["posts"] if url == to]
+        return got
+
+    def ids(member: int) -> list[int]:
+        return [m.id for m in db.thread(member)]
+
+    for email in ("ivan@test.local", "ana@test.local"):
+        assert client_for(email).post("/poruke", data={"tekst": "Pitanje"}, headers={"X-Chat": "1"}).json()["ok"]
+    [m1], [m2] = ids(ivan), ids(ana)
+    for staff_device in (address(3), address(4)):
+        assert posts(staff_device) == [(f"poruka-{ivan}-{m1}", 1), (f"poruka-{ana}-{m2}", 2)]
+    t = client_for("studio@test.local")
+    t.get(f"/poruke/clan/{ivan}")                                            # the trainer reads Ivan's: one left
+    service["posts"].clear()
+    client_for("sara@test.local").post("/poruke", data={"tekst": "I ja"}, headers={"X-Chat": "1"})
+    [m3] = ids(sara)
+    assert posts(address(3)) == [(f"poruka-{sara}-{m3}", 2)] and db.staff_unread() == 2
+    service["posts"].clear()
+    for text in ("Prvi odgovor", "Drugi odgovor"):
+        t.post(f"/poruke/clan/{ivan}", data={"tekst": text})
+    r1, r2 = ids(ivan)[1:]
+    assert posts(address(1)) == [(f"poruka-{r1}", 1), (f"poruka-{r2}", 2)]
+    assert [m["url"] for _, m, _ in service["posts"]] == ["/poruke", "/poruke"]
+    client_for("ivan@test.local").get("/poruke")                             # he reads them
+    service["posts"].clear()
+    t.post("/poruke/obavijesti", data={"tekst": "Sutra zatvoreno.", "clan": [str(ivan), str(ana)]})
+    with db.session_scope() as s:
+        copies = dict(s.execute(select(Message.member_id, Message.id).where(Message.broadcast_id.is_not(None))).all())
+    assert posts(address(1)) == [(f"poruka-{copies[ivan]}", 1)]
+    assert posts(address(2)) == [(f"poruka-{copies[ana]}", db.member_unread(ana))] and db.member_unread(ana) == 1
+    service["posts"].clear()
+    db.add_push_device(amir, address(5), UA_PUBLIC, SECRET)
+    t.post("/poruke/obavijesti/proba", data={"tekst": "Proba"}, headers={"X-Proba": "1"})
+    assert {(m["tag"], "badge" in m) for _, m, _ in service["posts"]} == {("obavijest-proba", False)}
+
+
+def test_the_service_worker_sets_the_number_a_chat_message_carries():
+    """sw.js in node with a navigator that has the badge's two calls: a
+    message carrying a number sets it (0 clears it) beside showing itself;
+    one carrying none, or not a number, touches neither; a worker whose
+    browser has no such call shows the message all the same."""
+    if subprocess.run(["which", "node"], capture_output=True).returncode:
+        pytest.skip("no node")
+    stub = """
+const on = {}, shown = [], marks = [];
+const self = { addEventListener: (k, f) => on[k] = f, skipWaiting() {},
+  registration: { showNotification: (t, o) => { shown.push(o.tag); return Promise.resolve(); } },
+  clients: { claim() {}, matchAll: () => Promise.resolve([]), openWindow: () => Promise.resolve() },
+  navigator: NAV };
+const location = { origin: "https://qmt.example" }, caches = {};
+"""
+    run = """
+const waits = [];
+const push = data => on.push({ data: { json: () => data }, waitUntil: p => waits.push(p) });
+push({ title: "Poruka od trenera", tag: "poruka-7", badge: 3 });
+push({ title: "Poruka od trenera", tag: "poruka-8", badge: 0 });
+push({ title: "Sutra imaš trening", tag: "termin" });
+push({ title: "Čudno", tag: "x", badge: "3" });
+Promise.all(waits).then(() => console.log(JSON.stringify({ shown, badge: marks })));
+"""
+    with_calls = ("{ setAppBadge: n => { marks.push(['set', n]); return Promise.resolve(); }, "
+                  "clearAppBadge: () => { marks.push(['clear']); return Promise.resolve(); } }")
+    for nav, calls in ((with_calls, [["set", 3], ["clear"]]), ("undefined", []), ("{}", [])):
+        out = subprocess.run(["node", "-e", stub.replace("NAV", nav) + SW.read_text() + run],
+                             capture_output=True, text=True, timeout=30)
+        assert out.returncode == 0, out.stderr
+        got = json.loads(out.stdout)
+        assert got == {"shown": ["poruka-7", "poruka-8", "termin", "x"], "badge": calls}, nav

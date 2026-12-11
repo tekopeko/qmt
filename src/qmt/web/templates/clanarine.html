@@ -67,10 +67,16 @@
      its form carries no data-confirm (the raspored's sheet's rule).
      "Odgodi uplatu" (9.12.2026) is the same pill beside it and the same
      dialog (.odg-dlg), its one field "Sljedeća uplata" the uplata's
-     calendar (.upl-fields, below) and its line. */
-  :is(.ext-dlg, .upl-dlg, .odg-dlg) .fb-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em;
+     calendar (.upl-fields, below) and its line. So are, since 10.12.2026,
+     "Treninga" (.trn-dlg: the running period's number of trainings, one
+     number field and its line) and "Napomena" (.nap-dlg: the note of the
+     uplata the plan stands on, one text field), each a second muted line
+     under the member (the period, the uplata's day). */
+  :is(.ext-dlg, .upl-dlg, .odg-dlg, .trn-dlg, .nap-dlg) .fb-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em;
                         text-transform: uppercase; color: var(--accent); margin-bottom: 6px; padding-right: 36px; }
-  :is(.ext-dlg, .upl-dlg, .odg-dlg) h2 { overflow-wrap: anywhere; }
+  :is(.ext-dlg, .upl-dlg, .odg-dlg, .trn-dlg, .nap-dlg) h2 { overflow-wrap: anywhere; }
+  .ext-who + .ext-who { margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .upl-fields input[type="number"] { font-variant-numeric: tabular-nums; }
   .ext-who { color: var(--muted); font-size: .92rem; overflow-wrap: anywhere; }
   .ext-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
   .ext-fields > div { display: flex; flex-direction: column; justify-content: flex-end; }
@@ -94,6 +100,15 @@
   .upl-fields .dp-pop { position: static; width: auto; margin-top: 6px; }
   .upl-dlg .cbx-err { margin-top: 8px; }
   .upl-dlg .fb-actions button:disabled { opacity: .5; cursor: not-allowed; }
+  /* a screen under 760px tall (a 360 × 740 phone): since 10.12.2026 the
+     uplata's dialog holds a fifth field, "Napomena", so its gaps close in
+     (28px in all), and the four dates, the note and the buttons fit
+     without the dialog scrolling; its gaps elsewhere as above */
+  @media (max-height: 760px) {
+    .upl-dlg .upl-fields { margin-top: 12px; }
+    .upl-dlg .upl-fields .field { margin-bottom: 8px; }
+    .upl-dlg .ext-says { margin-top: 10px; }
+  }
   /* a select's height is set itself, not its min-height: WebKit (Safari)
      resets a styled select's padding and min-height and honours its height
      alone (measured 29.11.2026 in Playwright's WebKit: 21px otherwise); its
@@ -101,8 +116,13 @@
   .cl-act button { min-height: 32px; }
   .cl-act select { height: 32px; padding-top: 0; padding-bottom: 0; }
   /* what an uplata recorded now buys (db.next_cycle, 29.10.2026), said
-     before it is recorded: under its row's buttons, muted and small */
+     before it is recorded: under its row's buttons, muted and small; the
+     plan's other facts in the same look (its period's end, an extension,
+     since 10.12.2026 its period's trainings and the uplata's note: staff's
+     own words of any length, so a long one breaks anywhere, never widening
+     the card) */
   .next-cycle { margin-top: 4px; font-size: .78rem; font-variant-numeric: tabular-nums; }
+  .cl-note { overflow-wrap: anywhere; }
   /* a lapsed plan's termini in its grace week, trained on trust and not
      paid (db.trust_counts): base.html's amber, --warn (the karton's flags'
      colour; AA on --surface in both themes), in the action cell above its
@@ -124,7 +144,7 @@
      form's selects 44px, base.html's padding inside them */
   @media (pointer: coarse) {
     .cl-card button, .cl-search button { min-height: 40px; }
-    :is(.ext-dlg, .upl-dlg, .odg-dlg) .fb-x button { min-width: 36px; min-height: 36px; }
+    :is(.ext-dlg, .upl-dlg, .odg-dlg, .trn-dlg, .nap-dlg) .fb-x button { min-width: 36px; min-height: 36px; }
     .cl-act select, .cl-act .cl-slots input { height: 40px; }
     .cl-add select { height: 44px; }
   }
@@ -139,7 +159,8 @@
      one muted line of its three dates, each after its caption, wrapping
      between them, never inside one; its form, the selects side by side and
      "Evidentiraj uplatu" under them at the card's width; then, quiet,
-     "Produlji", "Odgodi uplatu", the undo and "Ukloni" (wrapping); then
+     "Produlji", "Odgodi uplatu", "Treninga", "Napomena" (10.12.2026), the
+     undo and "Ukloni" (wrapping, one footprint); then the plan's lines,
      the trust note and what an uplata buys. The add form's button at the
      card's width too. */
   @container cl (max-width: 650px) {
@@ -181,7 +202,11 @@
   je tjedan nakon tog datuma.
   <strong>Kupljeni termini</strong> (individualni, kineziterapija, reformer) vrijede mjesec dana od
   svoje uplate i dulje samo ako ih produljiš. Prije nego što evidentiraš uplatu, možeš promijeniti
-  njezine datume: datum uplate, početak, kraj i sljedeću uplatu. Zadnja uplata ili produljenje može
+  njezine datume: datum uplate, početak, kraj i sljedeću uplatu. Ako razdoblje grupnog paketa nije
+  cijeli broj mjeseci, uplata nudi i <strong>broj treninga u razdoblju</strong>, preračunat po danima
+  (12 treninga od 1.12. do 15.1.: 18), koji možeš promijeniti. <strong>Treninga</strong> mijenja taj broj
+  za razdoblje u kojem je član sada. Uz uplatu možeš upisati <strong>napomenu</strong> i poslije je
+  promijeniti (<strong>Napomena</strong>); vidi je samo osoblje. Zadnja uplata ili produljenje može
   se poništiti.
 </p>
 <p class="cl-details"><a class="act" href="/clanarine/podaci">Podaci za uplatu i cijene →</a></p>
@@ -289,6 +314,29 @@
                     data-label="{{ plan_labels[m.plan] }}" data-who="{{ who }}"
                     data-end="{{ m.next_payment.isoformat() }}" data-day="{{ m.pay_day.isoformat() }}"
                     aria-label="Odgodi uplatu: {{ plan_labels[m.plan] }}, {{ who }}">Odgodi uplatu</button>{% endif %}
+            {# "Treninga" (10.12.2026, staff alone; db.set_period_sessions): a
+               plan with a paket, opens #trnDlg for its own period now
+               (`data-start`, `data-end`), what is used in it, the number in
+               force (its own, else the paket) and an extension's trainings
+               on top (`data-extra`); shown by the script as "Produlji" is #}
+            {% set per = row["periods"].get(m.plan) %}
+            {% if per %}<button type="button" class="act" data-treninga hidden aria-haspopup="dialog"
+                    data-action="/clanarine/{{ row.user.id }}/treninga" data-plan="{{ m.plan }}"
+                    data-label="{{ plan_labels[m.plan] }}" data-who="{{ who }}"
+                    data-start="{{ per.start.isoformat() }}" data-end="{{ per.end.isoformat() }}"
+                    data-used="{{ per.used }}" data-n="{{ per.n }}" data-extra="{{ per.extra }}"
+                    aria-label="Treninga: {{ plan_labels[m.plan] }}, {{ who }}">Treninga</button>{% endif %}
+            {# "Napomena" (10.12.2026, staff alone; db.set_payment_note): where
+               the plan stands on a live uplata, opens #napDlg with that
+               uplata (`data-payment`, its day) and its note; shown by the
+               script as "Produlji" is #}
+            {% set paid = row["paid"].get(m.plan) %}
+            {% if paid %}<button type="button" class="act" data-napomena hidden aria-haspopup="dialog"
+                    data-action="/clanarine/{{ row.user.id }}/napomena" data-plan="{{ m.plan }}"
+                    data-label="{{ plan_labels[m.plan] }}" data-who="{{ who }}"
+                    data-payment="{{ paid.id }}" data-paid="{{ paid.paid_on.strftime('%-d.%-m.%Y.') }}"
+                    data-note="{{ paid.note or '' }}"
+                    aria-label="Napomena: {{ plan_labels[m.plan] }}, {{ who }}">Napomena</button>{% endif %}
             {# the plan's newest change undone (an uplata, 29.11.2026; an
                extension, 30.11.2026; staff alone): only where it can be
                (db.undoable); its form names the row the page shows, so a
@@ -312,6 +360,10 @@
           {# the payment day after Kraj (9.12.2026): where the paid period ends #}
           {% if not m.per_slot and m.pay_day != m.next_payment %}<div class="hint next-cycle">Razdoblje do {{ m.next_payment.strftime("%-d.%-m.%Y.") }}</div>{% endif %}
           {% if row["longer"][m.plan] %}<div class="hint next-cycle">Produljeno za {{ row["longer"][m.plan] }}</div>{% endif %}
+          {# the period's own number of trainings (10.12.2026): used of what it allows #}
+          {% if per and per.own %}<div class="hint next-cycle">Treninga u razdoblju: {{ per.used }} od {{ per.quota }}</div>{% endif %}
+          {# staff's note on the uplata the plan stands on (10.12.2026); the member never reads it #}
+          {% if paid and paid.note %}<div class="hint next-cycle cl-note">Napomena: {{ paid.note }}</div>{% endif %}
           {% if row["trust"][m.plan] %}<div class="trust">{{ row["trust"][m.plan] }}</div>{% endif %}
           {% if m.per_slot and m.unpaid_uses %}<div class="trust">{{ m.unpaid_uses | length }} {{ termin_word(m.unpaid_uses | length) }} bez uplate</div>{% endif %}
           {% if by_slot %}<div class="hint next-cycle">Uplata dodaje upisani broj termina; vrijede do {{ slots_until.strftime("%-d.%-m.%Y.") }}</div>
@@ -380,6 +432,15 @@
            unsent for termini #}
         <div class="field" id="uplPayField"><label for="uplPay">Sljedeća uplata</label>
           <input id="uplPay" type="date" name="pay_day" required></div>
+        {# a group plan's paket in a period that is no whole number of months
+           (10.12.2026): its trainings, the rule's until typed; the script
+           shows it, and leaves it unsent while hidden #}
+        <div class="field" id="uplNField" hidden><label for="uplN">Treninga u razdoblju</label>
+          <input id="uplN" type="number" name="period_sessions" min="1" max="{{ period_max }}" step="1"
+                 inputmode="numeric" required disabled></div>
+        {# staff's own words on the uplata (10.12.2026), any plan; the member never reads them #}
+        <div class="field"><label for="uplNote">Napomena</label>
+          <input id="uplNote" type="text" name="note" maxlength="{{ note_max }}" autocomplete="off"></div>
       </div>
       <p class="ext-says" id="uplSays" aria-live="polite"></p>
       <p class="cbx-err" id="uplErr" aria-live="polite"></p>
@@ -437,6 +498,50 @@
     </form>
   </div>
 </dialog>
+{# "Treninga": one dialog for every plan with a paket (the script fills it) #}
+<dialog id="trnDlg" class="fb-modal trn-dlg" aria-labelledby="trnWhat">
+  <div class="fb-box">
+    <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
+    <p class="fb-kicker">Treninga u razdoblju</p>
+    <h2 id="trnWhat"></h2>
+    <p class="ext-who" id="trnWho"></p>
+    <p class="ext-who" id="trnWhen"></p>
+    <form id="trnForm" method="post">
+      <input type="hidden" name="plan" id="trnPlan">
+      <div class="upl-fields">
+        <div class="field"><label for="trnN">Broj treninga</label>
+          <input id="trnN" type="number" name="n" min="1" max="{{ period_max }}" step="1" inputmode="numeric" required></div>
+      </div>
+      <p class="ext-says" id="trnSays" aria-live="polite"></p>
+      <div class="fb-actions">
+        <button type="button" class="btn-ghost btn-sm" data-trn-close>Odustani</button>
+        <button type="submit" class="btn btn-sm">Spremi</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{# "Napomena": one dialog for every plan's uplata (the script fills it) #}
+<dialog id="napDlg" class="fb-modal nap-dlg" aria-labelledby="napWhat">
+  <div class="fb-box">
+    <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
+    <p class="fb-kicker">Napomena</p>
+    <h2 id="napWhat"></h2>
+    <p class="ext-who" id="napWho"></p>
+    <p class="ext-who" id="napWhen"></p>
+    <form id="napForm" method="post">
+      <input type="hidden" name="plan" id="napPlan">
+      <input type="hidden" name="payment" id="napPayment">
+      <div class="upl-fields">
+        <div class="field"><label for="napText">Napomena uz uplatu</label>
+          <input id="napText" type="text" name="note" maxlength="{{ note_max }}" autocomplete="off"></div>
+      </div>
+      <div class="fb-actions">
+        <button type="button" class="btn-ghost btn-sm" data-nap-close>Odustani</button>
+        <button type="submit" class="btn btn-sm">Spremi</button>
+      </div>
+    </form>
+  </div>
+</dialog>
 {% endif %}
 {% endblock %}
 {% block scripts %}
@@ -482,16 +587,31 @@
   // so one send goes (base.html's one-send guard). Escape and ✕ close it
   // natively, the backdrop and "Odustani" here. Without the script the
   // forms post as they are: the rule's dates.
+  // Since 10.12.2026 (the owner: "Then a new box appears where he can enter
+  // the number of trainings the user paid for. The default in that box is
+  // scaled as we agreed, but he can change it whenever"; "I also wouldnt
+  // show the box is its 1.12. - 1.2. since its obvious") "Treninga u
+  // razdoblju": for grupni with a paket (the one chosen in the opener's
+  // select), while Početak to Kraj is no whole number of months, a number
+  // field showing the rule's number (db.sessions_for_period, mirrored by
+  // periodN), following the dates until it is typed in; hidden and unsent
+  // for a whole number of months (the server stores the paket times the
+  // months by itself), for no paket and for termini. The line says the
+  // number wherever the period has one of its own; one out of range is the
+  // server's sentence, "Evidentiraj" waiting. And "Napomena", staff's own
+  // words, any plan, empty at every opening.
   (function () {
     var dlg = document.getElementById("uplDlg");
     if (!dlg || !dlg.showModal) return;
     function el(id) { return document.getElementById(id); }
     var form = el("uplForm"), carry = el("uplCarry"), paid = el("uplPaid"), start = el("uplStart"),
         end = el("uplEnd"), pay = el("uplPay"), says = el("uplSays"), err = el("uplErr"), go = el("uplGo"),
+        nField = el("uplNField"), nIn = el("uplN"),
         WORDS = {{ typed_words | tojson }}, today = "{{ today.isoformat() }}",
         oldest = "{{ typed_limits[0].isoformat() }}", span = {{ typed_limits[1] }}, grace = {{ grace_days }},
-        payMax = {{ pay_shift_max }},
-        opener = null, by = "month", due = "", count = 0, byHand = false, shiftDays = 0, payByHand = false;
+        payMax = {{ pay_shift_max }}, nMax = {{ period_max }},
+        opener = null, by = "month", due = "", count = 0, byHand = false, shiftDays = 0, payByHand = false,
+        paket = 0, nByHand = false;
     function parts(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || "") ? [+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10)] : null; }
     function iso(t) {
       return t.getUTCFullYear() + "-" + ("0" + (t.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + t.getUTCDate()).slice(-2);
@@ -503,9 +623,36 @@
     }
     function words(s) { var p = parts(s); return p ? p[2] + "." + p[1] + "." + p[0] + "." : ""; }
     function later(a, b) { return a > b ? a : b; }
+    // [a, b) in whole months and the days left (db.whole_months): the most
+    // times a moves by the app's month step, chained as uplate in a row move
+    // Kraj (31.1. → 28.2. → 28.3.), without passing b
+    function months(a, b) {
+      var k = 0, at = a, p, q;
+      while (nextMonth(at) <= b) { at = nextMonth(at); k++; }
+      p = parts(at); q = parts(b);
+      return [k, Math.round((Date.UTC(q[0], q[1] - 1, q[2]) - Date.UTC(p[0], p[1] - 1, p[2])) / 864e5)];
+    }
+    // the period's trainings by the rule (db.sessions_for_period), 0 for none:
+    // the paket times whole months from two on, else scaled by the days left
+    // over 30, rounded half up, at least 1; a plain month has none (the paket)
+    function periodN(a, b) {
+      if (!paket || !parts(a) || !parts(b) || b <= a) return 0;
+      var km = months(a, b);
+      if (km[1] <= 0) return km[0] >= 2 ? paket * km[0] : 0;
+      return Math.max(1, Math.floor((2 * paket * (30 * km[0] + km[1]) + 30) / 60));
+    }
+    // the box: shown (and sent) while the period is no whole number of
+    // months, the rule's number in it until typed in
+    function trainings() {
+      var show = !!paket && parts(start.value) && parts(end.value) && end.value > start.value
+                 && months(start.value, end.value)[1] > 0;
+      nField.hidden = !show; nIn.disabled = !show;
+      if (show && !nByHand) nIn.value = periodN(start.value, end.value);
+    }
     // the first rule the dates break: db._typed_refusal's, in its order
     // (the later Početak named "kraj razdoblja" where the plan's payment day
-    // is after it; the fourth date last, by the month)
+    // is after it; the fourth date last, by the month); then the period's
+    // number, as record_payment asks it after them
     function problem() {
       var p = paid.value, a = start.value, b = end.value, q = pay.value;
       if (!parts(p) || !parts(a) || !parts(b)) return "";
@@ -522,6 +669,7 @@
         if (q < b) return WORDS.pay_before;
         if (q > shift(b, payMax)) return WORDS.pay_far;
       }
+      if (!nField.hidden && (!/^\d+$/.test(nIn.value) || +nIn.value < 1 || +nIn.value > nMax)) return WORDS.n_bad;
       return "";
     }
     // the calendars offer what may be picked (Kraj's bounds follow Početak,
@@ -543,32 +691,41 @@
       var b = end.value, q = parts(pay.value) ? pay.value : b, bad = problem();
       // the fourth date named where it is not Kraj; dospijeće a week after it
       var named = q !== b ? ", sljedeća uplata " + words(q) : "";
+      // the period's trainings where it has its own: the box's, or the paket
+      // times whole months (no box); none for a plain month
+      var n = nField.hidden ? String(periodN(start.value, b) || "") : nIn.value;
+      var counted = /^\d+$/.test(n) && +n >= 1
+        ? ", " + (+n) + " " + (+n % 10 === 1 && +n % 100 !== 11 ? "trening" : "treninga") + " u razdoblju" : "";
       if (by === "slots") {
         says.textContent = "Uplata dodaje " + count + " " + (count % 10 === 1 && count % 100 !== 11 ? "termin" : "termina")
           + "; vrijede do " + words(b) + "." + (opener && "legacy" in opener.dataset ? " Mjesečna članarina ovog plana time prestaje." : "");
       } else if (opener && "new" in opener.dataset) {
-        says.textContent = "Nova članarina od " + words(start.value) + " do " + words(b) + named + " (vrijedi do " + words(shift(q, grace)) + ")";
+        says.textContent = "Nova članarina od " + words(start.value) + " do " + words(b) + named + " (vrijedi do " + words(shift(q, grace)) + ")" + counted;
       } else {
-        says.textContent = "Uplata produljuje do " + words(b) + named + " (vrijedi do " + words(shift(q, grace)) + ")";
+        says.textContent = "Uplata produljuje do " + words(b) + named + " (vrijedi do " + words(shift(q, grace)) + ")" + counted;
       }
       err.textContent = bad;
       go.disabled = !!bad;
     }
     start.addEventListener("change", function () {
       if (!byHand && parts(start.value)) end.value = nextMonth(start.value);
-      follow(); bounds(); say();
+      follow(); bounds(); trainings(); say();
     });
-    end.addEventListener("change", function () { byHand = true; follow(); bounds(); say(); });
+    end.addEventListener("change", function () { byHand = true; follow(); bounds(); trainings(); say(); });
     pay.addEventListener("change", function () { payByHand = true; say(); });
     paid.addEventListener("change", say);
+    nIn.addEventListener("input", function () { nByHand = true; say(); });
     function open(f) {
       var choice = f.querySelector('select[name="plan"]'), option = choice && choice.selectedOptions[0];
       var slots = f.querySelector('input[name="slots"]'), dates = f.dataset.dates.split(" ");
+      var paketOf = f.querySelector('select[name="sessions"]');
       opener = f;
       by = option ? ("slots" in option.dataset ? "slots" : "month") : f.dataset.by;
       due = f.dataset.due || "";
       shiftDays = +f.dataset.shift || 0;               // a new plan's: none
       count = slots ? +slots.value : 0;
+      // the paket chosen now, grupni's alone (the add form's select is the group's)
+      paket = by === "month" && paketOf && (!choice || choice.value === "grupni") ? (+paketOf.value || 0) : 0;
       el("uplPayField").hidden = by === "slots";
       pay.disabled = by === "slots";                   // a disabled field is not sent
       carry.textContent = "";
@@ -582,7 +739,8 @@
       el("uplWho").textContent = f.dataset.who;
       paid.value = dates[0]; start.value = dates[1]; end.value = dates[2]; byHand = false;
       payByHand = false; pay.value = by === "slots" ? "" : shift(dates[2], shiftDays);
-      bounds(); say();
+      nByHand = false; nIn.value = ""; el("uplNote").value = "";
+      bounds(); trainings(); say();
       dlg.showModal();
       if (!go.disabled) go.focus();
     }
@@ -725,6 +883,84 @@
         var pop = field.parentNode.querySelector(".dp-pop");
         if (pop && !pop.hidden) pop.scrollIntoView({block: "nearest"});
       });
+    });
+  })();
+  // "Treninga" (10.12.2026; the owner: "Can Amir edit then number of
+  // trainings of each user? That way he can edit the trainings for those
+  // four running plans"): a plan with a paket's pill opens the one dialog
+  // for its own period now (db.set_period_sessions), its dates, its one
+  // field the number in force (its own, else the paket); as it is typed the
+  // line says what is used of what it allows (an extension's trainings on
+  // top, said apart), and where that is less than is used, that nothing is
+  // cancelled and no more are booked. A number out of range keeps the last
+  // line; the field's own check says what it takes. Escape and ✕ close it
+  // natively, the backdrop and "Odustani" here. Without the script there is
+  // no pill.
+  (function () {
+    var dlg = document.getElementById("trnDlg");
+    if (!dlg || !dlg.showModal) return;
+    function el(id) { return document.getElementById(id); }
+    var form = el("trnForm"), n = el("trnN"), max = {{ period_max }}, used = 0, extra = 0;
+    function words(s) { var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return p ? +p[3] + "." + +p[2] + "." + p[1] + "." : ""; }
+    function say() {
+      var v = n.value;
+      if (!/^\d+$/.test(v) || +v < 1 || +v > max) return;
+      var total = +v + extra;
+      el("trnSays").textContent = "Iskorišteno " + used + " od " + total
+        + (extra ? " (" + (+v) + " + " + extra + " iz produljenja)" : "") + "."
+        + (total < used ? " Ništa se ne otkazuje, ali do kraja razdoblja član ne može rezervirati nove treninge." : "");
+    }
+    n.addEventListener("input", say);
+    [].forEach.call(document.querySelectorAll("button[data-treninga]"), function (b) {
+      b.hidden = false;
+      b.addEventListener("click", function () {
+        used = +b.dataset.used || 0; extra = +b.dataset.extra || 0;
+        form.setAttribute("action", b.dataset.action);
+        el("trnPlan").value = b.dataset.plan;
+        el("trnWhat").textContent = b.dataset.label;
+        el("trnWho").textContent = b.dataset.who;
+        el("trnWhen").textContent = "Razdoblje od " + words(b.dataset.start) + " do " + words(b.dataset.end);
+        n.value = b.dataset.n;
+        say();
+        dlg.showModal();
+        // the keyboard would cover the dialog on a phone: its button there
+        if (window.matchMedia && matchMedia("(pointer: fine)").matches) { n.focus(); n.select(); }
+        else form.querySelector("[type=submit]").focus();
+      });
+    });
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg || e.target.closest("[data-trn-close]")) dlg.close();
+    });
+  })();
+  // "Napomena" (10.12.2026; the owner: "I would add a note on uplata
+  // feature" … "Yes, the note for the staff is okay"): a plan's pill opens
+  // the one dialog for the uplata it stands on (db.set_payment_note), its
+  // day and its note in the field; saved empty, the note goes. Escape and ✕
+  // close it natively, the backdrop and "Odustani" here. Without the script
+  // there is no pill (the uplata's dialog takes a note too).
+  (function () {
+    var dlg = document.getElementById("napDlg");
+    if (!dlg || !dlg.showModal) return;
+    function el(id) { return document.getElementById(id); }
+    var form = el("napForm"), text = el("napText");
+    [].forEach.call(document.querySelectorAll("button[data-napomena]"), function (b) {
+      b.hidden = false;
+      b.addEventListener("click", function () {
+        form.setAttribute("action", b.dataset.action);
+        el("napPlan").value = b.dataset.plan;
+        el("napPayment").value = b.dataset.payment;
+        el("napWhat").textContent = b.dataset.label;
+        el("napWho").textContent = b.dataset.who;
+        el("napWhen").textContent = "Uplata od " + b.dataset.paid;
+        text.value = b.dataset.note;
+        dlg.showModal();
+        // the keyboard would cover the dialog on a phone: its button there
+        if (window.matchMedia && matchMedia("(pointer: fine)").matches) text.focus();
+        else form.querySelector("[type=submit]").focus();
+      });
+    });
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg || e.target.closest("[data-nap-close]")) dlg.close();
     });
   })();
   // The search over the cards (29.11.2026), base.html's qmtFilter (/kao's

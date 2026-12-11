@@ -34,3 +34,9 @@
   </div>
 </div>
 {% endblock %}
+{% block scripts %}
+{# his thread seen (10.12.2026): this device's waiting notifications of his
+   messages close (poruka-<his id>-…); the app's number is base.html's, the
+   members' unread messages left once this was drawn #}
+<script>qmtCloseNotes("poruka-{{ member.id }}-");</script>
+{% endblock %}

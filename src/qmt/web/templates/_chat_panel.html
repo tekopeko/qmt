@@ -13,7 +13,10 @@
    buttons disabled, and a line under it says why: his messages are his. #}
 {% import "_copy.html" as c with context %}
 {% import "_chat.html" as chat with context %}
-<div class="chat-thread" data-chat-thread>
+{# data-unread (10.12.2026): what is left unread once this was drawn (it
+   reads the trainer's messages first: app._chat_view), the number the
+   bubble's window puts on the app's icon #}
+<div class="chat-thread" data-chat-thread data-unread="{{ chat_unread }}">
   {%- if messages %}{{ chat.thread(messages) }}
   {%- else %}{{ c.opt("poruke.empty", "p", ' class="hint chat-empty"') }}{% endif %}
 </div>

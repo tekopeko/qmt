@@ -90,6 +90,28 @@ pages, the service worker, or anything that must hold on every screen. The look 
   - `POST /reset`: 10 an address in 15 minutes (`auth.RESET_POSTS_ADDR`; past it "Previše
     pokušaja. Pokušaj ponovno za 15 minuta." on `/forgot`), and nothing is hashed before
     a plain read finds the link still good (`db.reset_link_live`).
+- **Since 10.12.2026** (a bot's account on production, made that evening: its name an
+  advert with a link, its address a throwaway one, the old trick of making a site's own
+  confirmation email carry the advert; here the email said "Bok!" and the account, never
+  verified, could not log in and stood on Korisnici alone; the owner: "yes, add both
+  guards"):
+  - **A name holds no link and no markup** (`auth.name_ok`): one with `<`, `>`, `://` or
+    `www.` in it is refused wherever a person types a name, `/signup`, `/profil` and
+    `/prijava/google/dovrsi`, each on its own page: "Ime i prezime ne mogu sadržavati
+    poveznicu ni znakove < i >." Not a list of what a name is: names keep every
+    alphabet, hyphens, apostrophes, dots (two members' names that day held other signs
+    still, which a letters-only rule would have refused at their next save).
+  - **The sign-up forms' trap**: both forms (the page's and the window's) carry
+    `comment`, a text field in a box of no size that clips it (`.hp-field`), out of the tab order
+    (`tabindex="-1"`) and of a screen reader (`aria-hidden`), last in the form so no
+    password manager takes it for the username, and named for nothing a browser fills.
+    A form that comes with it filled is a program's: no account, no email, no count
+    taken, and the answer is the page a sign-up gets, so the program learns nothing;
+    one log line (`[signup] the hidden field came filled…`), no address in it. Clipped
+    and not `display:none`: some of those programs skip a field that is not drawn; and
+    where it stands, not at -9999px: thrown off the page it "left" the login window for
+    the layout checks (`tests/test_copy.py`, found on 11.12.2026).
+  `tests/test_auth_email.py` holds both; `tests/test_google.py` the completion page's.
 - Emailed links are built from `PUBLIC_BASE_URL`, never from the request. `_safe_next`
   keeps every `next` on this site.
 - Guests log in through a modal (`#authDlg`, opened by `data-auth` links); `/login` and
@@ -365,6 +387,25 @@ Reminders). **Every message shows one**, one it cannot read too: a browser takes
 permission from an app that gets a message and shows nothing. A tap opens a path of this
 site alone, in a window already on that page or a new one, and never leads away a window
 on another page: a training may be half written there.
+
+**The number on the app's icon** (10.12.2026, the owner: "can we have a notification on
+the app when downloaded to show the number of notifications which were not read. The
+number of messages that are unread for now"): the account's unread chat messages
+(`docs/chat.md`). What each device shows, and why:
+- **An iPhone or an iPad** (iOS 16.4 or newer, the app on the Home Screen, notifications
+  allowed): the number `navigator.setAppBadge` gives, from two places: every page as it
+  loads (`_ctx`'s `app_badge`, base.html's `qmtBadge`), and `sw.js` when a chat
+  message's notification arrives with the app closed (its `badge`). Safari in a tab has
+  no icon to number.
+- **Android**: no web app may set a number there; the phone draws its own from the app's
+  notifications still waiting in the notification bar (the owner saw "1" on his). So
+  each message is a notification of its own (a tag of its own: one would replace the
+  other and the count stay 1), and reading closes them (`qmtCloseNotes`), which lowers
+  it.
+- **An installed desktop app** (Chrome, Edge): `setAppBadge` as on an iPhone.
+- Elsewhere the calls are missing or refused: nothing happens (feature-detected, every
+  promise's refusal caught). A guest's page clears it; while staff act as a member
+  nothing is set. The worker file changed for this, no cached asset: `VERSION` stays.
 
 ## Every screen works on every device
 
