@@ -57,8 +57,9 @@ serves on the newer schema.
 - **It works where the newer release only added to the schema** (a column, a
   table), the usual case. A release that drops or renames what the previous
   code reads must be split in two, the code first and the migration one
-  release later (as `roadmap/2026-12-08-calendar-token-drop/` does); where it
-  was not, the dump is the way back.
+  release later (as `users.calendar_token` went: the model's line on 10.12.2026,
+  migration `f74b0a3dc5e6` on 11.12.2026); where it was not, the dump is the way
+  back.
 - **A data change is not undone either** (rows a migration rewrote stay
   rewritten): the dump taken before every deploy is still taken.
 - After such a rollback the database stays ahead of the code until a fixed

@@ -17,7 +17,8 @@ says so in one loud line, and serves on the newer schema. That works where
 the newer release only added to the schema (a column, a table, a constraint
 the old code satisfies), which is the usual release; a release that removes
 or renames what the old code reads is split over two releases for this very
-reason (roadmap/2026-12-08-calendar-token-drop/), and where it is not, the
+reason (as users.calendar_token went: the model's line on 10.12.2026,
+migration f74b0a3dc5e6 a release later), and where it is not, the
 dump taken before the deploy stays the way back. The exception protects from
 the release AFTER the one that first carries it: an image older than this
 file still stops on a newer database.
