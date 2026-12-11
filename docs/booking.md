@@ -819,12 +819,10 @@ it completely and put the google sync option for people who are eligible for tha
 the raspored tab"; of disconnecting: "can we implement a desync option in the "profil"
 tab instead?". So the link went: its routes are a 404, `kalendar.py` with it (what the
 events use of it is `gcal.py`'s), its texts and the raspored's "Termini u tvom kalendaru
-→" too. Its column is unused and goes in the next release (migration `f74b0a3dc5e6`,
-held back so that a rollback of this release to the image before it, which reads the
-column, finds it; production held three tokens, test accounts'). Since 10.12.2026 the
-model no longer names it (`models.User`; step 1 of
-`roadmap/2026-12-08-calendar-token-drop`): the column is the database's alone until that
-migration.
+→" too. Its column went in two releases, so that a deploy that failed always rolled
+back to an image that ran on the database: the model's line on 10.12.2026
+(`models.User`), the column itself on 11.12.2026 (migration `f74b0a3dc5e6`; production
+held three tokens, test accounts').
 
 - **One Calendar scope, the narrowest**: `calendar.app.created` (`google.CALENDAR_SCOPE`;
   Google's words: "Make secondary Google calendars, and see, create, change, and
@@ -916,6 +914,34 @@ migration.
   for him again, Profil says "Veza s Google kalendarom je prekinuta. Poveži ga
   ponovno." with "Poveži ponovno", and the raspored's card is back, whatever his device
   hid. A timeout, 429 or a 5xx: the next pass.
+- **Making the calendar is the one call that is not repeated blindly** (11.12.2026,
+  `gcal_sync._make`). What happened: Google takes 5.6 to 7.5 seconds to make a calendar
+  (measured on production that day), every call waited 5 (`CALENDAR_TIMEOUT`), so for
+  four of the seven connected accounts the first sync never read the answer, stored no
+  id, and every pass (and every booking's sync) asked for another calendar, for up to
+  two and a half days. Google let two an hour through for each (no answer in 5 seconds)
+  and refused the rest (403); those two were very likely made, as empty calendars named
+  like the app's, which the app can neither list (`calendar.app.created` lists none:
+  403 `insufficientPermissions`) nor delete (no id). The three other accounts' first
+  making had answered in time. Found in production's log on 11.12.2026; the four were
+  given their calendar by hand that morning (the app's own step with a long wait, the id
+  stored as `_made` stores it). The rule since:
+  - `calendars.insert` waits `google.CALENDAR_MAKE_TIMEOUT` (30 seconds), every other
+    call its 5.
+  - A making that failed, whatever the failure, is not tried again for that member for
+    `MAKE_GAP_SECONDS` (an hour): the syncs in between ask Google nothing for a member
+    with no calendar and print nothing.
+  - A failure with an answer (403, a 5xx) made nothing and is only waited out. One with
+    no answer (`google.NoAnswer`, an `Unavailable`) may have made a calendar: counted,
+    and at the third (`MAKE_TRIES`) the connection is broken as `invalid_grant` breaks
+    it ("Poveži ponovno"), so nothing asks for another until he connects again.
+  - The counts are the process's (`_MAKES`): a restart forgets them, and so does his
+    connecting again (he asked himself: the next sync tries at once).
+  - The log: `[gcal] member N: its calendar was not made (one may exist in his Google
+    account that the app cannot see), no new try for 60 minutes: NoAnswer (…)`, once a
+    failure, never per pass. A refusal's line says Google's own word for it after the
+    status, `the calendar API answered 403 (rateLimitExceeded)` (`google._reason`:
+    letters alone, never a value); until then the log said "403" and nothing more.
 - **When it runs** (`gcal_sync`):
   1. **After the response of every write that changes whose termini are whose**, a
      background task that hands the member to a pool of its own (two threads): the
@@ -955,9 +981,10 @@ migration.
 - **Only `google.py` talks to Google**: its `HOSTS` (`accounts.google.com`,
   `oauth2.googleapis.com`, `www.googleapis.com`), over https, no port, no redirect
   followed, a timeout of 5 seconds a calendar's call (`CALENDAR_TIMEOUT`; the
+  making of a calendar 30, `CALENDAR_MAKE_TIMEOUT`, above; the
   sign-in's exchange 8), all through `_send`, the one function that sends;
   failures are `GoogleError` kinds that carry no value (`AccessRevoked`, `NotFound`,
-  `Conflict`, `Unavailable`, `CalendarError`).
+  `Conflict`, `Unavailable` and its `NoAnswer`, `CalendarError`).
 - **The raspored's card** (`#gkal`, calendar.html; the owner: "put the google sync
   option for people who are eligible for that on the raspored tab"): a member's own
   raspored, the month and the week alike, right under "Tvoj sljedeći termin" (in its

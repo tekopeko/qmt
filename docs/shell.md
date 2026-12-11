@@ -112,6 +112,38 @@ pages, the service worker, or anything that must hold on every screen. The look 
     where it stands, not at -9999px: thrown off the page it "left" the login window for
     the layout checks (`tests/test_copy.py`, found on 11.12.2026).
   `tests/test_auth_email.py` holds both; `tests/test_google.py` the completion page's.
+- **Since 11.12.2026 an account nobody confirmed goes by itself** (offered with the two
+  guards: "An account that stays unconfirmed for 7 days and has nothing attached deletes
+  itself. Korisnici stays clean without you pressing "Obriši", and a real person can
+  simply sign up again"; the owner: "yes, add the automatic clean-up"):
+  `db.delete_unverified`, run by the app's hourly loop after the reminders' pass
+  (`app._clean_up`; at any hour, it sends nothing).
+  - **Which account**: its email not verified, `db.UNVERIFIED_DAYS` (7) after its last
+    sign-up or link, not staff (a trainer, the owner's address: never, as
+    `db.delete_account`), and named by NO row of the database, in any column that points
+    at an account (`db._user_keys`: every foreign key to `users.id`, read off the models,
+    so a new table is asked without being listed). An account that never logged in has
+    no such row by itself; one that staff touched (acted as it, wrote to it, recorded an
+    uplata) stays for staff to decide with Korisnici's "Obriši".
+  - **The days count from the last sign-up or link**: `users.created_at`, which a
+    sign-up anew (`db.restart_signup`) and a login with the right password (it sends the
+    link again: `db.link_asked`) move to that moment while the account is not verified.
+    A link is good for 24 hours, so no account goes while a live link is in the inbox. A
+    verified account's `created_at` never moves: the day it registered.
+  - **Nobody is told**: the address was never proven. The old link says what a dead one
+    says (`db.VERIFY_LINK_BAD`), and the address signs up as any new one.
+  - **Locks**: the accounts' rows, `FOR UPDATE SKIP LOCKED`, before anything is read of
+    them: a confirmation, a sign-up anew or a link asked at that moment holds the same
+    row, so its account is not waited for and is left to the next pass. What names an
+    account is read after its row is held, and whoever writes a row that names a member
+    takes his row first (`db.delete_account`'s order), so such a write is either seen
+    and keeps the account, or waits and finds no one.
+  - At most `db.UNVERIFIED_BATCH` (500) a pass, the oldest first. The log:
+    `[signup] 2 account(s) not confirmed in 7 days deleted: ids [..]`, ids alone; a
+    failure by its kind alone, and the loop goes on. Korisnici's hint says the rule to
+    staff (`docs/staff.md`). `tests/test_korisnici.py` holds it.
+  - **Not built, in the plan** (the owner: "lets keep the turnstile in the plan"):
+    Cloudflare's human check on the sign-up forms, `roadmap/2026-12-11-turnstile.md`.
 - Emailed links are built from `PUBLIC_BASE_URL`, never from the request. `_safe_next`
   keeps every `next` on this site.
 - Guests log in through a modal (`#authDlg`, opened by `data-auth` links); `/login` and

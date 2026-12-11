@@ -48,7 +48,7 @@ python scripts/seed_demo.py                # dev RESET: users, timetable, plans,
 python serve.py [--reload] [--port 8100]   # 8100; 8000 is mojimakrosi's local port
 
 createdb qmt_test                          # once
-pytest -q                                  # 1254 tests, must stay green (25 to 30 min)
+pytest -q                                  # 1263 tests, must stay green (25 to 30 min)
 PYTHONPATH=tests pytest -q -p qmt_webkit tests/test_raspored_ui.py   # a UI file in Safari's engine
 python .claude/skills/qmt-design/scripts/audit.py [--phone]         # the design audit (dev server on 8100)
 sh scripts/dizajn/kopija.sh <ip> && python scripts/dizajn/build.py   # the designer's bundle (qmt-design skill)
@@ -183,6 +183,7 @@ the conversation beats the flag.
    `roadmap/2026-11-29-code-check.md` (sections A and D).
 3. Later: the online side's release, the owner's exercise videos, card payments live,
    WhatsApp reminders, logging in with Google,
-   a mini-cookbook and a deeper MojiMakrosi link-up.
+   a mini-cookbook and a deeper MojiMakrosi link-up; Cloudflare's human check on
+   sign-up (`roadmap/2026-12-11-turnstile.md`).
 
 See `roadmap/2026-09-03-owner-voice-note.md` for the owner's wish list.

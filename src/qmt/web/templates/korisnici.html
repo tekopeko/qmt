@@ -15,7 +15,9 @@
      card of rows, a hairline between the rows shown: the name in his
      status's colour over the email (muted) and one muted line of facts, his
      role, a member's plans, "čeka potvrdu" for an account not verified and
-     the day it registered; at the row's end its actions, which wrap under
+     the day it registered (an account not verified: its last sign-up's
+     day, and the page's hint says when it goes by itself,
+     db.delete_unverified, 11.12.2026); at the row's end its actions, which wrap under
      the words on a narrow phone: a member's "Karton →" (.act, his
      read-only karton), the owner's role button, and "Obriši"
      (.act.act-quiet, shown by the script: its dialog needs it), each one
@@ -70,11 +72,11 @@
 {% if owner %}
 <p class="hint">
   Svi registrirani računi. Trener upravlja rasporedom, treninzima i vidi polaznike —
-  uloge dodjeljuje samo vlasnik aplikacije.
+  uloge dodjeljuje samo vlasnik aplikacije. Račun koji {{ unverified_days }} dana čeka potvrdu emaila, a na njemu nema ničega, briše se sam.
 </p>
 <p class="hint ko-log">Što je osoblje napravilo u ime članova: <a class="tlink" href="/kao/zapisi">zapis radnji</a>.</p>
 {% else %}
-<p class="hint">Svi registrirani računi. Račun člana može se obrisati sa svim njegovim podacima.</p>
+<p class="hint">Svi registrirani računi. Račun člana može se obrisati sa svim njegovim podacima. Račun koji {{ unverified_days }} dana čeka potvrdu emaila, a na njemu nema ničega, briše se sam.</p>
 {% endif %}
 
 <div class="ko">

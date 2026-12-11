@@ -83,6 +83,11 @@ the owner's alone, a wide table, until then): `GET /korisnici` is `_require_trai
   "bez članarine" for none), "čeka potvrdu" while not verified, and "račun od 7.12.2026."
   (its Zagreb day); at its end a member's "Karton →" (his read-only karton), the owner's
   role button, and a member's "Obriši". Nothing scrolls sideways; no inline style.
+- **An account nobody confirmed goes by itself** (11.12.2026, `db.delete_unverified`:
+  `docs/shell.md`, "Since 11.12.2026"): the page's hint says so to the owner and to a
+  trainer, "Račun koji 7 dana čeka potvrdu emaila, a na njemu nema ničega, briše se sam."
+  (the number is `db.UNVERIFIED_DAYS`). While it waits, its "račun od" is the day of its
+  last sign-up or link, the day the 7 are counted from.
 - **The roles stay the owner's**: `POST /korisnici/{id}/trainer` is `_require_owner`'s,
   and only the owner's page shows its buttons, its sentence about roles and the record's
   link.

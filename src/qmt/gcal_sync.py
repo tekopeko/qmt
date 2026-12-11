@@ -22,6 +22,13 @@ to the database (db.py's "a member's Google calendar") and decides when:
   itself. No calendar yet: one is made (its name the slot
   profil.kalendar.name, Europe/Zagreb), its id stored. The calendar gone (he
   deleted it in Google): a new one, its id stored, and the sync again, once.
+  A making that failed is NOT tried again at the next pass (_make,
+  11.12.2026): a calendar has no id of the app's own, so one made whose
+  answer was lost can never be found or deleted, and until that day four
+  members' accounts very likely got a new empty calendar at every second or
+  third pass. The next try comes MAKE_GAP_SECONDS later, and after
+  MAKE_TRIES makings without an answer the connection is broken until he
+  connects again.
   Google refuses his token (invalid_grant: he took the access away): the
   row is marked broken and its token deleted, and nothing calls Google for
   him again until he connects anew. A timeout or a 5xx: left for the next
@@ -69,6 +76,8 @@ PASS_SECONDS = 10 * 60           # the pass's interval (the brief of 8.12.2026: 
 FIRST_PASS_SECONDS = 60          # the first pass after a start: the boot and the reminders' first pass first
 WORKERS = 2                      # the pool's threads: Google's slowness never takes the app's own
 DISCONNECT_WAIT = 15             # seconds "Odspoji" waits for a sync of his under way before it goes on
+MAKE_GAP_SECONDS = 60 * 60       # after a calendar that was not made: his next try at the earliest (_make)
+MAKE_TRIES = 3                   # makings that got no answer before his connection is broken (_make)
 # the key that encrypts a refresh token is derived from config.SECRET_KEY
 # (HKDF-SHA256) with this fixed info: another SECRET_KEY reads none of the
 # stored tokens, and every member connects again
@@ -81,10 +90,24 @@ _LOCKS: dict[int, threading.Lock] = {}    # a member's syncs take turns on his
 _QUEUED: set[int] = set()                 # a job of his waits in the pool or runs
 _AGAIN: set[int] = set()                  # asked for again while his job ran: it runs once more
 _FUTURES: set[Future] = set()             # every job not done yet (idle)
+# a member's makings of a calendar that failed (_make): how many of them got
+# no answer, and when the last one failed (_now's seconds)
+_MAKES: dict[int, tuple[int, float]] = {}
+_now = time.monotonic                     # _make's clock (a test moves it)
 
 
 class _Gone(Exception):
     """The app's calendar is not in his Google account any more."""
+
+
+class _Held(Exception):
+    """His calendar is not made in this sync (_make): a making of it failed
+    just now or within MAKE_GAP_SECONDS. Its word is sync()'s: "later", or
+    "broken" when this failure broke the connection."""
+
+    def __init__(self, word: str):
+        super().__init__(word)
+        self.word = word
 
 
 # ---------- the refresh token, encrypted ----------
@@ -176,6 +199,59 @@ def _made(user_id: int, before: str | None, access: str, texts: dict[str, str]) 
     return None
 
 
+def _held(user_id: int) -> bool:
+    """Whether a making of his calendar failed within MAKE_GAP_SECONDS
+    (_make): none is tried now."""
+    with _GUARD:
+        last = _MAKES.get(user_id, (0, None))[1]
+    return last is not None and _now() - last < MAKE_GAP_SECONDS
+
+
+def _make(user_id: int, before: str | None, access: str, texts: dict[str, str], sealed: str) -> str | None:
+    """_made, held back after a failure (11.12.2026). Until then a making
+    that failed was tried again at every pass, and Google takes longer to
+    make a calendar than the wait a call had (google.CALENDAR_MAKE_TIMEOUT's
+    comment has the numbers): four members' first sync never read the
+    answer, so every pass asked for another calendar for each, for up to two
+    and a half days. A making cannot be repeated safely: the calendar has no
+    id of the app's own, and the app's scope lists no calendars, so one made
+    whose answer was lost can never be found or deleted by the app.
+
+    So, with the longer wait: after a making that failed, whatever the
+    failure, none is tried for this member for MAKE_GAP_SECONDS; the syncs
+    in between leave him as he is (_Held: no call for a calendar, no line).
+    A failure with an answer (Google's 403, a 5xx) made nothing and is only
+    waited out. One with NO answer (google.NoAnswer) may have made a
+    calendar: it is counted, and at the MAKE_TRIES-th the connection is
+    broken as a refused token breaks it (db.break_google_calendar: Profil
+    and the raspored say "Poveži ponovno"), so nothing asks for another
+    until he connects again. The counts live in this process (_MAKES): a
+    restart forgets them, connect() forgets his. Raises _Held."""
+    if _held(user_id):
+        raise _Held("later")
+    with _GUARD:
+        lost = _MAKES.get(user_id, (0, None))[0]
+    try:
+        made = _made(user_id, before, access, texts)
+    except google.GoogleError as e:
+        unanswered = isinstance(e, google.NoAnswer)
+        lost += unanswered
+        with _GUARD:
+            _MAKES[user_id] = (lost, _now())
+        seen = " (one may exist in his Google account that the app cannot see)" if unanswered else ""
+        if lost >= MAKE_TRIES:
+            with _GUARD:
+                _MAKES.pop(user_id, None)
+            db.break_google_calendar(user_id, sealed)
+            _say(user_id, f"broken: the making of its calendar got no answer {MAKE_TRIES} times{seen}", e)
+            raise _Held("broken") from None
+        _say(user_id, f"its calendar was not made{seen}, no new try for {MAKE_GAP_SECONDS // 60} minutes", e)
+        raise _Held("later") from None
+    with _GUARD:
+        _MAKES.pop(user_id, None)
+    return made
+
+
 def _write(user_id: int, access: str, calendar_id: str, texts: dict[str, str]) -> gcal.Changes:
     """The calendar made to hold his termini from today on (gcal.diff:
     inserted, written back, deleted). _Gone when Google has no such
@@ -221,6 +297,8 @@ def _sync(user_id: int) -> str:
     row = db.google_calendar_of(user_id)
     if row is None or row.broken_at is not None or not row.refresh_sealed:
         return "none"
+    if row.calendar_id is None and _held(user_id):     # its making failed lately (_make): nothing to ask Google yet
+        return "later"
     refresh_token = unseal(row.refresh_sealed)
     if refresh_token is None:
         db.break_google_calendar(user_id, row.refresh_sealed)
@@ -239,17 +317,19 @@ def _sync(user_id: int) -> str:
     calendar_id = row.calendar_id
     try:
         if calendar_id is None:
-            calendar_id = _made(user_id, None, access, texts)
+            calendar_id = _make(user_id, None, access, texts, row.refresh_sealed)
             if calendar_id is None:
                 return "none"
         try:
             _write(user_id, access, calendar_id, texts)
         except _Gone:                             # he deleted it in Google: a new one, once
-            _say(user_id, "its calendar is gone: a new one")
-            calendar_id = _made(user_id, calendar_id, access, texts)
+            calendar_id = _make(user_id, calendar_id, access, texts, row.refresh_sealed)
             if calendar_id is None:
                 return "none"
+            _say(user_id, "its calendar was gone: a new one made")
             _write(user_id, access, calendar_id, texts)
+    except _Held as held:                         # no calendar made now (_make said why, once)
+        return held.word
     except (google.GoogleError, _Gone) as e:
         _say(user_id, "not synced, the next pass tries again", e)
         return "later"
@@ -433,8 +513,12 @@ def idle(timeout: float = 10.0) -> bool:
 def connect(user_id: int, sub: str, email: str, refresh_token: str) -> None:
     """His consent stored (db.connect_google_calendar), the refresh token
     sealed. The caller asks soon([user_id]) after its response: the first
-    sync makes the calendar and writes his termini."""
+    sync makes the calendar and writes his termini. A making held back for
+    him (_make) is forgotten: he asked again himself, so the next sync
+    tries at once."""
     db.connect_google_calendar(user_id, sub, email, seal(refresh_token))
+    with _GUARD:
+        _MAKES.pop(user_id, None)
 
 
 def _at_google(user_id: int | None, sealed: str | None, calendar_id: str | None) -> None:

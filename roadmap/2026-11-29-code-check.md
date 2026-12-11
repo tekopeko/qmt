@@ -35,10 +35,12 @@ Amir's style, a lawyer still to read them. The owner's decisions of 6.12.2026:
 - **A3, deleting an account**: not now ("Dont build it yet"); a request by email is
   done by hand meanwhile (the privacy notice says so).
 - **Later, in the plan** ("These are all good suggestion, lets postpone them for later"):
-  a Cloudflare rate-limit rule on POST /login, /signup and /forgot (and Turnstile);
+  a Cloudflare rate-limit rule on POST /login, /signup and /forgot (and Turnstile: kept
+  in the plan on 11.12.2026, `roadmap/2026-12-11-turnstile.md`);
   two-step login for the staff accounts; refusing common passwords; karton uploads only
   for members with a plan (or a storage quota an account); also from the review: the
-  container as a non-root user, unverified accounts cleaned up after some days, the
+  container as a non-root user, unverified accounts cleaned up after some days (done
+  11.12.2026: 7 days, `docs/shell.md`), the
   `?error=` / `?ok=` texts from the session instead of the address (C7), a retention
   rule for the pre-deploy dumps in `/opt/backups` (the privacy notice says such copies
   are kept longer only to recover data), hosting the fonts ourselves (A9).

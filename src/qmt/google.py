@@ -88,6 +88,16 @@ CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"
 CALENDAR_API = "https://www.googleapis.com/calendar/v3"
 REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke"
 CALENDAR_TIMEOUT = 5             # seconds
+# calendars.insert alone waits longer (11.12.2026). Google takes longer to
+# MAKE a calendar than to do anything else with one: 5.6, 6.3, 7.2 and 7.5
+# seconds measured on production that day. Within CALENDAR_TIMEOUT the answer
+# of four members' first sync was never read, so the calendar's id was never
+# stored and every pass asked for another calendar, which Google very likely
+# made each time it did not refuse (it let two an hour through and answered
+# 403 to the rest). A calendar has no id of the app's own, unlike an event,
+# so a making whose answer is lost cannot be found again or taken back: the
+# answer must be read (gcal_sync._make holds back the next try too).
+CALENDAR_MAKE_TIMEOUT = 30       # seconds
 CALENDAR_TIMEZONE = "Europe/Zagreb"
 LIST_MAX = 2500                  # events a page of events.list (Google's largest)
 LIST_PAGES = 20                  # pages read at most: 50,000 events, far past a member's termini
@@ -134,6 +144,12 @@ class Conflict(CalendarError):
 class Unavailable(CalendarError):
     """No answer in time, no connection, 429 or a 5xx: it may work at the
     next pass."""
+
+
+class NoAnswer(Unavailable):
+    """No answer at all (a timeout, no connection). Unlike a status it does
+    not say whether Google did what was asked: for a call that is not
+    repeatable (calendars.insert) the caller must not simply ask again."""
 
 
 def redirect_uri() -> str:
@@ -267,16 +283,32 @@ def _json_object(raw: bytes) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _calendar_send(method: str, url: str, **kwargs) -> tuple[int, bytes]:
-    """_send for the calendar's calls, within CALENDAR_TIMEOUT: a timeout, a
-    refused connection, any failure to get an answer is Unavailable (its
-    words the failure's type alone)."""
+def _reason(raw: bytes) -> str:
+    """Google's own word for why the Calendar API refused, in brackets
+    after a space (error.errors[0].reason: " (rateLimitExceeded)",
+    " (insufficientPermissions)"), "" when the answer has none. A word of
+    letters alone, 40 at most: it names Google's rule, never a value
+    (11.12.2026: the log said "403" for two and a half days, which was
+    Google refusing to make more calendars, and nothing said so)."""
+    errors = (_json_object(raw).get("error") or {}) if raw else {}
+    first = (errors.get("errors") or [None])[0] if isinstance(errors, dict) else None
+    reason = first.get("reason") if isinstance(first, dict) else None
+    if isinstance(reason, str) and reason.isascii() and reason.isalpha() and len(reason) <= 40:
+        return f" ({reason})"
+    return ""
+
+
+def _calendar_send(method: str, url: str, *, timeout: float = CALENDAR_TIMEOUT, **kwargs) -> tuple[int, bytes]:
+    """_send for the calendar's calls, within `timeout` seconds
+    (CALENDAR_TIMEOUT; the making of a calendar its own longer one): a
+    timeout, a refused connection, any failure to get an answer is NoAnswer
+    (an Unavailable; its words the failure's type alone)."""
     try:
-        return _send(method, url, timeout=CALENDAR_TIMEOUT, **kwargs)
+        return _send(method, url, timeout=timeout, **kwargs)
     except GoogleError:
         raise
     except Exception as e:                               # noqa: BLE001 — a timeout, a refused connection
-        raise Unavailable(f"no answer ({type(e).__name__})") from None
+        raise NoAnswer(f"no answer ({type(e).__name__})") from None
 
 
 def refresh(refresh_token: str) -> str:
@@ -311,12 +343,15 @@ def revoke(token: str) -> None:
         raise CalendarError(f"the revocation answered {status}")
 
 
-def _api(method: str, path: str, access: str, *, body: dict | None = None, params: dict | None = None):
+def _api(method: str, path: str, access: str, *, body: dict | None = None, params: dict | None = None,
+         timeout: float = CALENDAR_TIMEOUT):
     """One call of the Calendar API (`path` under CALENDAR_API, its ids
-    already quoted), with the access token: the answer's JSON, None for an
-    empty one. NotFound (404, 410), Conflict (409), Unavailable (no answer,
-    429, a 5xx), else CalendarError, each saying the status alone."""
-    status, raw = _calendar_send(method, CALENDAR_API + path, body=body, params=params, token=access)
+    already quoted), with the access token, within `timeout` seconds: the
+    answer's JSON, None for an empty one. NotFound (404, 410), Conflict
+    (409), Unavailable (429, a 5xx; no answer: its NoAnswer), else
+    CalendarError, each saying the status and, for a refusal, Google's word
+    for its reason (_reason), never a value."""
+    status, raw = _calendar_send(method, CALENDAR_API + path, body=body, params=params, token=access, timeout=timeout)
     if 200 <= status < 300:
         if not raw:
             return None
@@ -329,8 +364,8 @@ def _api(method: str, path: str, access: str, *, body: dict | None = None, param
     if status == 409:
         raise Conflict("the calendar API answered 409")
     if status == 429 or status >= 500:
-        raise Unavailable(f"the calendar API answered {status}")
-    raise CalendarError(f"the calendar API answered {status}")
+        raise Unavailable(f"the calendar API answered {status}{_reason(raw)}")
+    raise CalendarError(f"the calendar API answered {status}{_reason(raw)}")
 
 
 def _part_of(value: str) -> str:
@@ -341,8 +376,12 @@ def _part_of(value: str) -> str:
 
 def calendar_insert(access: str, name: str) -> str:
     """calendars.insert: a secondary calendar of the app's in his Google
-    account, named `name`, in Europe/Zagreb's time: its id."""
-    made = _api("POST", "/calendars", access, body={"summary": name, "timeZone": CALENDAR_TIMEZONE})
+    account, named `name`, in Europe/Zagreb's time: its id. Within
+    CALENDAR_MAKE_TIMEOUT, the one call with a longer wait (the constant's
+    comment says why). NoAnswer: a calendar may have been made all the same,
+    and nothing can find it (the app's scope lists no calendars)."""
+    made = _api("POST", "/calendars", access, body={"summary": name, "timeZone": CALENDAR_TIMEZONE},
+                timeout=CALENDAR_MAKE_TIMEOUT)
     calendar_id = made.get("id") if isinstance(made, dict) else None
     if not isinstance(calendar_id, str) or not calendar_id:
         raise CalendarError("no calendar id in the answer")

@@ -217,12 +217,6 @@ class User(Base):
     # One Stripe Customer per account, created on the first checkout and reused
     # for every subscription and the billing portal after that.
     stripe_customer_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
-    # The calendar link's secret (7.12.2026, migration c41e7d0a92b3; the link
-    # went on 8.12.2026, the owner: "I prefer google only, remove it
-    # completely") is a column of the database alone since 10.12.2026,
-    # unused and in no model (step 1 of roadmap/2026-12-08-calendar-token-drop):
-    # a rollback to the image before this one, whose model still selects it,
-    # finds it; migration f74b0a3dc5e6 drops it in the release after.
     # His Google account, by its subject (7.12.2026, migration d52f8e1ba3c4;
     # the owner: "I would implement google prijava now as well, yes"): the
     # id Google gives the account in every sign-in, which never changes when
@@ -232,6 +226,10 @@ class User(Base):
     # account a Google account (unique). An account made by Google has no
     # password (password_hash NULL) until "Zaboravljena lozinka" sets one.
     google_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    # The moment the account registered. While its email is not verified:
+    # the moment of its last sign-up or link asked (db.restart_signup,
+    # db.link_asked, 11.12.2026), from which the days are counted after
+    # which an account nobody confirmed goes (db.delete_unverified).
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     @property

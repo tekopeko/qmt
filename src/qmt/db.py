@@ -155,7 +155,10 @@ def restart_signup(user_id: int, password_hash: str, name: str, sex: str | None)
     values stand. Under the account's row lock (FOR UPDATE, as
     mark_email_verified's): a verification and a sign-up at once take
     turns. The account as it is now; None when it is gone or has been
-    verified meanwhile (then nothing changes)."""
+    verified meanwhile (then nothing changes). Since 11.12.2026 its
+    `created_at` becomes this moment too: the days after which an account
+    nobody confirmed goes (delete_unverified) count from the last sign-up,
+    whose link is in the inbox now."""
     if sex is not None and sex not in SEXES:
         raise ValueError(BAD_SEX)
     with session_scope() as s:
@@ -163,7 +166,86 @@ def restart_signup(user_id: int, password_hash: str, name: str, sex: str | None)
         if u is None or u.email_verified:
             return None
         u.password_hash, u.name, u.sex = password_hash, name.strip() or None, sex
+        u.created_at = datetime.now(config.TZ)
         return u
+
+
+# ---------- a sign-up nobody confirmed (11.12.2026) ----------
+#
+# A program signed up on production on 10.12.2026, its name an advert with a
+# link. Its account could do nothing (no login without the link's click),
+# but it stood on Korisnici until the owner deleted it by hand. Offered to
+# him with the sign-up's two guards: "An account that stays unconfirmed for
+# 7 days and has nothing attached deletes itself. Korisnici stays clean
+# without you pressing "Obriši", and a real person can simply sign up
+# again"; his answer: "yes, add the automatic clean-up".
+
+# the days an account may wait for its confirmation, counted from its last
+# sign-up or link (User.created_at); a link itself is good for 24 hours
+# (auth.VERIFY_MAX_AGE_SECONDS), so the last one is long dead by then
+UNVERIFIED_DAYS = 7
+# at most this many go in one pass (the rest in the next hour's): the ids
+# are bound once for every column that can name an account (_user_keys)
+UNVERIFIED_BATCH = 500
+
+
+def link_asked(user_id: int) -> None:
+    """An account not confirmed yet asked for its link again by logging in
+    with its password (app.login sends one): its UNVERIFIED_DAYS start
+    over, as a sign-up anew's do (restart_signup), so the clean-up never
+    takes an account whose fresh link is in the inbox. A confirmed
+    account's `created_at` is never touched: the day it registered."""
+    with session_scope() as s:
+        s.execute(sa_update(User).where(User.id == user_id, ~User.email_verified)
+                  .values(created_at=datetime.now(config.TZ)))
+
+
+def _user_keys() -> list:
+    """Every column of the database that can name an account: each foreign
+    key to users.id, whatever its table and whatever becomes of it when the
+    account goes (his own rows' CASCADE, an actor's SET NULL), read off the
+    models, so a table added later is asked without being listed here."""
+    return [col for table in Base.metadata.sorted_tables for col in table.columns
+            if any(fk.column.table.name == "users" and fk.column.name == "id" for fk in col.foreign_keys)]
+
+
+def delete_unverified(now: datetime | None = None) -> list[int]:
+    """The accounts nobody confirmed go by themselves (the owner's yes
+    above; the app's hourly loop, app._clean_up). Deleted: an account whose
+    email is not verified, UNVERIFIED_DAYS after its last sign-up or link
+    (`created_at`: restart_signup and link_asked move it), that is not staff
+    (a trainer, the owner's address: never, as delete_account) and that NO
+    row of the database names (_user_keys: no booking, plan, uplata,
+    message, karton row, nothing staff wrote in its name or acting as it).
+    Such an account never logged in, so it has none of these by itself; one
+    that staff touched stays for staff to decide (Korisnici's "Obriši").
+    Nobody is told: the address was never proven, and its owner signs up
+    again as anyone does. Returns the ids that went, oldest first, at most
+    UNVERIFIED_BATCH a pass. `now`: the moment it is (a test gives one).
+
+    Locks: the accounts' rows alone, FOR UPDATE SKIP LOCKED, before
+    anything is read of them: a confirmation, a sign-up anew or a link
+    asked at that moment (verify_email, restart_signup, link_asked: the
+    same row) is not waited for, its account is left to the next pass,
+    which reads it as it then is. What names an account is read after its
+    row is held (READ COMMITTED: a new statement sees what was committed
+    while the lock was taken), and whoever writes a row that names a
+    member takes his row first (delete_account's docstring), so such a
+    write either is seen here and keeps the account, or waits and finds no
+    one."""
+    cut = (now or datetime.now(config.TZ)) - timedelta(days=UNVERIFIED_DAYS)
+    with session_scope() as s:
+        ids = list(s.scalars(select(User.id)
+                             .where(~User.email_verified, ~_staff_clause(), User.created_at <= cut)
+                             .order_by(User.created_at, User.id).limit(UNVERIFIED_BATCH)
+                             .with_for_update(skip_locked=True)))
+        if not ids:
+            return []
+        named = set(s.scalars(union_all(*[select(col).where(col.in_(ids)) for col in _user_keys()])))
+        gone = [i for i in ids if i not in named]
+        if gone:
+            s.execute(sa_delete(User).where(User.id.in_(gone)))
+        return gone
 
 
 def reset_link_live(email: str, marker: str) -> bool:

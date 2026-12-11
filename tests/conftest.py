@@ -71,6 +71,18 @@ def _no_request_reaches_google(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_held_calendar_between_tests():
+    """A making of a member's Google calendar that failed is held back in
+    this process's memory, by his id (gcal_sync._make, 11.12.2026), and
+    every test's accounts start at id 1 again: emptied before every test, so
+    none finds its member held by another's failure."""
+    from qmt import gcal_sync
+
+    gcal_sync._MAKES.clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _no_login_throttle_between_tests():
     """The login's throttle (auth.THROTTLE, 29.11.2026) counts in this
     process's memory, the browser tests' server threads' too, and the suite

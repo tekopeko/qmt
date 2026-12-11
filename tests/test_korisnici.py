@@ -18,7 +18,13 @@ card subscription renews are refused; the server asks for the word
 "OBRIŠI" too. Staff acting as him then, and his own session, end cleanly. A
 deletion racing a booking or an uplata for him leaves no orphan row and no
 500. The browser half: the page and the dialog at 390 and 360px (touch) and
-1280px, both themes, as the owner and as a trainer who is not the owner."""
+1280px, both themes, as the owner and as a trainer who is not the owner.
+
+Since 11.12.2026 an account nobody confirmed goes by itself (the owner:
+"yes, add the automatic clean-up"; db.delete_unverified, the app's hourly
+loop): 7 days after its last sign-up or link, never staff, never one that
+any row of the database names, never one whose row is being written at
+that moment; the page's hint says so."""
 
 from __future__ import annotations
 
@@ -41,7 +47,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text as sa_text
 
 from qmt import auth, config, db, storage
-from qmt.models import (ActingLog, Base, Booking, GymTrainingBlock, Membership, Payment, PushDevice, TrainingLog, User)
+from qmt.models import (ActingLog, Base, Booking, GymTrainingBlock, Membership, Payment, PushDevice, SiteCopy, TrainingLog, User)
 from qmt.web.app import app
 
 PORT = 8128    # test_copy's server is 8111, the others' 8112 to 8127
@@ -208,6 +214,8 @@ def test_staff_see_every_account_the_owner_alone_the_roles():
             assert "obrisi" not in staff and "/karton/" not in staff
         assert ("/trainer" in page) == is_owner and ("Promoviraj u trenera" in page) == is_owner
         assert ("uloge dodjeljuje samo vlasnik" in page) == is_owner and ('href="/kao/zapisi"' in page) == is_owner
+        # both pages say when an account nobody confirmed goes by itself (11.12.2026, db.delete_unverified)
+        assert "Račun koji 7 dana čeka potvrdu emaila, a na njemu nema ničega, briše se sam." in page
     assert 'action="/korisnici/' + str(coach) + '/trainer"' in o.get("/korisnici").text      # the owner's: Ukini trenera
     assert c.post(f"/korisnici/{ivan}/trainer", data={}).status_code == 403
     assert db.get_user(ivan).is_trainer is False
@@ -457,6 +465,188 @@ def test_a_deletion_racing_a_booking_or_an_uplata_leaves_no_orphan_and_no_error(
             assert isinstance(paid, db.BookingError) and str(paid) == db.ACCOUNT_GONE, out
             assert ledger_without_a_name() == unnamed + 1, out
         assert db.get_user(uid) is None and naming(uid) == {}
+
+
+# ---------- the accounts nobody confirmed go by themselves (11.12.2026) ----------
+
+def waiting(email: str, days: float) -> int:
+    """An account not verified whose sign-up was `days` ago."""
+    return aged(db.create_user(email, "Ivan", auth.hash_password("lozinka123")).id, days)
+
+
+def aged(uid: int, days: float) -> int:
+    """The account as if it had registered (not verified: last signed up
+    or asked for its link) `days` ago."""
+    with db.engine.begin() as conn:
+        conn.execute(sa_text("UPDATE users SET created_at = now() - make_interval(secs => :s) WHERE id = :u"),
+                     {"s": days * 86400.0, "u": uid})
+    return uid
+
+
+def fresh(uid: int) -> bool:
+    """Whether the account's days were counted from about now."""
+    return abs(datetime.now(config.TZ) - db.get_user(uid).created_at) < timedelta(minutes=5)
+
+
+def test_an_account_nobody_confirmed_in_seven_days_goes_and_its_address_signs_up_again(monkeypatch):
+    """db.delete_unverified: an account not verified goes 7 days after its
+    sign-up, a younger one stays until its own seventh day, a verified one
+    stays however old; the ids that went come back, oldest first, and a
+    second pass finds none. The old link then says what a dead link says,
+    and the address signs up as a new one."""
+    from qmt import mailer
+
+    monkeypatch.setattr(config, "signup_mode", lambda: "open")
+    sent = []
+    monkeypatch.setattr(mailer, "send_verification_email", lambda to, link, name=None, sex=None: sent.append(to) or True)
+    assert db.UNVERIFIED_DAYS == 7
+    older, old = waiting("najstariji@test.local", 30), waiting("stari@test.local", 7.01)
+    young = waiting("mladi@test.local", 6.9)
+    member = aged(make_user("clan@test.local", "Ana Kovač"), 400)
+    assert db.delete_unverified() == [older, old]
+    assert db.get_user(old) is None and db.get_user(older) is None
+    assert db.get_user(young).email_verified is False and db.get_user(member).email_verified is True
+    assert db.delete_unverified() == []
+    later = datetime.now(config.TZ) + timedelta(hours=3)                    # the young one's seventh day is over
+    assert db.delete_unverified(later) == [young] and db.get_user(member) is not None
+    c = TestClient(app)
+    r = c.get(f"/auth/verify?token={auth.make_verify_token('stari@test.local')}", follow_redirects=False)
+    assert location(r) == f"/login?error={db.VERIFY_LINK_BAD}"
+    r = c.post("/signup", data={"name": "Ivan", "email": "stari@test.local", "password": "lozinka123", "sex": "m"})
+    assert r.status_code == 200 and sent == ["stari@test.local"]
+    again = db.get_user_by_email("stari@test.local")
+    assert again.id not in (older, old, young) and again.email_verified is False and fresh(again.id)
+
+
+def test_the_clean_up_never_takes_staff_nor_an_account_that_any_row_names():
+    """Never deleted, however long not verified: a trainer, the owner's
+    address (as db.delete_account refuses them), and an account that a row
+    of the database names in any column that points at an account: his own
+    rows (a plan and its uplata, a message), a row that only records him
+    (staff acting as him), a row he only wrote. db._user_keys reads those
+    columns off the models: they are the schema's foreign keys to users,
+    all of them. An account with everything is kept too, and once nothing
+    names an account any more, it goes."""
+    coach = make_user("coach@test.local", "Amir Trener", is_trainer=True)
+    trainer = aged(make_user("novi@test.local", "Novi Trener", is_trainer=True, verified=False), 30)
+    assert config.OWNER_EMAIL == "trener@test.local"
+    owner = waiting("trener@test.local", 30)
+    paid = aged(make_user("platio@test.local", "Ivan Horvat", plans=("grupni",), verified=False), 30)
+    full = aged(make_user("sve@test.local", "Ana Kovač", plans=("grupni",), verified=False), 30)
+    everything(full, coach)
+    written, acted, wrote = waiting("poruka@test.local", 30), waiting("kao@test.local", 30), waiting("pisao@test.local", 30)
+    db.send_staff_message(coach, written, "Bok!")
+    db.record_acting(db.get_user(coach), db.get_user(acted), "POST", "/karton/masa", 303)
+    with db.session_scope() as s:
+        s.add(SiteCopy(key="landing.title", text="Naslov", updated_by=wrote))
+    kept = (trainer, owner, paid, full, written, acted, wrote)
+    assert naming(written) == {"messages.member_id": 1} and naming(acted) == {"acting_log.member_id": 1}
+    assert naming(wrote) == {"site_copy.updated_by": 1} and naming(trainer) == {} and naming(owner) == {}
+    assert db.delete_unverified() == [] and all(db.get_user(uid) is not None for uid in kept)
+    assert sorted((col.table.name, col.name) for col in db._user_keys()) == user_columns()
+    assert ("payments", "user_id") in user_columns() and ("bookings", "added_by") in user_columns()
+    with db.session_scope() as s:                                           # the text he wrote is another's now
+        s.get(SiteCopy, "landing.title").updated_by = coach
+    assert db.delete_unverified() == [wrote]
+    assert all(db.get_user(uid) is not None for uid in kept if uid != wrote)
+
+
+def test_a_sign_up_anew_and_a_login_with_its_password_start_the_days_over(monkeypatch):
+    """The days count from the last sign-up or link: a sign-up anew for an
+    address whose account is not verified (db.restart_signup) and a login
+    with its password, which sends the link again (db.link_asked), each
+    make the account's day today, so no account goes while its fresh link
+    is in the inbox; seven days after that it goes. A verified account's
+    day never moves, whoever logs in."""
+    from qmt import mailer
+
+    monkeypatch.setattr(config, "signup_mode", lambda: "open")
+    sent = []
+    monkeypatch.setattr(mailer, "send_verification_email", lambda to, link, name=None, sex=None: sent.append(to) or True)
+    anew, asked, quiet = waiting("opet@test.local", 6.9), waiting("prijava@test.local", 6.9), waiting("tiho@test.local", 6.9)
+    member = aged(make_user("clan@test.local", "Ana Kovač"), 400)
+    since = db.get_user(member).created_at
+    c = TestClient(app)
+    r = c.post("/signup", data={"name": "Ivan", "email": "opet@test.local", "password": "nova-lozinka", "sex": "m"})
+    assert r.status_code == 200 and fresh(anew) and not fresh(asked)
+    r = c.post("/login", data={"email": "prijava@test.local", "password": "lozinka123"})
+    assert r.status_code == 200 and fresh(asked) and sent == ["opet@test.local", "prijava@test.local"]
+    client_for("clan@test.local")
+    db.link_asked(member)
+    assert db.get_user(member).created_at == since and not fresh(quiet)
+    now = datetime.now(config.TZ)
+    assert db.delete_unverified(now + timedelta(hours=3)) == [quiet]        # the two asked again: not theirs yet
+    assert db.delete_unverified(now + timedelta(days=6, hours=23)) == []
+    assert sorted(db.delete_unverified(now + timedelta(days=7, minutes=5))) == sorted([anew, asked])
+    assert db.get_user(member) is not None
+
+
+def test_an_account_being_written_is_left_to_the_next_pass():
+    """Two connections. The pass never waits for an account whose row
+    another transaction holds (FOR UPDATE SKIP LOCKED) and never deletes
+    it on what it read before: a confirmation in flight is left alone and
+    its account, verified once it commits, stays; a row that names the
+    account written under its lock keeps it from the next pass on; a
+    transaction that gave up leaves the account to the next pass, which
+    takes it."""
+    confirming, naming_it, giving_up = (waiting(f"{name}@test.local", 30) for name in ("potvrda", "zapis", "odustao"))
+    coach = make_user("coach@test.local", "Amir Trener", is_trainer=True)
+
+    def a_pass() -> list:
+        out = []
+        th = threading.Thread(target=lambda: out.append(db.delete_unverified()))
+        th.start()
+        th.join(15)
+        assert not th.is_alive(), "the pass waited for a row another transaction holds"
+        return out[0]
+
+    held = [db.engine.connect() for _ in range(3)]
+    try:
+        for conn, uid in zip(held, (confirming, naming_it, giving_up)):
+            conn.begin()
+            conn.execute(sa_text("SELECT id FROM users WHERE id = :u FOR UPDATE"), {"u": uid})
+        held[0].execute(sa_text("UPDATE users SET email_verified = true WHERE id = :u"), {"u": confirming})
+        held[1].execute(sa_text("INSERT INTO site_copy (key, text, updated_by) VALUES ('landing.title', 'Naslov', :u)"),
+                        {"u": naming_it})
+        assert a_pass() == []                                               # all three held: none read, none taken
+        held[0].commit()
+        held[1].commit()
+        held[2].rollback()
+    finally:
+        for conn in held:
+            conn.close()
+    assert a_pass() == [giving_up]
+    assert db.get_user(confirming).email_verified is True and db.get_user(naming_it) is not None
+    assert db.get_user(coach) is not None and a_pass() == []
+
+
+def test_the_hourly_loop_cleans_up_and_its_log_names_no_address(monkeypatch, capsys):
+    """The app's hourly loop calls _clean_up after the reminders' pass, at
+    any hour. Its log line says how many went and their ids, never an
+    address; a pass that deleted no one logs nothing; a failure is logged
+    by its kind alone and raises nothing (the loop goes on)."""
+    from pathlib import Path
+
+    from qmt.web import app as web
+
+    source = Path(web.__file__).read_text()
+    turn = source.split("async def _tick():")[1].split("async def _gcal_tick():")[0]
+    assert turn.index("reminders.run_once") < turn.index("await asyncio.to_thread(_clean_up)") \
+        < turn.index("await asyncio.sleep(reminders.TICK_SECONDS)")
+    web._clean_up()
+    assert capsys.readouterr().out == ""
+    uid = waiting("reklama-adresa@test.local", 8)
+    web._clean_up()
+    out = capsys.readouterr().out
+    assert out == f"[signup] 1 account(s) not confirmed in 7 days deleted: ids [{uid}]\n"
+    assert db.get_user(uid) is None
+
+    def broken():
+        raise RuntimeError("reklama-adresa@test.local")
+
+    monkeypatch.setattr(db, "delete_unverified", broken)
+    web._clean_up()
+    assert capsys.readouterr().out == "[signup] the clean-up of unconfirmed accounts failed: RuntimeError\n"
 
 
 # ---------- in a browser ----------

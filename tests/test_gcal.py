@@ -10,8 +10,8 @@ the app made in his Google account within seconds; one way only. The same day
 the link went ("I prefer google only, remove it completely and put the google
 sync option for people who are eligible for that on the raspored tab"; of
 disconnecting: "can we implement a desync option in the "profil" tab
-instead?"): its routes 404, its column unused (it goes in the next release,
-migration f74b0a3dc5e6), kalendar.py gone; what tests/test_kalendar.py held
+instead?"): its routes 404, its column dropped two releases later
+(11.12.2026, migration f74b0a3dc5e6), kalendar.py gone; what tests/test_kalendar.py held
 that is still true is here (the texts as a guest reads them, the address
 helper, nothing of the member in an event).
 
@@ -35,7 +35,11 @@ before; a booking, a cancellation and the series there after the sync that
 follows the response; the trainer cancelling and restoring a termin, and a
 termin changed, reaching every connected member who holds it and nobody else;
 an event deleted, moved or renamed by hand coming back, his own never
-touched; the calendar deleted in Google, a new one; invalid_grant breaking
+touched; the calendar deleted in Google, a new one; the making of a calendar
+waiting longer than any other call, never repeated at the next pass after a
+failure, and breaking the connection at the third without an answer
+(11.12.2026: four members' accounts were asked for a calendar at every pass
+for up to two and a half days); invalid_grant breaking
 the connection, no more calls, Profil's sentence, "Poveži ponovno" mending
 it; Google failing or hanging changing nothing of a booking's answer; two
 syncs at once; the pass and its loop; "Odspoji", each of its steps failing
@@ -120,6 +124,7 @@ class FakeGoogle:
         self.inside = 0
         self.most_inside = 0
         self.slow = 0.0
+        self.timeouts: dict[str, set] = {}        # a call's kind -> the waits it was sent with
 
     # what a call is
     def kind(self, method: str, path: str, form) -> tuple[str, str | None, str | None]:
@@ -142,17 +147,20 @@ class FakeGoogle:
 
     def __call__(self, method, url, *, form=None, body=None, params=None, token=None, timeout=None):
         parts = urlsplit(url)
+        kind, cid, eid = self.kind(method, parts.path, form)
+        # a few seconds a call; the making of a calendar alone its own longer wait (11.12.2026)
+        longest = google.CALENDAR_MAKE_TIMEOUT if kind == "calendars.insert" else 10
         if (parts.scheme != "https" or parts.hostname not in google.HOSTS or parts.port is not None
-                or timeout is None or timeout > 10):
+                or timeout is None or timeout > longest):
             self.strays.append(f"{method} {parts.scheme}://{parts.hostname} timeout={timeout}")
             raise AssertionError("not Google, or no timeout")
         if self.hang is not None:
             with self.lock:
                 self.waiting += 1
             self.hang.wait(30)
-        kind, cid, eid = self.kind(method, parts.path, form)
         with self.lock:
             self.calls.append((kind, cid))
+            self.timeouts.setdefault(kind, set()).add(timeout)
             self.inside += 1
             self.most_inside = max(self.most_inside, self.inside)
         try:
@@ -905,6 +913,160 @@ def test_a_calendar_deleted_in_google_is_made_anew(on):
     assert on.live(new) == {gcal.event_id(sid): event_of(sid)} and on.count("calendars.insert") == 2
 
 
+def test_the_making_of_a_calendar_waits_longer_than_any_other_call(on):
+    """Google takes longer to make a calendar than to do anything else with
+    one (5.6 to 7.5 seconds measured on production on 11.12.2026, when the
+    wait was CALENDAR_TIMEOUT's 5 and four members' answer was never read):
+    calendars.insert alone is sent with CALENDAR_MAKE_TIMEOUT, four times
+    the slowest measured at least; every other call keeps its few seconds.
+    A making with no answer is NoAnswer (an Unavailable, so every other
+    caller reads it as before); one Google refuses or cannot serve is not:
+    it made nothing."""
+    ivan = make_user("ivan@test.local")
+    booked(ivan, termin("Snaga i mobilnost"))
+    refresh = connected(on, ivan)
+    assert gcal_sync.sync(ivan) == "done"
+    assert on.timeouts["calendars.insert"] == {google.CALENDAR_MAKE_TIMEOUT}
+    assert google.CALENDAR_MAKE_TIMEOUT >= 4 * 7.5
+    others = set().union(*(waits for kind, waits in on.timeouts.items() if kind != "calendars.insert"))
+    assert {"token:refresh_token", "events.list", "events.insert"} <= set(on.timeouts)
+    assert max(others) <= google.TIMEOUT < google.CALENDAR_MAKE_TIMEOUT
+    access = google.refresh(refresh)
+    for failure, kinds, never in ((httpx.ReadTimeout("timed out"), (google.NoAnswer, google.Unavailable), ()),
+                                  (httpx.ConnectError("refused"), (google.NoAnswer, google.Unavailable), ()),
+                                  (503, (google.Unavailable,), (google.NoAnswer,)),
+                                  (403, (google.CalendarError,), (google.Unavailable,))):
+        on.fail["calendars.insert"] = failure
+        with pytest.raises(google.CalendarError) as caught:
+            google.calendar_insert(access, "QMT termini")
+        assert all(isinstance(caught.value, kind) for kind in kinds), failure
+        assert not any(isinstance(caught.value, kind) for kind in never), failure
+    on.fail["events.list"] = httpx.ReadTimeout("timed out")
+    with pytest.raises(google.NoAnswer):
+        google.events_list(access, row_of(ivan).calendar_id, datetime.now(ZG))
+
+
+def _makings_clock(monkeypatch) -> list[float]:
+    """gcal_sync._make's clock, moved by hand: [seconds]."""
+    clock = [1000.0]
+    monkeypatch.setattr(gcal_sync, "_now", lambda: clock[0])
+    return clock
+
+
+NOT_MADE = ("its calendar was not made (one may exist in his Google account that the app cannot see), "
+            "no new try for 60 minutes: NoAnswer (no answer (ReadTimeout))")
+
+
+def test_a_making_without_an_answer_is_not_tried_again_at_the_next_pass_and_the_third_breaks_it(on, monkeypatch, capsys):
+    """A calendar has no id of the app's own: one made whose answer was
+    lost can never be found or deleted by the app, and until 11.12.2026
+    every pass asked for another (four members' accounts, for up to two and
+    a half days). Now a making that got no answer is not tried again for
+    MAKE_GAP_SECONDS: the passes in between ask Google nothing for him and
+    print nothing. The MAKE_TRIES-th making without an answer breaks the
+    connection as a refused token does (the row broken, the token deleted,
+    no call any more, Profil's "Poveži ponovno"); he connects again, Google
+    answers, and his calendar is made at once with his termini in it."""
+    clock = _makings_clock(monkeypatch)
+    ivan = make_user("ivan@test.local")
+    c = client_for("ivan@test.local")
+    sid = termin("Snaga i mobilnost")
+    booked(ivan, sid)
+    connected(on, ivan)
+    on.fail["calendars.insert"] = httpx.ReadTimeout("timed out")
+    assert gcal_sync.sync(ivan) == "later" and on.count("calendars.insert") == 1
+    assert capsys.readouterr().out == f"[gcal] member {ivan}: {NOT_MADE}\n"
+    calls = len(on.calls)
+    for _ in range(5):                                              # the hour's other passes
+        clock[0] += gcal_sync.PASS_SECONDS
+        assert gcal_sync.run_pass() == 1 and gcal_sync.idle(10)
+    c.post(f"/cancel/{sid}")                                        # and a write's sync
+    c.post(f"/book/{sid}")
+    assert gcal_sync.idle(10) and gcal_sync.sync(ivan) == "later"
+    assert len(on.calls) == calls and "[gcal]" not in capsys.readouterr().out
+    assert row_of(ivan).broken_at is None and row_of(ivan).calendar_id is None
+    clock[0] += gcal_sync.PASS_SECONDS                              # the hour is over: the second try
+    assert gcal_sync.MAKE_GAP_SECONDS == 6 * gcal_sync.PASS_SECONDS
+    assert gcal_sync.sync(ivan) == "later" and on.count("calendars.insert") == 2
+    assert gcal_sync.sync(ivan) == "later" and on.count("calendars.insert") == 2
+    assert row_of(ivan).broken_at is None
+    clock[0] += gcal_sync.MAKE_GAP_SECONDS                          # the third
+    assert gcal_sync.MAKE_TRIES == 3 and gcal_sync.sync(ivan) == "broken" and on.count("calendars.insert") == 3
+    row = row_of(ivan)
+    assert row.broken_at is not None and row.refresh_sealed is None and row.calendar_id is None
+    out = capsys.readouterr().out
+    assert out.count(NOT_MADE) == 1 and out.count("[gcal]") == 2
+    assert (f"[gcal] member {ivan}: broken: the making of its calendar got no answer 3 times (one may exist in his "
+            "Google account that the app cannot see): NoAnswer (no answer (ReadTimeout))") in out
+    calls = len(on.calls)
+    clock[0] += 10 * gcal_sync.MAKE_GAP_SECONDS
+    assert gcal_sync.sync(ivan) == "none" and gcal_sync.run_pass() == 0 and gcal_sync.idle(10) and len(on.calls) == calls
+    block = gblock(c.get("/profil").text)
+    assert "Veza s Google kalendarom je prekinuta. Poveži ga ponovno." in block and "Poveži ponovno" in block
+    on.fail.clear()
+    assert location(connect(c, on)) == "/profil?ok=Google kalendar je povezan.#kalendar"
+    assert gcal_sync.idle(10)
+    row = row_of(ivan)
+    assert row.broken_at is None and row.calendar_id in on.calendars and on.count("calendars.insert") == 4
+    assert on.live(row.calendar_id) == {gcal.event_id(sid): event_of(sid)} and gcal_sync._MAKES == {}
+
+
+def test_a_making_google_refuses_is_waited_out_and_never_breaks_and_connecting_again_tries_at_once(on, monkeypatch, capsys):
+    """A making Google answers with a refusal (its 403 to a member it has
+    made too many calendars for, a 5xx) made nothing: it is held back for
+    MAKE_GAP_SECONDS like any, but never counted, so the connection is not
+    broken however often; once Google makes it, the count is forgotten. A
+    calendar he deleted in Google whose new one is not made is held back
+    the same way (its sync reads the old one's absence, and asks for no new
+    one), and says it was made anew only once it is. A making held back is
+    forgotten when he connects again himself (after "Odspoji"; a connection
+    that works offers no second consent): the next sync tries at once."""
+    clock = _makings_clock(monkeypatch)
+    ivan = make_user("ivan@test.local")
+    c = client_for("ivan@test.local")
+    sid = termin("Snaga i mobilnost")
+    booked(ivan, sid)
+    connected(on, ivan)
+    for tries, failure in enumerate((403, 403, 503, 403, 429, 403), start=1):       # more than MAKE_TRIES
+        on.fail["calendars.insert"] = failure
+        assert gcal_sync.sync(ivan) == "later" and on.count("calendars.insert") == tries
+        assert gcal_sync.sync(ivan) == "later" and on.count("calendars.insert") == tries
+        assert row_of(ivan).broken_at is None and row_of(ivan).refresh_sealed
+        clock[0] += gcal_sync.MAKE_GAP_SECONDS
+    out = capsys.readouterr().out
+    assert out.count("its calendar was not made, no new try for 60 minutes: CalendarError (the calendar API answered 403)") == 4
+    assert "cannot see" not in out and "broken" not in out
+    on.fail.clear()
+    assert gcal_sync.sync(ivan) == "done" and gcal_sync._MAKES == {}
+    first = row_of(ivan).calendar_id
+    assert on.live(first) == {gcal.event_id(sid): event_of(sid)}
+    del on.calendars[first]                                         # he deletes it in Google; the new one is not made
+    on.fail["calendars.insert"] = httpx.ReadTimeout("timed out")
+    made = on.count("calendars.insert")
+    assert gcal_sync.sync(ivan) == "later" and on.count("calendars.insert") == made + 1
+    assert gcal_sync.sync(ivan) == "later" and on.count("calendars.insert") == made + 1
+    assert row_of(ivan).calendar_id == first and "a new one made" not in capsys.readouterr().out
+    on.fail.clear()
+    assert gcal_sync.sync(ivan) == "later" and on.count("calendars.insert") == made + 1     # Google is back, the hour is not over
+    clock[0] += gcal_sync.MAKE_GAP_SECONDS
+    assert gcal_sync.sync(ivan) == "done" and on.count("calendars.insert") == made + 2
+    second = row_of(ivan).calendar_id
+    assert second != first and on.live(second) == {gcal.event_id(sid): event_of(sid)}
+    assert f"[gcal] member {ivan}: its calendar was gone: a new one made" in capsys.readouterr().out
+    c.post("/profil/kalendar/google/odspoji")                       # a making held back, then he connects again himself
+    assert row_of(ivan) is None
+    connected(on, ivan)
+    on.fail["calendars.insert"] = httpx.ReadTimeout("timed out")
+    made = on.count("calendars.insert")
+    assert gcal_sync.sync(ivan) == "later" and gcal_sync.sync(ivan) == "later" and on.count("calendars.insert") == made + 1
+    on.fail.clear()
+    c.post("/profil/kalendar/google/odspoji")
+    assert row_of(ivan) is None and gcal_sync._MAKES != {}
+    assert location(connect(c, on)) == "/profil?ok=Google kalendar je povezan.#kalendar"
+    assert gcal_sync.idle(10) and on.count("calendars.insert") == made + 2
+    assert row_of(ivan).calendar_id in on.calendars and gcal_sync._MAKES == {}
+
+
 def test_invalid_grant_breaks_the_connection_until_he_connects_again(on):
     """He took the access away in his Google account: the next sync meets
     invalid_grant, marks the row broken and deletes its token; no sync, no
@@ -1391,11 +1553,10 @@ def test_the_links_routes_are_gone_and_nothing_reads_its_token():
     and the profile's three writes are a 404, a member's and a guest's
     alike; db.py has none of the link's functions, kalendar.py is gone and
     no file of the app imports it, and the acting guard lets no such
-    address be. The account's token column stays in the database one
-    release more, unused (a rollback to the image before finds it;
-    migration f74b0a3dc5e6 drops it in the release after); since 10.12.2026
-    the model no longer names it either (step 1 of
-    roadmap/2026-12-08-calendar-token-drop), so no file of the app does."""
+    address be. The account's token is gone too: the model's line since
+    10.12.2026, the database's column one release later (11.12.2026,
+    migration f74b0a3dc5e6: a rollback of the release between still found
+    it), so no file of the app names it and the table has no such column."""
     from qmt.web import app as web
 
     make_user("ivan@test.local")
@@ -1406,6 +1567,7 @@ def test_the_links_routes_are_gone_and_nothing_reads_its_token():
         for path in ("/profil/kalendar", "/profil/kalendar/novi", "/profil/kalendar/iskljuci"):
             assert who.post(path, follow_redirects=False).status_code == 404, path
     assert not hasattr(User, "calendar_token") and "calendar_token" not in User.__table__.columns
+    assert "calendar_token" not in {col["name"] for col in sa_inspect(db.engine).get_columns("users")}
     for name in ("calendar_on", "calendar_renew", "calendar_off", "calendar_feed", "CALENDAR_TOKEN_BYTES"):
         assert not hasattr(db, name), name
     assert not (ROOT / "src" / "qmt" / "kalendar.py").exists()
@@ -1478,12 +1640,55 @@ def test_the_migration_makes_the_table_and_takes_it_away():
     assert "google_calendars" in sa_inspect(db.engine).get_table_names()
 
 
+def test_the_migration_drops_the_links_token_and_brings_it_back_empty():
+    """f74b0a3dc5e6 after 93ad451b36ea, run on qmt_test as before it (the
+    link's column as c41e7d0a92b3 made it, its unique rule, a token in it):
+    the column and its rule go, the accounts stay, the table is the model's;
+    downgrade brings the column back as it was made (64 characters, NULL,
+    unique), empty; upgraded again, gone."""
+    from alembic.autogenerate import compare_metadata
+
+    mig = _migration("f74b0a3dc5e6_drop_calendar_token.py")
+    assert (mig.revision, mig.down_revision) == ("f74b0a3dc5e6", "93ad451b36ea")
+    ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
+
+    def columns() -> dict:
+        return {col["name"]: col for col in sa_inspect(db.engine).get_columns("users")}
+
+    def rules() -> list:
+        return [(u["name"], u["column_names"]) for u in sa_inspect(db.engine).get_unique_constraints("users")]
+
+    with db.engine.begin() as conn:                                     # the table as before the revision
+        conn.execute(sa_text("ALTER TABLE users ADD COLUMN calendar_token VARCHAR(64)"))
+        conn.execute(sa_text("ALTER TABLE users ADD CONSTRAINT uq_users_calendar_token UNIQUE (calendar_token)"))
+        conn.execute(sa_text("UPDATE users SET calendar_token = :t WHERE id = :u"), {"t": "A" * 43, "u": ivan})
+    _run(mig.upgrade)
+    assert "calendar_token" not in columns() and ("uq_users_calendar_token", ["calendar_token"]) not in rules()
+    with db.engine.connect() as conn:
+        diffs = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+        assert conn.execute(sa_text("SELECT count(*) FROM users")).scalar() == 2
+    assert [d for d in diffs if "calendar_token" in repr(d)] == []
+    assert db.get_user(ivan).email == "ivan@test.local"
+    _run(mig.downgrade)
+    col = columns()["calendar_token"]
+    assert col["nullable"] and str(col["type"]) == "VARCHAR(64)"
+    assert ("uq_users_calendar_token", ["calendar_token"]) in rules()
+    with db.engine.connect() as conn:
+        assert conn.execute(sa_text("SELECT count(*) FROM users WHERE calendar_token IS NOT NULL")).scalar() == 0
+    with pytest.raises(Exception):                                     # unique, as it was
+        with db.engine.begin() as conn:
+            conn.execute(sa_text("UPDATE users SET calendar_token = 'x' WHERE id IN (:i, :a)"), {"i": ivan, "a": ana})
+    _run(mig.upgrade)
+    assert "calendar_token" not in columns()
+
+
 # ---------- google.py's calls ----------
 
 def test_google_py_calls_googles_hosts_alone_and_fails_as_its_kinds(on, monkeypatch):
     """The real _send refuses another host, http and a port before any
     request; the refresh: an access token, "invalid_grant" AccessRevoked,
-    another refusal CalendarError, 429 / a 5xx / no answer Unavailable; the
+    another refusal CalendarError, 429 / a 5xx Unavailable, no answer its
+    NoAnswer (11.12.2026: what a caller that must not repeat a call reads); the
     revocation: 200 fine, else CalendarError; the Calendar API's statuses as
     their kinds (404 and 410 NotFound, 409 Conflict). No error's words hold
     a token, the secret or an id. A Grant's repr holds no token."""
@@ -1512,10 +1717,10 @@ def test_google_py_calls_googles_hosts_alone_and_fails_as_its_kinds(on, monkeypa
                          ((400, b'not json'), google.CalendarError),
                          ((200, b'{"token_type": "Bearer"}'), google.CalendarError),
                          ((429, b"{}"), google.Unavailable), ((503, b"{}"), google.Unavailable),
-                         (httpx.ConnectTimeout("timed out"), google.Unavailable)):
+                         (httpx.ConnectTimeout("timed out"), google.NoAnswer)):
         with pytest.raises(kind) as e:
             refresh_with(answer)
-        assert type(e.value) is kind, answer
+        assert type(e.value) is kind and issubclass(google.NoAnswer, google.Unavailable), answer
         assert secret_refresh not in str(e.value) and SECRET not in str(e.value)
     answers[:] = [(200, b"")]
     google.revoke(secret_refresh)
@@ -1530,6 +1735,24 @@ def test_google_py_calls_googles_hosts_alone_and_fails_as_its_kinds(on, monkeypa
         with pytest.raises(kind) as e:
             google.event_delete("ya29.secret-access", cid, "qmt0000000001")
         assert "ya29" not in str(e.value) and cid not in str(e.value) and str(status) in str(e.value)
+    # Google's word for a refusal is said after the status (11.12.2026: "403" alone hid for two and a
+    # half days that Google was refusing to make more calendars); a word of letters alone, never a value
+    said = {}
+    for reason in ("rateLimitExceeded", "insufficientPermissions", "ya29.secret-access", cid, "x" * 41, 7, None):
+        body = json.dumps({"error": {"code": 403, "message": f"no to {cid}", "errors": [{"domain": "usageLimits", "reason": reason}]}})
+        answers[:] = [(403, body.encode())]
+        with pytest.raises(google.CalendarError) as e:
+            google.calendar_insert("ya29.secret-access", "QMT termini")
+        said[reason] = str(e.value)
+    assert said["rateLimitExceeded"] == "the calendar API answered 403 (rateLimitExceeded)"
+    assert said["insufficientPermissions"] == "the calendar API answered 403 (insufficientPermissions)"
+    assert {said[r] for r in ("ya29.secret-access", cid, "x" * 41, 7, None)} == {"the calendar API answered 403"}
+    answers[:] = [(503, b'{"error": {"errors": [{"reason": "backendError"}]}}')]
+    with pytest.raises(google.Unavailable) as e:
+        google.calendar_insert("ya29.a", "QMT termini")
+    assert str(e.value) == "the calendar API answered 503 (backendError)"
+    for raw in (b"", b"not json", b"[]", b'{"error": "x"}', b'{"error": {"errors": "x"}}', b'{"error": {"errors": []}}'):
+        assert google._reason(raw) == "", raw
     answers[:] = [(204, b"")]
     assert google.event_delete("ya29.a", cid, "qmt0000000001") is None
     answers[:] = [(200, b'{"summary": "x"}')]

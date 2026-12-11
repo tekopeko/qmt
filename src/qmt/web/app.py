@@ -50,7 +50,10 @@ async def _lifespan(app: FastAPI):
     (config.google_calendar): its pass every gcal_sync.PASS_SECONDS (10
     minutes), every connected member's sync from gcal_sync's own pool, which
     heals whatever a write's sync missed (a timeout, Google down, a
-    restart). Off, no such loop is started."""
+    restart). Off, no such loop is started.
+
+    Since 11.12.2026 every turn of the hourly loop also deletes the accounts
+    nobody confirmed (_clean_up), at any hour: it sends nothing."""
     import asyncio
 
     async def _tick():
@@ -62,6 +65,7 @@ async def _lifespan(app: FastAPI):
                     print(f"[reminders] {sent}")
             except Exception as e:                 # never kill the app over email
                 print(f"[reminders] failed: {e}")
+            await asyncio.to_thread(_clean_up)
             await asyncio.sleep(reminders.TICK_SECONDS)
 
     async def _gcal_tick():
@@ -79,6 +83,20 @@ async def _lifespan(app: FastAPI):
     task.cancel()
     if gcal_task is not None:
         gcal_task.cancel()
+
+
+def _clean_up() -> None:
+    """The hourly loop's second part (11.12.2026, the owner: "yes, add the
+    automatic clean-up"): the accounts nobody confirmed in
+    db.UNVERIFIED_DAYS go (db.delete_unverified, where the rule is). The
+    log says how many and their ids, never an address; a failure is logged
+    by its kind and stops neither the loop nor the app."""
+    try:
+        gone = db.delete_unverified()
+        if gone:
+            print(f"[signup] {len(gone)} account(s) not confirmed in {db.UNVERIFIED_DAYS} days deleted: ids {gone}")
+    except Exception as e:
+        print(f"[signup] the clean-up of unconfirmed accounts failed: {type(e).__name__}")
 
 
 class _ActingGuard:
@@ -978,7 +996,9 @@ def login(request: Request, email: str = Form(...), password: str = Form(...),
                                 status_code=303)
     auth.THROTTLE.drop(limits, attempt)              # the right password: no failure
     if not u.email_verified:
-        # correct password but unproven inbox: re-issue the link instead of a dead end
+        # correct password but unproven inbox: re-issue the link instead of a dead end;
+        # the days until an unconfirmed account goes start over with it (db.link_asked)
+        db.link_asked(u.id)
         return _send_verification(request, u.email, u.name, u.sex)
     return _sign_in(request, u, dest)
 
@@ -10046,7 +10066,8 @@ def users_page(request: Request):
             "goes": json.dumps(_deletion_lines(contents.get(u.id, {})), ensure_ascii=False) if not staff else "",
             "hit": matches(q, name, u.email)})
     return templates.TemplateResponse(request, "korisnici.html", _ctx(
-        request, user, rows=rows, owner=owner, q=q, found=sum(1 for r in rows if r["hit"])))
+        request, user, rows=rows, owner=owner, q=q, found=sum(1 for r in rows if r["hit"]),
+        unverified_days=db.UNVERIFIED_DAYS))
 
 
 def _korisnici_back(request: Request, **flash: str) -> RedirectResponse:
