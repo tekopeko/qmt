@@ -1,4 +1,25 @@
-# Where the last session left off — 10.12.2026 (QMT on qmtraining.eu).
+# Where the last session left off — 11.12.2026 (QMT on qmtraining.eu).
+
+## 11.12.2026, 01:48 — LIVE: the release before the trial (01de89c; Fable 5.2; two opus-workers in parallel, three small parts direct)
+
+Planned with the owner point by point on the evening of 10.12. ("dont start anything yet, we are still planning"), started on his "Can we then start", live at 01:48.
+
+- **What went live** (each its docs: `docs/booking.md`, `docs/chat.md`, `docs/shell.md`, `docs/staff.md`, `DEPLOY.md`):
+  - **"Treninga u razdoblju"** and **"Napomena"** on an uplata (worker 1; migration `5b2e8d4c7a19`). The owner's rule: the box only where the period is "not an exact integer number of months", 24 as one count for two months, and Amir edits any running period himself ("Treninga" on the plan's row). **Nothing was rewritten**: the four running plans with a longer period (1.12.–15.1., 1.12.–24.1., 7.12.–12.1., 7.12.–15.1.) count their paket once until Amir sets them. Fable added after the review: the uplata's message names the number.
+  - **"Dodaj člana"** on a termin's roster, the six rules the owner agreed (worker 2; `93ad451b36ea`). Fable reworded two refusals after the review ("… evidentiraj uplatu s početkom na taj dan ili ranije."): an uplata recorded after the termin's day does not cover it unless its Početak is typed back.
+  - **The unread messages on the app's icon** (worker 2): one notification a message, `badge` in the chat's payloads, `setAppBadge` from the page and the service worker, reading closes them. The owner's Android showed "1" for a waiting notification by itself (his check with "Pošalji probnu", Poruke → Postavke for a staff account). **Not seen on a real iPhone**: the calls are stubbed in the tests.
+  - **The word is gone** from the terms' default, the staff hint and the internal names (`p:istekla`, `istekla-<plan>`; `621e08e48502` renamed the one row). Production had no edited copy of the terms and no text holding the word. It stands only in the two entries below that record the decision, and as the old value inside the migration.
+  - **Two sign-up guards** (direct): a bot's account on production at 22:07 on 10.12. (its name an advert with a link; unverified, it could do nothing; the owner deleted it). `auth.name_ok` and the forms' clipped field `comment`. Both tried on the live site with a made-up address: the sentence, and a page with nothing created.
+  - **The rollback fix** (direct; the owner: "yes, add the rollback fix too"): `start.sh` runs `qmt.migrate`. Rehearsed on a scratch database at an unknown revision: the old step exits 255, the new one serves. It protects from the NEXT release; this one's way back was still the dump.
+  - **`users.calendar_token`'s model line is out** (step 1; step 2's migration now follows `93ad451b36ea`: `roadmap/2026-12-08-calendar-token-drop/`).
+- **Checked**: the suite `1 failed, 1253 passed` in 27:36; the one failure was real and mine (the layout test found the trap's box "leaving" the login window at -9999px and "overflowing" at 1px): the box is now of no size, clipping the field where it stands, and that test and the guards' pass (3 passed). The suite was not run whole again after that CSS change. The whole audit: `new findings: 0`.
+- **Rehearsed on a fresh copy of production** (83 accounts, 97 memberships, 107 bookings): production's own code (6a9dbfa) and the release read every membership the same (dates, states, the running cycle, what it allows, what is used, the member's "n od N"), every status and both reminder lists, before and after the three migrations, which the release's own start-up step ran; the reminder kinds renamed only. 1295 pages walked as both staff accounts and all 81 members: 200 or 303 but the trainer's `/statistika` (403, the owner's page). Each new control tried once and put back; the copy ended identical.
+- **The deploy**: dump `/opt/backups/qmt-pre-1112-20261211T014715.sql.gz` (42 tables, whole); 28 seconds; healthy; no error in the log; the fingerprints equal but the alembic line.
+- **What the workers left for the owner to know**: a deleted staff account's adds lose their mark (the column is SET NULL, as designed); the member's card says "Paket 12 treninga mjesečno" beside "Iskorišteno n od 18 u ovom ciklusu" where a period has its own number (member-facing text, untouched); a custom number on a plain month that starts on the 29th–31st falls back to the paket when the next month is paid early (typed periods keep theirs).
+- **Open with the owner**: the automatic clean-up of accounts unconfirmed for 7 days (offered, no answer yet); the stricter guards he was told of and did not ask for (a too-fast check, Cloudflare's Turnstile). `../webhost/README.md`'s line on rollbacks still describes the old start.
+- **Local**: `qmt_kopija` is a fresh copy at the new schema (his word of 10.12.: it stays); the workers' databases `qmt_rel`, `qmt_relb` and worktrees can go.
+
+# Earlier — 10.12.2026
 
 ## 10.12.2026, 18:20 — the owner's questions after "Sljedeća uplata"; mojimakrosi's sign-up closed on his word (no QMT code changed; Fable 5.2, direct)
 
