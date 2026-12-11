@@ -19,8 +19,6 @@ Planned with the owner point by point on the evening of 10.12. ("dont start anyt
 - **Open with the owner**: the automatic clean-up of accounts unconfirmed for 7 days (offered, no answer yet); the stricter guards he was told of and did not ask for (a too-fast check, Cloudflare's Turnstile). `../webhost/README.md`'s line on rollbacks still describes the old start.
 - **Local**: `qmt_kopija` is a fresh copy at the new schema (his word of 10.12.: it stays); the workers' databases `qmt_rel`, `qmt_relb` and worktrees can go.
 
-# Earlier — 10.12.2026
-
 ## 10.12.2026, 18:20 — the owner's questions after "Sljedeća uplata"; mojimakrosi's sign-up closed on his word (no QMT code changed; Fable 5.2, direct)
 
 - **A paket in a period longer than a month: a design sent, nothing built.** Six group plans now have a typed period of 36 to 54 days with a paket of 8 or 12 (four on 9.12.), which the app counts once for the whole period. The owner: "we will need to adjust the 8 and 12 to more trainings i.e. scale it somehow or Amir should have a button to choose the number of trainings I guess since that is a custom pacekt". Proposed: a field "Treninga u razdoblju" in "Evidentiraj uplatu" for a plan with a paket, offered as the paket, scaled by the period's length once it is longer than a month (12 over 45 days: 18), any number typed; for that period alone. Waiting for his word (and on what happens to the plans already recorded).
