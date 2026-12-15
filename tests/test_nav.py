@@ -29,8 +29,9 @@ a member's row (since the evening of 28.11.2026, the owner: "The početna
 page should be in the same hierarchy as the Članovi, Treninzi etc"; an item
 of Sadržaj's menu until then), then three tabs, each a menu in the
 account menu's component, Članovi ▾ (Kartoni, Trenutne članarine, Gledaj
-kao član, Korisnici: the owner's until 7.12.2026, staff's since), Treninzi ▾ (Raspored, Termini, Dvoranski
-treninzi, Online treninzi, Vježbe), Sadržaj ▾ (Tekstovi, Cjenik (since
+kao član, Korisnici: the owner's until 7.12.2026, staff's since), Treninzi ▾ (Raspored, Dvoranski
+treninzi, Online treninzi, Vježbe; Termini too until 15.12.2026, since then reached
+from the raspored), Sadržaj ▾ (Tekstovi, Cjenik (since
 1.12.2026), Upitnik, Vodič), and the owner's Statistika, a plain tab; a tab .on while one of its
 pages is open, that item aria-current; Admin ▾ and the captions "Kao član"
 / "Admin" gone. In the drawer Početna's row, then three captions, ČLANOVI,
@@ -217,7 +218,8 @@ MEMBER_ROW = [("/", "Početna"), ("/raspored", "Raspored"), ("/karton", "Karton"
 TRAINER_MENUS = {
     "Članovi": [("/kartoni", "Kartoni"), ("/clanarine", "Trenutne članarine"), ("/poruke/clanovi", "Poruke"),
                 ("/kao", "Gledaj kao član"), ("/korisnici", "Korisnici")],
-    "Treninzi": [("/raspored", "Raspored"), ("/admin", "Termini"), ("/dvoranski/clanovi", "Dvoranski treninzi"),
+    # Termini left the bar on 15.12.2026 (the raspored's "Tjedni predložak i postavke" leads there)
+    "Treninzi": [("/raspored", "Raspored"), ("/dvoranski/clanovi", "Dvoranski treninzi"),
                  ("/programi", "Online treninzi"), ("/treninzi/vjezbe", "Vježbe")],
     "Sadržaj": [("/tekstovi", "Tekstovi"), ("/cjenik", "Cjenik"), ("/upitnik", "Upitnik"), ("/vodic", "Vodič")]}
 OWNER_MENUS = TRAINER_MENUS
@@ -559,7 +561,7 @@ def test_each_admin_page_lights_its_tab_and_its_item():
     Članovi (Kartoni, and the read-only karton, its crumb "Kartoni";
     Trenutne članarine; Gledaj kao član and its record; Korisnici, staff's
     since 7.12.2026), Treninzi (Raspored, and a termin's roster, opened from the
-    week; Termini and its other pages; Dvoranski treninzi, and the
+    week, and since 15.12.2026 Termini and its other pages, reached from it; Dvoranski treninzi, and the
     templates' pages; Online treninzi, and the programme's and a day's
     editors; Vježbe, and an exercise's pages), Sadržaj (Tekstovi,
     Upitnik, Vodič), the front page its plain tab Početna (no menu lit
@@ -579,7 +581,7 @@ def test_each_admin_page_lights_its_tab_and_its_item():
     cases = [("/kartoni", "Članovi", "Kartoni"), (f"/karton/{ivan}", "Članovi", "Kartoni"),
              ("/clanarine", "Članovi", "Trenutne članarine"), ("/kao", "Članovi", "Gledaj kao član"),
              ("/raspored", "Treninzi", "Raspored"), (f"/admin/session/{sid}", "Treninzi", "Raspored"),
-             ("/admin", "Treninzi", "Termini"), (f"/admin/templates/{tid}", "Treninzi", "Termini"),
+             ("/admin", "Treninzi", "Raspored"), (f"/admin/templates/{tid}", "Treninzi", "Raspored"),
              ("/dvoranski/clanovi", "Treninzi", "Dvoranski treninzi"),
              ("/dvoranski/predlosci", "Treninzi", "Dvoranski treninzi"),
              (f"/dvoranski/predlosci/{gtid}", "Treninzi", "Dvoranski treninzi"),

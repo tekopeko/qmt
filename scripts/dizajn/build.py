@@ -255,8 +255,10 @@ def pages(i: dict) -> list[tuple[str, str | None, list[tuple[str, str]], list[st
         # (the player's step needs a pass of his started, which the copy's
         # demo member cannot always start: the day page is the online side's last)
         online += [(f"/treninzi/{i['prog']}", "Program"), (f"/treninzi/{i['prog']}/dan/{i['day']}", "Dan programa")]
-    admin = [("/raspored", "Raspored · mjesec (trener)"), ("/raspored?view=week", "Raspored · tjedan (trener)"),
-             ("/admin", "Termini"), *([(f"/admin/session/{i['upcoming']}", "Termin")] if i["upcoming"] else []),
+    # (the admin view's /raspored opens on the week since 15.12.2026: the month is asked for, and
+    # the week stands first, so a bare /raspored link of the trainer's pages finds it)
+    admin = [("/raspored?view=week", "Raspored · tjedan (trener)"), ("/raspored?view=month", "Raspored · mjesec (trener)"),
+             ("/admin", "Tjedni predložak i postavke"), *([(f"/admin/session/{i['upcoming']}", "Termin")] if i["upcoming"] else []),
              ("/kartoni", "Kartoni"), (f"/karton/{i['filip']}", "Karton člana (pogled trenera)"),
              ("/dvoranski/clanovi", "Dvoranski treninzi · članovi"), ("/dvoranski/predlosci", "Predlošci treninga"),
              (f"/dvoranski/predlosci/{i['template']}", "Predložak treninga"),

@@ -1517,11 +1517,123 @@ def add_oneoff_session(title: str, starts_at: datetime, duration_min: int,
         return sess.id
 
 
-def set_session_canceled(session_id: int, canceled: bool) -> None:
+# ---------- a termin removed for one date, a day closed (15.12.2026) ----------
+#
+# The owner (15.12.2026): "We need to allow the change of the fixed template
+# week by week. For example, an option to remove certain training slots only
+# for that particular week"; of the members who hold one, "Yes,
+# notification"; and "Zatvori cijeli dan" for holidays. The flag is the one
+# staff's "Otkaži termin" always set (TrainingSession.canceled, "ukloni" in
+# the admin's words since this day): a removed termin's row is what keeps its
+# date removed (_prune_future_unbooked never deletes one, a week's
+# materialization never makes another where it stands). Who is told is
+# decided here, in the write: app.py tells the members this returns, after
+# its answer (reminders.tell_changed), so two staff at once tell each member
+# once.
+
+class Removed(NamedTuple):
+    """What a removal or a restore changed (set_session_canceled,
+    set_day_removed): the ids of the termini whose flag it turned, and the
+    members to tell, each with his termini among them that had not begun,
+    {member's id: [(the termin's id, its title, its start)]}, by start."""
+
+    changed: list[int]
+    told: dict[int, list[tuple[int, str, datetime]]]
+
+
+def _set_removed(s: Session, ids: list[int], removed: bool, now: datetime, ahead_only: bool) -> Removed:
+    """Turn the termini `ids` removed (or back), each only while its flag is
+    still the other way, with `ahead_only` only one that has not begun (a
+    day: what began that day stays as it was); then whose bookings the
+    changed ones that had not begun hold ("Not for a termin that has already
+    begun": nobody is told of one).
+
+    Locks: the termini's rows FOR UPDATE in (starts_at, id) order, the order
+    book_series and _prune_future_unbooked lock a template's dates in, then
+    one guarded UPDATE. A booking at that moment holds its termin's row
+    (book()): it goes in first and its member is told, or it waits and
+    meets a removed termin ("otkazan"). Two staff removing (or closing a day)
+    at once: the second waits on the rows, then its UPDATE finds no flag left
+    to turn, so it tells nobody; each member is told once."""
+    if not ids:
+        return Removed([], {})
+    s.execute(select(TrainingSession.id).where(TrainingSession.id.in_(ids))
+              .order_by(TrainingSession.starts_at, TrainingSession.id).with_for_update()).all()
+    which = [TrainingSession.id.in_(ids), TrainingSession.canceled.is_(not removed)]
+    if ahead_only:
+        which.append(TrainingSession.starts_at > now)
+    turned = sorted(s.execute(sa_update(TrainingSession).where(*which).values(canceled=removed)
+                              .returning(TrainingSession.id, TrainingSession.title, TrainingSession.starts_at)
+                              .execution_options(synchronize_session=False)).all(),
+                    key=lambda r: (r.starts_at, r.id))
+    ahead = {r.id: (r.id, r.title, r.starts_at) for r in turned if r.starts_at > now}
+    told: dict[int, list[tuple[int, str, datetime]]] = {}
+    if ahead:
+        for uid, sid in s.execute(select(Booking.user_id, Booking.session_id)
+                                  .where(Booking.session_id.in_(list(ahead))).order_by(Booking.user_id)).all():
+            told.setdefault(uid, []).append(ahead[sid])
+        for termini in told.values():
+            termini.sort(key=lambda t: (t[2], t[0]))
+    return Removed([r.id for r in turned], told)
+
+
+def set_session_canceled(session_id: int, canceled: bool) -> Removed:
+    """Remove one termin for its date ("Ukloni samo ovaj termin", `canceled`
+    True) or bring it back ("Vrati termin"): what changed and whom to tell
+    (_set_removed: its locks; a termin that has begun changes but tells
+    nobody). The same flag as ever: a member who holds it sees it crossed out
+    and may drop it; no other member sees it (app._termini_days); his Google
+    calendar follows (gcal_sync.soon_holders). Nothing for a termin that is
+    not there."""
+    now = datetime.now(config.TZ)
     with session_scope() as s:
-        sess = s.get(TrainingSession, session_id)
-        if sess is not None:
-            sess.canceled = canceled
+        return _set_removed(s, [session_id], canceled, now, ahead_only=False)
+
+
+def day_bounds(day: date) -> tuple[datetime, datetime]:
+    """A Zagreb day's first moment and the next day's (a day 23 or 25 hours
+    long at the clock's changes)."""
+    start = datetime.combine(day, dtime.min, tzinfo=config.TZ)
+    return start, datetime.combine(day + timedelta(days=1), dtime.min, tzinfo=config.TZ)
+
+
+def set_day_removed(day: date, removed: bool) -> Removed:
+    """"Zatvori cijeli dan" (`removed` True): every termin of `day` that has
+    not begun and is not removed, removed by set_session_canceled's rule;
+    "Otvori dan": every removed one of it that has not begun brought back.
+    Closing makes the day's termini of the weekly timetable first, as a
+    week's view would (_materialize, its active slots of that weekday): a
+    date past the booking window has none yet, and its removed rows are what
+    keeps it closed when the window reaches it. Not a day that is over.
+
+    Locks: the materialization's inserts in the slots' id order (a week's
+    view's order), then _set_removed's: the day's rows FOR UPDATE in
+    (starts_at, id) order and one guarded UPDATE."""
+    now = datetime.now(config.TZ)
+    start, end = day_bounds(day)
+    with session_scope() as s:
+        if removed and day >= config.today():
+            for t in s.scalars(select(SessionTemplate).where(SessionTemplate.active, SessionTemplate.weekday == day.weekday())
+                               .order_by(SessionTemplate.id)).all():
+                _materialize(s, t, day)
+        ids = list(s.scalars(select(TrainingSession.id).where(
+            TrainingSession.starts_at >= start, TrainingSession.starts_at < end, TrainingSession.starts_at > now,
+            TrainingSession.canceled.is_(not removed))))
+        return _set_removed(s, ids, removed, now, ahead_only=True)
+
+
+def holders(session_ids) -> dict[int, set[int]]:
+    """Who holds a booking on each of `session_ids`, in one statement: a
+    removal's question says how many it tells (the admin's raspored, a
+    termin's panel)."""
+    ids = list(session_ids)
+    if not ids:
+        return {}
+    with session_scope() as s:
+        found: dict[int, set[int]] = {}
+        for sid, uid in s.execute(select(Booking.session_id, Booking.user_id).where(Booking.session_id.in_(ids))).all():
+            found.setdefault(sid, set()).add(uid)
+        return found
 
 
 def roster(session_id: int) -> list[User]:
@@ -1988,6 +2100,76 @@ def add_late(staff_id: int, user_id: int, session_id: int) -> User:
                 if used >= quota:
                     raise BookingError(LATE_PAKET.format(used, quota))
         s.add(Booking(user_id=user_id, session_id=session_id, added_by=staff_id))
+        return member
+
+
+# book()'s refusals that are the termin's own, said to staff as they are
+# (add_ahead): "Termin ne postoji ili je otkazan." is LATE_CANCELED's words
+# already, and the rest have no words of staff's
+_TERMIN_REFUSALS = ("otkazan", "prošao", "zatvoren", "prozor")
+
+
+def _ahead_refusal(s: Session, user_id: int, sess: TrainingSession, reason: str) -> str | None:
+    """book()'s refusal of a member (_refusal's reason), in the words staff
+    read when they add one to a termin that has begun, where there are such
+    words: on the roster (LATE_HELD), no plan of the kind running
+    (LATE_NO_PLAN), none of his bought termini for that day (LATE_NO_SLOT),
+    the paket spent (LATE_PAKET, its count and its number), and after the
+    plan's dospijeće the words of a training staff add (gym_after_due). None
+    for any other: the member's words stand ("Termin je popunjen."). His
+    membership row is held already (_refusal's lock)."""
+    if reason == "već rezervirano":
+        return LATE_HELD
+    if reason == "članarina":
+        return LATE_NO_PLAN.format(PLAN_LABELS.get(sess.kind, sess.kind))
+    if reason == "termini":
+        return LATE_NO_SLOT
+    m = s.scalar(select(Membership).where(Membership.user_id == user_id, Membership.plan == sess.kind))
+    if reason == "razdoblje" and m is not None:
+        return gym_after_due(m.dospijece)
+    if reason == "paket" and m is not None:
+        day = sess.starts_at.astimezone(config.TZ).date()
+        start, end = m.cycle_bounds(day)
+        return LATE_PAKET.format(_cycle_used(s, user_id, sess.kind, start, end), m.quota_on(day))
+    return None
+
+
+def add_ahead(user_id: int, session_id: int) -> User:
+    """"Dodaj člana" on a termin still ahead (15.12.2026; the owner: "Dodaj
+    člana" may work for a termin still ahead too): staff book the member by
+    every rule of book() (_refusal, unchanged: the window, the plan, its
+    period, the paket, the places, a closed termin), an ordinary Booking as
+    his own would be, with no `added_by` (that mark is a late arrival's: the
+    roster's "dodano naknadno" and its "Ukloni"), so he drops it as any of
+    his. Refused, nothing written: the termin's own refusals as book() says
+    them (_TERMIN_REFUSALS); an account that is gone (ACCOUNT_GONE), or
+    staff's or the owner's (LATE_STAFF), as add_late says them; then the
+    member's in staff's words where there are some (_ahead_refusal), else in
+    book()'s. Returns the member (the flash names him; the route tells him).
+    LookupError: no such termin.
+
+    Locks, book()'s: the session row FOR UPDATE, then _refusal's (his row
+    FOR KEY SHARE, his membership row FOR UPDATE before the paket and the
+    termini are counted, the group's size FOR SHARE): an add and his own
+    booking of the paket's last place take turns, one goes in."""
+    now = datetime.now(config.TZ)
+    with session_scope() as s:
+        sess = s.execute(select(TrainingSession).where(TrainingSession.id == session_id)
+                         .with_for_update()).scalar_one_or_none()
+        if sess is None:
+            raise LookupError(session_id)
+        refused = _refusal(s, user_id, sess, now)
+        if refused and refused[0] in _TERMIN_REFUSALS:
+            raise refused[1]
+        member = s.get(User, user_id)
+        if member is None:
+            raise BookingError(ACCOUNT_GONE)
+        if member.is_trainer or _is_owner_email(member.email):
+            raise BookingError(LATE_STAFF)
+        if refused:
+            said = _ahead_refusal(s, user_id, sess, refused[0])
+            raise BookingError(said) if said else refused[1]
+        s.add(Booking(user_id=user_id, session_id=session_id))
         return member
 
 

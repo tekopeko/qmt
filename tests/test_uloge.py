@@ -198,6 +198,7 @@ STAFF_ROUTES = frozenset({
     ("POST", "/admin/templates/{template_id}/toggle"), ("GET", "/admin/session/{session_id}"),
     ("POST", "/admin/session/{session_id}/cancel"), ("POST", "/admin/session/{session_id}/dodaj"),
     ("POST", "/admin/session/{session_id}/ukloni"), ("POST", "/admin/oneoff"),
+    ("POST", "/admin/dan/{day}/zatvori"), ("POST", "/admin/dan/{day}/otvori"),      # a day closed, opened (15.12.2026)
     ("GET", "/poruke/clanovi"), ("GET", "/poruke/clan/{member_id}"), ("POST", "/poruke/clan/{member_id}"),
     ("GET", "/poruke/postavke"), ("POST", "/poruke/postavke"),
     ("GET", "/dvoranski/clanovi"), ("POST", "/dvoranski/clan"), ("GET", "/dvoranski/predlosci"),
@@ -630,7 +631,7 @@ def test_each_roles_bar():
     without Obavijesti for him. In a tab's view the bar is his own, the same."""
     ids = cast()
     clanovi = ["Kartoni", "Trenutne članarine", "Poruke", "Gledaj kao član", "Korisnici"]
-    treninzi = ["Raspored", "Termini", "Dvoranski treninzi", "Online treninzi", "Vježbe"]
+    treninzi = ["Raspored", "Dvoranski treninzi", "Online treninzi", "Vježbe"]     # Termini left the bar on 15.12.2026
     sadrzaj = ["Tekstovi", "Cjenik", "Upitnik", "Vodič"]
     want = {"owner": ({"clanovi": clanovi, "treninzi": treninzi, "sadrzaj": sadrzaj}, True),
             "admin": ({"clanovi": clanovi, "treninzi": treninzi, "sadrzaj": sadrzaj}, False),

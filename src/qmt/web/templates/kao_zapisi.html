@@ -48,7 +48,8 @@
       <td class="num when">{{ r.at.astimezone(tz).strftime("%-d.%-m.%Y. %H:%M:%S") }}</td>
       <td class="who">{{ st.name(r.actor_name, "admin") }}</td>
       <td class="as">{{ st.name(r.member_name, whom.get(r.member_id)) }}</td>
-      <td class="num">{{ r.method }} {{ r.path }}</td>
+      {# an address may break after a slash (15.12.2026: at 740px it broke inside a word; the landscape audit) #}
+      <td class="num">{{ r.method }} {% for part in r.path.split("/") %}{{ part }}{% if not loop.last %}/<wbr>{% endif %}{% endfor %}</td>
       <td class="num st">{{ r.status if r.status is not none else "—" }}</td>
     </tr>
     {% endfor %}

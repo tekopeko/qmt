@@ -2,7 +2,13 @@
 {% from "_places.html" import places_field, places_script %}
 {% block title %}Uredi stavku — QMT{% endblock %}
 {% block content %}
+{# opened from a termin's panel on the raspored ("Uredi za svaki tjedan",
+   15.12.2026): its crumb and its two forms lead back there (natrag) #}
+{% if natrag %}
+<nav class="crumbs" aria-label="Putanja"><a href="{{ natrag }}">Raspored</a><span class="sep">/</span><span class="here">{{ t.title }}</span></nav>
+{% else %}
 <nav class="crumbs" aria-label="Putanja"><a href="/admin">Termini</a><span class="sep">/</span><span class="here">{{ t.title }}</span></nav>
+{% endif %}
 <h1>Uredi stavku rasporeda</h1>
 <p class="hint" style="margin-bottom:22px;">
   Promjena vrijedi za sve <strong>buduće termine bez rezervacija</strong> — oni se preračunaju
@@ -10,6 +16,7 @@
 </p>
 
 <form method="post" action="/admin/templates/{{ t.id }}/edit" style="max-width:560px;">
+  {% if natrag %}<input type="hidden" name="natrag" value="{{ natrag }}">{% endif %}
   <div class="field"><label for="title">Naziv</label>
     <input id="title" type="text" name="title" value="{{ t.title }}" required></div>
   <div class="field"><label for="kind">Tip termina (određuje koja članarina vrijedi)</label>
@@ -36,6 +43,7 @@
       data-confirm-title="Obrisati iz rasporeda?"
       data-confirm="&quot;{{ t.title }}&quot; — budući termini bez rezervacija nestaju; rezervirani ostaju dok ih ne otkažeš."
       data-confirm-cta="Obriši stavku">
+  {% if natrag %}<input type="hidden" name="natrag" value="{{ natrag }}">{% endif %}
   <button type="submit" class="btn-ghost" style="border-color:var(--danger); color:var(--danger);">Obriši stavku</button>
 </form>
 {% endblock %}

@@ -75,7 +75,7 @@ from datetime import datetime, timedelta
 from typing import Callable, NamedTuple
 
 from . import config, db, mailer, push
-from .models import PAY_PLANS, PLAN_LABELS, WEEKDAYS_SHORT, plural
+from .models import PAY_PLANS, PLAN_LABELS, WEEKDAYS, WEEKDAYS_SHORT, plural
 
 # the hours of the Zagreb clock (29.11.2026, the owner's: "termin reminders
 # from 17:00 the day before and none between 21:00 and 08:00", membership
@@ -318,6 +318,81 @@ def staff_trial() -> dict:
     gets is a member's message in the chat's working hours."""
     return {"title": "Obavijesti su uključene", "body": "Ovako ćeš dobiti obavijest kad ti član napiše poruku.",
             "url": "/poruke/clanovi", "tag": "proba"}
+
+
+# ---------- a termin staff put a member on, removed or brought back (15.12.2026) ----------
+#
+# The owner (15.12.2026), of a termin removed for one date: booked members
+# get a notification ("Yes, notification"); and a member staff put on a
+# termin still ahead ("Dodaj člana") is told so. No reminder of a date: each
+# goes once, when staff change the termin, from the route's background task
+# after its answer, to the members the write itself named (db.Removed: two
+# staff at once, one changes the termin and its members are told, the other
+# changes nothing), so nothing is claimed, and a send that failed is a log
+# line, not tried again. A removal or a return: each member ONE notification
+# to his devices and ONE email (a day closed: his termini of that day in
+# both); the add a notification alone. Their words are code, as the
+# reminders' are; the termin's title is the trainer's text.
+
+def termin_line(title: str, starts_at: datetime) -> str:
+    """A termin as these say it: "Grupni trening, srijeda 16.12. u 18:00."."""
+    at = starts_at.astimezone(config.TZ)
+    return f"{title[:60]}, {WEEKDAYS[at.weekday()]} {at:%-d.%-m.} u {at:%H:%M}."
+
+
+def _day_url(starts_at: datetime) -> str:
+    """Where a tap on one of these opens: the raspored's month on that day
+    (its termini under it)."""
+    return f"/raspored?view=month&day={starts_at.astimezone(config.TZ).date().isoformat()}"
+
+
+def tell_added(user_id: int, session_id: int, title: str, starts_at: datetime) -> None:
+    """A member staff booked on a termin still ahead ("Dodaj člana",
+    db.add_ahead): a notification to his devices, "Novi termin u tvom
+    rasporedu", the termin's line, its tag the termin's (a later word of the
+    same termin takes its place); none without a device. Never raises."""
+    devices = db.push_devices_of(user_id)
+    if not devices:
+        return
+    try:
+        notify(devices, {"title": "Novi termin u tvom rasporedu", "body": termin_line(title, starts_at),
+                         "url": _day_url(starts_at), "tag": f"termin-{session_id}"}, TTL_MEMBERSHIP)
+    except Exception as e:                               # noqa: BLE001 — a notification never fails the add
+        print(f"[push] {type(e).__name__}")
+
+
+def tell_changed(told: dict[int, list[tuple[int, str, datetime]]], removed: bool, tag: str) -> None:
+    """Termini removed for their date (`removed`; one, or a day closed) or
+    brought back: each member of `told` (db.Removed.told: his termini among
+    them, by start) ONE notification to his devices (the email's heading,
+    mailer.changed_words, his termini's lines, `tag`: the termin's, or the
+    day's) and ONE email (mailer.send_termini_changed) while his address is
+    confirmed. One member's failure stops nothing; never raises."""
+    users = db.users_by_id(told)
+    for uid, termini in told.items():
+        user = users.get(uid)
+        if user is None:
+            continue
+        devices = db.push_devices_of(uid)
+        if devices:
+            try:
+                notify(devices, {"title": mailer.changed_words(len(termini), removed),
+                                 "body": "\n".join(termin_line(title, at) for _, title, at in termini[:8]),
+                                 "url": _day_url(termini[0][2]), "tag": tag}, TTL_MEMBERSHIP)
+            except Exception as e:                       # noqa: BLE001 — one member never stops the rest
+                print(f"[push] {type(e).__name__}")
+        if user.email_verified:
+            try:
+                mailer.send_termini_changed(user.email, [(title, _when_at(at)) for _, title, at in termini], removed,
+                                            name=user.name, sex=user.sex)
+            except Exception as e:                       # noqa: BLE001
+                print(f"[mail] {type(e).__name__}")
+
+
+def _when_at(starts_at: datetime) -> str:
+    """_when's words for a start: "uto 1.12. 18:00"."""
+    at = starts_at.astimezone(config.TZ)
+    return f"{WEEKDAYS_SHORT[at.weekday()]} {at:%-d.%-m. %H:%M}"
 
 
 def _claim(uid: int, kind: str, refs: list[str], devices: dict[int, list]) -> list[str]:

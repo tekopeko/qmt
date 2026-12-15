@@ -29,7 +29,8 @@ button.."):
   templates' `can_edit_texts`; its two fetches' JSON guard `_admin_fetch`).
 - **A Trener** is staff without them (`is_trainer` alone): every other staff route
   (`_require_trainer`: the timetable, its termini and rosters, "Dodaj člana", Termini and
-  "Veličina grupe", the members' kartons, gym trainings and their templates, the library
+  "Veličina grupe", since 15.12.2026 the admin's raspored whole (a termin removed for its
+  date, a day closed and opened, "+ Termin": `docs/booking.md`), the members' kartons, gym trainings and their templates, the library
   and the programmes, the chat but Obavijesti, acting as a member). He sees a member's
   pages as a member does (no ✎, no editable text; /cjenik, the plan cards, the payment
   page, the questionnaire and the guide as a member reads them: he never sends the
@@ -76,8 +77,11 @@ button.."):
   članarine, Poruke since 3.12.2026 with the count of the members' unread messages, which
   Članovi ▾ carries too, and since 5.12.2026 its three pages, Razgovori, Obavijesti
   (messages to many) and Postavke (the chat's working hours): `docs/chat.md`; Gledaj kao
-  član, Korisnici, staff's from 7.12.2026, the owner's alone until then), **Treninzi** (Raspored, Termini,
-  Dvoranski treninzi, Online treninzi, Vježbe), **Sadržaj** (Tekstovi, Cjenik, Upitnik, Vodič),
+  član, Korisnici, staff's from 7.12.2026, the owner's alone until then), **Treninzi** (Raspored,
+  Dvoranski treninzi, Online treninzi, Vježbe; Termini until 15.12.2026, the owner: "the
+  Raspored tab is pretty much just a double of the same thing": since then `/admin` is the
+  weekly template's page, reached from the admin's raspored, "Tjedni predložak i
+  postavke", and its pages light Raspored), **Sadržaj** (Tekstovi, Cjenik, Upitnik, Vodič),
   and the owner's **Statistika**: an admin's bar, the owner's with Statistika. **A
   Trener's** (since 15.12.2026, base.html's `bar_admin_rights`: the bar's account's
   rights, his own in a tab's view too): Članovi without Trenutne članarine and Korisnici,
@@ -196,12 +200,14 @@ owner).
 **Two ways in:**
 
 1. **The whole app** (`app._enter_member`): Članovi → Gledaj kao član; a termin's
-   roster's "Kao član →" (landing on his gym training of that termin); the read-only
-   karton's "Otvori kao član". A termin still ahead is booked for him this way, by every
-   rule of a booking; one that has begun is not (`book()` refuses it): since 10.12.2026
-   the roster itself adds him to that one, "Dodaj člana", and marks the row it added
-   ("dodano naknadno · <who>", its "Ukloni"), staff as themselves, never while acting
-   (`docs/booking.md`, Booking).
+   roster's "Kao član →" (landing on his gym training of that termin; since 15.12.2026
+   its panel on the raspored too, "Izađi" back to the panel); the read-only karton's
+   "Otvori kao član". A termin still ahead was booked for him this way, by every rule of
+   a booking, and one that has begun is not (`book()` refuses it): since 10.12.2026 the
+   roster itself adds him to that one, "Dodaj člana", and marks the row it added
+   ("dodano naknadno · <who>", its "Ukloni"), and since 15.12.2026 the same button books
+   him on one ahead too, by every rule of a booking, and tells him; staff as
+   themselves, never while acting (`docs/booking.md`, Booking).
 2. **One tab's view** (`as_scope`): from Kartoni ("Otvori karton →") and the admin's
    Dvoranski treninzi ("Otvori treninge →"). The request is the member's on his two areas
    alone (`/karton…`, `/dvoranski…`, `/media/…`; `app._in_member_tab`), read and write.

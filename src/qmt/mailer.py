@@ -284,6 +284,47 @@ def send_slots_reminder(to: str, plan_label: str, n: int, until, name: str | Non
                  note="Ne stigneš ih iskoristiti? Javi se treneru prije tog dana.")
 
 
+def changed_words(n: int, removed: bool) -> str:
+    """The heading of a removal's (`removed`) or a return's email for `n`
+    termini, and its notification's title (reminders.tell_changed): "Termin
+    je otkazan", "Termini su otkazani", "Termin se ipak održava", "Termini se
+    ipak održavaju"."""
+    if removed:
+        return "Termin je otkazan" if n == 1 else "Termini su otkazani"
+    return "Termin se ipak održava" if n == 1 else "Termini se ipak održavaju"
+
+
+def send_termini_changed(to: str, termini: list[tuple[str, str]], removed: bool, name: str | None = None,
+                         sex: str | None = None) -> bool:
+    """Staff removed a termin he holds for its date, or closed its day
+    (`removed`), or brought it back (15.12.2026; reminders.tell_changed):
+    which ones, (title, "sri 16.12. 18:00") as the day-before reminder lists
+    them, and what it means for him: removed, "Termin je otkazan" and that
+    he may book another; back, "Termin se ipak održava" and that his booking
+    stands (only those who still hold it are told). The titles escaped (the
+    trainer's text)."""
+    rows = "".join(
+        f'<tr><td style="padding:10px 14px;background-color:{INSET};border-radius:12px;font:16px/1.4 {FONT};color:{INK}">'
+        f'<strong>{when}</strong>&nbsp;&nbsp;{_html.escape(title)}</td></tr>'
+        f'<tr><td style="height:6px;line-height:6px;font-size:0">&nbsp;</td></tr>'
+        for title, when in termini)
+    many = len(termini) > 1
+    heading = changed_words(len(termini), removed)
+    if removed:
+        lead = "Otkazani su termini koje si rezervirao/la:" if many else "Otkazan je termin koji si rezervirao/la:"
+        note = "Drugi termin možeš rezervirati u rasporedu."
+    else:
+        lead = ("Termini koji su bili otkazani ipak se održavaju, a tvoje rezervacije vrijede:" if many
+                else "Termin koji je bio otkazan ipak se održava, a tvoja rezervacija vrijedi:")
+        note = f"Ne stigneš? Otkaži u rasporedu najkasnije {config.CANCEL_CUTOFF_HOURS} h prije termina."
+    first_title, first_when = termini[0]
+    return _mail(to, heading if many else f"{heading} — {first_title}", sex, kicker="Raspored", heading=heading,
+                 name=name, preheader=f"{first_when}: {_html.escape(first_title)}",
+                 body=_p(lead)
+                 + f'<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:separate;margin:4px 0 0">{rows}</table>',
+                 link=(config.PUBLIC_BASE_URL + "/raspored", "Otvori raspored"), note=note)
+
+
 def send_termin_reminder(to: str, termini: list[tuple[str, str]], name: str | None = None,
                          sex: str | None = None) -> bool:
     """Day-before nudge: (title, "pon 8.9. 18:00") pairs, one mail per client.

@@ -37,9 +37,14 @@
   .gs input { width: 96px; font-variant-numeric: tabular-nums; }
   .gs .field { margin: 0; }
   .gs button { min-height: 40px; }                  /* the field's height */
+  /* where the raspored's "+ Termin" leads without its script (15.12.2026) */
+  #nova { scroll-margin-top: 90px; }
 </style>
 {% endblock %}
 {% block content %}
+{# since 15.12.2026 reached from the raspored ("Tjedni predložak i
+   postavke"), no longer from the bar #}
+<nav class="crumbs" aria-label="Putanja"><a href="/raspored">Raspored</a><span class="sep">/</span><span class="here">Termini</span></nav>
 <h1>Termini</h1>
 <p class="hint">
   Stavke se automatski pretvaraju u termine za svaki tjedan koji netko otvori.
@@ -82,7 +87,7 @@
   {% endfor %}
 </div>
 
-<h2 style="font-size:1.1rem; margin-bottom:12px;">Nova stavka rasporeda</h2>
+<h2 id="nova" style="font-size:1.1rem; margin-bottom:12px;">Nova stavka rasporeda</h2>
 <form method="post" action="/admin/templates" style="max-width:560px;">
   <div class="field"><label for="t-title">Naziv</label>
     <input id="t-title" type="text" name="title" placeholder="npr. Grupni trening / Individualni trening / Reformer" required></div>

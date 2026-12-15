@@ -2613,7 +2613,9 @@ def test_the_two_views_are_icons_for_clients_and_staff_alike():
     tr = client_for("trener@test.local")
     for view in ("admin", "member"):
         tr.post("/pogled", data={"view": view})
-        assert MONTH in tr.get("/raspored").text, view                     # 5.12.2026: the month opens it
+        # 5.12.2026: the month opens it; since 15.12.2026 the admin view's opens on the week
+        opened = tr.get("/raspored").text
+        assert (MONTH in opened) == (view == "member") and ('data-selected="' in opened) == (view == "admin"), view
         page = tr.get("/raspored?view=week").text
         assert _switch(page)["week"][1] == "true" and MONTH not in page and 'data-selected="' in page, view
         assert _span(page, "Tjedan")[3] == f"/raspored?week={monday + timedelta(days=7)}", view

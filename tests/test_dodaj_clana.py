@@ -163,8 +163,11 @@ def test_a_termin_that_began_or_one_a_week_back_takes_him_and_the_rest_refuse():
     """Added to one that began an hour ago and to one 7 Zagreb days back,
     each an ordinary booking with the staff account in added_by and the
     flash naming him; refused, nothing written, 8 days back ("Termin je
-    stariji od 7 dana."), ahead ("Termin još nije počeo — …"), cancelled
-    ("Termin ne postoji ili je otkazan."); no such termin: 404."""
+    stariji od 7 dana."), cancelled ("Termin ne postoji ili je otkazan.");
+    no such termin: 404. A termin ahead is add_late's no more ("Termin još
+    nije počeo — …", its own refusal, unchanged): since 15.12.2026 the
+    route books him there by book()'s rules (db.add_ahead,
+    tests/test_raspored_admin.py)."""
     ivan = make_user("ivan@test.local")
     running(ivan)
     coach, t = staff()
@@ -176,9 +179,11 @@ def test_a_termin_that_began_or_one_a_week_back_takes_him_and_the_rest_refuse():
     called_off = termin(at(1))
     db.set_session_canceled(called_off, True)
     for sid, sentence in ((old, "Termin je stariji od 7 dana."),
-                          (ahead, "Termin još nije počeo — rezerviraj ga kao član (Članovi → Gledaj kao član)."),
                           (called_off, "Termin ne postoji ili je otkazan.")):
         assert location(add(t, sid, ivan)) == said(sid, sentence) and bookings(sid) == []
+    with pytest.raises(db.BookingError, match="^Termin još nije počeo — rezerviraj ga kao član"):
+        db.add_late(coach, ivan, ahead)                                       # add_late's own rule stands
+    assert bookings(ahead) == []
     assert add(t, 999_999_999, ivan).status_code == 404
     assert db.LATE_OLD == "Termin je stariji od 7 dana." and db.LATE_DAYS == 7
 
@@ -361,11 +366,12 @@ def _rows(page: str) -> dict[str, str]:
 
 
 def test_the_page_offers_the_add_where_it_may_be_and_marks_what_staff_added():
-    """"Dodaj člana" on a termin that has begun alone (not ahead, not 8 days
-    back, not cancelled), offering every member who is not on the roster
-    (no staff account, nobody booked); after the add his row says
-    "dodano naknadno · Amir Trener" and has "Ukloni", which asks first; a
-    member's own row has neither."""
+    """"Dodaj člana" on a termin that has begun (not 8 days back, not
+    cancelled), and since 15.12.2026 on one ahead too, each saying which it
+    is, offering every member who is not on the roster (no staff account,
+    nobody booked); after the add his row says "dodano naknadno · Amir
+    Trener" and has "Ukloni", which asks first; a member's own row has
+    neither."""
     ivan, ana, sara = make_user("ivan@test.local"), make_user("ana@test.local"), make_user("sara@test.local", plans=())
     running(ivan)
     coach, t = staff()
@@ -375,11 +381,15 @@ def test_the_page_offers_the_add_where_it_may_be_and_marks_what_staff_added():
     assert '<summary class="btn btn-sm">Dodaj člana</summary>' in page
     assert f'<form method="post" action="/admin/session/{started}/dodaj">' in page
     assert sorted(re.findall(r'<button type="submit" name="user_id" value="([0-9]+)">', page)) == sorted([str(ivan), str(sara)])
+    assert "Za člana koji je došao, a nije rezervirao" in page
     old, ahead, called_off = termin(at(db.LATE_DAYS + 1)), termin(now() + timedelta(days=1)), termin(at(1))
     db.set_session_canceled(called_off, True)
-    for sid in (old, ahead, called_off):
+    for sid in (old, called_off):
         other = t.get(f"/admin/session/{sid}").text
         assert 'class="rd"' not in other and f"/admin/session/{sid}/dodaj" not in other, sid
+    other = t.get(f"/admin/session/{ahead}").text                            # ahead: book()'s rules (15.12.2026)
+    assert f'<form method="post" action="/admin/session/{ahead}/dodaj">' in other
+    assert "Rezervira termin u ime člana" in other and "Za člana koji je došao" not in other
     add(t, started, ivan)
     rows = _rows(t.get(f"/admin/session/{started}").text)
     assert '<p class="roster-late">dodano naknadno · Amir Trener</p>' in rows["ivan@test.local"]

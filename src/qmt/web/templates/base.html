@@ -1752,8 +1752,11 @@
          aria-current: Članovi (Kartoni, and the read-only /karton/<id>, its
          crumb "Kartoni"; Trenutne članarine; Gledaj kao član, its record
          /kao/zapisi too; Korisnici, the owner's until 7.12.2026), Treninzi (Raspored, and a
-         termin's roster, /admin/session/…, opened from the week; Termini,
-         /admin's other pages; Dvoranski treninzi, /dvoranski/clanovi and the
+         termin's roster, /admin/session/…, opened from the week, and since
+         15.12.2026 Termini, /admin and its other pages: the weekly template,
+         reached from the raspored, no item of its own (the owner: "the
+         Raspored tab is pretty much just a double of the same thing");
+         Dvoranski treninzi, /dvoranski/clanovi and the
          templates' pages; Online treninzi, /programi and the programme's and
          a day's editors; Vježbe, the library's pages), Sadržaj (Tekstovi,
          Cjenik since 1.12.2026, Upitnik, Vodič). In a tab's view (kao_tab: this bar over the
@@ -1766,8 +1769,7 @@
       {% set at_clanarine = path.startswith('/clanarine') %}
       {% set at_kao = path == '/kao' or path.startswith('/kao/') %}
       {% set at_korisnici = path.startswith('/korisnici') %}
-      {% set at_raspored = path.startswith('/raspored') or path.startswith('/admin/session/') %}
-      {% set at_termini = path.startswith('/admin') and not at_raspored %}
+      {% set at_raspored = path.startswith('/raspored') or path == '/admin' or path.startswith('/admin/') %}
       {% set at_dvoranski = path.startswith('/dvoranski/clanovi') or path.startswith('/dvoranski/predlosci') or (kao_tab and path.startswith('/dvoranski')) %}
       {% set at_online = path == '/programi' or (path.startswith('/treninzi/') and path.endswith('/uredi')) %}
       {% set at_tekstovi = path.startswith('/tekstovi') %}
@@ -1803,14 +1805,11 @@
       </div>
       <div class="menu-wrap nav-admin">
         <p class="nav-cap">Treninzi</p>
-        <button type="button" id="treninziBtn" class="navbtn menu-btn{% if at_raspored or at_termini or at_dvoranski or at_online or at_vjezbe %} on{% endif %}"
+        <button type="button" id="treninziBtn" class="navbtn menu-btn{% if at_raspored or at_dvoranski or at_online or at_vjezbe %} on{% endif %}"
                 aria-haspopup="true" aria-expanded="false" aria-controls="treninziMenu">Treninzi <span class="caret" aria-hidden="true">▾</span></button>
         <div class="menu admin-menu" id="treninziMenu" role="menu" aria-labelledby="treninziBtn">
           <a href="{{ bar_href('/raspored') }}" role="menuitem"{% if at_raspored %} aria-current="page"{% endif %}>
             <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Raspored</span>
-          </a>
-          <a href="{{ bar_href('/admin') }}" role="menuitem"{% if at_termini %} aria-current="page"{% endif %}>
-            <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Termini</span>
           </a>
           <a href="{{ bar_href('/dvoranski/clanovi') }}" role="menuitem"{% if at_dvoranski %} aria-current="page"{% endif %}>
             <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14.5" r="6"/><path d="M8.6 9.5 7.6 6.2a1.6 1.6 0 0 1 1.5-2.1h5.8a1.6 1.6 0 0 1 1.5 2.1l-1 3.3"/></svg><span>Dvoranski treninzi</span>

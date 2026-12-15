@@ -352,8 +352,10 @@ def test_every_place_a_member_is_shown_colours_his_name_and_adds_no_visible_word
     assert re.search(r'<div class="ko-who">\s*<strong>Amir Trener</strong>\s*<span class="ko-mail">coach@test.local</span>',
                      seen(page))
     page = c.get(f"/admin/session/{sid}").text
-    assert names(page.split("<main")[1]) == [("active", "Ana Kovač", WORDS["active"]), ("grace", "Iva Horvat", WORDS["grace"]),
-                                             ("admin", "Amir Trener", "")]
+    # the roster's rows (since 15.12.2026 "Dodaj člana" on a termin ahead lists the others above them, coloured too)
+    assert names(page.split('<ul class="roster-list">')[1]) == [("active", "Ana Kovač", WORDS["active"]),
+                                                                ("grace", "Iva Horvat", WORDS["grace"]),
+                                                                ("admin", "Amir Trener", "")]
     assert '<strong>Iva Horvat</strong><span class="hint">iva@test.local</span>' in seen(page)
     for status in ("lapsed", "none"):
         assert c.get(f"/karton/{ids[status]}").status_code == 200

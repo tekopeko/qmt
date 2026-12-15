@@ -232,19 +232,27 @@
   function route(href) {
     var u;
     try { u = new URL(href, "https://qmtraining.eu" + current().path); } catch (e) { toast("Neispravna poveznica."); return; }
-    var full = u.pathname + u.search, order = [state.g];
+    var exact = u.pathname + u.search, mapped = exact, order = [state.g];
     // the raspored's two views (7.12.2026): the switch's and the arrows' links name a week or a
-    // month by its date, which is no page here; each leads to that view's one page
+    // month by its date, which is no page here; each leads to that view's one page (the trainer's
+    // month is held as /raspored?view=month since 15.12.2026: the exact address finds it first)
     if (u.pathname === "/raspored" && u.search) {
-      full = /[?&]view=month/.test(u.search) ? "/raspored" : /[?&](week|view=week)/.test(u.search) ? "/raspored?view=week" : full;
+      mapped = /[?&]view=month/.test(u.search) ? "/raspored" : /[?&](week|view=week)/.test(u.search) ? "/raspored?view=week" : exact;
     }
     DATA.groups.forEach(function (_, i) { if (i !== state.g) order.push(i); });
-    for (var pass = 0; pass < 2; pass++) {
-      for (var k = 0; k < order.length; k++) {
-        var pages = DATA.groups[order[k]].pages;
+    // this page's group before any other; in a group the address as it is, the raspored's view,
+    // the address alone, then a page held only with a query (mapa_poslije.js's order, 15.12.2026)
+    var tries = [
+      function (path) { return path === exact; },
+      function (path) { return path === mapped; },
+      function (path) { return path === u.pathname; },
+      function (path) { return path.split("?")[0] === u.pathname; }
+    ];
+    for (var k = 0; k < order.length; k++) {
+      var pages = DATA.groups[order[k]].pages;
+      for (var t = 0; t < tries.length; t++) {
         for (var i = 0; i < pages.length; i++) {
-          var path = pages[i].path;
-          if (pass === 0 ? path === full : path === u.pathname) { show(order[k], i, u.hash); return; }
+          if (tries[t](pages[i].path)) { show(order[k], i, u.hash); return; }
         }
       }
     }

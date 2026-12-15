@@ -1,0 +1,223 @@
+{#- A termin's inside (15.12.2026), staff's alone: its page (roster.html)
+   and its panel on the raspored's admin view, which app.session_roster
+   renders alone with ?okvir=1 and the raspored's script opens in place
+   (_raspored_admin.html's #terminDlg; the owner: "When a trainer selects a
+   certain timeslot in the "raspored" he should see who is currently on this
+   training time slot and then he should be able to enter their profile").
+   Imported (with context) it prints nothing: body(natrag) is what both
+   share, styles() and script() go once into a page; with `roster_panel`
+   (the route's ?okvir=1: its own name, since the raspored's ?okvir=1 is in
+   the context of the templates that import this one) it prints the panel. `natrag` is where the panel's forms come back to (the
+   raspored's week, the panel open again: ?termin=<id>), empty on the page,
+   whose forms come back to it. Staff's own chrome: fixed words. -#}
+{% import "_status.html" as st %}
+
+{% macro styles() %}
+<style>
+  /* a booked member's row (26.11.2026): his name and email, then "Kao
+     član →" at its end (.act, a form: into his account, his app as he has
+     it, back here at "Izađi"; base.html's .act-kao, as every way into a
+     member's app: amber since build 4, the admin's indigo since
+     28.11.2026), his name in his status's colour since then (a staff
+     member's the admin's); on a phone the row wraps, the email breaking
+     anywhere, so nothing leaves 360px */
+  .roster-list { padding: 0; max-width: 480px; }
+  .roster-row { list-style: none; padding: 9px 4px; border-bottom: 1px solid var(--line);
+                display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+  .roster-row strong { overflow-wrap: anywhere; }
+  .roster-row .hint { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .roster-row form { margin: 0 0 0 auto; }
+  .roster-none { list-style: none; }
+  /* a row staff added after the termin began (10.12.2026, "Dodaj člana"):
+     a line of its own under his name, saying so and who added him, and
+     "Ukloni" beside "Kao član →" (its quiet pill: it asks first) */
+  .roster-late { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+  .roster-row form + form { margin-left: 0; }
+  /* "Dodaj člana" (10.12.2026; the trainer, through the owner: "Dodati
+     mogucnost da ja mogu prijaviti osobu koja je dosla naknadno u termin.
+     Samo admin."): on a termin that has begun, a week back at most, not
+     cancelled, and since 15.12.2026 on one still ahead. Razgovori's "Nova
+     poruka" (poruke_clanovi.html) as it is: a details whose summary is the
+     button; open, a card with a line saying what the add does, the search
+     (shown by the script) and every member not on the roster, in a box
+     that scrolls past six rows or so. Here a row is a submit button of one
+     form (its value his id), the whole row its target, 48px tall, so a tap
+     on a name adds him. */
+  .rd { max-width: 480px; margin: 0 0 18px; }
+  .rd > summary { list-style: none; width: fit-content; cursor: pointer; }
+  .rd > summary::-webkit-details-marker { display: none; }
+  .rd-box { margin-top: 10px; padding: 12px; }
+  .rd-lead { margin: 0 0 10px; font-size: .86rem; overflow-wrap: anywhere; }
+  .rd-find { margin: 0 0 8px; }
+  .rd form { margin: 0; }
+  .rd-list { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow-y: auto; overscroll-behavior: contain; }
+  .rd-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+                    min-height: 48px; padding: 6px 10px; border-radius: 8px; text-align: left;
+                    font: 600 .92rem var(--font-body); background: none; color: var(--text); box-shadow: none; }
+  .rd-list button:hover { background: var(--surface-2); transform: none; }
+  .rd-list button:focus-visible { outline-offset: -2px; }
+  .rd-who { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .rd-plans { color: var(--muted); font-size: .8rem; font-weight: 400; }
+  .rd-go { color: var(--muted); flex: none; font-size: 1.1rem; }
+  .rd-none { padding: 10px; color: var(--muted); }
+  /* the termin's own actions (15.12.2026): removing it for its date or
+     bringing it back, and its weekly slot's form, one wrapping row under
+     the roster */
+  .tp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 22px; }
+  .tp-acts form { margin: 0; }
+  .tp-acts .act { white-space: normal; text-align: left; }
+  /* the panel's head: the day (its kicker), the time and the title, then
+     its facts and its note; "uklonjen" in the alert's ink beside her red
+     dot (_dizajn.css's .cl-off) */
+  .tp .fb-kicker { font: 700 .74rem var(--font-body); letter-spacing: .16em; text-transform: uppercase;
+                   color: var(--accent); margin-bottom: 6px; padding-right: 36px; }
+  .tp h2 { font-variant-numeric: tabular-nums; }
+  .tp h2:focus { outline: none; }
+  .tp-facts { font-variant-numeric: tabular-nums; }
+  .tp-off { font-weight: 700; }
+  .tp-note { margin-top: 6px; font-size: .88rem; overflow-wrap: anywhere; }
+  .roster-note { margin: -12px 0 20px; overflow-wrap: anywhere; }    /* the page's note, under its facts */
+  .tp .rd { margin-top: 16px; }
+  .tp .roster-list { margin-top: 12px; }
+</style>
+{% endmacro %}
+
+{# where a form comes back to: the panel's, the raspored #}
+{% macro back(natrag) %}{% if natrag %}<input type="hidden" name="natrag" value="{{ natrag }}">{% endif %}{% endmacro %}
+
+{# "Dodaj člana", the roster, the termin's actions: the page's and the panel's #}
+{% macro body(natrag) %}
+{% if can_add %}
+<details class="rd">
+  <summary class="btn btn-sm">Dodaj člana</summary>
+  <div class="card rd-box">
+    {# which of the two it is (15.12.2026): a termin still ahead is booked as
+       his own would be, and he is told; one that has begun takes one who came #}
+    {% if ahead %}
+    <p class="hint rd-lead">Rezervira termin u ime člana, po svim pravilima rezervacije: broji mu se u članarinu, a član dobiva obavijest da je upisan.</p>
+    {% else %}
+    <p class="hint rd-lead">Za člana koji je došao, a nije rezervirao: trening mu se broji u članarinu kao rezervirani. Član ne dobiva obavijest.</p>
+    {% endif %}
+    <div class="rd-find" hidden><input type="search" aria-label="Traži člana" placeholder="Traži po imenu ili emailu" autocomplete="off"></div>
+    <form method="post" action="/admin/session/{{ sess.id }}/dodaj">
+      {{ back(natrag) }}
+      <ul class="rd-list">
+        {%- for m in candidates %}
+        <li data-find="{{ m.name }} · {{ m.user.email }}"><button type="submit" name="user_id" value="{{ m.user.id }}"><span class="rd-who">{{ st.name(m.name, m.status) }}<span class="rd-plans">{{ m.plans or "bez članarine" }}</span></span><span class="rd-go" aria-hidden="true">+</span></button></li>
+        {%- endfor %}
+        <li class="rd-none"{% if candidates %} hidden{% endif %}>{% if candidates %}Nitko s tim imenom.{% else %}Nema članova koje bi se moglo dodati.{% endif %}</li>
+      </ul>
+    </form>
+  </div>
+</details>
+{% endif %}
+
+<ul class="roster-list">
+  {% for p in people %}
+  <li class="roster-row">
+    <strong>{{ st.name(p.full_name or "—", status_of[p.id]) }}</strong><span class="hint">{{ p.email }}</span>
+    {% if p.id in added %}<p class="roster-late">dodano naknadno{% if added[p.id] %} · {{ added[p.id] }}{% endif %}</p>{% endif %}
+    {% if p.id not in staff_ids %}
+    {# into his account, landing on his training of this termin (26.11.2026,
+       build 3: rule 2 there; a termin canceled or a booking gone says its
+       sentence on his karton); "Izađi" back here, or to the panel #}
+    <form method="post" action="/kao/{{ p.id }}">
+      <input type="hidden" name="natrag" value="{{ natrag or '/admin/session/' ~ sess.id }}">
+      <input type="hidden" name="kamo" value="/dvoranski/termin/{{ sess.id }}">
+      <button type="submit" class="act act-kao">Kao član →</button>
+    </form>
+    {% endif %}
+    {% if p.id in added %}
+    {# a row staff added (10.12.2026) and it alone: taken off again, his
+       paket's place or his bought termin his once more (db.remove_late) #}
+    <form method="post" action="/admin/session/{{ sess.id }}/ukloni"
+          data-confirm-title="Ukloniti iz termina?"
+          data-confirm="{{ p.full_name or p.email }} više neće biti na popisu, a termin mu se više ne broji u članarinu."
+          data-confirm-cta="Ukloni">
+      {{ back(natrag) }}
+      <input type="hidden" name="user_id" value="{{ p.id }}">
+      <button type="submit" class="act act-quiet">Ukloni</button>
+    </form>
+    {% endif %}
+  </li>
+  {% else %}
+  <li class="roster-none hint">Nitko još nije rezervirao.</li>
+  {% endfor %}
+</ul>
+
+<div class="tp-acts">
+  {# removed for this date alone (15.12.2026, the owner: "an option to remove
+     certain training slots only for that particular week"): it asks first,
+     saying how many hold it and that they are told; a removed one comes
+     back with "Vrati termin". The weeks after it stay as the weekly slot
+     has them #}
+  {% set n = people | length %}
+  <form method="post" action="/admin/session/{{ sess.id }}/cancel"
+        {% if not sess.canceled %}
+        data-confirm-title="Ukloniti samo ovaj termin?"
+        data-confirm="{{ WEEKDAYS[local_time.weekday()] | capitalize }} {{ local_time.strftime('%-d.%-m. u %H:%M') }}. {% if not ahead %}Termin je već počeo, pa nitko ne dobiva obavijest.{% elif n %}Na njemu {{ plural(n, 'je', 'su', 'je') }} {{ n }} {{ plural(n, 'član', 'člana', 'članova') }}: {{ plural(n, 'dobiva', 'dobivaju', 'dobiva') }} obavijest i email da je otkazan.{% else %}Nitko ga nije rezervirao.{% endif %} Ostali članovi ga više ne vide u rasporedu; drugi tjedni ostaju kakvi jesu."
+        data-confirm-cta="Ukloni termin"
+        {% endif %}>
+    {{ back(natrag) }}
+    {% if sess.canceled %}
+      <input type="hidden" name="undo" value="1">
+      <button type="submit" class="btn-ghost btn-sm">Vrati termin</button>
+    {% else %}
+      {# a quiet pill since 15.12.2026 (the panel's red is "Dodaj člana"'s;
+         the question before it carries its own red button): the filled
+         .btn until then, and an inline var(--danger) before 7.12.2026,
+         the red for TEXT, under AA under white in the dark theme #}
+      <button type="submit" class="btn-ghost btn-sm">Ukloni samo ovaj termin</button>
+    {% endif %}
+  </form>
+  {# its weekly slot's form ("Uredi za svaki tjedan"), back to this week after a save #}
+  {% if slot %}<a class="act" href="/admin/templates/{{ slot.id }}?natrag={{ week_back | urlencode }}">Uredi za svaki tjedan</a>{% endif %}
+</div>
+{% endmacro %}
+
+{# "Dodaj člana" open (10.12.2026): the search (shown here) takes the
+   focus and narrows the members by their data-find, folded (qmtFold), as
+   Razgovori's "Nova poruka" does; Enter adds the one left alone, else lets
+   the keyboard go. A tap on a name is the form's submit. window.qmtRosterFind
+   (15.12.2026): the page wires its own at load, the raspored's panel each
+   time it is filled #}
+{% macro script() %}
+<script>
+  window.qmtRosterFind = function (root) {
+    var box = root.querySelector("details.rd");
+    if (!box) return;
+    var find = box.querySelector(".rd-find"), input = find.querySelector("input"), none = box.querySelector(".rd-none");
+    var rows = [].slice.call(box.querySelectorAll("li[data-find]"));
+    if (!rows.length) return;
+    var words = rows.map(function (li) { return qmtFold(li.dataset.find); });
+    find.hidden = false;
+    box.addEventListener("toggle", function () { if (box.open) input.focus(); });
+    input.addEventListener("input", function () {
+      var asked = qmtFold(input.value).split(/\s+/).filter(Boolean), shown = 0;
+      rows.forEach(function (li, i) {
+        var keep = asked.every(function (w) { return words[i].indexOf(w) >= 0; });
+        li.hidden = !keep;
+        shown += keep ? 1 : 0;
+      });
+      none.hidden = shown > 0;
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      var left = rows.filter(function (li) { return !li.hidden; });
+      if (left.length === 1) left[0].querySelector("button").click();
+      else input.blur();
+    });
+  };
+</script>
+{% endmacro %}
+
+{%- if roster_panel %}
+<div class="tp">
+  <p class="fb-kicker">{{ WEEKDAYS[local_time.weekday()] }} {{ local_time.strftime("%-d.%-m.%Y.") }}</p>
+  <h2 id="tpTitle" tabindex="-1">{{ local_time.strftime("%H:%M") }}–{{ end_time.strftime("%H:%M") }} · {{ sess.title }}{% if places == 1 %} <span class="tag-11">1:1</span>{% endif %}</h2>
+  <p class="fb-lead tp-facts">{{ kind_label }} · {{ sess.duration_min }} min · {{ people | length }}/{{ places }} mjesta{% if sess.canceled %} · <span class="cl-off tp-off">uklonjen</span>{% endif %}</p>
+  {% if note %}<p class="tp-note">{{ note }}</p>{% endif %}
+  {{ body(natrag) }}
+</div>
+{%- endif %}

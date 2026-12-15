@@ -1,4 +1,15 @@
-# Where the last session left off — 15.12.2026 (QMT on qmtraining.eu).
+# Where the last session left off — 16.12.2026 (QMT on qmtraining.eu).
+
+## 16.12.2026, 00:15 — BUILT, NOT LIVE: the admin's one Raspored (waits for the owner's look at its images; Fable 5.2, built by the opus-worker)
+
+His points 2 and 5 of 15.12. ("…all this in the raspored tab with the weekly view by default of the Admin view instead of even having the Termini tab…"), with his answers: booked members are told of a removed termin, removing and adding is enough (no moving of one date), "Zatvori cijeli dan", and "Dodaj člana" for a termin still ahead. Rules: `docs/booking.md`; the bar: `docs/staff.md`. He was promised images before it goes live: `data/dizajn/raspored-admin/` (the week with the filter, a termin's panel, the question before a day closes, the week on a computer).
+
+- **The admin view's `/raspored` opens on the week**; "Tip termina" (kept in the session, `?tip=`) narrows the week, the month's day and the busy bars; a tap on a termin opens its panel in place (`/admin/session/{id}?okvir=1`, `_roster.html`): who is on it with "Kao član →", "Dodaj člana" (begun: `db.add_late` as before; ahead: `db.add_ahead`, by every rule of `book()`, the member told by a notification), "Ukloni samo ovaj termin" / "Vrati termin", "Uredi za svaki tjedan"; "+ Termin" (this date or every week); "Zatvori cijeli dan" / "Otvori dan" on a day's head (`POST /admin/dan/{day}/zatvori|otvori`; a day past the window is materialized so it stays closed). Termini left the bar: `/admin` is "Tjedni predložak i postavke", reached from the raspored. Any staff, a Trener too.
+- **A removed termin** (the same `canceled` flag): members who hold it get one notification and one email (a closed day: one of each, listing his termini), again when it comes back; a member who holds it still sees it crossed out, no other member sees it at all. No migration.
+- **Found, unchanged**: a booking on a removed termin counts nowhere while it is removed (paket, the counts on Članarine, reminders, his Google Calendar); "Vrati termin" makes it count again with no paket check, so a member who booked another meanwhile can stand at 9 of 8.
+- **Mine at the review**: the flash's "Buduci" → "Budući"; the owner's log table breaks an address at its slashes (`<wbr>`: the landscape pass's four findings are gone); the designer's bundles list the trainer's month as `/raspored?view=month` and their link routing looks in the page's own group first (`mapa_poslije.js`, `shell.html`).
+- **Checked**: the suite 1 failed, 1328 passed in 25 min; the one was my own `<wbr>` (escaped by Jinja, and a test's pattern), fixed and rerun with the new file, 17 passed. After a reseed for the new day: the whole audit 0 new, the landscape pass passed. Not sent anywhere: no push or email left the laptop (faked in the tests). Not checked: WebKit, the panel in the dark theme by eye.
+- **Open for him**: "Dodaj člana" ahead makes an ordinary booking (no "dodano naknadno", the member drops it himself); "Otvori dan" tells each member once; a Trener who meets "Paket je iskorišten … na Članarinama" cannot open that page.
 
 ## 15.12.2026, 22:12 — LIVE: the month's day, a membership's dates in one wording, the pause's sound, the app on its side, a Trener below the admin (282e0fd; Fable 5.2, built by three opus-workers in parallel)
 

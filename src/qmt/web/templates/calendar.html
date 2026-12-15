@@ -4,6 +4,9 @@
    month's day under its card, which the week and the month share
    (15.12.2026) #}
 {% import "_raspored_dan.html" as dan with context %}
+{# staff's admin view (15.12.2026): its bar, a day's tools, a termin's
+   panel, "+ Termin" (_raspored_admin.html, staff's own words) #}
+{% import "_raspored_admin.html" as adm with context %}
 {# a form of the month's page (its day's sheet, a booking's ✕, the repeat
    offered after a booking made there) comes back to the month: its view
    and the grid it shows (app._redirect_back), the day being its `day` #}
@@ -493,6 +496,7 @@
   .day-panel h2 { font-size: 1.05rem; margin-bottom: 10px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .day-panel .gate-line { margin-top: 14px; }
 </style>
+{% if can_edit_copy and bar_admin %}{{ adm.styles() }}{% endif %}
 {% endblock %}
 {% block ok_alert %}
 {% if series_offer %}
@@ -603,6 +607,8 @@
   <h1>{{ c.t("raspored.head.title") }}</h1>
   {{ view_switch(view) }}
 </div>
+{# the admin view's bar above the week and the month (15.12.2026) #}
+{% if roster %}{{ adm.toolbar(view) }}{% endif %}
 
 {% if next_booking and not can_edit_copy %}
 {% set nb = next_booking %}
@@ -745,13 +751,15 @@
   <p class="hint" style="padding: 30px 0 10px;">{{ dan.beyond() }}</p>
 {% elif week_empty and (can_edit_copy or copy_on("raspored.week.empty")) %}
   <p class="hint" style="padding: 30px 0 10px;">{{ c.t("raspored.week.empty") }}
-  {% if roster %}<a class="act act-quiet" href="/admin">{{ c.t("raspored.week.add") }}</a>{% endif %}</p>
+  {% if roster %}<a class="act act-quiet" href="/admin" data-novi>{{ c.t("raspored.week.add") }}</a>{% endif %}</p>
 {% endif %}
 <div class="week{% if week_empty %} all-empty{% endif %}" data-selected="{{ selected_day.isoformat() }}"
      data-week="{{ monday.isoformat() }}" data-prev="{{ prev_week }}" data-next="{{ next_week or '' }}">
   {% for day in days %}
   <div class="day-col {% if day.is_today %}today{% endif %} {% if not day.sessions %}empty-day{% endif %}{% if day.covered %} {{ tints[day.covered][0] }}{% endif %}" data-day="{{ day.date.isoformat() }}">
     <div class="day-head"><span class="long">{{ day.name }}</span><span class="short">{{ weekdays_short[day.date.weekday()] }}</span><span class="num">{{ day.date.strftime("%-d.%-m.") }}{% if day.covered %}<span class="st-sr">, {{ tints[day.covered][1] }}</span>{% endif %}</span></div>
+    {# the admin view's day: "Zatvori cijeli dan" / "zatvoreno" and "Otvori dan" (15.12.2026) #}
+    {% if roster %}{{ adm.day_tools(day, "/raspored?week=" ~ monday.isoformat() ~ "&day=" ~ day.date.isoformat()) }}{% endif %}
     {% for s in day.sessions %}
       <div class="sess {% if s.mine %}mine{% endif %} {% if s.full %}full{% endif %}
                   {% if s.past %}past{% endif %} {% if s.canceled %}canceled{% endif %} {% if s.closed %}closed{% endif %}">
@@ -765,7 +773,8 @@
         {% set cap = "raspored.state.canceled" if s.canceled else "raspored.state.closed" if s.closed
                      else (("raspored.state.mine" if s.mine else "raspored.state.free" if not s.full
                             else "raspored.state.taken") if s.one_on_one else "") %}
-        {% if show_cap and (not cap or copy_on(cap)) %}
+        {% if roster and s.canceled %}{{ adm.removed_cap() }}{# staff's word for it (15.12.2026) #}
+        {% elif show_cap and (not cap or copy_on(cap)) %}
         <div class="cap"{% if cap and can_edit_texts %} data-opt{% endif %}>
           {% if cap %}{{ c.t(cap) }}
           {# free spots: green count, same convention as the trainer's Polaznici
@@ -888,9 +897,12 @@
   </div>
 </dialog>
 {% endif %}
+{# the admin view's two dialogs: a termin's panel, "+ Termin" (15.12.2026) #}
+{% if roster %}{{ adm.dialogs() }}{% endif %}
 
 {% endblock %}
 {% block scripts %}
+{% if can_edit_copy and bar_admin %}{{ adm.script() }}{% endif %}
 <script>
   // Phones (≤860px): one day at a time. The strip picks the day; the URL
   // keeps it (?week=&day=, so a reload comes back on it), and so do the

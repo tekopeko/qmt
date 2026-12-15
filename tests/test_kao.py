@@ -770,12 +770,12 @@ def test_the_owner_reads_the_record_and_nobody_else():
     # admin view "Tko" is in the admin's colour, "Kao koga" in his status's)
     cells = re.findall(r"<tr>\s*<td class=\"num when\">([^<]*)</td>\s*<td class=\"who\">([^<]*)</td>\s*"
                        r"<td class=\"as\">([^<]*)</td>\s*"
-                       r"<td class=\"num\">([^<]*)</td>\s*<td class=\"num st\">([^<]*)</td>\s*</tr>", seen(first))
+                       r"<td class=\"num\">([^<]*)</td>\s*<td class=\"num st\">([^<]*)</td>\s*</tr>", seen(first).replace("<wbr>", ""))
     assert len(cells) == 100 and cells[0][1:] == ("Amir Trener", "Ivan Horvat", "POST /karton/log/99/edit", "303")
     assert 'href="/kao/zapisi?str=2">Starije →</a>' in first and "← Novije</a>" not in first
     second = o.get("/kao/zapisi?str=2").text
     cells = re.findall(r'<td class="num when">([^<]*)</td>\s*<td class="who">[^<]*</td>\s*<td class="as">[^<]*</td>\s*'
-                       r'<td class="num">([^<]*)</td>\s*<td class="num st">([^<]*)</td>', seen(second))
+                       r'<td class="num">([^<]*)</td>\s*<td class="num st">([^<]*)</td>', seen(second).replace("<wbr>", ""))
     assert cells == [("20.11.2026. 14:03:07", "POST /karton/masa", "—")]
     assert 'href="/kao/zapisi">← Novije</a>' in second and "Starije →</a>" not in second
     assert o.get("/kao/zapisi?str=abc").text.count('<td class="num when">') == 100
@@ -1329,7 +1329,8 @@ def test_a_tabs_view_draws_the_staff_members_own_bar():
             page = c.get(path).text
             hrefs = nav_hrefs(page)
             assert hrefs and all(h.startswith("/kao/izlaz?kamo=/") for h in hrefs), (email, path, hrefs)
-            assert {h.split("=", 1)[1] for h in hrefs} == {"/", "/kartoni", "/clanarine", "/kao", "/raspored", "/admin",
+            # (Termini, /admin, left the bar on 15.12.2026: the raspored leads there)
+            assert {h.split("=", 1)[1] for h in hrefs} == {"/", "/kartoni", "/clanarine", "/kao", "/raspored",
                                                          "/dvoranski/clanovi", "/programi", "/treninzi/vjezbe", "/tekstovi",
                                                          "/cjenik", "/upitnik", "/poruke/clanovi", "/vodic", "/profil",
                                                          "/korisnici"} | ({"/statistika"} if owners else set()), path

@@ -861,6 +861,15 @@ def _staff_view(request: Request, staff: bool, acting, tab: bool, admin: bool = 
     return view if view in VIEWS else "admin"
 
 
+def _admin_view(request: Request, user) -> bool:
+    """Whether a page is drawn for staff in their admin view (15.12.2026:
+    the raspored's week, its kind's filter, a termin's panel, its day's
+    tools; calendar.html's `roster`): the session's view, a session with
+    none the admin's (_staff_view). Never a member's, nor while staff act
+    as one (the request is then the member's: current_user)."""
+    return _is_staff(user) and request.session.get("view") != "member"
+
+
 def _member_plans(request: Request, user) -> list:
     """An account's membership rows (db.memberships_for), read once per
     request (29.11.2026): _ctx's two tabs and its avatar's status, /raspored's
@@ -2701,14 +2710,17 @@ def _month_grid(first: date) -> tuple[date, date]:
     return _monday_of(first), stop + timedelta(days=6 - stop.weekday())
 
 
-def _month_load(user, staff: bool, plans, first: date, today: date, now: datetime) -> dict[date, dict]:
+def _month_load(user, staff: bool, plans, first: date, today: date, now: datetime,
+                kind: str | None = None) -> dict[date, dict]:
     """Each day's termini for the month view's bar (5.12.2026, the owner:
     "it looks kind of empty on these numbers"; his choice: "Busy bar"):
     {day: {"n": termini, "booked": the places taken, "places": the places
     there are}}, the canceled left out. The termini a viewer's week shows: a member's of his own gym plans
     (and any he holds), all of them with none (the studio's, as his week);
     a member's none past the booking window, as his week's (they exist only
-    in it: db.materialize_weeks makes the window's at once). Staff: all."""
+    in it: db.materialize_weeks makes the window's at once). Staff: all, or
+    in the admin view since 15.12.2026 the kind their filter shows (`kind`,
+    "Tip termina")."""
     start, stop = _month_grid(first)
     if not staff:
         stop = min(stop, db.booking_window(today)[1])
@@ -2722,6 +2734,8 @@ def _month_load(user, staff: bool, plans, first: date, today: date, now: datetim
     if own and not staff:
         mine = db.user_booking_ids(user.id, [r["session"].id for r in rows])
         rows = [r for r in rows if r["session"].kind in own or r["session"].id in mine]
+    if kind:
+        rows = [r for r in rows if r["session"].kind == kind]
     load: dict[date, dict] = {}
     for r in rows:
         d = r["session"].starts_at.astimezone(config.TZ).date()
@@ -2804,8 +2818,44 @@ def _read_series_report(booked: str | None, skipped: str | None, paket: str | No
             if misses or quota or spent else None)
 
 
+def _day_tools(rows: list[dict], first: date, count: int, now: datetime, window_last: date) -> dict[date, dict]:
+    """Each day's "Zatvori cijeli dan" and "Otvori dan" for the admin view
+    (15.12.2026, the owner's yes to "Zatvori cijeli dan" for holidays),
+    from every termin of the day, whatever kind the filter shows: `close`,
+    how many a closing removes (not begun, not removed; on a day past the
+    booking window also the weekly slots it does not hold yet, which the
+    closing makes: db.set_day_removed), `open` how many an opening brings
+    back (removed, not begun), each with how many members it tells (those
+    who hold one: db.holders, one statement for the days); `closed`, the
+    day reads "zatvoreno": nothing of it ahead is left to remove and
+    something is removed."""
+    days: dict[date, tuple[list, list]] = {}
+    for r in rows:
+        sess = r["session"]
+        if sess.starts_at > now:
+            days.setdefault(sess.starts_at.astimezone(config.TZ).date(), ([], []))[sess.canceled].append(sess)
+    held = db.holders(sess.id for live, gone in days.values() for sess in live + gone)
+    slots = None
+    tools = {}
+    for i in range(count):
+        d = first + timedelta(days=i)
+        live, gone = days.get(d, ([], []))
+        pending = 0
+        if d > window_last:                       # its week is not made yet: the slots the closing makes
+            if slots is None:
+                slots = [t for t in db.list_templates() if t.active]
+            have = {sess.template_id for sess in live + gone}
+            pending = sum(1 for t in slots if t.weekday == d.weekday() and t.id not in have)
+        told = lambda termini: len(set().union(*(held.get(sess.id, set()) for sess in termini)))   # noqa: E731
+        close = len(live) + pending
+        tools[d] = {"close": close, "close_told": told(live), "open": len(gone), "open_told": told(gone),
+                    "closed": not close and bool(gone)}
+    return tools
+
+
 def _termini_days(user, staff: bool, plans, first: date, count: int, today: date, now: datetime,
-                  window_last: date, beyond: bool = False) -> tuple[list[dict], object]:
+                  window_last: date, beyond: bool = False, kind: str | None = None,
+                  admin: bool = False) -> tuple[list[dict], object]:
     """The days [first, first + count) as the raspored draws them: the
     week's seven, and since 15.12.2026 the month's open day (count 1, its
     panel under the month): each day's termini with what each offers this
@@ -2814,10 +2864,21 @@ def _termini_days(user, staff: bool, plans, first: date, count: int, today: date
     termini says the plan's dates), else None. `beyond`: a member's days
     past the booking window, which hold nothing (the caller says why). One
     rule for the week and the month's day, so a member's day never shows
-    another kind's termini than his week does."""
+    another kind's termini than his week does. Since 15.12.2026 a termin
+    removed for its date is a member's only while he holds it; and for
+    staff's admin view (`admin`) each day's tools (_day_tools) and, with
+    `kind` ("Tip termina"), that kind's termini alone."""
     start = datetime(first.year, first.month, first.day, tzinfo=config.TZ)
     rows = [] if beyond else db.sessions_between(start, start + timedelta(days=count), now)
     mine = db.user_booking_ids(user.id, [r["session"].id for r in rows])
+    # a termin removed for its date (15.12.2026, the brief's rule 4): a
+    # member who holds it sees it crossed out, as ever, and may drop it; no
+    # other member sees it at all. Staff see every one ("uklonjen")
+    if not staff:
+        rows = [r for r in rows if not r["session"].canceled or r["session"].id in mine]
+    tools = _day_tools(rows, first, count, now, window_last) if admin else {}
+    if kind:
+        rows = [r for r in rows if r["session"].kind == kind]
     my_plans = set(_running(plans, today))       # the kinds he may book: db.active_plan_kinds', from his rows
     # A member sees the termini of his own gym plans (30.11.2026, the
     # owner: "Users should be shown time slots in the schedule only of
@@ -2897,7 +2958,9 @@ def _termini_days(user, staff: bool, plans, first: date, count: int, today: date
         # key is "sessions", NOT "items" — Jinja resolves dict.items to the builtin method
         days.append({"date": d, "name": WEEKDAYS[d.weekday()], "is_today": d == today, "sessions": sessions,
                      # the day strip's dot: a booking of the client's own that day
-                     "has_mine": any(s["mine"] for s in sessions)})
+                     "has_mine": any(s["mine"] for s in sessions),
+                     # the admin view's "Zatvori cijeli dan" / "Otvori dan" (15.12.2026)
+                     "tools": tools.get(d)})
     return days, period_plan
 
 
@@ -2922,7 +2985,7 @@ def _month_day(month: str | None, day: str | None, today: date) -> tuple[date, d
 
 
 def _month_zone(user, staff: bool, plans, shown: date, open_day: date | None, today: date, now: datetime,
-                window_last: date) -> dict:
+                window_last: date, kind: str | None = None, admin: bool = False) -> dict:
     """What the month says under its card (_raspored_dan.html's zone): the
     open day's panel, its termini by the week's rule (_termini_days), past
     the booking window none for a member (`beyond`), the plan whose
@@ -2930,11 +2993,13 @@ def _month_zone(user, staff: bool, plans, shown: date, open_day: date | None, to
     and the plan of the furthest dospijeće among those that book termini by
     the month, whose two dates the line under the month says. The caller
     has made the day's termini (the page with the month's, the zone alone
-    with its week's)."""
+    with its week's). Staff's admin view (15.12.2026): the day's tools and
+    the kind its filter shows (`admin`, `kind`)."""
     panel = None
     if open_day is not None:
         beyond = not staff and open_day > window_last
-        got, period = _termini_days(user, staff, plans, open_day, 1, today, now, window_last, beyond=beyond)
+        got, period = _termini_days(user, staff, plans, open_day, 1, today, now, window_last, beyond=beyond,
+                                    kind=kind, admin=admin)
         panel = dict(got[0], beyond=beyond, period_plan=period, week=_monday_of(open_day).isoformat())
     held = [m for m in plans if m.plan in SESSION_KINDS and m.is_active(today) and not m.per_slot]
     return {"panel": panel, "open_day": open_day, "month_key": f"{shown:%Y-%m}",
@@ -2945,7 +3010,7 @@ def _month_zone(user, staff: bool, plans, shown: date, open_day: date | None, to
 def calendar(request: Request, week: str | None = None, series: str | None = None,
              day: str | None = None, view: str | None = None, month: str | None = None,
              booked: str | None = None, skipped: str | None = None, paket: str | None = None,
-             termini: str | None = None, okvir: str | None = None):
+             termini: str | None = None, okvir: str | None = None, tip: str | None = None):
     user = current_user(request)
     if user is None:
         from urllib.parse import quote
@@ -2954,6 +3019,26 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
     # too, whatever his trainer flag): every termin, no booking window, no
     # gate, the rosters, no series
     staff = _is_staff(user)
+    # the admin view (15.12.2026, the owner: "I'm thinking if we could
+    # actually have all this in the raspored tab with the weekly view by
+    # default of the Admin view instead of even having the Termini tab"):
+    # it opens on the week; a tap on a termin opens its panel; each day has
+    # its tools; "+ Termin"
+    admin = _admin_view(request, user)
+    # "Tip termina" (the owner the same day: "we should also have a dropdown
+    # which then selects which "tip termina" is shown"): staff's choice,
+    # kept in their session, so it holds across the week's arrows, the two
+    # views, a day's tap, a form's way back and with no script; set by
+    # ?tip=<kind>, ?tip=svi (or anything that is no kind) clears it. It
+    # narrows the admin view alone: never a member's raspored, nor staff's
+    # member view (the choice stays kept for the next admin view)
+    if staff and tip is not None:
+        if tip in SESSION_KINDS:
+            request.session["tip"] = tip
+        else:
+            request.session.pop("tip", None)
+    kind = request.session.get("tip") if admin else None
+    kind = kind if kind in SESSION_KINDS else None
 
     today = config.today()
     now = datetime.now(config.TZ)
@@ -2979,7 +3064,9 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
     # default view opened"): the week when one is asked for (?view=week, a
     # week, a day, or what a booking comes back with)
     asked_week = any(x is not None for x in (week, day, series, booked, skipped, paket, termini))
-    month_view = view == "month" or (view != "week" and not asked_week)
+    # the admin view opens on the week (15.12.2026), today's; the month is
+    # its icon's
+    month_view = view == "month" or (view != "week" and not asked_week and not admin)
     if month_view:
         # its open day (15.12.2026, _month_day): the week is only where
         # "Tjedan" leads, that day's, else the month's 1st's
@@ -2995,7 +3082,7 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
             return templates.TemplateResponse(request, "_raspored_dan.html", _ctx(
                 request, user, okvir=True, today=today, has_active_plan=gym_plan, slots_left=slots_left,
                 weeks_ahead=db.weeks_text(config.BOOKING_WEEKS),
-                **_month_zone(user, staff, plans, shown_month, open_day, today, now, window_last)))
+                **_month_zone(user, staff, plans, shown_month, open_day, today, now, window_last, kind, admin)))
     else:
         try:
             asked = date.fromisoformat(week) if week else today
@@ -3007,7 +3094,8 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         db.materialize_week(monday)
 
         beyond_window = not staff and monday > last_monday
-        days, period_plan = _termini_days(user, staff, plans, monday, 7, today, now, window_last, beyond=beyond_window)
+        days, period_plan = _termini_days(user, staff, plans, monday, 7, today, now, window_last, beyond=beyond_window,
+                                          kind=kind, admin=admin)
         # the strip's tint, the month's (30.11.2026): paid days green, the
         # grace week's amber; staff hold no plan
         covered = {} if staff else covered_days(plans, monday, monday + timedelta(days=6), today,
@@ -3079,10 +3167,18 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
     if month_view:
         overview = _month_overview([] if staff else plans, shown_month, today,
                                    set() if staff else {d["date"] for d in mine_days},
-                                   _month_load(user, staff, plans, shown_month, today, now))
+                                   _month_load(user, staff, plans, shown_month, today, now, kind))
         # under the card, its open day's panel and the plan's two dates
         # (15.12.2026); _month_load made the termini of its window's weeks
-        overview.update(_month_zone(user, staff, plans, shown_month, open_day, today, now, window_last))
+        overview.update(_month_zone(user, staff, plans, shown_month, open_day, today, now, window_last, kind, admin))
+
+    # the admin view's own (15.12.2026): the kind its filter shows and what
+    # "+ Termin"'s dialog offers (a termin's panel that a form of it came
+    # back with, ?termin=<id>, is the script's to open at load)
+    admin_view = {}
+    if admin:
+        admin_view = {"tip": kind, "kinds": SESSION_KINDS, "kind_labels": PLAN_LABELS,
+                      "weekdays": WEEKDAYS, "group_size": db.group_size()}
 
     return templates.TemplateResponse(request, "calendar.html", _ctx(
         request, user,
@@ -3119,7 +3215,7 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         # never said so)
         has_active_plan=gym_plan,
         slots_left=slots_left,
-        view="month" if month_view else "week", **overview,
+        view="month" if month_view else "week", **overview, **admin_view,
     ))
 
 
@@ -4253,25 +4349,60 @@ def set_group_size(request: Request, size: str = Form("")):
     return RedirectResponse("/admin?ok=" + quote(msg), status_code=303)
 
 
+def _raspored_path(natrag: str | None) -> str | None:
+    """A way back to the raspored that a form carried (15.12.2026: a
+    termin's panel, a day's tools, a weekly slot's form opened from a
+    panel): a local /raspored address (_safe_next's rules, no fragment),
+    else None (the form's own page)."""
+    if natrag and _safe_next(natrag) == natrag and re.fullmatch(r"/raspored(\?[^#]*)?", natrag):
+        return natrag
+    return None
+
+
+def _flashed(path: str, ok: str | None = None, error: str | None = None) -> RedirectResponse:
+    """A redirect to `path` with its flash (?ok= / ?error=, quoted)."""
+    from urllib.parse import quote
+
+    for key, text in (("ok", ok), ("error", error)):
+        if text:
+            path += ("&" if "?" in path else "?") + f"{key}=" + quote(text)
+    return RedirectResponse(path, status_code=303)
+
+
+def _week_of(value: str) -> date | None:
+    """A `week` a form of the raspored's "+ Termin" carried (its Monday, ISO;
+    15.12.2026), as the Monday of a date of 2020–2100; else None."""
+    picked = _iso_day(value)
+    return _monday_of(picked) if picked is not None and WEEKS_FROM <= picked <= WEEKS_UNTIL else None
+
+
 @app.post("/admin/templates")
 def add_template(request: Request, title: str = Form(...), weekday: int = Form(...),
                  time: str = Form(...), duration_min: int = Form(60),
                  capacity: int = Form(1), note: str = Form(""),
-                 kind: str = Form("grupni")):
+                 kind: str = Form("grupni"), week: str = Form("")):
     """A new weekly slot. `capacity` is every kind's but a group's, which
-    takes the one size (db.own_places)."""
+    takes the one size (db.own_places). Since 15.12.2026 the raspored's
+    "+ Termin" ("Svaki tjedan") posts here too, with the week it showed
+    (`week`): back to that week, on the slot's day, with a flash; Termini's
+    own form back to Termini, as ever."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
+    monday = _week_of(week)
     try:
         start_min = _parse_slot(weekday, time)        # edit_template's check, one rule (29.11.2026)
         if kind not in SESSION_KINDS:
             raise ValueError
     except ValueError:
-        return RedirectResponse("/admin?error=Neispravan+dan+ili+vrijeme.", status_code=303)
+        return _flashed(f"/raspored?week={monday.isoformat()}" if monday else "/admin",
+                        error="Neispravan dan ili vrijeme.")
     db.add_template(title.strip(), weekday, start_min,
                     max(15, min(240, duration_min)), max(1, min(40, capacity)),
                     note.strip() or None, kind)
+    if monday:
+        return _flashed(f"/raspored?week={monday.isoformat()}&day={(monday + timedelta(days=weekday)).isoformat()}",
+                        ok="Termin je dodan u tjedni raspored: ponavlja se svaki tjedan.")
     return RedirectResponse("/admin", status_code=303)
 
 
@@ -4283,7 +4414,10 @@ def _parse_slot(weekday: int, time: str):
 
 
 @app.get("/admin/templates/{template_id}", response_class=HTMLResponse)
-def edit_template_page(request: Request, template_id: int):
+def edit_template_page(request: Request, template_id: int, natrag: str | None = None):
+    """A weekly slot's form. Since 15.12.2026 a termin's panel opens it
+    ("Uredi za svaki tjedan") with the raspored's week to come back to
+    (`natrag`, _raspored_path), which its two forms carry."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -4293,7 +4427,7 @@ def edit_template_page(request: Request, template_id: int):
     return templates.TemplateResponse(request, "template_edit.html", _ctx(
         request, user, t=t, weekdays=WEEKDAYS,
         kinds=SESSION_KINDS, kind_labels=PLAN_LABELS, group_size=db.group_size(),
-        time_value=f"{t.start_min // 60:02d}:{t.start_min % 60:02d}",
+        time_value=f"{t.start_min // 60:02d}:{t.start_min % 60:02d}", natrag=_raspored_path(natrag) or "",
     ))
 
 
@@ -4301,31 +4435,36 @@ def edit_template_page(request: Request, template_id: int):
 def edit_template(request: Request, template_id: int, title: str = Form(...),
                   weekday: int = Form(...), time: str = Form(...),
                   duration_min: int = Form(60), capacity: int = Form(1),
-                  note: str = Form(""), kind: str = Form("grupni")):
+                  note: str = Form(""), kind: str = Form("grupni"), natrag: str = Form("")):
+    """An edited weekly slot (db.update_template); back to Termini, or since
+    15.12.2026 to the raspored it was opened from (`natrag`)."""
+    from urllib.parse import quote
+
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
+    back = _raspored_path(natrag)
     try:
         start_min = _parse_slot(weekday, time)
         if kind not in SESSION_KINDS:
             raise ValueError
     except ValueError:
-        return RedirectResponse(f"/admin/templates/{template_id}?error=Neispravan+dan+ili+vrijeme.",
-                                status_code=303)
+        return _flashed(f"/admin/templates/{template_id}" + (f"?natrag={quote(back)}" if back else ""),
+                        error="Neispravan dan ili vrijeme.")
     db.update_template(template_id, title.strip(), weekday, start_min,
                        max(15, min(240, duration_min)), max(1, min(40, capacity)),
                        note.strip() or None, kind)
-    return RedirectResponse("/admin?ok=Stavka+je+ažurirana.+Buduci+termini+bez+rezervacija+su+preračunati.",
-                            status_code=303)
+    return _flashed(back or "/admin", ok="Stavka je ažurirana. Budući termini bez rezervacija su preračunati.")
 
 
 @app.post("/admin/templates/{template_id}/delete")
-def delete_template(request: Request, template_id: int):
+def delete_template(request: Request, template_id: int, natrag: str = Form("")):
+    """A weekly slot deleted (db.delete_template); back as its edit."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
     db.delete_template(template_id)
-    return RedirectResponse("/admin?ok=Stavka+je+obrisana.", status_code=303)
+    return _flashed(_raspored_path(natrag) or "/admin", ok="Stavka je obrisana.")
 
 
 @app.post("/admin/templates/{template_id}/toggle")
@@ -4346,53 +4485,105 @@ def toggle_template(request: Request, template_id: int, active: str = Form("")):
 
 
 @app.get("/admin/session/{session_id}", response_class=HTMLResponse)
-def session_roster(request: Request, session_id: int):
+def session_roster(request: Request, session_id: int, okvir: str | None = None):
+    """A termin's page: who is on it, "Kao član →", "Dodaj člana", removing
+    it for its date or bringing it back. Since 15.12.2026 also its panel
+    on the raspored (?okvir=1, _roster.html alone: the same route, the same
+    guard, its main part, which the admin view's script opens in place when
+    a termin is tapped), whose forms come back to the raspored's week with
+    the panel open again (`natrag`: ?termin=<id>); the page's to itself."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
     with db.session_scope() as s:
         sess = s.get(db.TrainingSession, session_id)
+        # the weekly slot it comes from ("Uredi za svaki tjedan", 15.12.2026), None for a one-off or a slot gone
+        slot = s.get(db.SessionTemplate, sess.template_id) if sess is not None and sess.template_id else None
     if sess is None:
         raise HTTPException(status_code=404)
+    now = datetime.now(config.TZ)
     people = db.roster(session_id)
     statuses = db.member_statuses(p.id for p in people if not _can_edit_copy(p))
     # "Dodaj člana" (10.12.2026, db.add_late): on a termin that has begun,
-    # LATE_DAYS back at most, not cancelled; offered every member who is
-    # not on the roster (_kao_members: its one read)
-    can_add = db.late_refusal(sess, datetime.now(config.TZ)) is None
+    # LATE_DAYS back at most, not cancelled; since 15.12.2026 on one still
+    # ahead too (db.add_ahead, book()'s rules), never a removed one; offered
+    # every member who is not on the roster (_kao_members: its one read)
+    ahead = sess.starts_at > now
+    can_add = not sess.canceled and (ahead or db.late_refusal(sess, now) is None)
     on_roster = {p.id for p in people}
-    return templates.TemplateResponse(request, "roster.html", _ctx(
-        request, user, sess=sess, places=db.places(sess, db.group_size()),
-        local_time=sess.starts_at.astimezone(config.TZ),
-        people=people,
+    local = sess.starts_at.astimezone(config.TZ)
+    week = f"/raspored?week={_monday_of(local.date()).isoformat()}&day={local.date().isoformat()}"
+    page = {
+        "sess": sess, "places": db.places(sess, db.group_size()), "local_time": local,
+        "end_time": local + timedelta(minutes=sess.duration_min),
+        "people": people,
         # "Kao član →" on a member's row (26.11.2026), never on staff's
-        staff_ids={p.id for p in people if _can_edit_copy(p)},
+        "staff_ids": {p.id for p in people if _can_edit_copy(p)},
         # each name's colour (28.11.2026, build 3 of the admin view): the
         # booked members' statuses in one read, a staff member's the admin's
-        status_of={p.id: _status_of(p, statuses) for p in people},
+        "status_of": {p.id: _status_of(p, statuses) for p in people},
         # the rows staff added (10.12.2026): marked, each its "Ukloni"
-        added=db.added_late(session_id),
-        can_add=can_add,
-        candidates=[m for m in _kao_members() if m["user"].id not in on_roster] if can_add else [],
-    ))
+        "added": db.added_late(session_id),
+        "can_add": can_add, "ahead": ahead,
+        "candidates": [m for m in _kao_members() if m["user"].id not in on_roster] if can_add else [],
+        "kind_label": PLAN_LABELS.get(sess.kind, sess.kind), "slot": slot,
+        # a termin of the weekly timetable keeps no note of its own: its slot's
+        "note": sess.note or (slot.note if slot else None),
+        # where its forms come back to (the panel: the raspored's week with
+        # it open again; the page: itself) and where its slot's form does
+        "natrag": f"{week}&termin={sess.id}" if okvir else "", "week_back": week,
+    }
+    if okvir:
+        return templates.TemplateResponse(request, "_roster.html", _ctx(request, user, roster_panel=True, **page))
+    return templates.TemplateResponse(request, "roster.html", _ctx(request, user, **page))
+
+
+def _termin_back(session_id: int, natrag: str, ok: str | None = None, error: str | None = None) -> RedirectResponse:
+    """Where a form of a termin's panel or page comes back to (15.12.2026):
+    the raspored's week with the panel open again, which the panel's forms
+    carry (`natrag`, _raspored_path); else the termin's page, as ever."""
+    return _flashed(_raspored_path(natrag) or f"/admin/session/{session_id}", ok=ok, error=error)
+
+
+def _told(n: int) -> str:
+    """How many members a removal tells, as a flash says it: "3 člana
+    dobivaju obavijest i email."."""
+    return f"{n} {plural(n, 'član dobiva', 'člana dobivaju', 'članova dobiva')} obavijest i email."
 
 
 @app.post("/admin/session/{session_id}/cancel")
-def cancel_session(request: Request, session_id: int, background: BackgroundTasks, undo: str = Form("")):
-    """The trainer cancels a termin (or restores it, `undo`). Since
-    8.12.2026 the Google calendar of every member with a working connection
-    who has it booked is synced after the response (gcal_sync.soon_holders:
-    the event goes, or comes back)."""
+def cancel_session(request: Request, session_id: int, background: BackgroundTasks, undo: str = Form(""),
+                   natrag: str = Form("")):
+    """The trainer cancels a termin (or restores it, `undo`); since
+    15.12.2026 in the admin's words "Ukloni samo ovaj termin" / "Vrati
+    termin" (the owner: "an option to remove certain training slots only for
+    that particular week"; db.set_session_canceled). Since 8.12.2026 the
+    Google calendar of every member with a working connection who has it
+    booked is synced after the response (gcal_sync.soon_holders: the event
+    goes, or comes back). Since 15.12.2026 the members who hold it are told,
+    after the response, a notification and an email each
+    (reminders.tell_changed; the owner: "Yes, notification"), the same when
+    it comes back; nobody for one that has begun. One log line, ids alone.
+    Back to the panel or the page with a flash."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    db.set_session_canceled(session_id, undo != "1")
+    removed = undo != "1"
+    res = db.set_session_canceled(session_id, removed)
     background.add_task(gcal_sync.soon_holders, session_id)
-    return RedirectResponse(f"/admin/session/{session_id}", status_code=303)
+    if not res.changed:
+        return _termin_back(session_id, natrag, ok="Termin je već uklonjen." if removed else "Termin je već vraćen.")
+    print(f"[raspored] termin {session_id} {'removed' if removed else 'restored'} by {user.id}; "
+          f"members told: {sorted(res.told) or 'none'}")
+    if res.told:
+        background.add_task(reminders.tell_changed, res.told, removed, f"termin-{session_id}")
+    said = "Termin je uklonjen." if removed else "Termin je vraćen."
+    return _termin_back(session_id, natrag, ok=said + (" " + _told(len(res.told)) if res.told else ""))
 
 
 @app.post("/admin/session/{session_id}/dodaj")
-def roster_add(request: Request, session_id: int, background: BackgroundTasks, user_id: int = Form(...)):
+def roster_add(request: Request, session_id: int, background: BackgroundTasks, user_id: int = Form(...),
+               natrag: str = Form("")):
     """"Dodaj člana" (10.12.2026; the trainer, through the owner: "Dodati
     mogucnost da ja mogu prijaviti osobu koja je dosla naknadno u termin.
     Samo admin."): staff add a member to a termin that has begun
@@ -4400,68 +4591,133 @@ def roster_add(request: Request, session_id: int, background: BackgroundTasks, u
     how it went. Staff alone, never while acting as a member (the request is
     then the member's: _require_trainer refuses it). Nobody is told; his
     Google calendar follows after the response (gcal_sync.soon_termin). A
-    termin that is not there: 404. One log line, ids alone."""
-    from urllib.parse import quote
+    termin that is not there: 404. One log line, ids alone.
 
+    Since 15.12.2026 (the owner: "Dodaj člana" may work for a termin still
+    ahead too) one still ahead: booked by every rule of book() (db.add_ahead,
+    its refusals in staff's words where there are some), his Google calendar
+    synced as after any booking (gcal_sync.soon), and he is told: a
+    notification, "Novi termin u tvom rasporedu" (reminders.tell_added).
+    Which of the two is the termin's start as read here; the add takes the
+    termin's lock either way. Back to the panel or the page."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    back = f"/admin/session/{session_id}"
+    with db.session_scope() as s:
+        sess = s.get(db.TrainingSession, session_id)
+    if sess is None:
+        raise HTTPException(status_code=404)
+    ahead = sess.starts_at > datetime.now(config.TZ)
     try:
-        member = db.add_late(user.id, user_id, session_id)
+        member = db.add_ahead(user_id, session_id) if ahead else db.add_late(user.id, user_id, session_id)
     except LookupError:
         raise HTTPException(status_code=404)
     except db.BookingError as e:
-        return RedirectResponse(back + "?error=" + quote(str(e)), status_code=303)
+        return _termin_back(session_id, natrag, error=str(e))
     print(f"[roster] member {user_id} added to termin {session_id} by {user.id}")
-    background.add_task(gcal_sync.soon_termin, user_id, session_id)
-    return RedirectResponse(back + "?ok=" + quote(f"Dodano u termin: {member.full_name or member.email}."),
-                            status_code=303)
+    if ahead:
+        background.add_task(gcal_sync.soon, [user_id])
+        background.add_task(reminders.tell_added, user_id, session_id, sess.title, sess.starts_at)
+    else:
+        background.add_task(gcal_sync.soon_termin, user_id, session_id)
+    return _termin_back(session_id, natrag, ok=f"Dodano u termin: {member.full_name or member.email}.")
 
 
 @app.post("/admin/session/{session_id}/ukloni")
-def roster_remove(request: Request, session_id: int, background: BackgroundTasks, user_id: int = Form(...)):
+def roster_remove(request: Request, session_id: int, background: BackgroundTasks, user_id: int = Form(...),
+                  natrag: str = Form("")):
     """"Ukloni" on a row staff added (10.12.2026, db.remove_late): the
     booking goes, his paket's place or his bought termin his again; a
     booking he made himself is never removed here. Back to the roster
     saying how it went; his Google calendar follows after the response.
-    Staff alone, as "Dodaj člana". One log line, ids alone."""
-    from urllib.parse import quote
-
+    Staff alone, as "Dodaj člana". One log line, ids alone. Since
+    15.12.2026 back to the panel when sent from it (`natrag`)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    back = f"/admin/session/{session_id}"
     try:
         member = db.remove_late(user_id, session_id)
     except db.BookingError as e:
-        return RedirectResponse(back + "?error=" + quote(str(e)), status_code=303)
+        return _termin_back(session_id, natrag, error=str(e))
     print(f"[roster] member {user_id} removed from termin {session_id} by {user.id}")
     background.add_task(gcal_sync.soon_termin, user_id, session_id)
     name = (member.full_name or member.email) if member is not None else ""
-    return RedirectResponse(back + "?ok=" + quote(f"Uklonjeno iz termina: {name}."), status_code=303)
+    return _termin_back(session_id, natrag, ok=f"Uklonjeno iz termina: {name}.")
+
+
+def _day_change(request: Request, day: str, background: BackgroundTasks, natrag: str, removed: bool):
+    """"Zatvori cijeli dan" (`removed`) and "Otvori dan" (15.12.2026, the
+    owner's yes to "Zatvori cijeli dan" for holidays; db.set_day_removed):
+    every termin of the day that has not begun removed by the rule of one
+    (a day past the booking window made for it first, so it stays closed),
+    or every removed one of it brought back. Each member who holds one is
+    told once, a notification and an email listing his termini of that day
+    (reminders.tell_changed), after the response, and his Google calendar
+    follows. Staff alone; a day that is no date of 2020–2100: 404. One log
+    line, ids alone. Back to the raspored it was sent from (`natrag`), else
+    that day's week."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    picked = _iso_day(day)
+    if picked is None or not WEEKS_FROM <= picked <= WEEKS_UNTIL:
+        raise HTTPException(status_code=404)
+    back = _raspored_path(natrag) or f"/raspored?week={_monday_of(picked).isoformat()}&day={picked.isoformat()}"
+    res = db.set_day_removed(picked, removed)
+    if not res.changed:
+        return _flashed(back, ok=("Nijedan termin tog dana nije ostao za uklanjanje." if removed
+                                  else "Nijedan uklonjeni termin tog dana nije ostao za vraćanje."))
+    print(f"[raspored] day {picked.isoformat()} {'closed' if removed else 'opened'} by {user.id}: "
+          f"termini {res.changed}; members told: {sorted(res.told) or 'none'}")
+    for sid in res.changed:
+        background.add_task(gcal_sync.soon_holders, sid)
+    if res.told:
+        background.add_task(reminders.tell_changed, res.told, removed, f"dan-{picked.isoformat()}")
+    n = len(res.changed)
+    said = (f"Dan je zatvoren: {n} {plural(n, 'termin je uklonjen', 'termina su uklonjena', 'termina je uklonjeno')}."
+            if removed else
+            f"Dan je otvoren: {n} {plural(n, 'termin je vraćen', 'termina su vraćena', 'termina je vraćeno')}.")
+    return _flashed(back, ok=said + (" " + _told(len(res.told)) if res.told else ""))
+
+
+@app.post("/admin/dan/{day}/zatvori")
+def close_day(request: Request, day: str, background: BackgroundTasks, natrag: str = Form("")):
+    """"Zatvori cijeli dan" (_day_change)."""
+    return _day_change(request, day, background, natrag, removed=True)
+
+
+@app.post("/admin/dan/{day}/otvori")
+def open_day(request: Request, day: str, background: BackgroundTasks, natrag: str = Form("")):
+    """"Otvori dan" (_day_change)."""
+    return _day_change(request, day, background, natrag, removed=False)
 
 
 @app.post("/admin/oneoff")
 def add_oneoff(request: Request, title: str = Form(...), day: str = Form(...),
                time: str = Form(...), duration_min: int = Form(60),
                capacity: int = Form(1), note: str = Form(""),
-               kind: str = Form("grupni")):
+               kind: str = Form("grupni"), week: str = Form("")):
     """One-off session outside the weekly timetable (extra 1:1, workshop...).
-    `capacity` is every kind's but a group's (db.own_places)."""
+    `capacity` is every kind's but a group's (db.own_places). Back to the
+    week of its date; since 15.12.2026 on its day, with a flash, and a
+    refusal from the raspored's "+ Termin" ("Samo ovaj datum") back to the
+    week it showed (`week`)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
+    monday = _week_of(week)
     try:
         d = date.fromisoformat(day)
         h, m = map(int, time.split(":"))
         starts = datetime(d.year, d.month, d.day, h, m, tzinfo=config.TZ)
         assert starts > datetime.now(config.TZ) and kind in SESSION_KINDS
     except (ValueError, AssertionError):
-        return RedirectResponse("/admin?error=Neispravan+datum+ili+vrijeme.", status_code=303)
+        return _flashed(f"/raspored?week={monday.isoformat()}" if monday else "/admin",
+                        error="Neispravan datum ili vrijeme.")
     db.add_oneoff_session(title.strip(), starts, max(15, min(240, duration_min)),
                           max(1, min(40, capacity)), note.strip() or None, kind)
-    return RedirectResponse(f"/raspored?week={(d - timedelta(days=d.weekday())).isoformat()}", status_code=303)
+    return _flashed(f"/raspored?week={(d - timedelta(days=d.weekday())).isoformat()}&day={d.isoformat()}",
+                    ok="Termin je dodan.")
 
 
 # ---------- profil (basic info, prompted after signup) ----------

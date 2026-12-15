@@ -7,9 +7,10 @@
    address (the developer diffs her files against the app's markup); a
    click on one resolves it as on qmtraining.eu from this page's own
    address (data-put), finds that page in zajednicko/stranice.js as the
-   first rounds' viewer did (this page's group first, the address with its
-   query before the address alone, the raspored's two views each one page;
-   and a page held only with a query answers its address without one),
+   first rounds' viewer did (this page's group before any other; in a group
+   the address with its query before the address alone, the raspored's two
+   views each one page, and a page held only with a query answers its
+   address without one),
    and goes to its file, carrying the theme and the #hash. A GET form goes
    the same way; any other form, a document, an outside address and a page
    the folder does not hold say so in a toast. A script's own navigation
@@ -34,27 +35,35 @@
   function theme() { return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark"; }
 
   function find(u) {
-    var full = u.pathname + u.search, order = [];
+    var exact = u.pathname + u.search, mapped = exact, order = [];
     // the raspored's two views (7.12.2026): the switch's and the arrows' links
     // name a week or a month by its date, which is no page here; each leads
-    // to that view's one page
+    // to that view's one page (a member's month is /raspored itself; the
+    // trainer's, whose raspored opens on the week since 15.12.2026, is held
+    // as /raspored?view=month, which the exact address finds first)
     if (u.pathname === "/raspored" && u.search) {
-      full = /[?&]view=month/.test(u.search) ? "/raspored"
-           : /[?&](week|view=week)/.test(u.search) ? "/raspored?view=week" : full;
+      mapped = /[?&]view=month/.test(u.search) ? "/raspored"
+             : /[?&](week|view=week)/.test(u.search) ? "/raspored?view=week" : exact;
     }
     MAP.grupe.forEach(function (g) { if (g.mapa === MAPA) order.push(g); });
     MAP.grupe.forEach(function (g) { if (g.mapa !== MAPA) order.push(g); });
-    // then the address alone, and last a page the folder holds only with a
-    // query (15.12.2026: "Moja članarina" links to /uplata/grupni, the folder's
-    // page is /uplata/grupni?n=12, and the link said "nije u pregledu")
-    for (var pass = 0; pass < 3; pass++) {
-      for (var k = 0; k < order.length; k++) {
-        var list = order[k].stranice;
+    // This page's group before any other, and in a group: the address as it
+    // is, then the raspored's view, then the address alone, and last a page
+    // the folder holds only with a query (15.12.2026: "Moja članarina" links
+    // to /uplata/grupni, the folder's page is /uplata/grupni?n=12, and the
+    // link said "nije u pregledu"; the trainer's bare /raspored is his first
+    // raspored page, the week)
+    var tries = [
+      function (put) { return put === exact; },
+      function (put) { return put === mapped; },
+      function (put) { return put === u.pathname; },
+      function (put) { return put.split("?")[0] === u.pathname; }
+    ];
+    for (var k = 0; k < order.length; k++) {
+      var list = order[k].stranice;
+      for (var t = 0; t < tries.length; t++) {
         for (var i = 0; i < list.length; i++) {
-          var put = list[i].put;
-          if (pass === 0 ? put === full : pass === 1 ? put === u.pathname : put.split("?")[0] === u.pathname) {
-            return {mapa: order[k].mapa, datoteka: list[i].datoteka};
-          }
+          if (tries[t](list[i].put)) return {mapa: order[k].mapa, datoteka: list[i].datoteka};
         }
       }
     }

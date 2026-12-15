@@ -8,12 +8,13 @@ they came to be is in `roadmap/STATUS.md` and git.
 
 | Route | Who | What |
 |---|---|---|
-| `GET /raspored` | member; staff by their view | the month (a day's termini under it; with `?okvir=1` that zone alone, which a tap swaps in) and the week; booking |
+| `GET /raspored` | member; staff by their view | the month (a day's termini under it; with `?okvir=1` that zone alone, which a tap swaps in) and the week; booking. Since 15.12.2026 staff's admin view opens on the week, `?tip=<kind>` its kind's filter (`?tip=svi` clears it), `?termin=<id>` a termin's panel opened at load (below, "The admin's raspored") |
 | `POST /book/{session_id}` (`series=1` books the weekly repeat too), `POST /book/{session_id}/series` | member | a booking, a weekly series; `view=month` (with `month`, `day`) comes back to the month |
 | `POST /cancel/{session_id}` | member | drops a booking (its gym training with it: `docs/gym-training.md`, rule 3); `view=month` as a booking |
-| `GET /admin`, `POST /admin/templates`, `GET /admin/templates/{id}`, `POST …/edit`, `…/delete`, `…/toggle`, `POST /admin/oneoff` | staff | "Termini": the weekly timetable as an editable grid, one-off termini |
+| `GET /admin`, `POST /admin/templates`, `GET /admin/templates/{id}`, `POST …/edit`, `…/delete`, `…/toggle`, `POST /admin/oneoff` | staff | "Termini": the weekly timetable as an editable grid, one-off termini; since 15.12.2026 the weekly template's page, reached from the raspored ("Tjedni predložak i postavke"), no longer from the bar. `POST /admin/templates` and `/admin/oneoff` take `week` (the raspored's "+ Termin": back to that week); `GET /admin/templates/{id}` takes `natrag` (a termin's "Uredi za svaki tjedan"), which its edit and delete carry back to the raspored |
 | `POST /admin/grupa` | staff | "Veličina grupe" on Termini: how many every group termin takes |
-| `GET /admin/session/{id}`, `POST …/cancel`, `POST …/dodaj`, `POST …/ukloni` | staff | a termin's roster; cancelling a termin; since 10.12.2026 "Dodaj člana", a member added to a termin that has begun, and "Ukloni" of a row so added (Booking, below) |
+| `GET /admin/session/{id}`, `POST …/cancel`, `POST …/dodaj`, `POST …/ukloni` | staff | a termin's roster; cancelling a termin ("Ukloni samo ovaj termin" / "Vrati termin" since 15.12.2026, its members told); since 10.12.2026 "Dodaj člana", a member added to a termin that has begun, and since 15.12.2026 to one still ahead, and "Ukloni" of a row added late (Booking, below). Since 15.12.2026 `?okvir=1` is its panel on the raspored and the three posts take `natrag` (back to the raspored's week, the panel open again) |
+| `POST /admin/dan/{day}/zatvori`, `POST /admin/dan/{day}/otvori` | staff | since 15.12.2026 "Zatvori cijeli dan" and "Otvori dan" (below, "A termin removed for its date, a day closed"); `natrag` back to the raspored |
 | `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/odgodi`, `…/treninga`, `…/napomena`, `…/ukloni` | admin | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan's payment day set after its Kraj ("Odgodi uplatu", since 9.12.2026), the number of trainings of the member's own period ("Treninga", since 10.12.2026), staff's note on an uplata ("Napomena", since 10.12.2026), a plan removed |
 | `GET /moja-clanarina` | member; staff see it to edit its texts | a member's own plans, his "Računi" |
 | `GET /cjenik` | everyone (while `PUBLIC_PRICES=off`, members) | the price list, a card a service: it sells nothing |
@@ -78,7 +79,9 @@ or the owner (`_require_admin`), "staff" any staff. The accounts' routes (`/kori
   derived, never stored). One booking keeps it open to anyone until it starts. The
   calendar says "zatvoreno", dimmed, never crossed out.
 - **A cancelled termin stays in the calendar, crossed out**, on purpose; a member may
-  always drop a booking of one.
+  always drop a booking of one. Since 15.12.2026 ("removed" in the admin's words: below,
+  "A termin removed for its date, a day closed") only in the calendar of a member who
+  holds it; no other member sees it at all.
 - Sessions are tz-aware (Europe/Zagreb): compare against `datetime.now(config.TZ)`,
   never a naive clock.
 
@@ -120,8 +123,9 @@ or the owner (`_require_admin`), "staff" any staff. The accounts' routes (`/kori
   Until then nobody, staff included, could book a termin that had started.
   - **Where and who**: the termin's roster, `POST /admin/session/{id}/dodaj` (`user_id`),
     staff alone (`_require_trainer`; while acting as a member the request is the
-    member's: refused). A termin still ahead is booked as the member ("Gledaj kao član"),
-    by every rule of `book()`.
+    member's: refused). A termin still ahead was booked as the member ("Gledaj kao član"),
+    by every rule of `book()`, until 15.12.2026; since then the same button books him
+    there (below, "Dodaj člana" on a termin still ahead).
   - **Which termini** (`db.late_refusal`): one that has begun or passed (`starts_at` ≤
     now), at most `db.LATE_DAYS` (7) Zagreb days back, not cancelled. Else, each its
     sentence: "Termin još nije počeo — rezerviraj ga kao član (Članovi → Gledaj kao
@@ -168,7 +172,35 @@ or the owner (`_require_admin`), "staff" any staff. The accounts' routes (`/kori
   - **The page**: on a termin that qualifies, "Dodaj člana" above the roster (Razgovori's
     "Nova poruka": a details whose summary is the button; open, a card with one line on
     what the add does, the search shown by the script, every member not on the roster,
-    each name one submit); nowhere else.
+    each name one submit); since 15.12.2026 in the termin's panel on the raspored too
+    (`_roster.html`, the two share it).
+- **"Dodaj člana" on a termin still ahead** (15.12.2026; the owner: "Dodaj člana" may work
+  for a termin still ahead too). The same button, search and route (`POST …/dodaj`), the
+  route choosing by the termin's start: one that has begun is `add_late`'s, above, its
+  rules and sentences unchanged (`late_refusal`'s "Termin još nije počeo — …" stays its
+  own, no longer reached from the page); one ahead is **`db.add_ahead`'s: booked by every
+  rule of `book()`** (`_refusal` as it is: the window, a running plan of the kind, its
+  dospijeće, his bought termini, the paket, the places, a closed termin), offered on every
+  termin ahead that is not removed. Its lead says which it is ("Rezervira termin u ime
+  člana, po svim pravilima rezervacije: broji mu se u članarinu, a član dobiva obavijest
+  da je upisan."; the late one's "Za člana koji je došao, …").
+  - **Refused**, nothing written, in `_refusal`'s order: the termin's own as `book()` says
+    them ("Termin ne postoji ili je otkazan.", "Termin je već počeo ili prošao.", "Termin
+    je zatvoren.", "Rezervacije su moguće do …"); then the account, as `add_late` says it
+    ("Član više nema račun.", "U termin se dodaje samo član."); then the member's in the
+    words staff read for a late add where there are some (`db._ahead_refusal`): "Član je
+    već na popisu.", `LATE_NO_PLAN` (no plan of the kind running), `LATE_NO_SLOT` (none of
+    his bought termini for that day), `LATE_PAKET` with its count, and after the plan's
+    dospijeće the training's add's "Uplata člana najkasnije do 8.5. — za kasniji dan
+    članarinu treba produljiti." (`gym_after_due`); "Termin je popunjen." as it is.
+  - **For him an ordinary booking with no `added_by`**: the mark "dodano naknadno" and
+    its "Ukloni" are a late arrival's; this one he drops himself like any of his (until
+    the cutoff), or staff as him. His Google Calendar follows as after any booking
+    (`gcal_sync.soon`), and **he is told**: a push notification, "Novi termin u tvom
+    rasporedu", "Grupni trening, srijeda 16.12. u 18:00." (`reminders.tell_added`; its tag
+    the termin's, `termin-<id>`; it opens that day of his month); no email. The flash and
+    the log line are the late add's.
+  - **Locks**: `book()`'s, the session row FOR UPDATE first, then `_refusal`'s.
 
 ## `/raspored`
 
@@ -303,11 +335,153 @@ or the owner (`_require_admin`), "staff" any staff. The accounts' routes (`/kori
   `next_payment`**. Otherwise the running period alone is coloured, never a guess. A plan
   removed and added again is a new row.
 - **A staff account follows its view** (`docs/staff.md`): in the admin view the week with
-  its rosters (each termin leads to `/admin/session/<id>`); in the member view the
-  member's calendar with nothing to book and "Admin račun ne rezervira termine.". In both:
-  every termin, every week, no window, no gate, no series.
+  its rosters (each termin leads to `/admin/session/<id>`; since 15.12.2026 its panel,
+  below); in the member view the member's calendar with nothing to book and "Admin račun
+  ne rezervira termine.". In both: every termin, every week, no window, no gate, no
+  series.
 - `?week=` outside 2020–2100, or garbage, is today's week.
-- Every text is a slot (`raspored.*`); a sentence around a value stays code.
+- Every text is a slot (`raspored.*`); a sentence around a value stays code. Staff's own
+  chrome of the admin view is fixed text (`_raspored_admin.html`, `_roster.html`: staff
+  templates for `tests/test_copy_rule.py`).
+
+## The admin's raspored (15.12.2026)
+
+The owner: "When a trainer selects a certain timeslot in the "raspored" he should see who
+is currently on this training time slot and then he should be able to enter their profile
+… i.e. "vidi kao clan" opens up"; "When editing the "raspored", Amir can only change the
+template which is then fixed for all weeks … We need to allow the change of the fixed
+template week by week. For example, an option to remove certain training slots only for
+that particular week. In the termini tab, we should also have a dropdown which then
+selects which "tip termina" is shown. I'm thinking if we could actually have all this in
+the raspored tab with the weekly view by default of the Admin view instead of even having
+the Termini tab … I would keep the look of the current Raspored tab with the colored
+number showing the number of "Polaznici" of each time slot." For staff in the **admin
+view** alone (`app._admin_view`), any staff (a Trener too: `_require_trainer` routes); a
+member's raspored and the member view are as they were, but for a removed termin (next
+section).
+
+- **It opens on the week**, today's (`/raspored` with nothing asked); the month is its
+  icon's, as ever. A member's, and staff's member view, open on the month.
+- **The bar above the week and the month** (`_raspored_admin.html`'s `toolbar`): "Tip
+  termina", a labelled select ("Svi tipovi", then each of `SESSION_KINDS` by its
+  `PLAN_LABELS` name; with the script a choice shows at once, without it "Prikaži"),
+  "+ Termin" (the week's) and "Tjedni predložak i postavke" (`/admin`, Termini, which
+  left the bar). One wrapping row: under each other on a phone.
+- **"Tip termina"** is kept in the staff account's session (`tip`): set by `?tip=<kind>`,
+  cleared by `?tip=svi` (or any value that is no kind), so it holds across the week's
+  arrows, the two views, a day's tap, a form's way back and with no script (the select's
+  form carries the shown week and day, or the month and its open day, `data-shown-day`).
+  It narrows the admin view alone: the week's termini, the month's day panel (its zone
+  too) and the month's busy bars (`_termini_days`' and `_month_load`'s `kind`); never a
+  member's raspored, nor staff's member view (the choice stays for the next admin view).
+  A narrowed page says so under the bar: "Prikazani su samo termini tipa **Reformer**."
+  and "Prikaži sve". A day's tools count every kind whatever is shown.
+- **A tap on a termin opens its panel in place** (`#terminDlg`, the `.fb-modal` idiom: at
+  the bottom on a phone as `#sheet`, centred from 861px, its inside scrolling under the
+  ✕ and never past the window): the week's rows and cards ("Polaznici n/8", whose look
+  stays) and the month's day's rows lead to `/admin/session/<id>`, and the script fills
+  the panel from that route with `?okvir=1` (the same guard; `_roster.html` alone, its
+  main part); without the script the link opens the page, as before; a failed answer
+  opens it too. The panel: the day (its kicker), the time and the title, the kind, the
+  duration, the places taken and all, its note (a templated termin's slot's: a
+  materialized termin keeps none), "uklonjen" when removed; "Dodaj člana" (Booking,
+  above) for a termin that has begun as before and for one still ahead; who is on it,
+  each the name in its status colour and "Kao član →" (`POST /kao/{id}`, "Izađi" back to
+  the panel), a late arrival marked with its "Ukloni"; "Ukloni samo ovaj termin" (a quiet
+  pill; its question carries the red), for a removed one "Vrati termin"; "Uredi za svaki
+  tjedan" for a termin of the weekly template, to its slot's form
+  (`/admin/templates/{id}?natrag=…`), which comes back to the raspored's week of that
+  termin after a save or a delete.
+- **Every form of the panel comes back to the raspored's week with that termin's panel
+  open again**: they carry `natrag`, `/raspored?week=…&day=…&termin=<id>`
+  (`app._raspored_path`: a local `/raspored` address, else the termin's page, as
+  before), the routes add the flash, and the script opens `?termin=` at load with the
+  page's flash at its top and takes the id out of the address (a reload opens no panel).
+  The page `/admin/session/{id}` keeps coming back to itself.
+- **A day's tools** (`app._day_tools`, `_raspored_admin.html`'s `day_tools`), under the
+  head of each column of the week (from 861px "Zatvori dan", the full words on a phone,
+  the head's long and short words' switch) and under the month's day's heading:
+  "Zatvori cijeli dan" while the day has a termin ahead that is not removed (or, past
+  the booking window, a weekly slot it does not hold yet); on a closed day, one with
+  nothing ahead left to remove and something removed, "zatvoreno" (the alert's ink
+  beside her red dot) and "Otvori dan". Each asks first with its counts: the termini it
+  removes or brings back (every kind) and the members it tells (`db.holders`, one
+  statement for the page).
+- **"+ Termin"** (`#noviDlg`): one dialog with the fields of Termini's two forms (Naziv,
+  Tip termina, Datum or Dan, Početak, Trajanje, the places where the kind has its own,
+  Napomena) and one choice, "Samo ovaj datum" or "Svaki tjedan": the script sets the
+  form's action, `/admin/oneoff` or `/admin/templates`, and disables the other's day
+  field. It opens on the day the week shows (its date, its weekday) and the filter's
+  kind. Back to the week of that date on that day, with a flash ("Termin je dodan." /
+  "Termin je dodan u tjedni raspored: ponavlja se svaki tjedan."), a refusal back to the
+  week it was opened on. Without the script "+ Termin" leads to Termini's forms
+  (`/admin#nova`), **which stay** (the smaller change; Termini's own forms come back to
+  Termini as before). The empty week's "Dodaj ih u rasporedu →" opens the dialog too.
+
+## A termin removed for its date, a day closed (15.12.2026)
+
+The owner: "an option to remove certain training slots only for that particular week";
+asked, booked members are told ("Yes, notification"), removing one date and adding
+another is enough ("Yes, that is enough": no moving of a single date), and "Zatvori
+cijeli dan" for holidays ("Yes"). The route and the flag are the cancel's of before (`POST
+/admin/session/{id}/cancel`, `TrainingSession.canceled`); the admin's word is "ukloni" /
+"uklonjen", a member's "otkazan".
+
+- **Removed** ("Ukloni samo ovaj termin", `db.set_session_canceled`): asks first
+  (`data-confirm`): the date and time, how many hold it ("Na njemu su 3 člana: dobivaju
+  obavijest i email da je otkazan.", "Nitko ga nije rezervirao.", for one that has begun
+  "Termin je već počeo, pa nitko ne dobiva obavijest.") and that no other member sees it.
+  The weeks after it stay as the weekly slot has them.
+- **Who is told**: every member who holds a booking on it, after the response
+  (`reminders.tell_changed`, a background task), **a push notification and an email**,
+  whatever the reminders' switches: "Termin je otkazan", "Grupni trening, srijeda 16.12. u
+  18:00." (its tag the termin's, `termin-<id>`, opening that day of his month); the email
+  in the reminders' layout (`mailer.send_termini_changed`: kicker "Raspored", the termin's
+  row as the day-before reminder lists it, "Drugi termin možeš rezervirati u
+  rasporedu."). "Vrati termin" tells the members who hold it then: "Termin se ipak
+  održava", the email "… ipak se održava, a tvoja rezervacija vrijedi" and the cutoff's
+  note (one who dropped it meanwhile holds nothing and is not told). **Nobody for a termin
+  that has begun** (removed and restored as ever). One log line, ids alone: `[raspored]
+  termin 345 removed by 3; members told: [12, 15]`. Nothing is claimed: the write itself
+  decides who is told (below), and a send that failed is a log line, not tried again.
+- **Who sees it**: a member who holds a booking on it sees it crossed out, as before, and
+  may drop it ("Tvoj sljedeći termin", "Moje rezervacije", his week and day); **no other
+  member sees it at all** (`_termini_days`: not in the week, not in the month's day
+  panel; the busy bars never counted one); staff see it "uklonjen" (the week's card and
+  row, the panel) with "Vrati termin". Staff's member view shows it as a member who holds
+  it would.
+- **Closing a day** ("Zatvori cijeli dan", `POST /admin/dan/{day}/zatvori`,
+  `db.set_day_removed`): every termin of that date that has not begun and is not removed,
+  removed by the rule above; each member who holds one of them gets **one** notification
+  and **one** email listing his termini of that day ("Termini su otkazani" for two or
+  more; tag `dan-<date>`). A date past the booking window has no termini yet: closing it
+  makes its weekly slots' termini first (`_materialize`, the active slots of that
+  weekday), removed, so the date stays closed when the window reaches it (a removed
+  termin's row is what keeps its date removed: a week's materialization makes nothing
+  where one stands). **"Otvori dan"** (`…/otvori`) brings back every removed termin of
+  that date that has not begun, the ones removed one by one too, and tells their members
+  as "Vrati termin" does, one notification and one email each listing his. The flashes
+  say how many termini and how many members ("Dan je zatvoren: 5 termina je uklonjeno. 3
+  člana dobivaju obavijest i email."); one log line each, ids alone. A slot added later
+  on that weekday, or one paused and run again, makes a live termin on a closed date;
+  so does an edit of its slot's time.
+- **Locks** (`db._set_removed`): the termini's rows FOR UPDATE in (starts_at, id) order
+  (the order `book_series` and `_prune_future_unbooked` lock a template's dates in), then
+  one UPDATE that turns only a flag that is still the other way (a day: only a termin that
+  has not begun), RETURNING what it turned; whose bookings those hold is read after it.
+  A booking at that moment holds its termin's row: it goes in first and its member is
+  told, or it waits and meets a removed termin ("otkazan"). Two staff removing or closing
+  at once: the second waits on the rows and turns nothing, so it tells nobody; each
+  member is told once (`tests/test_raspored_admin.py`, two connections). Closing a day
+  materializes first, in the slots' id order (a week view's).
+- **A booking on a removed termin and the paket** (found on 15.12.2026, unchanged): it
+  counts nowhere while the termin is removed. `_cycle_used` (the paket's one count:
+  `book()`, the series, "n od N", staff's adds) and `trust_counts` / `cycle_counts`
+  (`/clanarine`) leave cancelled termini out, and for a plan held by termini
+  `fill_slots` does, so his bought termin is his again; the day-before reminder, the
+  Sunday one and his Google Calendar leave it out too. Brought back, the booking counts
+  again, with no check against the paket: a member who booked another termin meanwhile
+  may then be over it ("9 od 8").
 
 ## Memberships
 
@@ -810,7 +984,10 @@ draft.
 
 They are **emails**, and since 30.11.2026 **push notifications** too (the last part of
 this section). `mailer.py` is the only file that talks to Resend, `push.py` the only one
-that posts to a push service; `reminders.py` decides. Three kinds: "Sutra imaš trening" (one a member, listing tomorrow's
+that posts to a push service; `reminders.py` decides. (What staff's changes to a termin
+tell its members since 15.12.2026, once, when they make them, is not a reminder: "A
+termin removed for its date, a day closed" and "Dodaj člana" on a termin still ahead,
+above; `reminders.tell_changed`, `tell_added`.) Three kinds: "Sutra imaš trening" (one a member, listing tomorrow's
 booked termini), the membership's "Uplata članarine" ("Članarina uskoro ističe" until
 15.12.2026; staff's days before the dospijeće, 3 by default) and "Termini uskoro istječu" (since 5.12.2026 its own: unused
 bought termini, staff's days before their last day, 7 by default; once a date, so one
@@ -1069,8 +1246,10 @@ held three tokens, test accounts').
      /cancel/{id}` (each a member's, staff acting as him the same routes), `POST
      /admin/session/{id}/cancel` (cancel and restore: every connected member who
      holds it, `gcal_sync.soon_holders`), since 10.12.2026 `POST
-     /admin/session/{id}/dodaj` and `…/ukloni` (3. below), the consent's answer (the
-     first sync), and `POST /korisnici/{id}/obrisi` (below). No route moves, renames,
+     /admin/session/{id}/dodaj` and `…/ukloni` (3. below; since 15.12.2026 an add to a
+     termin still ahead is a booking's sync, `gcal_sync.soon`), since 15.12.2026 `POST
+     /admin/dan/{day}/zatvori` and `…/otvori` (each termin it turned, `soon_holders`),
+     the consent's answer (the first sync), and `POST /korisnici/{id}/obrisi` (below). No route moves, renames,
      shortens or deletes a booked termin (a weekly slot's edit, deletion or pause
      prunes unbooked termini alone; "Ukloni" of a plan drops no booking): a change of
      one, were it made, reaches its holders at the next pass.
@@ -1162,9 +1341,12 @@ needs a booking inside the cutoff makes the booking row directly.
 `note` and `PAYMENT_NOTE_MAX` since 10.12.2026, the same migration), `PlanExtension`, `ReminderLog`, `PaymentDetails`, `PushKeys`,
 `PushDevice`, `GoogleCalendar`; `PAY_PLANS`, `PAKETI`, `PRICE_KEYS`, `PLAN_TYPES`,
 `SESSION_KINDS`, `PLAN_LABELS`, `ONLINE_TIERS`, `PAYMENT_METHODS`, `member_status`.
-`db.py`: the sections "timetable", "booking", "staff add a member to a termin that has
+`db.py`: the sections "timetable", "a termin removed for one date, a day closed" (since
+15.12.2026: `Removed`, `_set_removed`, `set_session_canceled`, `set_day_removed`,
+`day_bounds`, `holders`), "booking", "staff add a member to a termin that has
 begun" (since 10.12.2026: `late_refusal`, `add_late`, `remove_late`, `added_late`,
-`LATE_DAYS` and the sentences), "a member's Google calendar", "weekly series",
+`LATE_DAYS` and the sentences; since 15.12.2026 `add_ahead`, `_ahead_refusal`,
+`_TERMIN_REFUSALS`), "a member's Google calendar", "weekly series",
 "memberships" (since 10.12.2026 `whole_months`, `sessions_for_period`,
 `set_period_sessions`, `cycle_counts`, `clean_note`, `set_payment_note`,
 `newest_payments`, `PERIOD_SESSIONS_MAX`), "push notifications". `uplatnica.py` (a transfer and its code),
@@ -1172,8 +1354,12 @@ begun" (since 10.12.2026: `late_refusal`, `add_late`, `remove_late`, `added_late
 since 8.12.2026 also what the events took from `kalendar.py`, which went with the
 link) are pure; `gcal_sync.py` writes his Google calendar (the sync, the pool after a
 write, the pass, connecting and disconnecting, the token's encryption) and `google.py`
-is the one that talks to Google. `app.py`: "calendar" (since 15.12.2026 `_termini_days`,
-the week's and the month's day's termini; `_month_day`, `_month_zone`), "trainer admin",
+is the one that talks to Google. `reminders.py` since 15.12.2026 also "a termin staff put
+a member on, removed or brought back" (`termin_line`, `tell_added`, `tell_changed`),
+`mailer.py` `changed_words` and `send_termini_changed`. `app.py`: "calendar" (since
+15.12.2026 `_termini_days`, the week's and the month's day's termini; `_month_day`,
+`_month_zone`; `_day_tools`, `_admin_view`), "trainer admin" (since 15.12.2026
+`_raspored_path`, `_flashed`, `_week_of`, `_termin_back`, `_told`, `_day_change`),
 "članarine" (`_pay_said`, `_next_said`: a plan's dates in staff's sentences),
 "korisnici", "paying to the account", "push notifications", "his termini in his Google
 Calendar". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
@@ -1181,6 +1367,9 @@ Calendar". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
 `?okvir=1`), `_pay_style.html`, `_pay_script.html`, `uplata_podaci.html`, `calendar.html`
 and `_raspored_dan.html` (since 15.12.2026: the month's day under it, `?okvir=1` alone, and
 the termin's row, the plan's dates and the lines the week shares with it),
+`_raspored_admin.html` (since 15.12.2026: the admin view's bar, a day's tools, the two
+dialogs, their styles and script), `_roster.html` (since 15.12.2026: a termin's inside,
+its page's and its panel's),
 `admin.html`, `template_edit.html`, `roster.html`, `clanarine.html`,
 `moja_clanarina.html`, `korisnici.html`, `statistika.html`.
 
@@ -1191,6 +1380,12 @@ the panel for the named day, today's by default, none in a month without today, 
 pressed day, the zone alone, a member's day the termini of his week, the week's
 sentences for a day, staff's rows, what a booking and a cancellation come back to),
 `test_termini.py` (the plans held by termini),
+`test_raspored_admin.py` (since 15.12.2026 the admin's raspored: the week it opens on,
+"Tip termina", a termin's panel and its guard, "Kao član" from it, "Dodaj člana" ahead
+with each refusal and begun, a termin removed and back with who is told and who sees it,
+a day closed and opened, one past the window, "+ Termin" both ways and the slot's form
+back, a Trener, two connections at once, and in a browser the panel on a phone and from
+861px, its form back with it open, the filter, a day's question, 360px),
 `test_uplata.py` (the account, the windows, the confirmation, the login window),
 `test_push.py` (the notifications; since 10.12.2026 the istekla claims' migration and a
 chat message's tag and number), `test_dodaj_clana.py` ("Dodaj člana", 10.12.2026: which

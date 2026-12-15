@@ -128,6 +128,9 @@ STAFF_TEMPLATES = (
     # Poruke's other two pages, messages to many and the hours, and the chips between the three (5.12.2026)
     "poruke_obavijesti.html", "poruke_postavke.html", "_poruke_nav.html",
     "_places.html",                          # a termin's places, in Termini's forms (1.12.2026)
+    # (15.12.2026) the raspored's admin view: its bar, a day's tools, "+ Termin",
+    # and a termin's inside, its page's and its panel's there
+    "_raspored_admin.html", "_roster.html",
 )
 
 # a sentence built around a value: the fixed words whose grammar hangs on a
@@ -144,7 +147,7 @@ ALLOWED: dict[str, set[str]] = {
         # is measured: tests/test_nav.py)
         "Početna", "Raspored", "Karton", "Dvoranski treninzi", "Online treninzi", "Moja članarina", "Cjenik", "Prehrana",
         "Članovi", "Treninzi", "Sadržaj", "Kartoni", "Vodič",
-        "Gledaj kao član", "Termini", "Trenutne članarine", "Upitnik", "Vježbe", "Tekstovi", "Korisnici",
+        "Gledaj kao član", "Trenutne članarine", "Upitnik", "Vježbe", "Tekstovi", "Korisnici",
         "Statistika", "Prijava", "Registriraj se", "Kontakt", "Profil", "Tamna tema", "Odjava",
         "Pogled člana", "Admin pogled",
         "Poruke",                            # Članovi ▾'s inbox (3.12.2026), staff's chrome
