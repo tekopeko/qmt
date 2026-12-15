@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" role="img" aria-label="QMT">
+  <!-- QMT: the mark without the text, on a white square, placed for a round crop (the app's top bar,
+       a phone's icon): its three corners lie on a circle of 80% of the side around the centre.
+       The same tracing as qmt-znak.svg (15.12.2026). -->
+  <rect width="1000" height="1000" fill="#ffffff"/>
+  <polygon fill="#ff0000" points="493.36,100.00 493.36,267.78 325.55,558.11 469.11,519.56 471.02,607.69 150.11,693.85"/>
+  <polygon fill="#666666" points="506.64,100.00 506.64,267.78 674.45,558.11 530.89,519.56 528.98,607.69 849.89,693.85"/>
+</svg>

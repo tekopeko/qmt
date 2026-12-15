@@ -318,6 +318,47 @@ until 7.12.2026), 5 her notes. The preview drops a page's own layer while the
 template is on, so a rule she takes out is out there too. Rebuild it after a design
 change so the next round starts from the app as it is.
 
+**The designer's folder (15.12.2026, her third round).** The owner: "prepare files for
+the designer who uses the codex app so that she can reorganize the app, change colors,
+fonts, styling, the qmt logo without the text". The three-file bundle lets her change the
+look only, so this round's is a folder she opens as a project in the Codex app:
+`python scripts/dizajn/mapa.py --zip` (after `kopija.sh`; the same local-only guard and
+stops) writes `data/dizajn/mapa/qmt-dizajn/` and its zip, REPLACED on every run, so the
+folder that was sent is copied to a dated place first (`data/dizajn/krug-3-2026-12-15/`).
+
+- `stranice/<grupa>/<stranica>.html`: every page of build.py's list as a standalone
+  file, the app's markup byte for byte (links, form actions, ids, classes, data
+  attributes) but for what a file needs: the design layer a link to the template, a
+  `<style>`/`<script>` block two or more pages share a file in `zajednicko/` at its
+  place, the images files in `slike/`, the preview's script first in the head and two
+  last in the body. A link's click is routed by that script, so a page also works
+  opened alone.
+- `qmt-predlozak.css`: build.py's template under this bundle's header
+  (`mapa_glava.css`); notes go to `PROMJENE.md` (`mapa_promjene.md`), which her agent
+  keeps: the look, each structural change by page, the logo, the contrast table, new
+  texts, proposals.
+- `logo/`: `logo.png` (what every page shows; replacing it shows another logo
+  everywhere), the app's icons, and the mark without the text, traced from the PNG by
+  `scripts/dizajn/znak.py` (`qmt-znak.*` transparent, `qmt-znak-kvadrat.*` on a white
+  square placed for a round crop). A tracing: the author's vector file, if the studio
+  has it, replaces these.
+- `pregled.html`: the viewer (list, theme, width, "Izvorno" from `izvorno/`, the
+  starting state; coming back to its window reloads the page). `AGENTS.md`: the brief
+  Codex loads by itself (`scripts/dizajn/UPUTE-ZA-CODEX.md`): what may change where,
+  what a page's markup must keep (every id, name, href, action, data-*, class; a form
+  whole; the words), her own classes prefixed `d-`, new CSS at the end of section 4
+  under "NOVO:", removing an element is a proposal.
+- The demo member's termini on production end on 10.12.2026: `build.freshen()` books
+  him (the app's own `db.book`, in the LOCAL copy only) into the next three days and
+  makes the trainer's training for the first, when he has none ahead; otherwise no page
+  shows a booked member.
+- **What comes back is the folder.** Diff it against the folder as sent
+  (`diff -ru krug-3-…/qmt-dizajn <hers>`; `izvorno/` inside hers is the same starting
+  state): `qmt-predlozak.css` goes in as a template always did (below); each changed
+  page is rebuilt by hand in its Jinja template, from the diff and her `PROMJENE.md`;
+  a logo file she adds goes to `static/` with its uses (the bar's `.mark`, `.auth-logo`,
+  the icon link, the emails, the phone icons from one square master).
+
 Colour schemes are files (7.12.2026): `scripts/dizajn/sheme/<key>.css`, base.html's
 colour tokens in the template's sections 1–2 (`bijela` the app, `plava` her first round,
 `jucer` the look before her); `scripts/dizajn/izbor.py` builds the trainer's comparison

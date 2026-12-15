@@ -47,8 +47,10 @@ through the local socket with no password, and blanks the live keys
 before importing the app (the dev .env holds a live Resend key and
 production's bucket, as tests/conftest.py does). It writes to that local
 database: dev passwords for the accounts it logs in as (lozinka123, the
-trainer trener123) and, once, three chat messages of Filip's, so the chat
-has something to show. A landing photo the local disk does not hold is
+trainer trener123), once, three chat messages of Filip's, so the chat
+has something to show, and, when he has no termin ahead, his next three
+(freshen(), 15.12.2026: the demo people's termini on production end on
+10.12.2026). A landing photo the local disk does not hold is
 fetched from the live site (/slika is public); a progress photo of
 Filip's is drawn again as the demo's placeholder. Every page is checked
 for an account number other than the test one (HR1210010051863000160)
@@ -167,6 +169,71 @@ def prepare(i: dict) -> None:
                            "d": at.date(), "c": at, "r": at + timedelta(minutes=5)})
 
 
+DEMO_AHEAD = 3                   # the days ahead that get a termin of Filip's
+DEMO_HOUR = 18                   # the hour looked for first (an evening group, as his earlier ones)
+
+
+def freshen() -> None:
+    """The demo member's days ahead (15.12.2026). The demo people got their
+    termini on production around 6.12.2026, the last on the 10th, so a copy
+    taken later shows a member with nothing ahead: no "Tvoj sljedeći termin",
+    no reserved day in either calendar, no training the trainer prepared,
+    and for the trainer no termin with people on it. In this LOCAL copy
+    only, and through the app's own rules (db.book: his plan, the window,
+    the places), Filip is booked into one group termin on each of the next
+    DEMO_AHEAD days that take him (from tomorrow: today's may have started),
+    the other demo members beside him in the first where their plans let
+    them, and the trainer's training for that termin is made from the first
+    template. A copy in which he already has a termin ahead is left as it
+    is, so a second build changes nothing."""
+    from sqlalchemy import text
+
+    from qmt import config, db
+
+    now, today = datetime.now(config.TZ), config.today()
+    with db.session_scope() as s:
+        q = lambda sql, **kw: s.execute(text(sql), kw).all()           # noqa: E731
+        filip = q("select id from users where email = :e", e=FILIP)
+        if not filip:
+            return                    # ids() says what to run first
+        filip = filip[0][0]
+        if q("select 1 from bookings b join training_sessions t on t.id = b.session_id "
+             "where b.user_id = :u and t.starts_at > :n limit 1", u=filip, n=now):
+            return
+        ahead = q("select id, (starts_at at time zone :tz)::date from training_sessions "
+                  "where kind = 'grupni' and not canceled and (starts_at at time zone :tz)::date > :d "
+                  "order by 2, abs(extract(hour from starts_at at time zone :tz) - :h), starts_at",
+                  tz=str(config.TZ), d=today, h=DEMO_HOUR)
+        others = [r[0] for r in q("select id from users where email like '%@example.com' and email <> :e "
+                                  "order by id", e=FILIP)]
+        template = q("select id from gym_templates order by id limit 1")
+    booked, days = [], set()
+    for session_id, day in ahead:
+        if len(booked) == DEMO_AHEAD:
+            break
+        if day in days:
+            continue
+        try:
+            db.book(filip, session_id)
+        except db.BookingError:
+            continue                  # full, outside his plan or the window: the next one
+        booked.append(session_id)
+        days.add(day)
+    if not booked:
+        return
+    for user_id in others:
+        try:
+            db.book(user_id, booked[0])
+        except db.BookingError:
+            pass                      # a lapsed demo member stays off the list, as in the app
+    training = db.gym_training_for(filip, booked[0], staff=True)
+    if template:
+        try:
+            db.apply_gym_template(training, filip, template[0][0], staff=True)
+        except (ValueError, db.BookingError):
+            pass
+
+
 def pages(i: dict) -> list[tuple[str, str | None, list[tuple[str, str]], list[str]]]:
     """(group, account or None for the guest, [(address, title), …], the
     POSTs made after the login) in the order the list shows them."""
@@ -176,7 +243,9 @@ def pages(i: dict) -> list[tuple[str, str | None, list[tuple[str, str]], list[st
               ("/dvoranski", "Dvoranski treninzi"),
               (f"/dvoranski/trening/{i['done']}", "Trening u dvorani · odrađen"),
               (f"/dvoranski/trening/{i['open']}", "Trening u dvorani · u tijeku"),
-              (f"/dvoranski/trening/{i['prepared']}", "Trening u dvorani · pripremio trener"),
+              # (his next termin's training, which the trainer prepared: a member sees it
+              # only once it opens, 4 h before the termin, so his page says when)
+              (f"/dvoranski/trening/{i['prepared']}", "Trening u dvorani · prije otvaranja"),
               ("/moja-clanarina", "Moja članarina"), ("/uplata/grupni?n=12", "Uplata na račun"),
               ("/cjenik", "Cjenik"), ("/prehrana", "Prehrana"), ("/poruke", "Poruke"), ("/profil", "Profil"),
               ("/upitnik", "Upitnik"), ("/vodic", "Vodič kroz trening")]
@@ -248,12 +317,17 @@ def placeholder(name: str) -> bytes:
     return out.getvalue()
 
 
-def data_uri(client, url: str) -> str:
-    """A local image as a data: URI (a photo cut to 900 px, JPEG 72). One
-    the local disk lacks: a landing photo from the live site (public), a
-    progress photo drawn again; a pixel for anything else, listed."""
-    if url in IMG_CACHE:
-        return IMG_CACHE[url]
+IMG_BYTES: dict[str, tuple[str, bytes] | None] = {}
+
+
+def image(client, url: str) -> tuple[str, bytes] | None:
+    """A local image as (content type, bytes), a photo cut to 900 px, JPEG
+    72. One the local disk lacks: a landing photo from the live site
+    (public), a progress photo drawn again; None for anything else, listed.
+    Its own function since 15.12.2026: the folder bundle (mapa.py) writes
+    the bytes as files, this file inlines them (data_uri)."""
+    if url in IMG_BYTES:
+        return IMG_BYTES[url]
     r = client.get(url)
     kind = r.headers.get("content-type", "").split(";")[0]
     body = r.content
@@ -272,8 +346,8 @@ def data_uri(client, url: str) -> str:
         if not ok:
             if not url.endswith("?n="):   # the payment code's template address, which the page's script fills
                 MISSING.append(url)
-            IMG_CACHE[url] = PIXEL
-            return PIXEL
+            IMG_BYTES[url] = None
+            return None
     if kind in ("image/jpeg", "image/png", "image/webp") and len(body) > 60_000:
         from PIL import Image
 
@@ -286,7 +360,15 @@ def data_uri(client, url: str) -> str:
             im.convert("RGB").save(out, "JPEG", quality=72, optimize=True)
             kind = "image/jpeg"
         body = out.getvalue()
-    IMG_CACHE[url] = f"data:{kind};base64,{base64.b64encode(body).decode()}"
+    IMG_BYTES[url] = (kind, body)
+    return IMG_BYTES[url]
+
+
+def data_uri(client, url: str) -> str:
+    """A local image as a data: URI (image()'s bytes); a pixel for one that did not load."""
+    if url not in IMG_CACHE:
+        got = image(client, url)
+        IMG_CACHE[url] = PIXEL if got is None else f"data:{got[0]};base64,{base64.b64encode(got[1]).decode()}"
     return IMG_CACHE[url]
 
 
@@ -295,15 +377,21 @@ IBAN = re.compile(r"\bHR\d{2}(?:\s?\d){17}\b")
 KEYS = re.compile(r"\b(?:re_[A-Za-z0-9]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,})")
 
 
-def clean(client, html: str, where: str) -> str:
-    """A page as the bundle keeps it: its images inline, no icon or
-    manifest, document links dead (a PDF is not an image to inline);
-    stopped on an account number but the test one, or a key."""
+def check_page(html: str, where: str) -> None:
+    """Stops the build on an account number but the test one, or a key
+    (the folder bundle, mapa.py, runs the same on every page)."""
     for found in IBAN.findall(html):
         if re.sub(r"\s", "", found) != TEST_IBAN:
             sys.exit(f"{where}: an account number other than the test one is on the page; nothing written.")
     if KEYS.search(html):
         sys.exit(f"{where}: something shaped like a key is on the page; nothing written.")
+
+
+def clean(client, html: str, where: str) -> str:
+    """A page as the bundle keeps it: its images inline, no icon or
+    manifest, document links dead (a PDF is not an image to inline);
+    stopped on an account number but the test one, or a key."""
+    check_page(html, where)
     html = HEAD_DROP.sub("", html)
     html = re.sub(r'\ssrcset="[^"]*"', "", html)
     html = re.sub(r'(src|poster)="(/(?:static|media|slika|uplata)/[^"]+)"',
@@ -317,13 +405,18 @@ def clean(client, html: str, where: str) -> str:
 BLOCK = re.compile(r"<(style|script)\b([^>]*)>(.*?)</\1>", re.S)
 
 
-def capture(chosen=None) -> dict:
+def rendered(chosen=None) -> list[dict]:
     """The pages of pages(), or of `chosen`, a function of the ids as
-    pages() is (izbor.py's shorter list for the trainer, 7.12.2026)."""
+    pages() is (izbor.py's shorter list for the trainer, 7.12.2026), as
+    the app renders them: [{name, client, pages: [{path, title, html}]}],
+    each group's client logged in as its account (its images are fetched
+    with it). capture() keeps them for the one file; the folder bundle
+    (mapa.py, 15.12.2026) writes them as files."""
     from fastapi.testclient import TestClient
 
     from qmt.web.app import app
 
+    freshen()
     i = ids()
     prepare(i)
     if i["online"]:                       # the online member's first programme and its first day
@@ -333,19 +426,6 @@ def capture(chosen=None) -> dict:
         day = prog and re.search(rf'href="/treninzi/{prog.group(1)}/dan/(\d+)"', c.get(f"/treninzi/{prog.group(1)}").text)
         if prog and day:
             i["prog"], i["day"] = int(prog.group(1)), int(day.group(1))
-    blocks: list[str] = []
-    index: dict[str, int] = {}
-
-    def keep(m: re.Match) -> str:
-        whole = m.group(0)
-        if len(whole) < 400:
-            return whole
-        key = hashlib.sha1(whole.encode()).hexdigest()
-        if key not in index:
-            index[key] = len(blocks)
-            blocks.append(whole)
-        return f"<!--qmtB:{index[key]}-->"
-
     groups, skipped = [], []
     for group, account, wanted, setup in (chosen or pages)(i):
         client = TestClient(app, base_url="http://testserver")
@@ -365,11 +445,35 @@ def capture(chosen=None) -> dict:
                     or r.url.path != path.split("?")[0]:
                 skipped.append(f"{group}: {path} ({r.status_code}, {r.url})")
                 continue
-            html = BLOCK.sub(keep, clean(client, r.text, f"{group} {path}"))
-            shown.append({"path": path, "title": title, "html": html})
-        groups.append({"name": group, "pages": shown})
+            shown.append({"path": path, "title": title, "html": r.text})
+        groups.append({"name": group, "client": client, "pages": shown})
     for line in skipped:
         print("not in the bundle:", line)
+    return groups
+
+
+def capture(chosen=None) -> dict:
+    """The pages of rendered(), each cleaned (its images inline), their
+    shared <style> and <script> blocks stored once."""
+    blocks: list[str] = []
+    index: dict[str, int] = {}
+
+    def keep(m: re.Match) -> str:
+        whole = m.group(0)
+        if len(whole) < 400:
+            return whole
+        key = hashlib.sha1(whole.encode()).hexdigest()
+        if key not in index:
+            index[key] = len(blocks)
+            blocks.append(whole)
+        return f"<!--qmtB:{index[key]}-->"
+
+    groups = []
+    for group in rendered(chosen):
+        groups.append({"name": group["name"], "pages": [
+            {"path": page["path"], "title": page["title"],
+             "html": BLOCK.sub(keep, clean(group["client"], page["html"], f"{group['name']} {page['path']}"))}
+            for page in group["pages"]]})
     for url in MISSING:
         print("an image that did not load:", url)
     return {"version": VERSION, "groups": groups, "blocks": blocks}
@@ -465,12 +569,25 @@ def lines(pairs: list[tuple[str, str]], docs: dict) -> str:
                      for k, v in pairs)
 
 
-def template() -> str:
+NOTES = ("/* ===== 5. BILJEŠKE =====\n"
+         + "   Što CSS-om ne ide (raspored, novi elementi, drugačiji tekst): opiši po\n"
+         + "   stranici, slobodno sa slikama u zasebnim datotekama.\n\n"
+         + "   Kontrast, namjerne iznimke (par boja, omjer, zašto; vidi CLAUDE.md, pravilo 4):\n\n"
+         + "   Općenito:\n\n"
+         + "".join(f"   {g}:\n\n" for g in ("Početna", "Raspored", "Karton", "Dvoranski treninzi",
+                                            "Moja članarina i uplata", "Cjenik", "Poruke", "Profil",
+                                            "Upitnik i vodič", "Online treninzi", "Trener (admin)"))
+         + "*/\n")
+
+
+def template(header: str | None = None, notes: str | None = None) -> str:
     """qmt-predlozak.css: base.html's token blocks as they are, said in
     Croatian, then the component rules: since 7.12.2026 the app's design
     layer, templates/_dizajn.css, as it is (her rules of the round before,
     so the next round starts from them; empty rules for the main
-    components until then), then the notes."""
+    components until then), then the notes. `header` and `notes` replace
+    the header (predlozak_glava.css, its {VERSION} filled) and section 5
+    (NOTES): the folder bundle's own (mapa.py, 15.12.2026)."""
     base = (ROOT / "src/qmt/web/templates/base.html").read_text()
 
     def block(head: str) -> list[tuple[str, str]]:
@@ -483,8 +600,9 @@ def template() -> str:
     both = [p for p in block(':root, [data-theme="light"], [data-theme="dark"]')
             if p[0] in TYPE_DOCS]
     layer = (ROOT / "src/qmt/web/templates/_dizajn.css").read_text()
-    shell = (HERE / "predlozak_glava.css").read_text()
-    return (shell.replace("{VERSION}", VERSION)
+    if header is None:
+        header = (HERE / "predlozak_glava.css").read_text().replace("{VERSION}", VERSION)
+    return (header
             + "\n/* ===== 1. BOJE I OBLICI — SVIJETLA TEMA ===== */\n"
             + ':root, [data-theme="light"] {\n' + lines(light, DOCS) + "\n}\n"
             + "\n/* ===== 2. BOJE I OBLICI — TAMNA TEMA (svaki token iz 1. i ovdje) ===== */\n"
@@ -494,21 +612,13 @@ def template() -> str:
             + "   pa ga upiši ovdje. */\n"
             + ':root, [data-theme="light"], [data-theme="dark"] {\n' + lines(both, TYPE_DOCS) + "\n}\n"
             + "\n/* ===== 4. KOMPONENTE =====\n"
-            + "   Tvoja pravila iz prošlog kruga, kako su u aplikaciji (sloj dizajna,\n"
-            + "   _dizajn.css, zadnji stil na svakoj stranici). Mijenjaj, dodaj ili makni\n"
+            + "   Pravila komponenti kako su danas u aplikaciji (sloj dizajna iz prošlih\n"
+            + "   krugova, _dizajn.css, zadnji stil na svakoj stranici). Mijenjaj, dodaj ili makni\n"
             + "   pravilo. Boje uvijek kao var(--token); nova boja = novi token u 1. I u 2.\n"
             + "   Možeš dodati pravilo za bilo koji selektor koji vidiš u pregledu (desni\n"
             + "   klik → Inspect). */\n\n"
             + layer + "\n"
-            + "\n/* ===== 5. BILJEŠKE =====\n"
-            + "   Što CSS-om ne ide (raspored, novi elementi, drugačiji tekst): opiši po\n"
-            + "   stranici, slobodno sa slikama u zasebnim datotekama.\n\n"
-            + "   Kontrast, namjerne iznimke (par boja, omjer, zašto; vidi CLAUDE.md, pravilo 4):\n\n"
-            + "   Općenito:\n\n"
-            + "".join(f"   {g}:\n\n" for g in ("Početna", "Raspored", "Karton", "Dvoranski treninzi",
-                                               "Moja članarina i uplata", "Cjenik", "Poruke", "Profil",
-                                               "Upitnik i vodič", "Online treninzi", "Trener (admin)"))
-            + "*/\n")
+            + "\n" + (NOTES if notes is None else notes))
 
 
 # ---------- the bundle ----------

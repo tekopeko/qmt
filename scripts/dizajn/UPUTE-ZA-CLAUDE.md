@@ -202,7 +202,7 @@ with a solid fill.
 
 - **Član · Filip Marić** (the main audience): Početna, Raspored · mjesec and
   Raspored · tjedan, Karton and its exercise history, Dvoranski treninzi and a training
-  done, in progress and prepared by the trainer, Moja članarina and Uplata na račun,
+  done, in progress and before it opens, Moja članarina and Uplata na račun,
   Cjenik, Prehrana, Poruke, Profil, Upitnik and Vodič.
 - **Gost** (a visitor): the landing page, Prijava, Registracija, Zaboravljena lozinka,
   Cjenik, the legal pages.

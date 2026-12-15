@@ -1,0 +1,37 @@
+/* ==========================================================================
+   QMT — PREDLOŽAK DIZAJNA · {VERSION}
+   ==========================================================================
+
+   ZA DIZAJNERICU
+   Ovo je izgled cijele aplikacije QMT u jednoj datoteci. Boje, fontovi,
+   zaobljenja i sjene su "tokeni" (--ime: vrijednost); svaka stranica ih
+   čita, pa jedna promjena ovdje mijenja cijelu aplikaciju.
+
+   Ova datoteka je dio mape qmt-dizajn: otvori pregled.html (dvoklik, Chrome)
+   da vidiš stranice, a Codexu reci što želiš promijeniti. On mijenja ovu
+   datoteku (izgled) i datoteke u mapi stranice (raspored elemenata); kad se
+   vratiš u pregled, promjena se vidi sama. Sve upute za njega su u
+   AGENTS.md, koju čita sam.
+
+   --------------------------------------------------------------------------
+   FOR THE DESIGNER'S AGENT (read AGENTS.md first; this is the short form)
+
+   This file is the look of QMT, a Croatian gym's booking app. Every page in
+   stranice/ loads it as its LAST stylesheet, after the app's own styles
+   (zajednicko/, generated) and the page's own <style>, so a rule here wins
+   by its place. The developer puts sections 1–3 over the app's token blocks
+   and section 4 over the app's design layer as they are written, so:
+
+   - Edit values, add tokens, add and change rules. Keep the selectors of
+     sections 1–3 exactly as they are; keep every token name (renaming one
+     breaks pages). A new token goes into BOTH section 1 and section 2.
+   - Colours live only in sections 1–2. Rules in section 4 use var(--…).
+     Never a colour that works in one theme only.
+   - Leave the lines you do not change exactly as they are (order, spacing,
+     comments): the file is applied by comparing it with the app.
+   - CSS for a new or moved element goes at the END of section 4, under a
+     comment that starts "NOVO:" and names the page.
+   - Contrast is measured after every colour change (AGENTS.md lists the
+     pairs); a pair she keeps under the limit is listed in PROMJENE.md.
+   - Phones first: nothing may scroll sideways at 360 px.
+   ========================================================================== */

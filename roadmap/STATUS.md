@@ -1,4 +1,16 @@
-# Where the last session left off — 11.12.2026 (QMT on qmtraining.eu).
+# Where the last session left off — 15.12.2026 (QMT on qmtraining.eu).
+
+## 15.12.2026, 12:45 — the designer's third round: a folder for the Codex app (nothing deployed; Fable 5.2, built by the opus-worker)
+
+The owner: "Lets again prepare files for the designer who uses the codex app so that she can reorganize the app, change colors, fonts, styling, the qmt logo without the text etc etc." No app code changed; production is still `c6cf430`. How it works and how it comes back: the `qmt-design` skill, "The designer's folder".
+
+- **The folder** (`python scripts/dizajn/mapa.py --zip`, after `kopija.sh`): 48 pages as standalone files (`stranice/<grupa>/`), the template (`qmt-predlozak.css`), `logo/`, the viewer (`pregled.html`), the brief Codex loads by itself (`AGENTS.md`, from `scripts/dizajn/UPUTE-ZA-CODEX.md`), the change list her agent keeps (`PROMJENE.md`), the app's shared styles and scripts (`zajednicko/`) and the starting state (`izvorno/`). 4.8 MB, the zip 1.3 MB. Built from this morning's dump (`qmt-20261215T031701Z`), 6 demo accounts and 2 staff, every real person out.
+- **What goes to her is kept**: `data/dizajn/krug-3-2026-12-15/` (the folder and its zip; `data/dizajn/mapa/` is replaced by every build). Her folder comes back whole and is diffed against it.
+- **The mark without the text**: traced from `static/logo.png` (`scripts/dizajn/znak.py`: each edge a fitted line, 0.24 of 255 mean difference from the PNG), as `qmt-znak.svg/.png` (transparent) and `qmt-znak-kvadrat.svg/.png` (a white square placed for a round crop). A tracing: the owner was told to ask Amir for the author's vector file.
+- **The demo member had nothing ahead** (his termini on production end on 10.12.): `build.freshen()` books him, in the local copy only and through `db.book`, into the next three days (16.–18.12. at 18:00, Ana beside him on the first) and makes the trainer's training for the first. With it the trainer's "Termin" page is in the folder and the Raspored shows a booked member. On production the demo people are as they were.
+- **Checked**: the three test files of the bundles (26 passed); the whole suite, 1277 passed and 2 skipped (`tests/test_push.py`'s two that need Node, which this session's shell did not have on its PATH; both passed when run with it); every page of the folder, hers and `izvorno/`, in both themes at 390 px from `file://` (192 loads: no page error, no failed local file, no sideways scroll, the template and the logo on each); one trial as her agent would work, on a scratch copy (the square mark over `logo.png`, a token changed, a rule under "NOVO:"): the bar showed the mark and the colour. The worker also ran a WebKit smoke test.
+- **Not verified**: Codex's own in-app browser and its reading of `AGENTS.md` (documented behaviour, not tried here); the viewer's reload when the real Chrome window comes back from another app (tested with simulated focus events).
+- **Kept as they were**: `build.py`'s single-file bundle still works and shares its pieces with `mapa.py`; the two briefs (`UPUTE-ZA-CLAUDE.md`, `UPUTE-ZA-CODEX.md`) are apart on purpose.
 
 ## 11.12.2026, 09:15 — LIVE: a calendar's making never repeated blindly, unconfirmed accounts cleaned up, the calendar link's column dropped (c6cf430; Fable 5.2, direct)
 
