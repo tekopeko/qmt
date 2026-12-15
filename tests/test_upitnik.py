@@ -94,6 +94,7 @@ def make_user(email: str, is_trainer: bool = False, plans: tuple[str, ...] = ("o
     if is_trainer:
         with db.session_scope() as s:
             s.get(User, u.id).is_trainer = True
+            s.get(User, u.id).is_admin = True      # the trainer here is Amir, an admin since 15.12.2026 (tests/test_uloge.py)
     for plan in plans:
         db.record_payment(u.id, plan)
     return u.id

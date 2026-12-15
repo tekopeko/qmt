@@ -233,21 +233,28 @@ def send_password_reset_email(to: str, link: str, sex: str | None = None, name: 
 
 def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, next_payment,
                              name: str | None = None, sex: str | None = None) -> bool:
-    """Dospijeće is close: say when, and what stops working after it. Since
-    29.11.2026 what stops is the plan's (`plan`, its key): a plan that books
-    termini (models.SESSION_KINDS) its bookings, the online plan the online
-    trainings, prehrana nothing said; and an uplata extends the membership
-    by a month from the date of the next payment (`next_payment`: since
-    9.12.2026 his payment day, Membership.pay_day, the date his page calls
-    "Sljedeća uplata", which staff may set after the period's end; an
-    uplata moves it on by a month as it moves the period, db.next_cycle),
-    said with its date, not "od dospijeća", which is a week after it."""
+    """Dospijeće is close: say until when the membership was valid, the last
+    day to pay, and what stops working after it. Since 29.11.2026 what
+    stops is the plan's (`plan`, its key): a plan that books termini
+    (models.SESSION_KINDS) its bookings, the online plan the online
+    trainings, prehrana nothing said. Since 15.12.2026 in the member's
+    vocabulary of the three dates (the owner: "the 'kraj clanarine' should
+    be the date when the subscription ends, not when the end of grace
+    period ends"): "Uplata članarine", the membership "vrijedila je do"
+    `next_payment`, Kraj (the reminder goes from the payment day on, Kraj
+    or later, so the period is over), "uplatu obavi najkasnije do"
+    dospijeće; and an uplata extends it by a month from Kraj, said with its
+    date (db.next_cycle: the month that began at Kraj, whatever the payment
+    day). Until then "Članarina uskoro ističe", "vrijedi do" dospijeće, and
+    the extension "od datuma sljedeće uplate", the payment day (9.12.2026),
+    which with a payment day after Kraj named a day the period does not
+    start on."""
     from .models import PAY_PLANS, SESSION_KINDS
 
     # a plan paid to the account leads to its payment window (30.11.2026)
     paid = plan in PAY_PLANS
     where = f"/uplata/{plan}" if paid else "/moja-clanarina"
-    when = dospijece.strftime("%-d.%-m.%Y.")
+    when, kraj = dospijece.strftime("%-d.%-m.%Y."), next_payment.strftime("%-d.%-m.%Y.")
     if plan in SESSION_KINDS:
         stops = " — nakon toga rezervacije za taj tip termina više ne prolaze"
     elif plan == "online":
@@ -255,12 +262,12 @@ def send_membership_reminder(to: str, plan_label: str, dospijece, *, plan: str, 
     else:
         stops = ""
     label = _html.escape(plan_label)
-    return _mail(to, f"Članarina uskoro ističe — {plan_label}", sex, kicker="Članarina", heading="Članarina uskoro ističe",
-                 name=name, preheader=f"{label} vrijedi do {when}",
-                 body=_p(f"Tvoja članarina <strong>{label}</strong> vrijedi do <strong>{when}</strong>{stops}."),
+    return _mail(to, f"Uplata članarine — {plan_label}", sex, kicker="Članarina", heading="Uplata članarine",
+                 name=name, preheader=f"{label}: uplati najkasnije do {when}",
+                 body=_p(f"Tvoja članarina <strong>{label}</strong> vrijedila je do <strong>{kraj}</strong> "
+                         f"Uplatu obavi najkasnije do <strong>{when}</strong>{stops}."),
                  link=(config.PUBLIC_BASE_URL + where, "Podaci za uplatu" if paid else "Moja članarina"),
-                 note=f"Uplata {'na račun ' if paid else ''}produžuje članarinu za mjesec dana od datuma sljedeće "
-                      f"uplate ({next_payment.strftime('%-d.%-m.%Y.')}).")
+                 note=f"Uplata {'na račun ' if paid else ''}produžuje članarinu za mjesec dana od {kraj}")
 
 
 def send_slots_reminder(to: str, plan_label: str, n: int, until, name: str | None = None, sex: str | None = None) -> bool:

@@ -8,13 +8,17 @@ script's main is never run here.
 start.sh's migration step (qmt.migrate, 10.12.2026): `alembic upgrade head`,
 except on a database a newer release already migrated, where it runs none
 and the image serves, so deploy.sh's rollback to the previous image can
-start. The upgrade itself is never run here (its command is replaced)."""
+start. The upgrade itself is never run here (its command is replaced).
+
+The design audit's landscape pass (.claude/skills/qmt-design/scripts/audit.py,
+15.12.2026): its screens, read from the script, which is never run here."""
 
 from __future__ import annotations
 
 import importlib.util
 import os
 import pathlib
+import sys
 
 # the seed imports qmt: never the dev database (every module points qmt at
 # qmt_test before anything imports it)
@@ -161,3 +165,30 @@ def test_start_sh_migrates_through_the_step_that_lets_a_newer_database_through()
         i for i, ln in enumerate(code) if ln.startswith("exec uvicorn "))
     assert not any(ln.startswith("alembic ") for ln in code)
     assert (ROOT / "start.sh").stat().st_mode & 0o111, "start.sh must stay executable (the image's CMD)"
+
+
+def test_the_design_audit_has_a_pass_for_screens_on_their_side(monkeypatch):
+    """--landscape (15.12.2026, the owner: "The app should have a vertical
+    and a horizontal mode on phones, tablets etc") walks two phones on their
+    side, 844 x 390 and 740 x 360, and a tablet both ways, 1024 x 768 and
+    768 x 1024, each a touch device, in the dark theme; the phone pass (the
+    Stop hook's) and the full run walk what they walked, 900px tall, touch
+    below 500px; --landscape with --phone or --save-baseline is refused."""
+    pytest.importorskip("playwright")
+    path = ROOT / ".claude" / "skills" / "qmt-design" / "scripts" / "audit.py"
+
+    def views(*flags):
+        monkeypatch.setattr(sys, "argv", ["audit.py", *flags])
+        spec = importlib.util.spec_from_file_location("qmt_design_audit", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return [(theme, w, h, touch) for theme, w, h, touch, _ in mod.VIEWS]
+
+    assert views("--landscape") == [("dark", 844, 390, True), ("dark", 740, 360, True),
+                                    ("dark", 1024, 768, True), ("dark", 768, 1024, True)]
+    assert views("--phone") == [("dark", 390, 900, True), ("dark", 360, 900, True)]
+    assert views() == [("dark", 1280, 900, False), ("dark", 390, 900, True), ("dark", 360, 900, True),
+                       ("light", 1280, 900, False), ("light", 390, 900, True)]
+    for refused in (("--landscape", "--phone"), ("--landscape", "--save-baseline")):
+        with pytest.raises(SystemExit):
+            views(*refused)

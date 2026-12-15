@@ -95,6 +95,7 @@ def make_user(email: str, is_trainer: bool = False, plans: tuple[str, ...] = ("g
     if is_trainer:
         with db.session_scope() as s:
             s.get(User, u.id).is_trainer = True
+            s.get(User, u.id).is_admin = True      # the trainer here is Amir, an admin since 15.12.2026 (tests/test_uloge.py)
     for plan in plans:
         db.record_payment(u.id, plan)
     return u.id
@@ -3095,9 +3096,10 @@ def test_kruzni_trening_on_a_phone(server):
     """"Kružni trening" at 390px, touch, on a training outside a termin:
     applied; its Stanica left for later; the Kružni set's rows filled (a
     pick each), its pause 45 s, "Kreni": Krug 1 open, its first values the
-    plan; "Krug 1 odrađen": the pause counts 45 s, Krug 1 under its ✓
-    still open with "Spremi izmjene", Krug 2 open under it; Krug 1
-    corrected during the pause (no new pause), its correction Krug 2's
+    plan; "Krug 1 odrađen" (since 15.12.2026 sent by the page's script,
+    no reload): the pause counts 45 s, Krug 1 under its ✓ still open with
+    "Spremi izmjene", Krug 2 open under it; Krug 1 corrected during the
+    pause (no new pause, the pause running on), its correction Krug 2's
     first values; "+ krug" makes it "Krug 2 od 5". No page scrolls sideways
     at 390 or 360px (the set up, the started); at 1280px the block and the
     overview are two columns; the read-only page (a past termin's) at 360
@@ -3155,9 +3157,9 @@ def test_kruzni_trening_on_a_phone(server):
         check(pg.locator(".pl-round").inner_text().upper() == "KRUG 1 OD 4", "the head")
         wide("a Kružni set started")
         one.locator(f"input[name=reps_{rows[1]}]").fill("12")
-        with pg.expect_navigation():
-            one.locator("button.btn").tap()
-        pg.wait_for_load_state("networkidle")
+        one.locator("button.btn").tap()                                     # the script's: no reload
+        pg.wait_for_function(f"() => document.querySelector('#krug-{k.id}-1 .gt-kr-ok')"
+                             " && !document.getElementById('plRest').hidden", timeout=10000)
         check("spremljen=1" in pg.url and "odmor" not in pg.url, f"the address keeps the pause: {pg.url}")
         check(pg.locator("#plRest").is_visible() and pg.locator(".pl-rest-t").inner_text() in ("0:45", "0:44", "0:43"),
               "the pause after a Krug did not start")
@@ -3167,9 +3169,9 @@ def test_kruzni_trening_on_a_phone(server):
               and one.locator(".gt-kr-ok").count() == 1, "Krug 1 is not open under its ✓ with Spremi izmjene")
         check(two.get_attribute("open") is not None, "Krug 2 is not open under it")
         one.locator(f"input[name=reps_{rows[1]}]").fill("9")                # what she could not do
-        with pg.expect_navigation():
-            one.locator("button.btn-ghost").tap()
-        pg.wait_for_load_state("networkidle")
+        one.locator("button.btn-ghost").tap()                               # the script's: no reload
+        pg.wait_for_function(f"() => (document.querySelector('#krug-{k.id}-2 input[name=reps_{rows[1]}]') || {{}}).value === '9'",
+                             timeout=10000)
         check(done_of(rows[1]) == [{"reps": 9, "kg": 0.0, "round": 1}], f"the correction: {done_of(rows[1])}")
         check(pg.locator("#plRest").is_visible(), "the correction ended the pause")
         check(pg.locator(f"#krug-{k.id}-2 input[name=reps_{rows[1]}]").input_value() == "9",
@@ -3228,6 +3230,308 @@ def test_a_tick_on_its_way_is_saved_when_the_member_taps_on(server):
         pg.wait_for_load_state("networkidle")
         browser.close()
     check(done_of(item_of(first).id) == [{"reps": 10, "kg": 20.0}], f"saved {done_of(item_of(first).id)}")
+    assert not problems and not errors, problems + errors
+
+
+# ---------- the pause's tone and the screen kept awake (15.12.2026) ----------
+
+# Chromium cannot prove a sound was heard: before the page's scripts run, its
+# AudioContext and navigator.wakeLock become stand-ins that count what the
+# rest bar asks of them. The context is an iPhone's: made suspended, it runs
+# only when resumed during a gesture (navigator.userActivation.isActive) and,
+# once it has, whenever it is resumed again (Safari lifts its rule for that
+# context); __audio.ctx.state set to "suspended" is the system taking it back
+# (the screen locked, a call). A beep is an oscillator started. The wake
+# lock is granted at every request, a sentinel's release counted.
+# window.__skew moves the page's Date.now on, as a page frozen past a
+# pause's end finds the time when it wakes.
+PAUSE_STUBS = r"""(() => {
+  const real = Date.now.bind(Date);
+  window.__skew = 0;
+  Date.now = () => real() + window.__skew;
+  const log = window.__audio = {made: 0, resumes: 0, beeps: 0, ctx: null};
+  class Context extends EventTarget {
+    constructor() {
+      super(); this.state = 'suspended'; this.currentTime = 0; this.destination = {}; this.unlocked = false;
+      log.made++; log.ctx = this;
+    }
+    resume() {
+      log.resumes++;
+      if (!this.unlocked && !(navigator.userActivation && navigator.userActivation.isActive))
+        return Promise.reject(new DOMException('not allowed', 'NotAllowedError'));
+      this.unlocked = true;
+      if (this.state !== 'running') { this.state = 'running'; this.dispatchEvent(new Event('statechange')); }
+      return Promise.resolve();
+    }
+    createOscillator() { return {frequency: {value: 0}, connect() {}, start() { log.beeps++; }, stop() {}}; }
+    createGain() { return {gain: {setValueAtTime() {}, linearRampToValueAtTime() {}}, connect() {}}; }
+  }
+  window.AudioContext = Context;
+  delete window.webkitAudioContext;
+  const wake = window.__wake = {asked: 0, released: 0, held: 0};
+  Object.defineProperty(navigator, 'wakeLock', {configurable: true, value: {request() {
+    wake.asked++; wake.held++;
+    const s = new EventTarget();
+    s.release = () => { if (!s.done) { s.done = true; wake.released++; wake.held--; } return Promise.resolve(); };
+    return Promise.resolve(s);
+  }}});
+})();"""
+# a browser with neither (an old one): no AudioContext, no wake lock
+NO_AUDIO = r"""(() => {
+  delete window.AudioContext; delete window.webkitAudioContext;
+  try { delete Navigator.prototype.wakeLock; } catch (e) {}
+})();"""
+HEARD = """() => ({made: __audio.made, resumes: __audio.resumes, beeps: __audio.beeps,
+  state: __audio.ctx ? __audio.ctx.state : null, asked: __wake.asked, released: __wake.released, held: __wake.held})"""
+BAR_GONE = "() => document.getElementById('plRest').hidden"
+
+
+def _bar_goes(pg, problems: list[str], what: str, timeout: int = 10000) -> None:
+    """Wait for the rest bar to go; a problem when it never does."""
+    try:
+        pg.wait_for_function(BAR_GONE, timeout=timeout)
+    except Exception:
+        problems.append(f"{what}: the bar never went")
+    pg.wait_for_timeout(100)
+
+
+def test_a_pause_ends_with_its_tone_and_keeps_the_screen_awake(server):
+    """The pause's tone (15.12.2026; the owner: "Sometimes the app rings
+    when the timer expires and sometimes not"), at 390px, touch, on a
+    Stanica with a pause of 2 s, the page's AudioContext an iPhone's
+    (PAUSE_STUBS). A ✓ is a tap: the pause it starts ends with three beeps,
+    the screen's wake lock asked at its start and let go at its end;
+    "Preskoči odmor" lets go of it too. A context the system suspended is
+    resumed by the next tap anywhere, and by the page coming back to the
+    front (visibilitychange, pageshow). An end the page saw late (its clock
+    moved on, as after a frozen page) sounds when it is 8 s late and not
+    when it is 23 s late (20 s at most), the bar going either way. A pause
+    the page came with (?odmor=, as after a Krug's plain form) has no tap
+    behind it: untouched it ends silent, as on an iPhone; one tap anywhere
+    on the page (its title) and it ends with the tone. No page errors."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    ivan = make_user("ivan@test.local")
+    ex = library("Goblet čučanj")
+    tid = db.add_gym_outside(ivan, config.today())
+    bid = station(tid, ivan, ex["Goblet čučanj"], 3, 10, kg=20, rest=2)
+    problems: list[str] = []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    with sync_playwright() as pw:
+        browser, ctx, pg, errors = _phone(pw, server)
+        ctx.add_init_script(PAUSE_STUBS)
+        pg.goto(server + page_url(tid, blok=bid))
+        pg.wait_for_load_state("networkidle")
+
+        def tap(n: int) -> None:
+            """Row n's ✓ (a tick or an untick), its save answered."""
+            with pg.expect_response(lambda r: r.url.endswith("/odradeno") and r.request.method == "POST"):
+                pg.locator("#gt-log tbody tr").nth(n - 1).locator(".pl-done").tap()
+
+        tap(1)                                                              # a ✓: a tap, then its pause
+        now = pg.evaluate(HEARD)
+        check(pg.locator("#plRest").is_visible() and now["state"] == "running" and (now["asked"], now["held"]) == (1, 1),
+              f"the ✓'s pause: {now}")
+        _bar_goes(pg, problems, "the ✓'s pause")
+        now = pg.evaluate(HEARD)
+        check(now["beeps"] == 3 and (now["released"], now["held"]) == (1, 0), f"the ✓'s pause at its end: {now}")
+        tap(2)
+        check(pg.evaluate(HEARD)["held"] == 1, f"no wake lock for the second pause: {pg.evaluate(HEARD)}")
+        pg.locator(".pl-rest-skip").tap()
+        now = pg.evaluate(HEARD)
+        check(pg.locator("#plRest").is_hidden() and (now["beeps"], now["released"], now["held"]) == (3, 2, 0),
+              f"Preskoči odmor: {now}")
+        for how, act in (("a tap on the title", lambda: pg.locator(".gt-head h1").tap()),
+                         ("the page coming to the front",
+                          lambda: pg.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")),
+                         ("the page shown from the cache",
+                          lambda: pg.evaluate("() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"))):
+            pg.evaluate("() => { __audio.ctx.state = 'suspended'; }")      # the system takes it back
+            act()
+            pg.wait_for_timeout(150)
+            check(pg.evaluate(HEARD)["state"] == "running", f"{how} did not resume the context: {pg.evaluate(HEARD)}")
+        tap(3)                                                              # its end seen 23 s late: no sound
+        pg.evaluate("() => { __skew += 25000; }")
+        _bar_goes(pg, problems, "an end seen 23 s late", timeout=3000)
+        now = pg.evaluate(HEARD)
+        check((now["beeps"], now["held"]) == (3, 0), f"an end seen 23 s late: {now}")
+        tap(3)                                                              # untick
+        tap(3)                                                              # and its end seen 8 s late: the tone
+        pg.evaluate("() => { __skew += 10000; }")
+        _bar_goes(pg, problems, "an end seen 8 s late")
+        now = pg.evaluate(HEARD)
+        check((now["beeps"], now["held"]) == (6, 0), f"an end seen 8 s late: {now}")
+
+        # a pause the page comes with: no tap, no tone (an iPhone's rule); a tap anywhere, the tone
+        pg.goto(server + page_url(tid, blok=bid, odmor=4))
+        pg.wait_for_load_state("networkidle")
+        now = pg.evaluate(HEARD)
+        check(pg.locator("#plRest").is_visible() and (now["made"], now["state"], now["held"]) == (1, "suspended", 1),
+              f"a pause at load: {now}")
+        _bar_goes(pg, problems, "a pause at load, untouched")
+        check(pg.evaluate(HEARD)["beeps"] == 0, f"an untouched pause at load sounded: {pg.evaluate(HEARD)}")
+        pg.goto(server + page_url(tid, blok=bid, odmor=5))
+        pg.wait_for_load_state("networkidle")
+        pg.locator(".gt-head h1").tap()
+        check(pg.evaluate(HEARD)["state"] == "running", f"a tap anywhere did not arm the tone: {pg.evaluate(HEARD)}")
+        _bar_goes(pg, problems, "a pause at load, a tap on the page")
+        now = pg.evaluate(HEARD)
+        check((now["beeps"], now["held"]) == (3, 0), f"a pause at load after a tap: {now}")
+        browser.close()
+    assert not problems and not errors, problems + errors
+
+
+def test_a_krug_is_saved_with_no_reload_and_its_pause_sounds(server):
+    """A Krug saved by the page's script (15.12.2026): at 390px, touch, on
+    a Kružni set of two rows, two Krug and a pause of 2 s after a Krug (the
+    page's AudioContext an iPhone's, PAUSE_STUBS), "Krug 1 odrađen" makes
+    no navigation (the page's window is the same one), the Krug is saved,
+    and the page is what the server's answer shows: Krug 1 under its ✓ and
+    its line, open with "Spremi izmjene", Krug 2 open under it, "Krug 2 od
+    2", the overview's line "2 vježbe · krug 2/2", the address the
+    answer's, its ?odmor= out; the pause starts with the wake lock and
+    ends with the tone, the tap having armed it. Krug 2 with every input
+    emptied is refused in Krug 2 ("Upiši bar jednu vježbu."), no pause,
+    still no navigation; with no answer at all (the request dropped) "Nije
+    spremljeno — pokušaj ponovno." there and its button back. No page
+    errors."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    ivan = make_user("ivan@test.local")
+    ex = library("Goblet čučanj", "Plank")
+    tid = db.add_gym_outside(ivan, config.today())
+    k, rows = circuit(tid, ivan, [(ex["Goblet čučanj"], 10, 16, None), (ex["Plank"], None, None, 30)], rounds=2, rest=2)
+    problems: list[str] = []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    with sync_playwright() as pw:
+        browser, ctx, pg, errors = _phone(pw, server, service_workers="block")   # its requests the route's
+        ctx.add_init_script(PAUSE_STUBS)
+        pg.goto(server + page_url(tid, blok=k, krug=1))
+        pg.wait_for_load_state("networkidle")
+        pg.evaluate("() => { window.__stay = 1; }")                         # gone with a navigation
+        one, two = pg.locator(f"#krug-{k}-1"), pg.locator(f"#krug-{k}-2")
+        one.locator("button.btn").tap()
+        try:
+            pg.wait_for_function(f"() => document.querySelector('#krug-{k}-1 .gt-kr-ok') && !document.getElementById('plRest').hidden",
+                                 timeout=10000)
+        except Exception:
+            problems.append("Krug 1 odrađen: the page never showed it saved, its pause running")
+        now = pg.evaluate(HEARD)
+        check(pg.evaluate("() => window.__stay") == 1, "Krug 1 odrađen navigated")
+        check(done_of(rows[0]) == [{"reps": 10, "kg": 16.0, "round": 1}], f"saved {done_of(rows[0])}")
+        check(one.get_attribute("open") is not None and "Spremi izmjene" in one.inner_text()
+              and one.locator(".gt-kr-line").inner_text().startswith("·"), "Krug 1 is not open under its ✓ and its line")
+        check(two.get_attribute("open") is not None and two.locator("button.btn").count() == 1, "Krug 2 is not open")
+        check(pg.locator(".pl-round").inner_text().upper() == "KRUG 2 OD 2", f"the head: {pg.locator('.pl-round').inner_text()}")
+        line = pg.locator(f'#pregled a[data-blok="{k}"] .dx-name').inner_text()
+        check(line == "2 vježbe · krug 2/2", f"the overview: {line}")
+        check("spremljen=1" in pg.url and "odmor" not in pg.url and pg.url.endswith(f"#krug-{k}-1"), f"the address: {pg.url}")
+        check(now["state"] == "running" and (now["asked"], now["held"]) == (1, 1), f"the pause after Krug 1: {now}")
+        _bar_goes(pg, problems, "the pause after Krug 1")
+        now = pg.evaluate(HEARD)
+        check((now["beeps"], now["held"]) == (3, 0), f"the pause after Krug 1 at its end: {now}")
+
+        for field in two.locator("input:not([type=hidden])").all():           # every row emptied: refused
+            field.fill("")
+        two.locator("button.btn").tap()
+        try:
+            pg.wait_for_function(f"() => document.querySelector('#krug-{k}-2 .gt-rform > .alert')", timeout=10000)
+        except Exception:
+            problems.append("the refused Krug 2 says nothing")
+        check(pg.evaluate("() => window.__stay") == 1, "the refused Krug 2 navigated")
+        check(two.locator(".gt-rform > .alert").inner_text().strip() == db.NO_ROUND_EXERCISE
+              and two.get_attribute("open") is not None, "the refusal is not in Krug 2")
+        check(pg.locator("#plRest").is_hidden() and pg.evaluate(HEARD)["asked"] == 1, "a refused Krug started a pause")
+        check(2 not in block(k).rounds_saved, "the refused Krug 2 was saved")
+
+        pg.route("**/krug/2", lambda route: route.abort())                 # no answer at all
+        two.locator(f"input[name=reps_{rows[0]}]").fill("8")
+        two.locator("button.btn").tap()
+        try:
+            pg.wait_for_function(f"() => {{ const a = document.querySelector('#krug-{k}-2 .gt-rform > .alert');"
+                                 f" return a && a.textContent.trim() === {json.dumps(copy.SLOTS['gym.card.failed'].default)}; }}",
+                                 timeout=10000)
+        except Exception:
+            problems.append(f"no answer: Krug 2 says {two.locator('.gt-rform > .alert').inner_text()!r}")
+        check(two.locator("button.btn").is_enabled() and pg.evaluate("() => window.__stay") == 1,
+              "no answer: the button is not back, or the page went")
+        pg.unroute("**/krug/2")
+        # the browser's own line for the request this test dropped, not the page's
+        errors[:] = [e for e in errors if "Failed to load resource: net::ERR_FAILED" not in e]
+        browser.close()
+    check(2 not in block(k).rounds_saved, "Krug 2 was saved")
+    assert not problems and not errors, problems + errors
+
+
+def test_a_krug_is_saved_by_its_plain_form_without_the_script(server):
+    """Without JavaScript a Krug's form is the plain form it always was:
+    "Krug 1 odrađen" loads the page the server leads to, the pause in its
+    address (?spremljen=1&odmor=2: nothing takes it out), Krug 1 saved under
+    its ✓ and Krug 2 open."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    ivan = make_user("ivan@test.local")
+    ex = library("Goblet čučanj", "Plank")
+    tid = db.add_gym_outside(ivan, config.today())
+    k, rows = circuit(tid, ivan, [(ex["Goblet čučanj"], 10, 16, None), (ex["Plank"], None, None, 30)], rounds=2, rest=2)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, java_script_enabled=False)
+        pg = ctx.new_page()
+        pg.goto(server + "/login")
+        pg.fill("main input[name=email]", "ivan@test.local")
+        pg.fill("main input[name=password]", "lozinka123")
+        with pg.expect_navigation():
+            pg.click("main button[type=submit]")
+        pg.goto(server + page_url(tid, blok=k, krug=1))
+        with pg.expect_navigation():
+            pg.locator(f"#krug-{k}-1 button.btn").click()
+        url = pg.url
+        saved = pg.locator(f"#krug-{k}-1 .gt-kr-ok").count()
+        two_open = pg.locator(f"#krug-{k}-2").get_attribute("open") is not None
+        browser.close()
+    assert "spremljen=1" in url and "odmor=2" in url, url
+    assert done_of(rows[0]) == [{"reps": 10, "kg": 16.0, "round": 1}], done_of(rows[0])
+    assert saved == 1 and two_open
+
+
+def test_the_pause_on_a_browser_with_no_sound_and_no_wake_lock(server):
+    """A browser with no AudioContext and no wake lock (NO_AUDIO), at
+    390px, touch: a ✓'s pause, a tap anywhere and a pause the page came with
+    run to their end and the bar goes, with no page error."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    ivan = make_user("ivan@test.local")
+    ex = library("Goblet čučanj")
+    tid = db.add_gym_outside(ivan, config.today())
+    bid = station(tid, ivan, ex["Goblet čučanj"], 2, 10, kg=20, rest=1)
+    problems: list[str] = []
+    with sync_playwright() as pw:
+        browser, ctx, pg, errors = _phone(pw, server)
+        ctx.add_init_script(NO_AUDIO)
+        pg.goto(server + page_url(tid, blok=bid))
+        pg.wait_for_load_state("networkidle")
+        if pg.evaluate("() => 'AudioContext' in window || 'wakeLock' in navigator"):
+            problems.append("the stand-in did not take AudioContext and the wake lock away")
+        with pg.expect_response(lambda r: r.url.endswith("/odradeno") and r.request.method == "POST"):
+            pg.locator("#gt-log tbody tr").nth(0).locator(".pl-done").tap()
+        if pg.locator("#plRest").is_hidden():
+            problems.append("the ✓ started no pause")
+        pg.locator(".gt-head h1").tap()
+        _bar_goes(pg, problems, "a ✓'s pause")
+        pg.goto(server + page_url(tid, blok=bid, odmor=1))
+        pg.wait_for_load_state("networkidle")
+        pg.locator(".gt-head h1").tap()
+        _bar_goes(pg, problems, "a pause at load")
+        browser.close()
     assert not problems and not errors, problems + errors
 
 

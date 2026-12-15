@@ -4,7 +4,8 @@
    kept: white-space pre-line), under it who wrote it and when, and under
    the side's last message that the other has read it. Two readers: the
    member (`staff` false: his are "Ti", the trainer's the poruke.trainer
-   slot, words he edits) and staff (their own each writer's name, the
+   slot, words the admin edits; since 15.12.2026 an admin's "Amir", a
+   Trener's "Trener Marko": app._writer) and staff (their own each writer's name, the
    member's his name). The look is base.html's (.chat-*). Since 5.12.2026
    its meta says too what a message is beside who wrote it: a message to
    many (poruke.broadcast), the automatic reply outside the working hours
@@ -22,7 +23,12 @@
     <p class="chat-meta">
       {%- if staff and m.auto -%}{{ c.t("poruke.auto") }}
       {%- elif staff -%}{{ ((m.sender.full_name or m.sender.email) if m.sender else "Trener") if mine else member_name }}
-      {%- else -%}{{ c.t("poruke.me") if mine else c.t("poruke.trainer") }}{% if m.auto %} · {{ c.t("poruke.auto") }}{% endif %}{%- endif %}
+      {%- elif mine -%}{{ c.t("poruke.me") }}{% if m.auto %} · {{ c.t("poruke.auto") }}{% endif %}
+      {#- a staff message to its member (15.12.2026, app._writer, the
+          context's `writers`): an admin's or the owner's by his first name
+          alone, a Trener's by the word and his first name, one with no
+          writer or no name by the word alone, as before #}
+      {%- else -%}{% set w = (writers or {}).get(m.id) %}{% if w and not w[1] %}{{ w[0] }}{% else %}{{ c.t("poruke.trainer") }}{% if w %} {{ w[0] }}{% endif %}{% endif %}{% if m.auto %} · {{ c.t("poruke.auto") }}{% endif %}{%- endif %}
       {%- if m.broadcast_id %} · {{ c.t("poruke.broadcast") }}{% endif %} · <time datetime="{{ m.created_at.isoformat() }}">{{ m.created_at.astimezone(tz).strftime("%-d.%-m. %H:%M") }}</time>
       {%- if m.edited_at %} · {{ c.t("poruke.edited") }}{% endif %}
       {%- if mine and m.read_at and last_mine and m.id == last_mine.id %} · {% if staff %}pročitano{% else %}{{ c.t("poruke.read") }}{% endif %}{% endif -%}

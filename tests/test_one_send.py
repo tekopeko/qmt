@@ -179,7 +179,8 @@ def test_a_double_tap_on_evidentiraj_uplatu_records_one_uplata(server, monkeypat
         browser.close()
     with db.session_scope() as s:
         m = s.scalar(select(Membership).where(Membership.user_id == ivan))
-    assert asked == (True, f"Uplata produljuje do {want:%-d.%-m.%Y.} (vrijedi do {until:%-d.%-m.%Y.})", 0), asked
+    # (the member's words for the three dates since 15.12.2026: "(vrijedi do …)" until then)
+    assert asked == (True, f"Uplata produljuje do {want:%-d.%-m.%Y.} (sljedeća uplata najkasnije do {until:%-d.%-m.%Y.})", 0), asked
     assert (len(sent), payments(ivan) - before, m.next_payment) == (1, 1, want)
     assert "uplata evidentirana" in flash and not errors, errors
 

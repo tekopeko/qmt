@@ -17,10 +17,13 @@ deliberately the same stack and conventions as its sibling `../macro_tracker`
 (mojimakrosi.com), a separate entity (own repo, database, deploy, domain). Nothing here
 may import from macro_tracker or touch its database.
 
-**Who is who.** `OWNER_EMAIL` is the app's owner, by env var, never handed over in the
-app: he alone manages roles and sees the statistics. The studio's account is granted the
-trainer role and runs the gym day to day. Staff is either (`app._is_staff`). Details:
-`docs/staff.md`.
+**Who is who.** Four levels since 15.12.2026. `OWNER_EMAIL` is the app's owner, by env var,
+never handed over in the app: he alone makes an admin and sees the statistics. The
+studio's account is an **admin** (`users.is_admin`) and runs the gym day to day:
+memberships and uplate, the accounts, every text. A **Trener** (`is_trainer` alone, made by
+an admin or the owner) runs trainings: the timetable, kartons, gym trainings, the chat;
+no memberships, no accounts, no in-place editor. Staff is any of the three
+(`app._is_staff`), an admin the first two (`app._is_admin`). Details: `docs/staff.md`.
 
 ## Where the rules are
 
@@ -48,7 +51,7 @@ python scripts/seed_demo.py                # dev RESET: users, timetable, plans,
 python serve.py [--reload] [--port 8100]   # 8100; 8000 is mojimakrosi's local port
 
 createdb qmt_test                          # once
-pytest -q                                  # 1279 tests, must stay green (25 to 30 min)
+pytest -q                                  # 1313 tests, must stay green (30 to 45 min)
 PYTHONPATH=tests pytest -q -p qmt_webkit tests/test_raspored_ui.py   # a UI file in Safari's engine
 python .claude/skills/qmt-design/scripts/audit.py [--phone]         # the design audit (dev server on 8100)
 sh scripts/dizajn/kopija.sh <ip> && python scripts/dizajn/build.py   # the designer's bundle (qmt-design skill)
@@ -111,8 +114,9 @@ with the main model.
   must hold under concurrency (two connections; see `test_capacity_race_no_overbooking`).
   Never assert a bare number or a short word that a date, a time or an id can print; a
   test must hold at any hour and on any weekday.
-- **Staff routes** go through `_require_trainer`, owner-only ones through
-  `_require_owner`. A member only ever sees his own rows: every route that takes an id
+- **Staff routes** go through `_require_trainer`, an admin's through `_require_admin`
+  (`app._ADMIN_ROUTES`; `tests/test_uloge.py` fails for a staff route nobody classed),
+  owner-only ones through `_require_owner`. A member only ever sees his own rows: every route that takes an id
   matches it to the caller.
 - **Locks have one order.** The session row before the membership row; an exercise
   before a programme or a training; a table's lock before its rows. READ COMMITTED is

@@ -1,5 +1,13 @@
 {% extends "base.html" %}
 {% import "_copy.html" as c with context %}
+{# a termin's row, the plan's dates, the lines under the termini and the
+   month's day under its card, which the week and the month share
+   (15.12.2026) #}
+{% import "_raspored_dan.html" as dan with context %}
+{# a form of the month's page (its day's sheet, a booking's ✕, the repeat
+   offered after a booking made there) comes back to the month: its view
+   and the grid it shows (app._redirect_back), the day being its `day` #}
+{% macro month_fields() %}{% if view == "month" %}<input type="hidden" name="view" value="month"><input type="hidden" name="month" value="{{ month_key }}">{% endif %}{% endmacro %}
 {% block title %}Raspored — QMT{% endblock %}
 {% block head %}
 <style>
@@ -218,8 +226,46 @@
      and each termin becomes one 56px row that opens the sheet below.
      Without the script the strip stays hidden and the phone keeps the
      agenda of cards (every column, the Rezerviraj / Otkaži forms). The
-     desktop never shows the strip or a row: its grid is unchanged. */
+     desktop's week never shows the strip or a row: its grid is unchanged.
+     Since 15.12.2026 the month's day (.day-panel, under the month) is the
+     same rows at every width: their look below is both's, the week's
+     shown on a phone alone. */
   .day-strip, .sess-row { display: none; }
+  .day-panel .sess-row { display: flex; }
+
+  /* one termin = one row: time · title (one line) + 1:1 · the state at
+     the right end. The row is the tap target (a button when it opens the
+     sheet, the trainer's link to the roster, else a plain div). */
+  :is(.week.one-day, .day-panel) .sess-row {
+    align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 14px;
+    border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent;
+    box-shadow: none; color: var(--text); font: 400 .9rem var(--font-body); text-align: left;
+    text-decoration: none;
+  }
+  :is(.week.one-day, .day-panel) .sess-row:last-child { border-bottom: 0; }
+  :is(.week.one-day, .day-panel) :is(button, a).sess-row:hover {
+    background: color-mix(in srgb, var(--text) 5%, transparent); transform: none; }
+  :is(.week.one-day, .day-panel) .sess-row:focus-visible { outline-offset: -3px; }   /* the column clips anything outside */
+  .sess-row .rt { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* one line: a long title ends in "…". A vertical clamp (the rest wraps
+     out of sight, break-all so the line runs to the edge) rather than
+     nowrap + ellipsis, which overflows sideways; the 1:1 chip stays
+     outside it, always seen */
+  .sess-row .rn { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow: hidden; word-break: break-all;
+                  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+  .sess-row .tag-11 { flex: none; margin-left: -6px; }
+  /* 40% of the row at most: a long state's word (a copy slot) wraps
+     there, and the title keeps a few letters beside it */
+  .sess-row .rs { flex: none; max-width: 40%; margin-left: auto; display: flex; align-items: center; gap: 6px;
+                  font-size: .8rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sess-row .rs .ok { color: var(--good); font-weight: 700; }
+  .sess-row .rs .no { color: var(--danger); font-weight: 700; }
+  .sess-row .rs .need { white-space: normal; text-align: right; max-width: 6.2em; line-height: 1.2; }
+  .sess-row .chev { font-size: 1.15rem; line-height: 1; color: var(--muted); }
+  :is(.week.one-day, .day-panel) .sess-row.mine { box-shadow: inset 3px 0 0 var(--accent); }   /* .sess.mine's bar */
+  .sess-row.past, .sess-row.canceled, .sess-row.closed { opacity: .45; }
+  .sess-row.canceled .rn { text-decoration: line-through; }
+
   @media (max-width: 860px) {
     /* the week as one row of the month (7.12.2026): its box (.month's),
        its seven equal columns (.mhead's grid and gap), and each day a
@@ -245,39 +291,7 @@
     .week.one-day .day-col:not(.is-on) { display: none; }
     .week.one-day .day-head { display: none; }                         /* the strip says the day */
     .week.one-day .sess { display: none; }                             /* the cards give way to rows */
-
-    /* one termin = one row: time · title (one line) + 1:1 · the state at
-       the right end. The row is the tap target (a button when it opens the
-       sheet, the trainer's link to the roster, else a plain div). */
-    .week.one-day .sess-row {
-      display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 14px;
-      border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent;
-      box-shadow: none; color: var(--text); font: 400 .9rem var(--font-body); text-align: left;
-      text-decoration: none;
-    }
-    .week.one-day .sess-row:last-child { border-bottom: 0; }
-    .week.one-day button.sess-row:hover, .week.one-day a.sess-row:hover {
-      background: color-mix(in srgb, var(--text) 5%, transparent); transform: none; }
-    .week.one-day .sess-row:focus-visible { outline-offset: -3px; }   /* the column clips anything outside */
-    .sess-row .rt { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
-    /* one line: a long title ends in "…". A vertical clamp (the rest wraps
-       out of sight, break-all so the line runs to the edge) rather than
-       nowrap + ellipsis, which overflows sideways; the 1:1 chip stays
-       outside it, always seen */
-    .sess-row .rn { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow: hidden; word-break: break-all;
-                    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
-    .sess-row .tag-11 { flex: none; margin-left: -6px; }
-    /* 40% of the row at most: a long state's word (a copy slot) wraps
-       there, and the title keeps a few letters beside it */
-    .sess-row .rs { flex: none; max-width: 40%; margin-left: auto; display: flex; align-items: center; gap: 6px;
-                    font-size: .8rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .sess-row .rs .ok { color: var(--good); font-weight: 700; }
-    .sess-row .rs .no { color: var(--danger); font-weight: 700; }
-    .sess-row .rs .need { white-space: normal; text-align: right; max-width: 6.2em; line-height: 1.2; }
-    .sess-row .chev { font-size: 1.15rem; line-height: 1; color: var(--muted); }
-    .week.one-day .sess-row.mine { box-shadow: inset 3px 0 0 var(--accent); }   /* .sess.mine's bar */
-    .sess-row.past, .sess-row.canceled, .sess-row.closed { opacity: .45; }
-    .sess-row.canceled .rn { text-decoration: line-through; }
+    .week.one-day .sess-row { display: flex; }                         /* the rows' look: above */
 
     /* "Moje rezervacije" in the same row style: the day as a kicker line,
        one row per booking, the ✕ at its right end (no longer pinned to a
@@ -349,8 +363,10 @@
   .view-switch .on { fill: currentColor; stroke: none; }
 
   /* ===== the month view (?view=month; 18.10.2026): Shape's "Moj napredak"
-     month grid, the page's own (no week grid, strip or sheet). Every day is
-     a link to its week on that day (?week=&day=). Since 30.11.2026 (the
+     month grid, the page's own (no week grid or strip). Every day was a
+     link to its week on that day (?week=&day=) until 15.12.2026; since
+     then it opens its termini under the month (the day's panel, below),
+     the day marked as the strip marks its chosen one. Since 30.11.2026 (the
      owner: "highlight the dates of the selected month and grey out the
      dates of the preceding and upcoming month") every day of the month
      reads in --text 700, a past one too, and another month's in muted 400,
@@ -430,6 +446,19 @@
      takes today's ring away */
   .mday.today, .month-legend .sw-today,
   .day-strip button.today .dcell { box-shadow: inset 0 0 0 2px var(--accent-fill); }
+  /* the month's open day (15.12.2026; aria-pressed, as the strip's chosen
+     day): the strip's red fill under the white number and dot, the busy
+     bar in the number's ink; today keeps its ring (the designer's layer
+     draws the fill in from the cell's edge, as the strip's, so the ring
+     shows around it, and its plan's ring or edge with it) */
+  .month .mday[aria-pressed="true"] { background: var(--accent-fill); color: var(--accent-ink); }
+  .month .mday[aria-pressed="true"].mine .dot { background: var(--accent-ink); }
+  .month .mday[aria-pressed="true"] .mbar { background: color-mix(in srgb, currentColor 22%, transparent); }
+  .month .mday[aria-pressed="true"] .mbar > span { background: color-mix(in srgb, currentColor 70%, transparent); }
+  /* where the address's #mjesec lands (a day's link without the script) and
+     where the script scrolls it: the month's card's top just under the
+     top bar (its pill ends 73px down on a phone, 10px off the top) */
+  #mjesec { scroll-margin-top: 82px; }
   .month-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; padding: 10px 6px 0;
                   border-top: 1px solid var(--line); }
   .month-legend > span { display: inline-flex; align-items: center; gap: 7px; }
@@ -448,6 +477,21 @@
   .month-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
                 max-width: 480px; margin: 12px auto 0; }
   @media (min-width: 861px) { .month-note { max-width: 820px; } }
+
+  /* ===== the month's day (#dan, 15.12.2026, the owner: "I shouldnt be
+     sent to the weekly layout, but I should be shown the slots only for
+     that day … put the slots just below the calendar because they dont fit
+     next to the calendar on the phone layout"): under the month's card, as
+     wide as it, at every width. Its heading names the day (a section's
+     title, as "Moje rezervacije"); its termini are the phone's week's
+     rows in the week's card (.day-col; the rows' look is above); then the
+     week's lines for a day. With no day open one muted line asks for one.
+     The month's own line follows, in the zone, so a day's swap takes it
+     along where the panel says the same. ===== */
+  .day-zone { max-width: 480px; margin: 20px auto 0; }
+  @media (min-width: 861px) { .day-zone { max-width: 820px; } }
+  .day-panel h2 { font-size: 1.05rem; margin-bottom: 10px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .day-panel .gate-line { margin-top: 14px; }
 </style>
 {% endblock %}
 {% block ok_alert %}
@@ -459,7 +503,7 @@
   {{ c.opt("raspored.series.booked", "span") }}
   <form class="series-offer" method="post" action="/book/{{ series_offer.session_id }}/series">
     <input type="hidden" name="week" value="{{ monday.isoformat() }}">
-    <input type="hidden" name="day" value="{{ selected_day.isoformat() }}" data-shown-day>
+    <input type="hidden" name="day" value="{{ shown_day }}" data-shown-day>{{ month_fields() }}
     {# its label one span: the pill is a flex box, its words and its values one item #}
     <button class="act" type="submit"><span>{{ c.t("raspored.series.until") }}&nbsp;{{ series_offer.until.strftime("%-d.%-m.") }}&nbsp;— još&nbsp;{{ series_offer.n }}&nbsp;{{ series_offer.noun }}&nbsp;→</span></button>
   </form>
@@ -471,26 +515,28 @@
    nothing to book (no_book) and one muted line of staff's own where the booking gate's stands. The
    data are staff's in both (every week, no window, no gate): only the drawing differs #}{% set roster = can_edit_copy and bar_admin %}{% set no_book = can_edit_copy and not roster %}
 {# a booking's ✕ (the next-termin card and "Moje rezervacije"): asks first,
-   then cancels; `day` is the day a phone is showing, kept by the script #}
+   then cancels; `day` is the day a phone is showing, kept by the script
+   (the month's open day, since 15.12.2026, and back to the month) #}
 {% macro unbook(s) %}
         <form method="post" action="/cancel/{{ s.id }}" class="unbook"
               data-confirm-title="{{ copy_text('raspored.confirm.drop_title' if s.canceled else 'raspored.confirm.cancel_title', copy_texts) }}"
               data-confirm="{{ s.title }}, {{ weekdays_short[s.date.weekday()] | lower }} {{ s.date.strftime('%-d.%-m.') }} u {{ s.time }}–{{ s.end }}.{% if not s.canceled %} Mjesto se oslobađa za druge.{% endif %}"
               data-confirm-cta="{{ copy_text('raspored.confirm.drop_cta' if s.canceled else 'raspored.confirm.cancel_cta', copy_texts) }}">
           <input type="hidden" name="week" value="{{ monday.isoformat() }}">
-          <input type="hidden" name="day" value="{{ selected_day.isoformat() }}" data-shown-day>
+          <input type="hidden" name="day" value="{{ shown_day }}" data-shown-day>{{ month_fields() }}
           <button type="submit" class="unbook-x" aria-label="{{ 'Makni' if s.canceled else 'Otkaži' }} {{ s.title }} {{ s.date.strftime('%-d.%-m.') }} u {{ s.time }}">✕</button>
         </form>
 {% endmacro %}
 {# the two views: the week of the shown day, that day's month; the
-   script keeps both on the day the strip shows. Icons, no words: their
-   names are code, as every aria-label #}
+   script keeps both on the day the strip shows, and the week's on the
+   month's open day (15.12.2026; the month's own icon its grid's month).
+   Icons, no words: their names are code, as every aria-label #}
 {% macro view_switch(current) %}
 <div class="view-switch" role="group" aria-label="Prikaz rasporeda">
   <a href="/raspored?week={{ monday.isoformat() }}&day={{ selected_day.isoformat() }}" data-view="week"
      aria-label="Tjedni prikaz" title="Tjedni prikaz"{% if current == 'week' %} aria-current="page"{% endif %}>
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M8.5 3.5v3.5M15.5 3.5v3.5M4 10.2h16"/><rect class="on" x="6.8" y="12.6" width="10.4" height="3.8" rx="1.4"/></svg></a>
-  <a href="/raspored?view=month&month={{ selected_day.isoformat()[:7] }}" data-view="month"
+  <a href="/raspored?view=month&month={{ month_key if current == 'month' else selected_day.isoformat()[:7] }}" data-view="month"
      aria-label="Mjesečni prikaz" title="Mjesečni prikaz"{% if current == 'month' %} aria-current="page"{% endif %}>
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M8.5 3.5v3.5M15.5 3.5v3.5M4 10.2h16"/><g class="on"><circle cx="8.2" cy="13.3" r="1.15"/><circle cx="12" cy="13.3" r="1.15"/><circle cx="15.8" cy="13.3" r="1.15"/><circle cx="8.2" cy="16.8" r="1.15"/><circle cx="12" cy="16.8" r="1.15"/><circle cx="15.8" cy="16.8" r="1.15"/></g></svg></a>
 </div>
@@ -511,7 +557,7 @@
 {% if said.any %}
 <div class="month-legend{% if cls %} {{ cls }}{% endif %} hint">
   {% for key, sw in entries %}{% if copy_on(key) %}
-  <span{% if can_edit_copy %} data-opt{% endif %}><span class="sw {{ sw }}" aria-hidden="true"></span>{{ c.t(key) }}</span>
+  <span{% if can_edit_texts %} data-opt{% endif %}><span class="sw {{ sw }}" aria-hidden="true"></span>{{ c.t(key) }}</span>
   {% endif %}{% endfor %}
 </div>
 {% endif %}
@@ -634,10 +680,14 @@
 
 {% if view == "month" %}
 {# the month overview (?view=month; since 5.12.2026 the page's first view):
-   the page is the month, under a member's next-termin card. A day's link
-   opens its week on that day. A day with termini carries its bar and,
-   from 861px, its two lines (_month_load). #}
-<nav class="span-nav" aria-label="Mjesec">
+   the page is the month, under a member's next-termin card. A day with
+   termini carries its bar (_month_load). A day is a button (15.12.2026)
+   that opens its termini under the card, the zone (#dan): the script
+   swaps it in with no reload; without it the day's link, the page back
+   on that day and at the card's top (#mjesec). Another month's day keeps
+   this grid (month=). The open day is pressed, as the strip's chosen
+   day; today is the date (aria-current) #}
+<nav class="span-nav" id="mjesec" aria-label="Mjesec">
   {{ span_arrow("/raspored?view=month&month=" ~ prev_month, "Prošli mjesec", ARROW_LEFT) }}
   <span class="span">{{ month_label }}</span>
   {{ span_arrow("/raspored?view=month&month=" ~ next_month, "Idući mjesec", ARROW_RIGHT) }}
@@ -650,7 +700,8 @@
     {% for d in wk %}
     {%- set tint = d.covered %}{% set dot = d.in_month and d.has_mine %}
     <a class="mday{% if not d.in_month %} other{% endif %}{% if d.past %} past{% endif %}{% if d.is_today %} today{% endif %}{% if tint %} {{ tints[tint][0] }}{% endif %}{% if dot %} mine{% endif %}"
-       href="/raspored?week={{ d.week }}&day={{ d.date.isoformat() }}"{% if d.is_today %} aria-current="date"{% endif %}
+       href="/raspored?view=month{% if not d.in_month %}&month={{ month_key }}{% endif %}&day={{ d.date.isoformat() }}#mjesec" data-day="{{ d.date.isoformat() }}"
+       role="button" aria-pressed="{{ 'true' if d.date == open_day else 'false' }}"{% if d.is_today %} aria-current="date"{% endif %}
        aria-label="{{ weekdays_short[d.date.weekday()] }} {{ d.date.strftime('%-d.%-m.') }}{% if d.is_today %}, danas{% endif %}{% if tint %}, {{ tints[tint][1] }}{% endif %}{% if dot %}, rezervacija{% endif %}{% if d.n %}, popunjeno {{ d.busy }} %{% endif %}">{{ d.date.day }}
       {%- if d.n %}<span class="mbar" aria-hidden="true"><span style="width:{{ d.busy }}%"></span></span>
       {%- endif %}<span class="dot"></span></a>
@@ -662,13 +713,7 @@
      from this image, even if the user does not have a subscription") #}
   {{ legend(LEGEND) }}
 </div>
-{% if can_edit_copy %}
-{% elif valid_until %}
-<p class="hint month-note"><span>{{ c.t("raspored.plan.until") }} {{ valid_until.strftime("%-d.%-m.%Y.") }}</span></p>
-{% elif slots_left %}{# the line below says what is left #}
-{% else %}
-<p class="hint month-note">{{ c.t("raspored.month.none") }} <a class="act" href="/#dvorana">{{ c.t("raspored.gate.link") }}</a></p>
-{% endif %}
+{{ dan.zone() }}
 {% else %}
 {# the week: its interval between the arrows, above the days (shown for an
    empty week too: it is the way on); none past the booking window's last
@@ -696,8 +741,8 @@
 {% endif %}
 {{ legend(WEEK_LEGEND, "week-legend") }}
 {% if beyond_window %}
-  {# a client past the booking window (a month's day, a typed ?week=): nothing to book yet #}
-  <p class="hint" style="padding: 30px 0 10px;">{{ c.t("raspored.week.beyond") }} {{ weeks_ahead }} unaprijed.</p>
+  {# a client past the booking window (a typed ?week=, the arrow's last): nothing to book yet #}
+  <p class="hint" style="padding: 30px 0 10px;">{{ dan.beyond() }}</p>
 {% elif week_empty and (can_edit_copy or copy_on("raspored.week.empty")) %}
   <p class="hint" style="padding: 30px 0 10px;">{{ c.t("raspored.week.empty") }}
   {% if roster %}<a class="act act-quiet" href="/admin">{{ c.t("raspored.week.add") }}</a>{% endif %}</p>
@@ -721,7 +766,7 @@
                      else (("raspored.state.mine" if s.mine else "raspored.state.free" if not s.full
                             else "raspored.state.taken") if s.one_on_one else "") %}
         {% if show_cap and (not cap or copy_on(cap)) %}
-        <div class="cap"{% if cap and can_edit_copy %} data-opt{% endif %}>
+        <div class="cap"{% if cap and can_edit_texts %} data-opt{% endif %}>
           {% if cap %}{{ c.t(cap) }}
           {# free spots: green count, same convention as the trainer's Polaznici
              button; when full the .sess.full rule paints the whole line red #}
@@ -762,66 +807,19 @@
           </form>
         {% endif %}
       </div>
-      {# the same termin as a phone's row (shown only in the one-day view) #}
-      {% if roster %}
-      <a class="sess-row{% if s.past %} past{% endif %}{% if s.canceled %} canceled{% endif %}{% if s.closed %} closed{% endif %}" href="/admin/session/{{ s.id }}">
-        <span class="rt">{{ s.time }}–{{ s.end }}</span>
-        <span class="rn">{{ s.title }}</span>{% if s.one_on_one %}<span class="tag-11">1:1</span>{% endif %}
-        <span class="rs">{% if s.canceled %}{{ c.opt("raspored.state.canceled", "span", ' class="no"') }}{% elif s.closed %}{{ c.opt("raspored.state.closed", "span") }}{% else %}<span>{{ c.t("raspored.trainer.roster") }} <b class="{{ 'no' if s.full else 'ok' }}">{{ s.booked }}</b>/{{ s.capacity }}</span>{% endif %}<span class="chev" aria-hidden="true">›</span></span>
-      </a>
-      {% else %}
-      {# what a tap does: book (free, allowed, open, inside the paid period), mine (cancel while allowed), mine-late (say until when); nothing otherwise #}
-      {%- if s.canceled or s.past %}{% set act = "" %}
-      {%- elif s.mine %}{% set act = "mine" if s.can_cancel else "mine-late" %}
-      {%- elif s.allowed and not s.spent and not s.full and not s.closed and not s.after_period and not no_book %}{% set act = "book" %}
-      {%- else %}{% set act = "" %}{% endif %}
-      {%- set when = weekdays_short[day.date.weekday()] ~ " " ~ day.date.strftime("%-d.%-m.") %}
-      {% if act %}
-      <button type="button" class="sess-row{% if s.mine %} mine{% endif %}" aria-haspopup="dialog"
-              aria-label="{{ s.title }}, {{ when }} u {{ s.time }}–{{ s.end }}: {{ 'slobodno' if act == 'book' else 'rezervirano' }}"
-              data-id="{{ s.id }}" data-title="{{ s.title }}" data-date="{{ day.date.isoformat() }}" data-day="{{ when }}"
-              data-time="{{ s.time }}" data-end="{{ s.end }}" data-booked="{{ s.booked }}" data-capacity="{{ s.capacity }}"
-              data-state="{{ act }}" data-weekly="{{ '1' if s.weekly else '0' }}" data-oneonone="{{ '1' if s.one_on_one else '0' }}"
-              {%- if s.repeat_until %} data-until="{{ s.repeat_until.strftime('%-d.%-m.') }}"{% endif %}>
-      {% else %}
-      <div class="sess-row{% if s.mine %} mine{% endif %}{% if s.past %} past{% endif %}{% if s.canceled %} canceled{% endif %}{% if s.closed %} closed{% endif %}">
-      {% endif %}
-        <span class="rt">{{ s.time }}–{{ s.end }}</span>
-        <span class="rn">{{ s.title }}</span>{% if s.one_on_one %}<span class="tag-11">1:1</span>{% endif %}
-        <span class="rs">
-          {%- if s.canceled %}{{ c.opt("raspored.state.canceled", "span", ' class="no"') }}
-          {%- elif s.mine %}{{ c.opt("raspored.state.mine", "span", ' class="ok"') }}
-          {%- elif s.closed %}{{ c.opt("raspored.state.closed", "span") }}
-          {%- elif not s.past and not s.allowed %}{{ c.opt("raspored.termin.need", "span", ' class="need"') }}
-          {%- elif not s.past and s.spent %}{{ c.opt("raspored.termin.spent", "span", ' class="need"') }}
-          {%- elif s.one_on_one %}{% if s.full %}{{ c.opt("raspored.state.taken", "span", ' class="no"') }}{% else %}{{ c.opt("raspored.state.free", "span") }}{% endif %}
-          {%- elif s.full %}{{ c.opt("raspored.state.full", "span", ' class="no"') }}
-          {%- else %}<span><b class="ok">{{ s.booked }}</b>/{{ s.capacity }}</span>{% endif %}
-          {%- if act %}<span class="chev" aria-hidden="true">›</span>{% endif -%}
-        </span>
-      {% if act %}</button>{% else %}</div>{% endif %}
-      {% endif %}
+      {# the same termin as a phone's row (shown only in the one-day view; the month's day's too) #}
+      {{ dan.row(s, day, roster, no_book) }}
     {% endfor %}
     {% if not day.sessions %}{{ c.opt("raspored.day.none", "div", ' class="none" style="color:var(--muted); font-size:.8rem; padding:12px 11px;"') }}{% endif %}
   </div>
   {% endfor %}
 </div>
-{% endif %}
-{%- if no_book and view != "month" %}
-{# staff's member view (28.11.2026): the booking gate's place, one muted line of their own (no slot) #}
-<p class="hint gate-line">Admin račun ne rezervira termine.</p>
-{%- endif %}
-
-{% if not can_edit_copy and not has_active_plan and view != "month" %}{# the month page has its own note #}
-{# the moment they most want a plan: the way to the gym's cards, with
-   their prices and their payment windows #}
-<p class="hint gate-line">{{ c.t("raspored.gate.none") }} <a class="btn btn-sm" href="/#dvorana">{{ c.t("raspored.gate.link") }}</a></p>
-{% endif %}
-{% if period_until %}
+{%- if no_book %}{{ dan.staff_line() }}{% endif %}
+{# no plan running: the way to the plans (the month says it under its day) #}
+{% if not can_edit_copy and not has_active_plan %}{{ dan.gate_line() }}{% endif %}
 {# the week's termini after a running plan's dospijeće offer nothing: said
-   once, the no-plan gate's line, with the way to renew. The sentence is
-   one span: the line is a flex row, and its words and its date one item #}
-<p class="hint gate-line"><span>{{ c.t("raspored.plan.until") }} {{ period_until.strftime("%-d.%-m.") }} {{ c.t("raspored.gate.renew") }}</span> <a class="btn btn-sm" href="/moja-clanarina">{{ c.t("raspored.gate.renew_link") }}</a></p>
+   once, with the plan's two dates (15.12.2026) and the way to renew #}
+{% if period_plan %}{{ dan.renew_line(period_plan) }}{% endif %}
 {% endif %}
 
 {% if slots_left and not can_edit_copy %}
@@ -854,10 +852,12 @@
 </div>
 {% endif %}
 
-{% if not can_edit_copy and view != "month" %}
+{% if not can_edit_copy %}
 {# the phone's bottom sheet: ONE dialog, filled by the script from the row
    tapped (its data-*): the termin's facts and one action. The sheet is the
-   confirmation, so its forms carry no data-confirm. #}
+   confirmation, so its forms carry no data-confirm. Since 15.12.2026 the
+   month's too, its day's rows at every width, its forms back to the month
+   (month_fields) #}
 <dialog id="sheet" class="fb-modal sheet" aria-labelledby="sheetTitle">
   <div class="fb-box">
     <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
@@ -866,7 +866,7 @@
     <p class="fb-lead" id="sheetLead"></p>
     <form id="sheetBook" method="post" hidden>
       <input type="hidden" name="week" value="{{ monday.isoformat() }}">
-      <input type="hidden" name="day" value="{{ selected_day.isoformat() }}">
+      <input type="hidden" name="day" value="{{ selected_day.isoformat() }}">{{ month_fields() }}
       <label class="sheet-series" id="sheetSeries"><input type="checkbox" name="series" value="1"> <span>{{ c.t("raspored.series.until") }} <span id="sheetUntil"></span></span></label>
       <div class="fb-actions">
         <button type="button" class="btn-ghost btn-sm" data-sheet-close>{{ c.t("raspored.sheet.cancel") }}</button>
@@ -875,7 +875,7 @@
     </form>
     <form id="sheetCancel" method="post" hidden>
       <input type="hidden" name="week" value="{{ monday.isoformat() }}">
-      <input type="hidden" name="day" value="{{ selected_day.isoformat() }}">
+      <input type="hidden" name="day" value="{{ selected_day.isoformat() }}">{{ month_fields() }}
       <div class="fb-actions">
         <button type="button" class="btn-ghost btn-sm" data-sheet-close>{{ c.t("raspored.sheet.cancel") }}</button>
         <button type="submit" class="btn btn-sm" autofocus>{{ c.t("raspored.confirm.cancel_cta") }}</button>
@@ -1001,6 +1001,80 @@
       if (e.target.closest("#sheet [data-sheet-close]")) sheet.close();
     });
     sheet.addEventListener("click", function (e) { if (e.target === sheet) sheet.close(); });
+  })();
+
+  // The month's day (15.12.2026, the owner: "when pressing a certain day, I
+  // shouldnt be sent to the weekly layout, but I should be shown the slots
+  // only for that day … The user should be able to see something changes
+  // when he presses on a certain day"). A tap presses the day at once (the
+  // red fill), asks for its zone (the day's link with ?okvir=1: the page's
+  // own guards, a member's own view) and swaps it in, with no reload: the
+  // address follows (replaceState, so a reload and the back button keep
+  // the day), and so do the forms that carry the shown day and the week's
+  // icon (that day's week). Only the newest answer counts; a failed one
+  // (or the login page, logged out meanwhile) follows the day's link, as
+  // without the script. When the panel's heading is not on the screen (the
+  // month fills a 390 × 844 phone), the month's card's top goes up under
+  // the bar (#mjesec's scroll-margin): the calendar and the heading with
+  // its first rows on screen; smooth, instant under reduced motion. The
+  // days are buttons: Space presses one as Enter does.
+  (function () {
+    var grid = document.querySelector(".month.card"), zone = document.getElementById("dan");
+    var top = document.getElementById("mjesec");
+    if (!grid || !zone || !window.fetch) return;
+    var asked = 0;
+    function press(cell) {
+      var on = grid.querySelectorAll('.mday[aria-pressed="true"]');
+      for (var i = 0; i < on.length; i++) on[i].setAttribute("aria-pressed", "false");
+      cell.setAttribute("aria-pressed", "true");
+    }
+    function seen(el) {
+      var bar = document.querySelector(".topbar"), r = el.getBoundingClientRect();
+      var under = bar ? bar.getBoundingClientRect().bottom : 0;
+      return r.top >= under && r.bottom <= (window.innerHeight || document.documentElement.clientHeight);
+    }
+    function follow(fresh) {
+      var day = fresh.getAttribute("data-day") || "", i;
+      var kept = document.querySelectorAll("input[data-shown-day]");
+      for (i = 0; i < kept.length; i++) kept[i].value = day;
+      var week = document.querySelector('.view-switch a[data-view="week"]');
+      if (week && day) week.setAttribute("href", "/raspored?week=" + fresh.getAttribute("data-week") + "&day=" + day);
+    }
+    function open(cell) {
+      var href = cell.getAttribute("href"), url = href.split("#")[0], mine = ++asked;
+      press(cell);
+      zone.setAttribute("aria-busy", "true");
+      fetch(url + "&okvir=1", {credentials: "same-origin"})
+        .then(function (r) { return r.ok && !r.redirected ? r.text() : Promise.reject(); })
+        .then(function (html) {
+          if (mine !== asked) return;
+          var box = document.createElement("div");
+          box.innerHTML = html;
+          var fresh = box.querySelector("#dan");
+          if (!fresh) return Promise.reject();
+          zone.parentNode.replaceChild(fresh, zone);
+          zone = fresh;
+          if (window.history && history.replaceState) history.replaceState(history.state, "", url);
+          follow(fresh);
+          var head = fresh.querySelector("h2") || fresh.firstElementChild;
+          if (top && head && !seen(head)) {
+            var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+            top.scrollIntoView({block: "start", behavior: still ? "auto" : "smooth"});
+          }
+        })
+        .catch(function () { if (mine === asked) location.href = href; });
+    }
+    grid.addEventListener("click", function (e) {
+      var cell = e.target.closest("a.mday[href]");
+      // a click meant for a new tab is left alone
+      if (!cell || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      open(cell);
+    });
+    grid.addEventListener("keydown", function (e) {
+      var cell = (e.key === " " || e.key === "Spacebar") && e.target.closest("a.mday[href]");
+      if (cell) { e.preventDefault(); open(cell); }
+    });
   })();
 
   // The Google calendar card's ✕ (#gkal, 8.12.2026): the card goes, and

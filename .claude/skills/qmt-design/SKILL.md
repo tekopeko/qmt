@@ -256,7 +256,14 @@ Before calling any UI work done:
    `references/audit-baseline.json` — the findings already reviewed — and
    reports only what is **new**. Overflow must be 0 and new
    findings must be 0: fix them, or, after a deliberate review, re-record with
-   `--save-baseline` and say why in the commit.
+   `--save-baseline` and say why in the commit. Since 15.12.2026 the app turns
+   with the phone (the manifest's portrait lock went): `audit.py --landscape`
+   walks the same pages on phones held sideways (844 × 390, 740 × 360) and a
+   tablet both ways (1024 × 768, 768 × 1024), touch, dark, every check but
+   contrast (a turned screen changes no colour); it never stamps and records no
+   baseline. Anything fixed, sticky or tall must fit a 360px tall window or
+   scroll inside itself, in `dvh` (docs/shell.md); the pass opens no menu and
+   no dialog, so open those on a turned phone yourself.
 2. Take **one** Playwright screenshot per message (several large images in one
    session make later images unreadable) at the width that matters — usually
    390px — and look at it. Measure alignment with `getBoundingClientRect`, not by
@@ -274,7 +281,8 @@ Before calling any UI work done:
 the templates and static CSS/JS when a turn ends. If they differ from the last
 stamped state it runs `audit.py --phone` (390px and 360px, touch, all three
 roles, about half a minute) and blocks the stop with the findings when that
-fails. Any passing audit, full or `--phone`, writes the stamp. So UI work cannot
+fails. Any passing audit, full or `--phone`, writes the stamp (`--landscape` does
+not: it is no phone held upright). So UI work cannot
 be called done on files no phone check has seen. The hook measures; it does not
 look, and the screenshot in step 2 is still yours.
 

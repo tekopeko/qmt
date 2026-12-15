@@ -627,23 +627,23 @@
        rule in the style above hides it outside, so his page is the
        visitor's). #}
     {% set ev_shown = announcements | selectattr("shown") | list | length %}
-    {% if ev_shown or can_edit_copy %}
-    <div class="evs swipe-row{% if ev_shown == 1 %} single{% endif %}{% if not ev_shown %} is-off{% endif %}" id="aktualno" data-auto="5000"{% if can_edit_copy %} data-flag-group{% endif %}>
+    {% if ev_shown or can_edit_texts %}
+    <div class="evs swipe-row{% if ev_shown == 1 %} single{% endif %}{% if not ev_shown %} is-off{% endif %}" id="aktualno" data-auto="5000"{% if can_edit_texts %} data-flag-group{% endif %}>
       {% for a in announcements %}{% set ev = "aktualno." ~ a.id %}{% set on = a.shown %}{% set photo = a.image %}{% set n = "Najava " ~ loop.index ~ ": " %}
-      {% if on or can_edit_copy %}
-      <article class="card event{% if photo %} has-img{% endif %}{% if not on %} is-off{% endif %}"{% if photo %} data-photo{% endif %}{% if can_edit_copy %} data-flag="{{ ev }}.show" data-image="{{ ev }}.image" id="najava-{{ a.id }}"{% endif %}>
+      {% if on or can_edit_texts %}
+      <article class="card event{% if photo %} has-img{% endif %}{% if not on %} is-off{% endif %}"{% if photo %} data-photo{% endif %}{% if can_edit_texts %} data-flag="{{ ev }}.show" data-image="{{ ev }}.image" id="najava-{{ a.id }}"{% endif %}>
         {% if photo %}<img class="bg" src="/slika/{{ photo }}" alt="" loading="eager" decoding="async">{% endif %}
-        {% if can_edit_copy %}<button type="button" class="ed-flag" data-copy="{{ ev }}.show" data-label="{{ n ~ ANNOUNCEMENT['show'].label }}"
+        {% if can_edit_texts %}<button type="button" class="ed-flag" data-copy="{{ ev }}.show" data-label="{{ n ~ ANNOUNCEMENT['show'].label }}"
                 aria-pressed="{{ 'true' if on else 'false' }}">{{ "Prikazano" if on else "Skriveno" }}</button>
         <button type="button" class="ed-img" data-copy="{{ ev }}.image" data-label="{{ n ~ ANNOUNCEMENT['image'].label }}">{{ "Promijeni sliku" if photo else "Dodaj sliku" }}</button>
         {% if photo %}<button type="button" class="ed-img-x" aria-label="Ukloni sliku" data-copy="{{ ev }}.image">Ukloni sliku</button>{% endif %}
         <form method="post" action="/aktualno/{{ a.id }}/pomak" class="ed-ann-mv"><button type="submit" class="ed-mv" name="smjer" value="gore" aria-label="{{ n }}jedno mjesto gore"{% if loop.first %} disabled{% endif %}>↑</button>
           <button type="submit" class="ed-mv" name="smjer" value="dolje" aria-label="{{ n }}jedno mjesto dolje"{% if loop.last %} disabled{% endif %}>↓</button></form>
         <form method="post" action="/aktualno/{{ a.id }}/obrisi" class="ed-ann-x"><button type="submit" aria-label="Obriši najavu">Obriši najavu</button></form>{% endif %}
-        {% if a.tag or can_edit_copy %}<span class="tag">{{ c.field(ev ~ ".tag", a.tag, n ~ ANNOUNCEMENT["tag"].label) }}</span>{% endif %}
-        <div class="head"><h2>{{ c.field(ev ~ ".title", a.title, n ~ ANNOUNCEMENT["title"].label) }}</h2>{% if a.when_text or can_edit_copy %}<p class="when">{{ c.field(ev ~ ".when", a.when_text, n ~ ANNOUNCEMENT["when"].label) }}</p>{% endif %}</div>
-        {% if a.body or can_edit_copy %}<p class="text">{{ c.field(ev ~ ".text", a.body, n ~ ANNOUNCEMENT["text"].label) }}</p>{% endif %}
-        {% if a.cta or can_edit_copy %}<div class="foot"><a class="act" href="/#kontakt">{{ c.field(ev ~ ".cta", a.cta, n ~ ANNOUNCEMENT["cta"].label) }}</a></div>{% endif %}
+        {% if a.tag or can_edit_texts %}<span class="tag">{{ c.field(ev ~ ".tag", a.tag, n ~ ANNOUNCEMENT["tag"].label) }}</span>{% endif %}
+        <div class="head"><h2>{{ c.field(ev ~ ".title", a.title, n ~ ANNOUNCEMENT["title"].label) }}</h2>{% if a.when_text or can_edit_texts %}<p class="when">{{ c.field(ev ~ ".when", a.when_text, n ~ ANNOUNCEMENT["when"].label) }}</p>{% endif %}</div>
+        {% if a.body or can_edit_texts %}<p class="text">{{ c.field(ev ~ ".text", a.body, n ~ ANNOUNCEMENT["text"].label) }}</p>{% endif %}
+        {% if a.cta or can_edit_texts %}<div class="foot"><a class="act" href="/#kontakt">{{ c.field(ev ~ ".cta", a.cta, n ~ ANNOUNCEMENT["cta"].label) }}</a></div>{% endif %}
       </article>
       {% endif %}
       {% endfor %}
@@ -704,7 +704,7 @@
     {% macro text_price(price_key, unit_key, period, hidden=false) -%}
       {%- set unit = copy_texts.get(unit_key, COPY[unit_key].default) -%}
       <div class="price" data-period="{{ period }}"{% if hidden %} hidden{% endif %}><b>{{ c.t(price_key) }}</b>
-        {%- if unit or can_edit_copy %}<span>{{ c.t(unit_key) }}</span>{% endif %}{{ pp.base(price_key, BASE_OF[price_key]) }}</div>
+        {%- if unit or can_edit_texts %}<span>{{ c.t(unit_key) }}</span>{% endif %}{{ pp.base(price_key, BASE_OF[price_key]) }}</div>
     {%- endmacro %}
     {# A gym card's text (a row of gym_cards, #dvorana below), printed as c.t
        prints a slot: its virtual key slot.field (slot: dvorana.<id>), what
@@ -722,8 +722,8 @@
     {% macro row_price(slot, card, n, amount, unit, period, hidden=false) -%}
       {%- set base = GYM_BASE_OF[amount] -%}
       <div class="price" data-period="{{ period }}"{% if hidden %} hidden{% endif %}><b>{{ gym_field(slot, card, n, amount) }}</b>
-        {%- if card | attr(unit) or can_edit_copy %}<span>{{ gym_field(slot, card, n, unit) }}</span>{% endif %}
-        {%- if card | attr(amount) is numeric and (can_edit_copy or card | attr(base) is numeric) -%}
+        {%- if card | attr(unit) or can_edit_texts %}<span>{{ gym_field(slot, card, n, unit) }}</span>{% endif %}
+        {%- if card | attr(amount) is numeric and (can_edit_texts or card | attr(base) is numeric) -%}
           <small class="base"><span class="base-l">{{ c.t("price.base_label") }}:</span> {{ gym_field(slot, card, n, base) }}{% if card | attr(base) is priced %} €{% endif %}</small>
         {%- endif %}</div>
     {%- endmacro %}
@@ -738,7 +738,7 @@
     {% macro plan_year_price(plan, hidden=false) -%}
       {%- set amount, unit = "price." ~ plan ~ ".year_amount", "price." ~ plan ~ ".year_unit" -%}
       <div class="price" data-period="year"{% if hidden %} hidden{% endif %}><b>{{ c.t(amount) }}{% if copy_text(amount, copy_texts) is priced %} €{% endif %}</b>
-        {%- if copy_text(unit, copy_texts) or can_edit_copy %}<span>{{ c.t(unit) }}</span>{% endif %}{{ pp.base(amount, BASE_OF[amount]) }}</div>
+        {%- if copy_text(unit, copy_texts) or can_edit_texts %}<span>{{ c.t(unit) }}</span>{% endif %}{{ pp.base(amount, BASE_OF[amount]) }}</div>
     {%- endmacro %}
     {# keys: the plans a card stands for, the first one prices it. slot: the
        card's copy prefix (slot.title / .lead / .points in src/qmt/copy.py;
@@ -780,8 +780,8 @@
        one (the gym's) is his when he holds any of its plans. #}
     {% macro offer(keys, slot, featured=false, tier=false, real=true, note=none, room=none, card=none, n=none, tier_key=none, start="year") -%}
       {%- set owned = (keys | select("in", my_plans) | list) if (tier_key is none or tier_key == my_tier) else [] -%}
-      <div class="card offer{% if featured %} featured{% endif %}{% if owned %} mine{% endif %}{% if card is not none and not card.shown %} is-off{% endif %}"{% if card is not none and can_edit_copy %} data-flag="{{ slot }}.show"{% endif %}>
-        {% if featured %}{{ c.opt("landing.offer.featured", "span", ' class="featured-tag"') }}{% endif %}{% if card is not none and can_edit_copy %}<div class="ed-pills"><button type="button" class="ed-flag" data-copy="{{ slot }}.show" data-label="Kartica {{ n }}: {{ GYM['show'].label }}"
+      <div class="card offer{% if featured %} featured{% endif %}{% if owned %} mine{% endif %}{% if card is not none and not card.shown %} is-off{% endif %}"{% if card is not none and can_edit_texts %} data-flag="{{ slot }}.show"{% endif %}>
+        {% if featured %}{{ c.opt("landing.offer.featured", "span", ' class="featured-tag"') }}{% endif %}{% if card is not none and can_edit_texts %}<div class="ed-pills"><button type="button" class="ed-flag" data-copy="{{ slot }}.show" data-label="Kartica {{ n }}: {{ GYM['show'].label }}"
                 aria-pressed="{{ 'true' if card.shown else 'false' }}">{{ "Prikazano" if card.shown else "Skriveno" }}</button>
           <form method="post" action="/dvorana/{{ card.id }}/obrisi" class="ed-gym-x"><button type="submit" aria-label="Obriši karticu">Obriši karticu</button></form></div>{% endif %}
         {#- what the card says, in one box (7.12.2026: .offer-body, which lays nothing out by itself; the tiers' row gives it a row of its own, the style's "three rows shared") #}
@@ -796,7 +796,7 @@
           {% else %}
             {% if real %}{% set plan = keys[0] %}
             <div class="price"{% if tier %} data-period="month"{% if start == "year" %} hidden{% endif %}{% endif %}><b>{{ c.t("price." ~ plan ~ ".amount") }}{% if copy_text("price." ~ plan ~ ".amount", copy_texts) is priced %} €{% endif %}</b>
-              {%- if copy_text("price." ~ plan ~ ".unit", copy_texts) or can_edit_copy %}<span>{{ c.t("price." ~ plan ~ ".unit") }}</span>{% endif %}{{ pp.base("price." ~ plan ~ ".amount", BASE_OF["price." ~ plan ~ ".amount"]) }}</div>
+              {%- if copy_text("price." ~ plan ~ ".unit", copy_texts) or can_edit_texts %}<span>{{ c.t("price." ~ plan ~ ".unit") }}</span>{% endif %}{{ pp.base("price." ~ plan ~ ".amount", BASE_OF["price." ~ plan ~ ".amount"]) }}</div>
             {% else %}{% if card is not none %}{{ row_price(slot, card, n, "price", "unit", "month", hidden=tier and start == "year") }}{% else %}{{ text_price(slot ~ ".price", slot ~ ".unit", "month", hidden=tier and start == "year") }}{% endif %}{% endif %}
             {% if tier %}{% if card is not none and real and ("price." ~ keys[0] ~ ".year_amount") in COPY %}{{ plan_year_price(keys[0], hidden=start == "month") }}{% elif card is not none %}{{ row_price(slot, card, n, "year_price", "year_unit", "year", hidden=start == "month") }}{% else %}{{ text_price(slot ~ ".year_price", slot ~ ".year_unit", "year", hidden=start == "month") }}{% endif %}{% endif %}
             {% if note is not none %}<p class="price-note">{{ note }}</p>
@@ -804,7 +804,7 @@
           {% endif %}
           {% set pay = card.pay_plan if card is not none else "" %}
           {% if keys or pay %}{{ offer_cta(keys, featured, owned, pay=pay, sub=tier_key) }}{% else %}<a class="btn btn-sm cta" href="#kontakt">{{ c.t("landing.cta.contact") }}</a>{% endif %}
-          {% if card is not none and can_edit_copy and not card.plan_keys %}
+          {% if card is not none and can_edit_texts and not card.plan_keys %}
           {# the editor's: what this card's button opens (POST /dvorana/<id>/gumb) #}
           <label class="ed-buys">Gumb otvara
             <select data-url="/dvorana/{{ card.id }}/gumb">
@@ -892,7 +892,7 @@
   {%- set unit, amount = "price." ~ plan ~ ".unit", "price." ~ plan ~ ".amount" -%}
   <span class="whole">
   {{- c.t(amount) }}{% if copy_text(amount, copy_texts) is priced %}&nbsp;€{% endif %}
-  {%- if can_edit_copy %}<span class="unit">&nbsp;{{ c.t(unit) }}</span>{% elif copy_text(unit, copy_texts) %}&nbsp;{{ c.t(unit) }}{% endif -%}
+  {%- if can_edit_texts %}<span class="unit">&nbsp;{{ c.t(unit) }}</span>{% elif copy_text(unit, copy_texts) %}&nbsp;{{ c.t(unit) }}{% endif -%}
   </span>{{ pp.base_paren(amount, BASE_OF[amount]) }}
 {%- endmacro %}
 {# a card's line: its plans after the first, each "<word> <price>", joined
@@ -907,16 +907,16 @@
   {%- endfor -%}
 {%- endmacro %}
 {% set gym_shown = gym_cards | selectattr("shown") | list | length %}
-{% if gym_shown or can_edit_copy %}
+{% if gym_shown or can_edit_texts %}
 {% set gym_room = namespace(note="", size=0) %}
 {% for card in gym_cards %}{% set note = plan_note(card.plan_keys) %}{% if note | striptags | length > gym_room.size %}{% set gym_room.note = note %}{% set gym_room.size = note | striptags | length %}{% endif %}{% endfor %}
-<section class="band{% if not gym_shown %} is-off{% endif %}" id="dvorana" style="padding-top:0;"{% if can_edit_copy %} data-flag-group{% endif %} data-period-group>
+<section class="band{% if not gym_shown %} is-off{% endif %}" id="dvorana" style="padding-top:0;"{% if can_edit_texts %} data-flag-group{% endif %} data-period-group>
   <div class="band-inner">
     <div class="sec-head">
       <div class="sec-kicker">{{ c.t("gym.kicker") }}</div>
       <h2>{{ c.t("gym.h2") }}</h2>
     </div>
-    <div class="gym-grid swipe-row" style="--cols: {{ gym_cols(gym_shown) }}{% if can_edit_copy %}; --cols-edit: {{ gym_cols(gym_cards | length) }}{% endif %}">
+    <div class="gym-grid swipe-row" style="--cols: {{ gym_cols(gym_shown) }}{% if can_edit_texts %}; --cols-edit: {{ gym_cols(gym_cards | length) }}{% endif %}">
       {% for card in gym_cards %}{% set note = plan_note(card.plan_keys) %}
       {{ offer(card.plan_keys, "dvorana." ~ card.id, tier=true, real=card.plan_keys | length > 0,
                note=note if note else none, room=gym_room.note if (not note and gym_room.note) else none,
@@ -1009,7 +1009,7 @@
 {% endblock %}
 {% block scripts %}
 {% if user %}{% include "_window.html" %}{% endif %}
-{% if can_edit_copy %}
+{% if can_edit_texts %}
 <script>
   // "Gumb otvara" (edit mode): saves at a change, its edge green once stored;
   // the button's own address is the next load's

@@ -20,7 +20,7 @@
    Under every price its bazna cijena since 23.11.2026 (base, below): each
    price() call passes its base's slot, base_key=BASE_OF[<the amount's key>].
    Use: {% import "_plan_price.html" as pp with context %} … {{ pp.plan_price(key) }}
-   (with context: the slots need the page's copy_texts and can_edit_copy) #}
+   (with context: the slots need the page's copy_texts and can_edit_texts) #}
 {% import "_copy.html" as c with context %}
 
 {# the currency sign of a Stripe price ("€" for EUR and for no price at all):
@@ -44,7 +44,7 @@
    ours; " €" follows a base that is a number without a sign of its own
    (`priced`), as it follows a price. #}
 {% macro base(price_key, base_key) -%}
-  {%- if copy_text(price_key, copy_texts) is numeric and (can_edit_copy or copy_text(base_key, copy_texts) is numeric) -%}
+  {%- if copy_text(price_key, copy_texts) is numeric and (can_edit_texts or copy_text(base_key, copy_texts) is numeric) -%}
     <small class="base"><span class="base-l">{{ c.t(base_label(price_key)) }}:</span> {{ c.t(base_key) }}{% if copy_text(base_key, copy_texts) is priced %} €{% endif %}</small>
   {%- endif -%}
 {%- endmacro %}
@@ -55,7 +55,7 @@
    line while it fits, as it keeps a price's .whole); the same rule for
    when it prints. #}
 {% macro base_paren(price_key, base_key) -%}
-  {%- if copy_text(price_key, copy_texts) is numeric and (can_edit_copy or copy_text(base_key, copy_texts) is numeric) -%}
+  {%- if copy_text(price_key, copy_texts) is numeric and (can_edit_texts or copy_text(base_key, copy_texts) is numeric) -%}
     {{ " " }}<span class="base-paren">({{ c.t(base_label(price_key)) }}: {{ c.t(base_key) }}{% if copy_text(base_key, copy_texts) is priced %}&nbsp;€{% endif %})</span>
   {%- endif -%}
 {%- endmacro %}

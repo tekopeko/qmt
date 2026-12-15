@@ -1,9 +1,10 @@
 {# The in-place editable text. `c.t("key")` prints the edited text, or the
    template's default from src/qmt/copy.py, in a .t span for everyone: the
    line breaks it was saved with (copy.clean) show, because base.html sets
-   span.t in white-space: pre-line. A trainer or owner gets the span as an .ed
-   the editor in base.html can open; everyone else a bare .t, so the public
-   page carries no editor markup at all. The span and its text stay on one
+   span.t in white-space: pre-line. An admin or the owner (can_edit_texts;
+   staff until 15.12.2026, when a Trener lost the editor) gets the span as
+   an .ed the editor in base.html can open; everyone else a bare .t, so the
+   public page carries no editor markup at all. The span and its text stay on one
    line here: a line break inside the span would print.
    An emptied text (stored as "" since 20.10.2026; a required slot, a
    number, is never empty: its default comes back) is nothing at all for a
@@ -21,7 +22,7 @@
   {%- set slot = COPY[key] -%}
   {%- set text = copy_texts.get(key, slot.default) -%}
   {%- set shown = text | gendered -%}
-  {%- if can_edit_copy -%}
+  {%- if can_edit_texts -%}
     <span class="ed t" data-copy="{{ key }}" data-max="{{ slot.max }}" data-label="{{ slot.label }}"{% if slot.required %} data-required{% endif %}{% if shown != text %} data-raw="{{ text }}"{% endif %}>{{ shown }}</span>
   {%- elif text -%}
     <span class="t">{{ shown }}</span>
@@ -37,8 +38,8 @@
    his page is the reader's. `attrs` is the element's own attributes as the
    template wrote them, ' class="hint"' (a leading space). #}
 {% macro opt(key, tag="p", attrs="") -%}
-  {%- if can_edit_copy or copy_texts.get(key, COPY[key].default) -%}
-    <{{ tag }}{{ attrs | safe }}{% if can_edit_copy %} data-opt{% endif %}>{{ t(key) }}</{{ tag }}>
+  {%- if can_edit_texts or copy_texts.get(key, COPY[key].default) -%}
+    <{{ tag }}{{ attrs | safe }}{% if can_edit_texts %} data-opt{% endif %}>{{ t(key) }}</{{ tag }}>
   {%- endif -%}
 {%- endmacro %}
 
@@ -53,7 +54,7 @@
    copy.GYM_CARD_SLOTS), so an emptied one stays empty. #}
 {% macro field(key, text, label) -%}
   {%- set shown = text | gendered -%}
-  {%- if can_edit_copy -%}
+  {%- if can_edit_texts -%}
     <span class="ed t" data-copy="{{ key }}" data-max="{{ CAP }}" data-label="{{ label }}"{% if shown != text %} data-raw="{{ text }}"{% endif %}>{{ shown }}</span>
   {%- elif text -%}
     <span class="t">{{ shown }}</span>
@@ -72,7 +73,7 @@
    (field_lines, below: "lines" and "+ Dodaj tekst"); the bullets pass
    neither. #}
 {% macro field_points(key, entries, label, slot, cls="", add_label="+ Dodaj stavku") -%}
-  {%- if can_edit_copy -%}
+  {%- if can_edit_texts -%}
     <ul{% if cls %} class="{{ cls }}"{% endif %} data-list="{{ key }}" data-max="{{ slot.max_chars }}" data-max-items="{{ slot.max_items }}" data-label="{{ label }}">
       {%- for text in entries %}{% set shown = text | gendered %}
       <li><span class="ed t" data-copy="{{ key }}" data-index="{{ loop.index0 }}" data-max="{{ slot.max_chars }}" data-label="{{ label }}"{% if shown != text %} data-raw="{{ text }}"{% endif %}>{{ shown }}</span><button type="button" class="ed-x" aria-label="Ukloni stavku {{ loop.index }}">✕</button></li>
@@ -140,7 +141,7 @@
 {% macro rows(key) -%}
   {%- set slot = COPY[key] -%}
   {%- set entries = copy_rows(key, copy_texts) -%}
-  {%- if can_edit_copy -%}
+  {%- if can_edit_texts -%}
     <table data-rows="{{ key }}" data-max="{{ slot.max_chars }}" data-max-rows="{{ slot.max_rows }}" data-label="{{ slot.label }}" data-cell0="{{ slot.cell_labels[0] }}" data-cell1="{{ slot.cell_labels[1] }}">
       {%- for row in entries %}{% set i = loop.index0 %}
       <tr>

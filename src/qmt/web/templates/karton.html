@@ -656,7 +656,7 @@
 {% set order = ["pocetna", "srednja", "napredna"] %}
 {# the block's eyebrow (a slot, 25.11.2026): printed while it holds a text,
    for an editor always (his empty box, in edit mode only) #}
-{% set eyebrow = can_edit_copy or copy_text("karton.upitnik.eyebrow", copy_texts) %}
+{% set eyebrow = can_edit_texts or copy_text("karton.upitnik.eyebrow", copy_texts) %}
 {% if onboarding %}
 <section class="upitnik lvl-{{ onboarding.level }}" aria-labelledby="u-level">
   {% if eyebrow or (own and not staff_own) %}
@@ -680,7 +680,7 @@
     {% for fact in u_chips %}<span class="u-fact">{{ fact }}</span>{% endfor %}
     <span class="u-score">{{ u_score }}</span>
   </div>
-  {% set review = onboarding.needs_review and (can_edit_copy or copy_text("karton.staff.review", copy_texts)) %}
+  {% set review = onboarding.needs_review and (can_edit_texts or copy_text("karton.staff.review", copy_texts)) %}
   {% set pain = (onboarding.pain_level or 0) >= pain_ask %}
   {#- the trainer's view's, and since 26.11.2026 (build 4) staff's acting as
      the member (actor): under "Vidi samo trener", staff's own chrome. The
@@ -705,7 +705,7 @@
   <p class="ramp-note">Razina {{ rung }} od 3{% if has_programmes %} — programi na /treninzi prate ovu razinu{% endif %}.</p>
   {% if v2 and onboarding.pain_high and pain_note %}<p class="u-note">{{ pain_note | gendered }}</p>{% endif %}
   {% if not v2 and own %}<p class="u-old">{{ c.t("karton.upitnik.old") }} <a class="tlink" href="/upitnik">{{ c.t("karton.upitnik.old_link") }}</a>.</p>
-  {% elif not v2 and (can_edit_copy or copy_text("karton.staff.old", copy_texts)) %}<p class="u-old">{{ c.t("karton.staff.old") }}</p>{% endif %}
+  {% elif not v2 and (can_edit_texts or copy_text("karton.staff.old", copy_texts)) %}<p class="u-old">{{ c.t("karton.staff.old") }}</p>{% endif %}
   {% if not own or actor %}{% if actor %}<p class="hint u-staff u-answers">Vidi samo trener</p>{% endif %}
   {# the trainer has no "Ispuni ponovno" — for them the answers (ozljede!) are
      the only place this information exists; staff acting as the member read
@@ -733,7 +733,7 @@
       <h2 style="font-size:1.15rem; margin-top:6px;">{{ c.t("karton.upitnik.none_title") }}</h2>
       {# what it is for: the programmes' razina, or with a gym plan alone (1.12.2026) the trainer #}
       {% set why = "karton.upitnik.none_text" if has_programmes else "karton.upitnik.none_gym" %}
-      {% if can_edit_copy or copy_text(why, copy_texts) %}<p class="hint" style="margin-top:4px;">{{ c.t(why) }}</p>{% endif %}
+      {% if can_edit_texts or copy_text(why, copy_texts) %}<p class="hint" style="margin-top:4px;">{{ c.t(why) }}</p>{% endif %}
     </div>
     <a class="btn btn-sm" href="/upitnik">{{ c.t("karton.upitnik.fill") }}</a>
   </div>
@@ -743,10 +743,10 @@
    it (the trainer's view): the eyebrow and one sentence, the block gone
    when both are emptied (.u-none) #}
 {% set text = "karton.upitnik.no_plan" if own else "karton.staff.upitnik_none" %}
-{% if eyebrow or can_edit_copy or copy_text(text, copy_texts) %}
+{% if eyebrow or can_edit_texts or copy_text(text, copy_texts) %}
 <section class="upitnik u-none">
   {% if eyebrow %}<span class="eyebrow">{{ c.t("karton.upitnik.eyebrow") }}</span>{% endif %}
-  {% if can_edit_copy or copy_text(text, copy_texts) %}<p class="hint" style="margin-top:6px;">{{ c.t(text) }}</p>{% endif %}
+  {% if can_edit_texts or copy_text(text, copy_texts) %}<p class="hint" style="margin-top:6px;">{{ c.t(text) }}</p>{% endif %}
 </section>
 {% endif %}
 {% endif %}
@@ -768,10 +768,10 @@
     <h2 id="lim-h">{{ c.t("karton.limits.title") }}</h2>
     {% if own %}<div class="kc-btns"><button type="button" class="act" onclick="qmtToggleForm('ogranicenja')">{{ c.t("karton.limits.edit") }}</button>
       {%- if can_add_doc %}<button type="button" class="act" onclick="qmtToggleForm('lim-docs')">{{ c.t("karton.limits.add_doc") }}</button>{% endif %}</div>
-    {% elif (subject.limitations or docs) and (can_edit_copy or copy_text("karton.staff.limits_flag", copy_texts)) %}<span class="u-flag pain">{{ c.t("karton.staff.limits_flag") }}</span>{% endif %}
+    {% elif (subject.limitations or docs) and (can_edit_texts or copy_text("karton.staff.limits_flag", copy_texts)) %}<span class="u-flag pain">{{ c.t("karton.staff.limits_flag") }}</span>{% endif %}
   </div>
   {% if subject.limitations %}<p class="lim-text">{{ subject.limitations }}</p>
-  {% elif can_edit_copy or copy_text("karton.limits.empty", copy_texts) %}<p class="kc-empty">{{ c.t("karton.limits.empty") }}</p>{% endif %}
+  {% elif can_edit_texts or copy_text("karton.limits.empty", copy_texts) %}<p class="kc-empty">{{ c.t("karton.limits.empty") }}</p>{% endif %}
   {% if own %}
   {% set placeholder = copy_text("karton.limits.placeholder", copy_texts) %}
   <form class="le-edit" method="post" action="/karton/ogranicenja">
@@ -805,8 +805,8 @@
     </form>
     {% endif %}
     {% if docs %}
-    {% set k_pdf = can_edit_copy or copy_text("karton.limits.chip_pdf", copy_texts) %}
-    {% set k_image = can_edit_copy or copy_text("karton.limits.chip_image", copy_texts) %}
+    {% set k_pdf = can_edit_texts or copy_text("karton.limits.chip_pdf", copy_texts) %}
+    {% set k_image = can_edit_texts or copy_text("karton.limits.chip_image", copy_texts) %}
     <ul class="doc-list">
       {%- for d in docs %}{% set day = d.created_at.astimezone(tz).strftime("%-d.%-m.%Y.") %}
       <li><div class="doc-main"><a class="tlink doc-name" href="/media/{{ d.file }}" target="_blank" rel="noopener">{{ d.name }}</a>
@@ -851,13 +851,13 @@
     <div>
       <dt>{{ c.t("karton.weight.height_label") }}</dt>
       {% if subject.height_cm %}<dd class="ms-val">{{ subject.height_cm }} cm</dd>
-      {% elif can_edit_copy or copy_text("karton.weight.height_none", copy_texts) %}<dd class="kc-empty">{{ c.t("karton.weight.height_none") }}</dd>{% endif %}
+      {% elif can_edit_texts or copy_text("karton.weight.height_none", copy_texts) %}<dd class="kc-empty">{{ c.t("karton.weight.height_none") }}</dd>{% endif %}
     </div>
     <div>
       <dt>{{ c.t("karton.weight.mass_label") }}</dt>
       {% if latest_kg %}<dd class="ms-val">{{ latest_kg.kg_text }} kg</dd>
       <dd class="hint ms-date">{{ latest_kg.measured_on.strftime("%-d.%-m.%Y.") }}</dd>
-      {% elif can_edit_copy or copy_text("karton.weight.empty", copy_texts) %}<dd class="kc-empty">{{ c.t("karton.weight.empty") }}</dd>{% endif %}
+      {% elif can_edit_texts or copy_text("karton.weight.empty", copy_texts) %}<dd class="kc-empty">{{ c.t("karton.weight.empty") }}</dd>{% endif %}
     </div>
   </dl>
   {% if own %}
@@ -881,7 +881,7 @@
     {% if may_upload %}
     <div class="field"><label for="ms-doc">Dokument (pdf, jpg, png ili webp, do {{ image_mb }} MB)</label>
       <input id="ms-doc" type="file" name="dokument" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"></div>
-    {% if can_edit_copy or copy_text("karton.weight.hint", copy_texts) %}<p class="hint ms-hint">{{ c.t("karton.weight.hint") }}</p>{% endif %}
+    {% if can_edit_texts or copy_text("karton.weight.hint", copy_texts) %}<p class="hint ms-hint">{{ c.t("karton.weight.hint") }}</p>{% endif %}
     {% endif %}
     <div class="kc-btns">
       <button type="submit" class="btn-sm btn-signal">{{ c.t("karton.weight.save") }}</button>
@@ -926,7 +926,7 @@
           {%- endfor %}
         </select></div>
     </div>
-    {% if can_edit_copy or copy_text("karton.photos.rule", copy_texts) %}<p class="hint ph-rule">{{ c.t("karton.photos.rule") }}</p>{% endif %}
+    {% if can_edit_texts or copy_text("karton.photos.rule", copy_texts) %}<p class="hint ph-rule">{{ c.t("karton.photos.rule") }}</p>{% endif %}
     <div class="kc-btns">
       <button type="submit" class="btn-sm btn-signal">{{ c.t("karton.photos.save") }}</button>
       <button type="button" class="btn-sm btn-ghost" onclick="qmtToggleForm('napredak')">{{ c.t("karton.photos.cancel") }}</button>
@@ -951,7 +951,7 @@
     {%- endfor %}
   </ul>
   {% else %}
-  {% if can_edit_copy or copy_text("karton.photos.empty", copy_texts) %}<p class="kc-empty">{{ c.t("karton.photos.empty") }}</p>{% endif %}
+  {% if can_edit_texts or copy_text("karton.photos.empty", copy_texts) %}<p class="kc-empty">{{ c.t("karton.photos.empty") }}</p>{% endif %}
   {% endif %}
   {% if own and not may_upload %}{{ c.opt("karton.limits.no_plan", "p", ' class="k-noplan"') }}{% endif %}
 </section>
@@ -983,7 +983,7 @@
   </table>
   {% else %}
   {% set empty = "karton.maxes.empty" if own else "karton.staff.maxes_empty" %}
-  {% if can_edit_copy or copy_text(empty, copy_texts) %}<p class="mx-empty">{{ c.t(empty) }}</p>{% endif %}
+  {% if can_edit_texts or copy_text(empty, copy_texts) %}<p class="mx-empty">{{ c.t(empty) }}</p>{% endif %}
   {% endif %}
 </section>
 
@@ -1031,10 +1031,10 @@
     <details class="sets"><summary>{{ c.t("karton.history.more") }}</summary>{{ history_rows(hx.rows[hx_shown:]) }}</details>
     {% endif %}
   </div>
-  {% elif hx_unknown and (can_edit_copy or copy_text("karton.history.unknown", copy_texts)) %}
+  {% elif hx_unknown and (can_edit_texts or copy_text("karton.history.unknown", copy_texts)) %}
   <p class="kc-empty">{{ c.t("karton.history.unknown") }}</p>
   {% endif %}
-  {% elif can_edit_copy or copy_text("karton.history.empty", copy_texts) %}
+  {% elif can_edit_texts or copy_text("karton.history.empty", copy_texts) %}
   <p class="kc-empty">{{ c.t("karton.history.empty") }}</p>
   {% endif %}
 </section>
@@ -1052,9 +1052,9 @@
   <div class="cal-row" {% if s.canceled %}style="opacity:.55;"{% endif %}>
     <span class="when">{{ weekdays_short[s.starts_at.astimezone(tz).weekday()] }} {{ s.starts_at.astimezone(tz).strftime("%-d.%-m. %H:%M") }}</span>
     <span class="what"{% if s.canceled %} style="text-decoration:line-through;"{% endif %}>{{ s.title }}</span>
-    {% if s.canceled and (can_edit_copy or copy_text("karton.termini.canceled", copy_texts)) %}<strong style="margin-left:auto; color:var(--danger); font-size:.72rem;">{{ c.t("karton.termini.canceled") }}</strong>{% endif %}
+    {% if s.canceled and (can_edit_texts or copy_text("karton.termini.canceled", copy_texts)) %}<strong style="margin-left:auto; color:var(--danger); font-size:.72rem;">{{ c.t("karton.termini.canceled") }}</strong>{% endif %}
   </div>
-  {% else %}{% if can_edit_copy or copy_text("karton.termini.empty", copy_texts) %}<p class="empty">{{ c.t("karton.termini.empty") }}</p>{% endif %}{% endfor %}
+  {% else %}{% if can_edit_texts or copy_text("karton.termini.empty", copy_texts) %}<p class="empty">{{ c.t("karton.termini.empty") }}</p>{% endif %}{% endfor %}
   {% if own %}<a class="act act-quiet more" href="/raspored">{{ c.t("karton.termini.open") }}</a>{% endif %}
 </section>
 {% endif %}
@@ -1087,7 +1087,7 @@
       <div class="dcal-grid"></div>
       <div class="dcal-legend hint">
         {%- for key, mark in (("karton.diary.cal_done", "done"), ("karton.diary.cal_todo", "todo"), ("karton.diary.cal_absent", "absent"), ("karton.diary.cal_next", "next")) %}
-        {%- if can_edit_copy or copy_text(key, copy_texts) %}
+        {%- if can_edit_texts or copy_text(key, copy_texts) %}
         <span data-mark="{{ mark }}"><span class="sw dc-{{ mark }}" aria-hidden="true"></span>{{ c.t(key) }}</span>
         {%- endif %}{% endfor %}
       </div>
@@ -1096,7 +1096,7 @@
     <div class="dlay-rows">
     {% if diary or upcoming %}
     <p class="dcal-all" hidden><button type="button" class="act act-quiet" data-all>{{ c.t("karton.diary.cal_all") }}</button></p>
-    {% if can_edit_copy or copy_text("karton.diary.cal_none", copy_texts) %}<p class="hint dcal-none" hidden>{{ c.t("karton.diary.cal_none") }}</p>{% endif %}
+    {% if can_edit_texts or copy_text("karton.diary.cal_none", copy_texts) %}<p class="hint dcal-none" hidden>{{ c.t("karton.diary.cal_none") }}</p>{% endif %}
     {% endif %}
     {# a training done outside a termin (23.11.2026, Amir: "da si on može sam
        upisati koji trening je radio") is made on the tab "Dvoranski treninzi"
@@ -1105,10 +1105,10 @@
        karton keeps the record, each row a link into the training's page #}
     {# a diary row's optional texts (its kickers and chips): printed while
        each holds a text, for an editor always (his empty box) #}
-    {% set k_online = can_edit_copy or copy_text("karton.diary.online", copy_texts) %}
-    {% set k_outside = can_edit_copy or copy_text("karton.diary.outside", copy_texts) %}
-    {% set k_absent = can_edit_copy or copy_text("karton.diary.absent_chip", copy_texts) %}
-    {% set k_canceled = can_edit_copy or copy_text("karton.diary.canceled", copy_texts) %}
+    {% set k_online = can_edit_texts or copy_text("karton.diary.online", copy_texts) %}
+    {% set k_outside = can_edit_texts or copy_text("karton.diary.outside", copy_texts) %}
+    {% set k_absent = can_edit_texts or copy_text("karton.diary.absent_chip", copy_texts) %}
+    {% set k_canceled = can_edit_texts or copy_text("karton.diary.canceled", copy_texts) %}
     {% for row in diary %}
     {% set log = row.log %}{% set s = row.session %}{% set g = row.gym %}
 
@@ -1323,15 +1323,15 @@
     {% endif %}
 
     {% else %}
-    {% if staff_own %}{% if can_edit_copy or copy_text("karton.staff.own_diary_empty", copy_texts) %}<p class="hint">{{ c.t("karton.staff.own_diary_empty") }}</p>{% endif %}{# staff book no termini #}
+    {% if staff_own %}{% if can_edit_texts or copy_text("karton.staff.own_diary_empty", copy_texts) %}<p class="hint">{{ c.t("karton.staff.own_diary_empty") }}</p>{% endif %}{# staff book no termini #}
     {% elif own %}<p class="hint">{{ c.t("karton.diary.empty") }} <a class="tlink" href="/raspored">{{ c.t("karton.diary.empty_link") }}</a>.</p>
-    {% elif can_edit_copy or copy_text("karton.staff.diary_empty", copy_texts) %}<p class="hint">{{ c.t("karton.staff.diary_empty") }}</p>{% endif %}
+    {% elif can_edit_texts or copy_text("karton.staff.diary_empty", copy_texts) %}<p class="hint">{{ c.t("karton.staff.diary_empty") }}</p>{% endif %}
     {% endfor %}
     </div>
     </div>
   </div>
 
-{% if staff_own %}
+{% if staff_own and can_edit_texts %}{# the editor's: an admin's since 15.12.2026 #}
 {# "Svi tekstovi kartona" (25.11.2026): every karton.* text, area by area
    (copy.KARTON_PANEL), each its label over the text itself, an .ed the
    click opens as anywhere on the page: so the texts only a member or the

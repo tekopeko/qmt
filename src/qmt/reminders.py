@@ -6,7 +6,8 @@ Two kinds, one idempotent pass:
 
 - **članarina**: dospijeće falls within staff's days (3 by default) → one
   reminder per plan per cycle (the ref carries the cycle's next_payment
-  date, so the next paid month naturally re-arms the reminder).
+  date, so the next paid month naturally re-arms the reminder); "Uplata
+  članarine" since 15.12.2026 ("Članarina uskoro ističe" until then).
 - **termini** (a reminder of its own since 5.12.2026, claimed as the
   membership's): of a plan held by termini (30.11.2026: each uplata's last
   a month) the unused ones, staff's days before their last day (7 by
@@ -101,18 +102,22 @@ def _memberships(days: int) -> list[Due]:
     """The plans whose dospijeće is within `days` (staff's, 5.12.2026). A
     cycle's ref is the same whatever the days, so a change of them never
     sends one twice; it is the cycle's Kraj (next_payment), so neither does
-    a payment day staff move after the reminder went (9.12.2026). The
-    email's "datum sljedeće uplate" is that payment day (Membership.pay_day:
-    what his page calls "Sljedeća uplata")."""
+    a payment day staff move after the reminder went (9.12.2026). Since
+    15.12.2026 in the member's vocabulary of the three dates (the owner:
+    "the 'kraj clanarine' should be the date when the subscription ends,
+    not when the end of grace period ends"): "Uplata članarine", pay
+    "najkasnije do" dospijeće (until then "Članarina uskoro ističe",
+    "vrijedi do" dospijeće); the email says Kraj as where the membership
+    was valid until and where an uplata extends it from."""
     found = []
     for user, m in db.memberships_expiring(days):
         label = PLAN_LABELS.get(m.plan, m.plan)
         found.append(Due(
             user.id, f"{m.plan}:{m.next_payment.isoformat()}",
             lambda user=user, m=m, label=label: mailer.send_membership_reminder(
-                user.email, label, m.dospijece, plan=m.plan, next_payment=m.pay_day, name=user.name,
+                user.email, label, m.dospijece, plan=m.plan, next_payment=m.next_payment, name=user.name,
                 sex=user.sex),
-            {"title": "Članarina uskoro ističe", "body": f"{label}: vrijedi do {m.dospijece:%-d.%-m.%Y.}",
+            {"title": "Uplata članarine", "body": f"{label}: uplati najkasnije do {m.dospijece:%-d.%-m.%Y.}",
              "url": f"/uplata/{m.plan}" if m.plan in PAY_PLANS else "/moja-clanarina",
              "tag": f"clanarina-{m.plan}"}))
     return found
@@ -140,13 +145,17 @@ def _grace(today) -> list[tuple[int, str, dict]]:
     their payment day (since 9.12.2026 the day staff may set after Kraj:
     db.memberships_entering_grace): (whose, the ref, the message). Its ref
     carries the cycle's next_payment, as the membership reminder's does: a
-    plan paid and lapsed again is a new one."""
+    plan paid and lapsed again is a new one. Its title true from Kraj on
+    (the membership "vrijedi do" Kraj); since 15.12.2026 its body says the
+    last day to pay as every member's text does, "najkasnije do" dospijeće,
+    then that he books and trains until then ("Uplati na vrijeme." with no
+    day until then)."""
     found = []
     for user, m in db.memberships_entering_grace(today):
         label = PLAN_LABELS.get(m.plan, m.plan)
         found.append((user.id, f"{m.plan}:{m.next_payment.isoformat()}", {
             "title": "Članarina je istekla",
-            "body": f"{label}: do {m.dospijece:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.",
+            "body": f"{label}: uplati najkasnije do {m.dospijece:%-d.%-m.%Y.} Do tada još možeš trenirati i rezervirati.",
             "url": f"/uplata/{m.plan}" if m.plan in PAY_PLANS else "/moja-clanarina", "tag": f"istekla-{m.plan}"}))
     return found
 

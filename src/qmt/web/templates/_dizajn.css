@@ -304,7 +304,9 @@ label {
   background: var(--good-deep) content-box;
   color: var(--good-deep-ink);
 }
-.month.card .mday.covered.mine:not(.other) .dot,
+/* (dev, 15.12.2026) the month's open day left out, as the strip's chosen
+   one: its dot is white on the red fill (calendar.html) */
+.month.card .mday.covered.mine:not(.other, [aria-pressed="true"]) .dot,
 .day-strip .covered.has-mine:not([aria-pressed="true"]) .dot {
   box-shadow: 0 0 0 1.5px var(--good-deep-ink);   /* tamnocrvena točkica bi se na tamnozelenoj izgubila */
 }
@@ -392,6 +394,25 @@ label {
   padding: 3px;
   background: var(--accent-fill) content-box;
   color: var(--accent-ink);
+}
+/* (dev, 15.12.2026) the month's open day: a tap on a day shows its termini
+   under the calendar (the owner: "The user should be able to see something
+   changes when he presses on a certain day"), the day marked as the strip
+   marks its chosen one, in its place: the red fill drawn in from the
+   cell's edge over a paid day's green, a due day's dashed gold edge and
+   today's ring kept around it, the white number, a booking's white dot
+   (calendar.html) and the busy bar in the number's ink. Another month's
+   day too: the grid keeps it when tapped */
+.month.card .mday[aria-pressed="true"]:not(.other), .month.card .mday.other[aria-pressed="true"] {
+  padding: 3px;
+  background: var(--accent-fill) content-box;
+  color: var(--accent-ink);
+}
+.month.card .mday[aria-pressed="true"] .mbar {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.month.card .mday[aria-pressed="true"] .mbar > span {
+  background: color-mix(in srgb, currentColor 70%, transparent);
 }
 .day-strip button[aria-pressed="true"] .wd {
   color: var(--text);
@@ -529,6 +550,10 @@ label {
     box-shadow: inset 3px 0 0 var(--accent-fill);
   }
 }
+/* (dev, 15.12.2026) the month's day's rows, the phone's week's at every width */
+.day-panel .sess-row.mine {
+  box-shadow: inset 3px 0 0 var(--accent-fill);
+}
 
 /* crtica uz lijevi rub: moj termin, otvorena stranica u izborniku,
    zadnja poruka, upravo spremljen trening */
@@ -607,6 +632,9 @@ label {
     color: var(--alert-ink);
   }
 }
+.day-panel .sess-row .rs .no {    /* (dev, 15.12.2026) the month's day's rows, at every width */
+  color: var(--alert-ink);
+}
 .cbx-err:not(:empty)::before, .gt-err:not(:empty)::before {
   content: "!";
   content: "!" / "";
@@ -635,6 +663,10 @@ label {
     padding-left: .8em;
     background: radial-gradient(circle, var(--accent-fill) 62%, transparent 66%) 0 .4em / .5em .5em no-repeat;
   }
+}
+.day-panel .sess-row .rs .no {    /* (dev, 15.12.2026) the month's day's rows, at every width */
+  padding-left: .8em;
+  background: radial-gradient(circle, var(--accent-fill) 62%, transparent 66%) 0 .4em / .5em .5em no-repeat;
 }
 
 /* Bijele poveznice na tamnoj podlozi pod mišem postanu malo sivlje

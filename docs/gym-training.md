@@ -162,6 +162,16 @@ card beside (from 1000 px) or above the overview.
   4", each Krug a `<details>`: a saved one folded to its line, the one on screen open
   with its rows' inputs and ONE button "Krug 2 odrađen", which saves and starts the pause
   after a Krug.
+- **A Krug is saved without a reload** (15.12.2026): the script sends "Krug 2 odrađen"
+  and a saved Krug's "Spremi izmjene" by fetch and brings the page to the server's answer
+  (the page its redirect leads to; the server's rules as they were): the Krug just saved
+  under its ✓ and its line, open for a correction, the next one open; a refusal's
+  sentence in the Krug it came back to; the block's row in the overview, the strip, the
+  dock, the clock, the foot; the address the answer's without `?odmor=`. The pause after
+  a Krug starts after the tap (which is what lets an iPhone sound its end, below). No
+  answer or an error: "Nije spremljeno — pokušaj ponovno." in the Krug, nothing changed;
+  an answer that is another page (the login) is gone to. Without the script, the plain
+  form as before. "− krug" / "+ krug" stay plain forms: they start no pause.
 - **The overview** (`#pregled`): every block, a link each, with its mark ("✓", "2/6").
   With two blocks or more, each row's grip at its right edge (the script's) drags its
   block to another place, a mouse, a finger or a pen alike (Pointer Events; the page
@@ -172,11 +182,28 @@ card beside (from 1000 px) or above the overview.
   the order (`…/poredak`); refused or failed, the rows go back and the overview says
   why. Without the script each row has ↑ / ↓ (`…/blok/{bid}/pomak`), the block on screen
   kept.
-- **A save on its way is not lost**: the tick's, the rating's and the order's fetches are
-  `keepalive`, and while one is in flight a tap on one of the page's own links waits for
-  it (4 s at most).
+- **A save on its way is not lost**: the tick's, the rating's, the order's and a Krug's
+  fetches are `keepalive`, and while one is in flight a tap on one of the page's own links
+  waits for it (4 s at most).
 - **The pause bar** is the player's (`_rest_bar.html`), and a pause survives a reload of
   the same training's page.
+- **When the pause sounds** (15.12.2026, the owner: "Sometimes the app rings when the
+  timer expires and sometimes not"): its end is three beeps (880 Hz, 180 ms each, a gain
+  of .5) and, where the phone allows it after a tap, a buzz. A browser sounds a page only
+  after a gesture on it, an iPhone only once a tap has resumed the page's AudioContext:
+  until then the context was made at the first ✓ alone, so a pause the page came with (a
+  Krug's plain form, a reload) ended silent, and so did one after the phone had suspended
+  the sound (the screen locked, a call). Now every gesture on the page arms it (a tap
+  anywhere, a key), a pause the page comes with tries it at once (Chrome lets a page
+  reached by a tap on this site sound; an iPhone waits for the first touch), and the
+  page coming back to the front asks it back. **The screen stays awake** while a pause
+  runs (a screen wake lock, let go when the bar goes, asked again when the page comes
+  back and at a tap while none is held), so the phone's auto-lock does not freeze the
+  page before the end. An end the page saw late (hidden, frozen, the phone locked)
+  sounds when it comes back within 20 s; later, no sound, the bar just goes. What no
+  page can change: an iPhone on silent mutes a page's sound (taking the phone's audio as
+  a music player does would stop the member's own music: never done), and an iPhone
+  never vibrates for a page.
 - **Read only** (a member after the window): the head, the overview with each block's
   record as text, the saved osvrt; no form.
 - A form's word comes back to the main card, the chooser or the overview, never to the

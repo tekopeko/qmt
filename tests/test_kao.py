@@ -145,6 +145,7 @@ def make_user(email: str, name: str = "", is_trainer: bool = False, plans: tuple
     if is_trainer:
         with db.session_scope() as s:
             s.get(User, u.id).is_trainer = True
+            s.get(User, u.id).is_admin = True      # the trainer here is Amir, an admin since 15.12.2026 (tests/test_uloge.py)
     for plan in plans:
         db.record_payment(u.id, plan)
     return u.id
@@ -390,7 +391,7 @@ def _code_names(endpoint) -> set[str]:
 
 def _staff_routes() -> list[tuple[str, str, dict]]:
     """Every route that only staff may use (its endpoint calls
-    _require_trainer or _require_owner: a name its code loads, read from
+    _require_trainer, _require_admin or _require_owner: a name its code loads, read from
     the code itself, not its source text, which a docstring could name and
     an edit of the file could shift), as (method, path with its
     parameters filled, the form fields it requires)."""
@@ -399,7 +400,7 @@ def _staff_routes() -> list[tuple[str, str, dict]]:
         if not isinstance(route, APIRoute):
             continue
         names = _code_names(route.endpoint)
-        if "_require_trainer" not in names and "_require_owner" not in names:
+        if not names & {"_require_trainer", "_require_admin", "_require_owner"}:     # the admin's since 15.12.2026
             continue
         path = re.sub(r"\{(\w+)\}", lambda m: "trening" if m.group(1) == "section" else "1", route.path)
         form = {p.alias: "1" for p in route.dependant.body_params if p.field_info.is_required()}
@@ -655,7 +656,7 @@ def test_the_idle_limit_ends_the_view_and_runs_nothing(monkeypatch):
     assert location(c.get("/karton", follow_redirects=False)) == EXPIRED and "as_user_id" not in session_of(c)
     enter(c, ivan)
     with db.session_scope() as s:                                      # the actor no longer staff
-        s.get(User, coach).is_trainer = False
+        s.get(User, coach).is_trainer = s.get(User, coach).is_admin = False   # (an admin is staff: 15.12.2026)
     r = c.get("/karton", follow_redirects=False)
     assert r.headers["location"] == "/" and "as_user_id" not in session_of(c) and session_of(c)["user_id"] == coach
 

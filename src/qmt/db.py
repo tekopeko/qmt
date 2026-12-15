@@ -1167,23 +1167,67 @@ def set_upitnik_question_options(question_id: int, items: list[str], user_id: in
     return kept
 
 
-def set_trainer_id(user_id: int, is_trainer: bool) -> bool:
+# ---------- the roles (15.12.2026) ----------
+#
+# Four levels (the owner: "I … am the owner and the highest in the hierarchy
+# on the app. Then comes Amir who is the admin, then a trainer i.e. a member
+# of the staff and then finally the users"): the owner by his email
+# (config.OWNER_EMAIL, never a column), an admin (is_trainer and is_admin),
+# a Trener (is_trainer alone), a member. Each change is ONE UPDATE that
+# writes the flags the rule needs together (an admin is always staff,
+# ck_users_admin_staff: staff taken away takes the admin's rights with it,
+# the admin's given gives staff), so two changes at once leave the row as
+# the later one says and never break the rule; an admin's own change
+# carries what he may change in the same statement's WHERE (neither an
+# admin, nor the owner, nor himself), so an account made an admin meanwhile
+# is not his to change. Locks: the account's row alone (a guarded UPDATE).
+
+def _set_role(where: list, values: dict) -> bool:
+    """The roles' one UPDATE: True when a row matched `where` (and so took
+    `values`)."""
     with session_scope() as s:
-        u = s.get(User, user_id)
-        if u is None:
-            return False
-        u.is_trainer = is_trainer
-        return True
+        return s.execute(sa_update(User).where(*where).values(**values)).rowcount == 1
 
 
-def set_trainer(email: str, is_trainer: bool = True) -> bool:
-    """Out-of-band admin grant (scripts/seed only — no route calls this)."""
+def _changeable_by_admin(admin_id: int) -> list:
+    """What an admin may change of an account's role (15.12.2026): one
+    that is neither an admin, nor the owner, nor his own."""
+    rule = [~User.is_admin, User.id != admin_id]
+    if config.OWNER_EMAIL:
+        rule.append(func.lower(func.trim(User.email)) != config.OWNER_EMAIL)
+    return rule
+
+
+def set_trainer_id(user_id: int, is_trainer: bool, by_admin: int | None = None) -> bool:
+    """Staff's role on or off (POST /korisnici/{id}/trainer): on keeps the
+    admin's rights an account holds, off takes them too. `by_admin`: the
+    admin (not the owner) who asks, who may change only an account that is
+    neither an admin, nor the owner, nor his own, asked in the statement
+    itself. True when the account took it; False for no such account, or
+    one not his. One UPDATE, its row alone."""
+    values = {"is_trainer": True} if is_trainer else {"is_trainer": False, "is_admin": False}
+    rule = _changeable_by_admin(by_admin) if by_admin is not None else []
+    return _set_role([User.id == user_id, *rule], values)
+
+
+def set_admin_id(user_id: int, is_admin: bool) -> bool:
+    """The admin's rights on or off (POST /korisnici/{id}/admin, the
+    owner's): on makes the account staff too, off leaves it staff, a
+    Trener. True when the account is there. One UPDATE, its row alone."""
+    values = {"is_trainer": True, "is_admin": True} if is_admin else {"is_admin": False}
+    return _set_role([User.id == user_id], values)
+
+
+def set_trainer(email: str, on: bool = True, admin: bool = False) -> bool:
+    """Out-of-band grant (scripts/make_trainer.py, the tests — no route
+    calls this): staff on or off, as set_trainer_id has it; with `admin`
+    the admin's rights on or off instead, as set_admin_id has them
+    (15.12.2026). False for no such account."""
     with session_scope() as s:
-        u = s.scalar(select(User).where(func.lower(User.email) == email.strip().lower()))
-        if u is None:
-            return False
-        u.is_trainer = is_trainer
-        return True
+        uid = s.scalar(select(User.id).where(func.lower(User.email) == email.strip().lower()))
+    if uid is None:
+        return False
+    return set_admin_id(uid, on) if admin else set_trainer_id(uid, on)
 
 
 # ---------- timetable ----------
@@ -1598,7 +1642,8 @@ def _refusal(s, user_id: int, sess: TrainingSession | None,
         return "članarina", _plan_needed(sess.kind)
     if not m.per_slot and day > m.dospijece:
         return "razdoblje", BookingError(
-            f"Članarina vrijedi do {m.dospijece:%-d.%-m.} — za kasnije termine treba nova uplata.")
+            # (15.12.2026: "vrijedi do" is said of Kraj alone; dospijeće is the last day to pay)
+            f"Uplata najkasnije do {m.dospijece:%-d.%-m.} — za kasnije termine treba nova uplata.")
     # his own already: said so, before his booking counts in the paket and the places
     if _holds(s, user_id, sess.id):
         return "već rezervirano", BookingError("Već si rezervirao/la ovaj termin.")
@@ -6588,9 +6633,10 @@ NO_GYM_PLAN = "Odaberi članarinu."
 
 def gym_after_due(due: date) -> str:
     """A training staff add (or move) after the plan's dospijeće, booking's
-    rule said about the member: "Članarina člana vrijedi do 8.5. — za
-    kasniji dan je treba produljiti."."""
-    return f"Članarina člana vrijedi do {due:%-d.%-m.} — za kasniji dan je treba produljiti."
+    rule said about the member: "Uplata člana najkasnije do 8.5. — za
+    kasniji dan članarinu treba produljiti." (until 15.12.2026 "Članarina
+    člana vrijedi do 8.5.": "vrijedi do" is said of Kraj alone since)."""
+    return f"Uplata člana najkasnije do {due:%-d.%-m.} — za kasniji dan članarinu treba produljiti."
 
 
 def gym_paket_full(quota: int, start: date, end: date) -> str:

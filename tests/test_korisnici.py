@@ -74,6 +74,7 @@ def make_user(email: str, name: str = "", is_trainer: bool = False, plans: tuple
     if is_trainer:
         with db.session_scope() as s:
             s.get(User, u.id).is_trainer = True
+            s.get(User, u.id).is_admin = True      # the trainer here is Amir, an admin since 15.12.2026 (tests/test_uloge.py)
     for plan in plans:
         db.record_payment(u.id, plan)
     return u.id
@@ -185,10 +186,11 @@ def test_staff_see_every_account_the_owner_alone_the_roles():
     email, its role, a member's plans (a lapsed one said so), "čeka
     potvrdu" while not verified, the day it registered. A member's row: his
     karton and "Obriši" (shown by the script), never on a staff account.
-    The owner's page alone has the role controls, the sentence about roles
-    and the record's link; a trainer who is not the owner sees none of them
-    and his post of a role is refused. A member is refused, a guest goes to
-    log in."""
+    The owner's page alone has the admin's role buttons, his sentence about
+    roles and the record's link; since 15.12.2026 (the roles,
+    tests/test_uloge.py) the trainer here, Amir, is an admin, who appoints
+    a Trener ("Promoviraj u trenera") and whose post of the admin's role is
+    refused. A member is refused, a guest goes to log in."""
     coach, owner, ivan, ana, sara = people()
     with db.session_scope() as s:                                        # ana's grupni lapsed
         m = s.scalar(select(Membership).where(Membership.user_id == ana))
@@ -208,17 +210,18 @@ def test_staff_see_every_account_the_owner_alone_the_roles():
         assert f'data-action="/korisnici/{ivan}/obrisi"' in mine and "data-delete hidden" in mine
         assert "polaznik · Grupni trening (istekla)" in row_of(page, "ana@test.local")
         assert '<span class="ko-wait">čeka potvrdu</span>' in row_of(page, "sara@test.local")
-        for email, role in (("coach@test.local", "trener"), ("trener@test.local", "vlasnik")):
+        for email, role in (("coach@test.local", "admin"), ("trener@test.local", "vlasnik")):
             staff = row_of(page, email)
             assert f'<span class="ko-facts">{role} · <span class="ko-since">račun od ' in staff
             assert "obrisi" not in staff and "/karton/" not in staff
-        assert ("/trainer" in page) == is_owner and ("Promoviraj u trenera" in page) == is_owner
-        assert ("uloge dodjeljuje samo vlasnik" in page) == is_owner and ('href="/kao/zapisi"' in page) == is_owner
+        assert "/trainer" in page and "Promoviraj u trenera" in page
+        assert (f'action="/korisnici/{coach}/admin"' in page) == is_owner
+        assert ("admina postavlja samo vlasnik" in page) == is_owner and ('href="/kao/zapisi"' in page) == is_owner
         # both pages say when an account nobody confirmed goes by itself (11.12.2026, db.delete_unverified)
         assert "Račun koji 7 dana čeka potvrdu emaila, a na njemu nema ničega, briše se sam." in page
-    assert 'action="/korisnici/' + str(coach) + '/trainer"' in o.get("/korisnici").text      # the owner's: Ukini trenera
-    assert c.post(f"/korisnici/{ivan}/trainer", data={}).status_code == 403
-    assert db.get_user(ivan).is_trainer is False
+    assert 'action="/korisnici/' + str(coach) + '/admin"' in o.get("/korisnici").text        # the owner's: Ukini admina
+    assert c.post(f"/korisnici/{ivan}/admin", data={}).status_code == 403
+    assert db.get_user(ivan).is_trainer is False and db.get_user(ivan).is_admin is False
     assert client_for("ivan@test.local").get("/korisnici").status_code == 403
     assert TestClient(app).get("/korisnici", follow_redirects=False).headers["location"] == "/login"
 
@@ -713,8 +716,8 @@ def test_korisnici_in_a_browser(server):
     """At 390px (dark) and 360px (light), touch, and 1280px, as the owner
     and as a trainer who is not the owner: no overflow, nothing scrolling
     sideways, every action of a row inside the window and on a touch screen
-    32px tall at least, no word cut in two; the trainer sees no
-    role control. The search narrows the rows as it is typed. "Obriši"
+    32px tall at least, no word cut in two; the trainer, an admin since
+    15.12.2026, sees no control of the admin's role. The search narrows the rows as it is typed. "Obriši"
     opens the dialog for its member, the field focused and the delete
     button waiting for the word, any case, with or without its diacritic;
     sent, the member is gone and the page says so, the search kept. No page
@@ -749,7 +752,7 @@ def test_korisnici_in_a_browser(server):
             check(seen["overflow"] == 0, f"{where} the page overflows by {seen['overflow']}px")
             for key in ("scrollers", "small", "outside", "broken"):
                 check(not seen[key], f"{where} {key}: {seen[key]}")
-            owners = pg.locator("form[action$='/trainer']").count()
+            owners = pg.locator("form[action$='/admin']").count()
             check((owners > 0) == (email == "trener@test.local"), f"{where} role forms: {owners}")
             box = pg.locator("form.ko-search input")
             check(box.is_visible() and not pg.locator("form.ko-search button").is_visible(), f"{where} the box, Traži hidden")

@@ -146,15 +146,15 @@
 <div class="card plan">
   <h3 class="plan-h">{{ field("name") }}</h3>
   <div class="price">{{ field("price") }}{% if item.price is priced %} €{% endif %} <small>{{ field("unit") }}</small>
-    {%- if item.price is numeric and (can_edit_copy or item.base_price is numeric) %}<small class="base"><span class="base-l">{{ field("base_label") }}:</span> {{ field("base_price") }}{% if item.base_price is priced %} €{% endif %}</small>{% endif %}</div>
-  {% if item.note or can_edit_copy %}<p class="plan-desc"{% if can_edit_copy %} data-opt{% endif %}>{{ field("note") }}</p>{% endif %}
-  {% if can_edit_copy %}<form method="post" action="/cjenik/stavka/{{ item.id }}/obrisi" class="ed-gym-x"><button type="submit" aria-label="Obriši uslugu">Obriši uslugu</button></form>{% endif %}
+    {%- if item.price is numeric and (can_edit_texts or item.base_price is numeric) %}<small class="base"><span class="base-l">{{ field("base_label") }}:</span> {{ field("base_price") }}{% if item.base_price is priced %} €{% endif %}</small>{% endif %}</div>
+  {% if item.note or can_edit_texts %}<p class="plan-desc"{% if can_edit_texts %} data-opt{% endif %}>{{ field("note") }}</p>{% endif %}
+  {% if can_edit_texts %}<form method="post" action="/cjenik/stavka/{{ item.id }}/obrisi" class="ed-gym-x"><button type="submit" aria-label="Obriši uslugu">Obriši uslugu</button></form>{% endif %}
 </div>
 {% endmacro %}
 
 {# a group: its plans, then his own services #}
 {% macro group(key, plans=()) %}{% set count = plans | length + services[key] | length %}
-{% if count or can_edit_copy %}
+{% if count or can_edit_texts %}
 <section class="cj-group{% if not count %} is-empty{% endif %}" id="cj-{{ key }}" aria-labelledby="cjh-{{ key }}">
   <div class="cj-head"><h2 id="cjh-{{ key }}">{{ c.t("cjenik.h." ~ key) }}</h2></div>
   {% if plans %}<div class="plan-grid">{% for plan in plans %}{{ plan_card(plan) }}{% endfor %}</div>{% endif %}
@@ -184,7 +184,7 @@
 {{ group("dvorana", ("grupni", "individualni", "poluindividualni", "reformer", "rehabilitacija")) }}
 {{ group("edukacija") }}
 
-{% if can_edit_copy or copy_items("cjenik.notes", copy_texts) %}
+{% if can_edit_texts or copy_items("cjenik.notes", copy_texts) %}
 <div class="cj-notes">{{ c.points("cjenik.notes") }}</div>
 {% endif %}
 </div>

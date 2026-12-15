@@ -172,8 +172,10 @@ class Base(DeclarativeBase):
 
 class User(Base):
     __tablename__ = "users"
-    # the sex the member gave (27.11.2026, migration 3d9a6f2c8b51): SEXES' keys or NULL
-    __table_args__ = (CheckConstraint("sex IN ('f', 'm', 'x')", name="ck_users_sex"),)
+    # the sex the member gave (27.11.2026, migration 3d9a6f2c8b51): SEXES' keys or NULL;
+    # an admin is always staff (15.12.2026, migration b7d41c9e2a60: is_admin below)
+    __table_args__ = (CheckConstraint("sex IN ('f', 'm', 'x')", name="ck_users_sex"),
+                      CheckConstraint("NOT is_admin OR is_trainer", name="ck_users_admin_staff"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
@@ -211,6 +213,18 @@ class User(Base):
     # The trainer runs the timetable and sees rosters; clients only see their own
     # bookings. Same one-owner shape as mojimakrosi's is_admin.
     is_trainer: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    # The admin's rights beside staff's (15.12.2026, migration b7d41c9e2a60;
+    # the owner: "a new role for a trainer who is not an admin … The trainer
+    # is allowed to do everything Amir can do except changing the
+    # subscriptions, shouldnt have a view in the number of users, the revenue
+    # of the gym"): memberships and uplate, the accounts, the messages to
+    # many, and the in-place editor whole ("The trainer shouldnt be allowed
+    # to change any text with the "uredi tekst" button.."; app._is_admin,
+    # _require_admin, _can_edit_texts). is_trainer still
+    # means staff, so an admin is staff too (ck_users_admin_staff); staff
+    # without it is a Trener. The owner holds every right by his email, the
+    # flag or not; docs/staff.md.
+    is_admin: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     # Sign-up proves nothing about inbox ownership until this is true; login
     # refuses unverified accounts (same contract as mojimakrosi).
     email_verified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)

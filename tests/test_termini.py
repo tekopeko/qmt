@@ -1021,7 +1021,7 @@ def test_phone_the_dialog_prolongs_the_chosen_uplata_and_says_until_when(server,
 
         opened("ivan", "grupni")                                      # a monthly plan: no choice, nothing of it
         assert page.locator("#extPacks").is_hidden() and page.locator("#extPack").is_disabled()
-        assert says().startswith("Sljedeća uplata ")
+        assert says().startswith("Vrijedi do ") and ", sljedeća uplata najkasnije do " in says()   # 15.12.2026
         page.locator("#extDlg [data-ext-close]").tap()
 
         opened("ana", "individualni")                                 # one uplata: no question, still named

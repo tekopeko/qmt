@@ -108,6 +108,9 @@ MEMBER_TEMPLATES = (
     # 7.12.2026: logging in with Google, its button (the login's page and
     # window, the sign-up's page) and the sign-up's completion page
     "_google_button.html", "google_dovrsi.html",
+    # 15.12.2026: the raspored's month's day under its card, and the rows,
+    # the plan's dates and the lines under the termini the week shares
+    "_raspored_dan.html",
 )
 # The templates only staff reach: they stay as they are (the owner was told so).
 # Since 27.11.2026 (build 3 of the dvoranski treninzi) Amir's templates' list
@@ -185,10 +188,14 @@ ALLOWED: dict[str, set[str]] = {
     "calendar.html": {
         # a confirm that names the termin (its title, day and time)
         "@data-confirm: u", "@data-confirm: Mjesto se oslobađa za druge.", "@data-confirm: . Mjesto se oslobađa za druge.",
-        # a value's sentence: the repeat's count, the paket's size, the hours, the weeks, the places
+        # a value's sentence: the repeat's count, the paket's size, the hours, the places
         "— još", "Paket od", "treninga je popunjen, ostatak nije rezerviran.", "h prije termina", "h prije termina.",
-        "unaprijed.", "mjesta",
+        "mjesta",
         "do",                                # "2 do 5.12., 8 do 30.12.": bought termini and their last day
+    },
+    # (15.12.2026) the lines the week and the month's day share, calendar.html's until then
+    "_raspored_dan.html": {
+        "unaprijed.",                        # a value's sentence: the weeks of the booking window
         # a staff account's member view (28.11.2026): its line in the booking
         # gate's place, staff's own chrome, which a member never reads
         "Admin račun ne rezervira termine.",
@@ -457,8 +464,12 @@ def test_every_slot_of_this_build_is_printed_by_a_template_or_the_code():
     .other_hint, thirteen); 334 the same day, the link gone: its card's
     texts (profil.kalendar.*, eighteen), the Google block's own title and
     the next termin's way to the card (raspored.next.calendar) went, the
-    raspored's Google calendar card came (raspored.gkal.*, three)."""
-    assert len(BUILD) == 334
+    raspored's Google calendar card came (raspored.gkal.*, three); 338
+    since 15.12.2026, a plan's two dates under the month and the week
+    (raspored.plan.was and .pay), the month's line with no day open
+    (raspored.month.pick) and /moja-clanarina's paid period over before a
+    later payment day (clanarina.status.was)."""
+    assert len(BUILD) == 338
     sources = APP + GCAL_SYNC + "".join((TEMPLATES / n).read_text() for n in MEMBER_TEMPLATES)
     why = {k for k in BUILD if k.startswith("raspored.report.why_")}
     chips = {k for k in BUILD if k.startswith("clanarina.chip.")}

@@ -136,8 +136,11 @@
         {%- endif %}
       </div>
     {%- endmacro %}
-    <div class="au-row"><div class="au-text"><span class="au-name">Članarina uskoro ističe</span>
-        <span class="au-inline">Dana prije isteka: <select name="expiring_days" aria-label="Koliko dana prije isteka članarine">
+    {# the notification by its title, "Uplata članarine" since 15.12.2026 (the
+       member's words for the three dates: its days count to dospijeće, the
+       last day to pay; "Članarina uskoro ističe", "prije isteka", until then) #}
+    <div class="au-row"><div class="au-text"><span class="au-name">Uplata članarine</span>
+        <span class="au-inline">Dana prije roka za uplatu: <select name="expiring_days" aria-label="Koliko dana prije roka za uplatu članarine">
           {%- for n in expiring_days %}<option value="{{ n }}"{% if n == a.expiring_days %} selected{% endif %}>{{ n }}</option>{% endfor %}
         </select> · od 9:00</span>{{ ways("expiring_on", "expiring_email_on") }}</div></div>
     <div class="au-row"><div class="au-text"><span class="au-name">Termini uskoro istječu</span>

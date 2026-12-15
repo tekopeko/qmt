@@ -160,9 +160,11 @@ Only for a fresh install; the cutover restores the existing database instead.
 2. Registration is closed by default, the owner's account too: set
    `SIGNUP_MODE=invite` in `qmt.env`, deploy, sign up with `OWNER_EMAIL`,
    click the verification email.
-3. Grant the trainer (signup NEVER grants it):
+3. Grant the studio's account the admin's rights (signup NEVER grants a role; since
+   15.12.2026 the script without `--admin` makes a Trener, staff without memberships,
+   accounts and the in-place editor: `docs/staff.md`):
    ```bash
-   ssh root@<ip> 'cd /opt/webhost && docker compose exec -T qmt python - <trainer email> < qmt/scripts/make_trainer.py'
+   ssh root@<ip> 'cd /opt/webhost && docker compose exec -T qmt python - --admin <admin email> < qmt/scripts/make_trainer.py'
    ```
 4. Trainer builds the real timetable in `/admin` (seed is dev-only and refuses prod).
    The texts on the landing, moja-clanarina and prehrana pages are edited in place: log

@@ -37,7 +37,7 @@
    the page opens on the first question. The form's data-start names the
    step it opens on. Without JS the guide stands above the questions; in
    edit mode it is at the top, its texts boxes like the questions'. #}
-{% set solo_page = not can_edit_copy %}
+{% set solo_page = not can_edit_texts %}
 {% block title %}Upitnik — QMT{% endblock %}
 {% block head %}
 <style>
@@ -304,9 +304,9 @@
            {%- if q.follows %} data-parent="{{ q.follows }}"
              {%- if q.parent_kind == "yesno" %} data-is="{{ yes if q.condition == 'yes' else no }}"
              {%- elif q.parent_kind == "scale" %} data-from="{{ q.condition[2:] }}"
-             {%- else %} data-has="{{ q.condition | gendered if can_edit_copy else q.condition }}"{% endif %}{% endif %}
-           {%- if can_edit_copy %} data-flag{% if q.depth %} data-depth="{{ [q.depth, 4] | min }}"{% endif %}{% endif %}>
-    {% if can_edit_copy %}{{ controls(q) }}
+             {%- else %} data-has="{{ q.condition | gendered if can_edit_texts else q.condition }}"{% endif %}{% endif %}
+           {%- if can_edit_texts %} data-flag{% if q.depth %} data-depth="{{ [q.depth, 4] | min }}"{% endif %}{% endif %}>
+    {% if can_edit_texts %}{{ controls(q) }}
     <p class="q-ed-line">{{ lines[q.id] }}{% if ifs[q.id] %}<span class="q-ed-if{% if q.muted %} muted{% elif q.void %} void{% endif %}">{{ ifs[q.id] }}</span>{% endif %}</p>{% endif %}
     <p class="q-part">{{ c.t("upitnik.part" ~ q.part ~ ".h") }}</p>
     {% if q.kind == "text" %}
@@ -317,7 +317,7 @@
     {% endif %}
 
     {% if q.kind in ("choice", "multi") %}
-      {% if can_edit_copy %}
+      {% if can_edit_texts %}
       {# the editor's options: the list he edits (✕, "+ Dodaj odgovor"), rows in this page's look #}
       {{ c.field_points(key ~ ".options", q.options, name ~ ": " ~ QUESTION["options"].label, QUESTION["options"],
                         cls="opts", add_label="+ Dodaj odgovor") }}
@@ -352,10 +352,10 @@
       </div>
       {# the two ends' words; one the gym owner emptied takes its "1 =" along #}
       <p class="scale-ends">
-        {%- if can_edit_copy or q.low %}<span>1 = {{ c.field(key ~ ".low", q.low, name ~ ": " ~ QUESTION["low"].label) }}</span>{% else %}<span></span>{% endif -%}
-        {%- if can_edit_copy or q.high %}<span>10 = {{ c.field(key ~ ".high", q.high, name ~ ": " ~ QUESTION["high"].label) }}</span>{% endif -%}
+        {%- if can_edit_texts or q.low %}<span>1 = {{ c.field(key ~ ".low", q.low, name ~ ": " ~ QUESTION["low"].label) }}</span>{% else %}<span></span>{% endif -%}
+        {%- if can_edit_texts or q.high %}<span>10 = {{ c.field(key ~ ".high", q.high, name ~ ": " ~ QUESTION["high"].label) }}</span>{% endif -%}
       </p>
-      {% if can_edit_copy and q.role == "pain" %}
+      {% if can_edit_texts and q.role == "pain" %}
       {# the sentence for a client in pain (upitnik.pain_note): the flash
          after saving and the karton say it, so the editor reaches it here,
          under the pain question, in edit mode (as /moja-clanarina previews
@@ -389,7 +389,7 @@
     </div>
   </section>
 </form>
-{% if can_edit_copy %}
+{% if can_edit_texts %}
 {# the editor's forms: a question moved (↑ / ↓ send smjer) or deleted, one
    added. Here, outside the questionnaire's form; their buttons are in it
    and name them (form="…"). Each brings the page back in edit mode. #}
@@ -570,7 +570,7 @@
     }
   })();
 </script>
-{% if can_edit_copy %}
+{% if can_edit_texts %}
 <script>
   // The editor's "Pita se" (27.10.2026), its two lists; saving is
   // base.html's editor (an answer chosen saves the question and the answer

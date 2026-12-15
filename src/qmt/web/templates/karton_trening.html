@@ -37,7 +37,10 @@
    with "Spremi izmjene"; the one on screen "Krug 2 odrađen"), its rating
    once its last Krug is saved. Every part is a plain form without the
    script but the tick and the rating's tap (each a form with a "Spremi" of
-   its own, which the script hides). #}
+   its own, which the script hides); since 15.12.2026 the script sends a
+   Krug's form itself, the page brought to its answer with no reload (the
+   pause it starts then follows a tap, which an iPhone needs to sound its
+   end), the plain form without it. #}
 {% import "_copy.html" as c with context %}
 {% from "_tagbar.html" import tagbar %}
 {% set no_nudges = true %}
@@ -895,7 +898,7 @@
   // The gym training's script (27.11.2026, build 1 of the dvoranski
   // treninzi). Without it every part is a plain form: a station's set
   // table's "Spremi" saves every row that holds a number, its rating's
-  // "Spremi" its rating, a Krug its own button.
+  // "Spremi" its rating, a Krug its own button (with it, a fetch: below).
   (function () {
     var NOT_SAVED = {{ copy_text("gym.card.failed", copy_texts) | tojson }};
     var page = document.querySelector(".gt"), tid = page ? page.getAttribute("data-training") : "";
@@ -944,8 +947,13 @@
 
     // the pause bar survives a reload of this training's page: its end kept
     // in sessionStorage (qmtRest.keep), picked up while it lies ahead; a
-    // pause the page comes with (?odmor=, a Krug saved) starts here and
-    // leaves the address, so a reload resumes it instead of starting it anew
+    // pause the page comes with (?odmor=, a Krug saved by its plain form:
+    // without the script, or an answer the script could not follow) starts
+    // here and leaves the address, so a reload resumes it instead of
+    // starting it anew. Such a pause has no tap behind it on this page: the
+    // bar tries its tone at once, and on an iPhone the first touch anywhere
+    // on the page arms it (_rest_bar.html, since 15.12.2026; until then it
+    // ended silent there)
     if (rest && rest.keep) rest.keep("qmt-gym-rest-" + tid);
     var odmor = page ? parseInt(page.getAttribute("data-odmor"), 10) || 0 : 0;
     if (odmor > 0 && rest) {
@@ -961,7 +969,9 @@
     // #library-json: a station's form (its tag chips; nothing picked stops at
     // "Odaberi vježbu s popisa."), each of a Kružni set's rows (an empty row
     // is let be: no check); a converted slot's hint narrows the list at the
-    // start, while it finds something (qmtHintStart)
+    // start, while it finds something (qmtHintStart). wirePickers(root):
+    // those in `root`, the page at load or a main card a Krug's save brought
+    // in (15.12.2026)
     var lib = document.getElementById("library-json"), all = [];
     try {
       all = lib ? JSON.parse(lib.textContent).map(function (x) { return {id: String(x[0]), name: x[1], tags: x[2] || ""}; }) : [];
@@ -972,15 +982,17 @@
       if (cbx && !value.value && value.getAttribute("data-hint")) cbx.input.value = qmtHintStart(all, value.getAttribute("data-hint"));
       return cbx;
     }
-    if (window.qmtCombobox) {
-      [].forEach.call(document.querySelectorAll("form.gt-sform input[type=hidden][name=exercise_id][id]"), function (v) {
+    function wirePickers(root) {
+      if (!window.qmtCombobox) return;
+      [].forEach.call(root.querySelectorAll("form.gt-sform input[type=hidden][name=exercise_id][id]"), function (v) {
         var f = v.form;
         picker(v, f, {form: f, tagbar: f.querySelector(".tagbar")});
       });
-      [].forEach.call(document.querySelectorAll("form.gt-plan input[type=hidden][name^=vjezba_][id]"), function (v) {
+      [].forEach.call(root.querySelectorAll("form.gt-plan input[type=hidden][name^=vjezba_][id]"), function (v) {
         picker(v, v.form, {form: v.form, submit: false});
       });
     }
+    wirePickers(document);
     var params = new URLSearchParams(location.search);
     window.addEventListener("load", function () {
       setTimeout(function () {
@@ -995,22 +1007,26 @@
 
     // a Kružni set's row's ✕ asks first while the row holds a set (its
     // words on the button, data-ask-*): base.html's dialog, then the form
-    // sent by that button (the other rows saved first)
-    [].forEach.call(document.querySelectorAll("form.gt-plan button[data-ask]"), function (b) {
-      b.addEventListener("click", function (e) {
-        if (b.dataset.sure || !window.qmtAskConfirm) return;
-        e.preventDefault();
-        var form = b.form;
-        qmtAskConfirm({dataset: {confirmTitle: b.dataset.askTitle, confirm: b.dataset.ask, confirmCta: b.dataset.askCta},
-                       submit: function () {
-                         b.dataset.sure = "1";
-                         if (form.requestSubmit) { form.requestSubmit(b); return; }
-                         var h = document.createElement("input");
-                         h.type = "hidden"; h.name = b.name; h.value = b.value;
-                         form.appendChild(h); form.submit();
-                       }});
+    // sent by that button (the other rows saved first). wireAsks(root):
+    // those in `root`, as wirePickers
+    function wireAsks(root) {
+      [].forEach.call(root.querySelectorAll("form.gt-plan button[data-ask]"), function (b) {
+        b.addEventListener("click", function (e) {
+          if (b.dataset.sure || !window.qmtAskConfirm) return;
+          e.preventDefault();
+          var form = b.form;
+          qmtAskConfirm({dataset: {confirmTitle: b.dataset.askTitle, confirm: b.dataset.ask, confirmCta: b.dataset.askCta},
+                         submit: function () {
+                           b.dataset.sure = "1";
+                           if (form.requestSubmit) { form.requestSubmit(b); return; }
+                           var h = document.createElement("input");
+                           h.type = "hidden"; h.name = b.name; h.value = b.value;
+                           form.appendChild(h); form.submit();
+                         }});
+        });
       });
-    });
+    }
+    wireAsks(document);
 
     // the overview, the strip and the dock follow a station's ticks (a
     // block's mark is "✓" exactly when it is done)
@@ -1151,22 +1167,129 @@
     }
 
     // a block's rating: a tap saves it (a fetch POST, JSON back; its
-    // "Spremi" the no-JS way); a failure says so under the buttons
-    [].forEach.call(document.querySelectorAll("form.gt-rate"), function (f) {
-      var save = f.querySelector(".gt-save"), why = f.querySelector(".gt-err");
-      if (save) save.hidden = true;
-      f.addEventListener("submit", function (e) { e.preventDefault(); });
-      f.addEventListener("change", function (e) {
-        if (e.target.name !== "effort") return;
-        var fd = new FormData(); fd.append("effort", e.target.value);
-        begun();
-        fetch(f.action, {method: "POST", body: fd, credentials: "same-origin", keepalive: true,
-                         headers: {"Accept": "application/json"}})
-          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return r.ok && j.ok ? "" : (j.error || NOT_SAVED); }); })
-          .catch(function () { return NOT_SAVED; })
-          .then(function (msg) { why.textContent = msg; why.hidden = !msg; })
-          .then(ended, ended);
+    // "Spremi" the no-JS way); a failure says so under the buttons.
+    // wireRatings(root): those in `root`, as wirePickers (a Kružni set's
+    // appears with its last Krug saved)
+    function wireRatings(root) {
+      [].forEach.call(root.querySelectorAll("form.gt-rate"), function (f) {
+        var save = f.querySelector(".gt-save"), why = f.querySelector(".gt-err");
+        if (save) save.hidden = true;
+        f.addEventListener("submit", function (e) { e.preventDefault(); });
+        f.addEventListener("change", function (e) {
+          if (e.target.name !== "effort") return;
+          var fd = new FormData(); fd.append("effort", e.target.value);
+          begun();
+          fetch(f.action, {method: "POST", body: fd, credentials: "same-origin", keepalive: true,
+                           headers: {"Accept": "application/json"}})
+            .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return r.ok && j.ok ? "" : (j.error || NOT_SAVED); }); })
+            .catch(function () { return NOT_SAVED; })
+            .then(function (msg) { why.textContent = msg; why.hidden = !msg; })
+            .then(ended, ended);
+        });
       });
+    }
+    wireRatings(document);
+
+    // A Krug saved without a reload (15.12.2026; the owner: "Sometimes the
+    // app rings when the timer expires and sometimes not"). Its plain form
+    // came back as a new page whose pause started at its load, when no tap
+    // had armed the tone there: on an iPhone that pause ended silent, while
+    // a station's, after a ✓'s fetch, sounded. Now the form ("Krug 2
+    // odrađen", a saved Krug's "Spremi izmjene") goes by a fetch, and the
+    // page is brought to what the server's answer shows (the page its
+    // redirect leads to, which the plain form loads; the server's rules as
+    // they were): the Kružni set's card (the Krug just saved under its ✓
+    // and its line, open for a correction, the next one open; a refusal's
+    // sentence in the Krug it came back to), the block's row in the
+    // overview, the strip and the dock (follow), the clock, the remove
+    // form's question, the foot; the address the answer's, ?odmor= out of
+    // it, and its Krug in view, as the answer's anchor puts it. The pause
+    // after a Krug (the answer's data-odmor) starts here, after the tap that
+    // armed the tone (unlock, at the submit), so its end sounds on an iPhone
+    // too. As a tick's save: keepalive, counted by begun() / ended(); one on
+    // its way holds its form's button. No answer or an error: "Nije
+    // spremljeno — pokušaj ponovno." in the Krug, nothing changed; an answer
+    // that is another page (the login) is gone to, and one the page cannot
+    // follow (not this Kružni set's card) is loaded, as the plain form would
+    // have. "− krug" / "+ krug" stay plain forms: they start no pause.
+    function krugSaid(f, why) {
+      var box = [].filter.call(f.children, function (x) { return x.classList.contains("alert"); })[0];
+      if (!box) {
+        box = document.createElement("div");
+        f.insertBefore(box, f.firstChild);
+      }
+      box.className = "alert";
+      box.setAttribute("role", "alert");
+      box.textContent = "";
+      box.appendChild(document.createElement("span")).textContent = why;
+    }
+    function krugLanded(html, url, at) {
+      var doc = new DOMParser().parseFromString(html, "text/html");
+      var fresh = doc.getElementById("glavno"), here = document.getElementById("glavno");
+      var row = doc.querySelector('#pregled a.pl-row[aria-current="step"]');
+      if (!fresh || !here || !row || !fresh.querySelector("section.gt-kset") || !doc.getElementById(at)) return false;
+      var blok = row.getAttribute("data-blok"), mine = document.querySelector('#pregled a.pl-row[data-blok="' + blok + '"]');
+      if (!mine) return false;
+      // the main card, its controls wired as at load
+      fresh = document.importNode(fresh, true);
+      here.parentNode.replaceChild(fresh, here);
+      wirePickers(fresh); wireAsks(fresh); wireRatings(fresh);
+      // the block's row (its line "4 vježbe · krug 2/4", its mark), the strip and the dock
+      mine.innerHTML = row.innerHTML;
+      var mark = mine.querySelector("[data-mark]");
+      follow(blok, mark ? mark.textContent : "");
+      var track = doc.querySelector(".pl-track > span"), bar = document.querySelector(".pl-track > span");
+      if (track && bar) bar.style.width = track.style.width;
+      // the clock, when this was the training's first set
+      var timer = doc.querySelector(".pl-timer[data-started]");
+      if (timer) clockGo(Date.parse(timer.getAttribute("data-started")));
+      // the block's remove form (it asks once a set is saved) and the foot
+      // ("Promijeni predložak" goes with the first set)
+      ["#gt-bx-" + blok, ".gt-foot-col"].forEach(function (sel) {
+        var now = document.querySelector(sel), then = doc.querySelector(sel);
+        if (now && then) now.parentNode.replaceChild(document.importNode(then, true), now);
+      });
+      try {
+        url.searchParams.delete("odmor");
+        history.replaceState(history.state, "", url.pathname + url.search + "#" + at);
+      } catch (x) {}
+      var krug = document.getElementById(at), head = krug && krug.querySelector("summary");
+      if (head) { try { head.focus({preventScroll: true}); } catch (x) {} }
+      if (krug && krug.scrollIntoView) krug.scrollIntoView({block: "start"});
+      var gt = doc.querySelector(".pl.gt"), odmor = gt ? parseInt(gt.getAttribute("data-odmor"), 10) || 0 : 0;
+      if (odmor > 0 && rest) rest.begin(odmor);
+      return true;
+    }
+    document.addEventListener("submit", function (e) {
+      var f = e.target;
+      if (e.defaultPrevented || !f.matches || !f.matches("form.gt-rform") || !window.fetch || !window.DOMParser) return;
+      e.preventDefault();
+      if (f.hasAttribute("data-krug")) return;                       // one on its way: this tap goes nowhere
+      if (rest) rest.unlock();
+      var go = f.querySelector("button[type=submit]"), at = (f.closest("details.gt-kr") || {}).id || "";
+      var hold = function (on) {
+        if (on) f.setAttribute("data-krug", ""); else f.removeAttribute("data-krug");
+        if (!go) return;
+        go.disabled = on;
+        if (on) { go.setAttribute("aria-disabled", "true"); go.setAttribute("data-sending", ""); }
+        else { go.removeAttribute("aria-disabled"); go.removeAttribute("data-sending"); }
+      };
+      var fd = new FormData(f);
+      hold(true);
+      begun();
+      fetch(f.action, {method: "POST", body: fd, credentials: "same-origin", keepalive: true})
+        .then(function (r) {
+          return r.text().then(function (html) {
+            var url = new URL(r.url || f.action, location.href), samePage = url.pathname === location.pathname, landed = false;
+            if (!r.ok) throw new Error(String(r.status));
+            if (samePage) {
+              try { landed = krugLanded(html, url, at); } catch (x) { landed = false; }
+            }
+            if (!landed) location.href = url.href + (samePage && at ? "#" + at : "");
+          });
+        })
+        .catch(function () { hold(false); krugSaid(f, NOT_SAVED); })
+        .then(ended, ended);
     });
 
     // The blocks' order (29.11.2026; the owner: "lets make a change where

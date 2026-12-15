@@ -65,13 +65,15 @@
   </form>
   {#- the four chips (_members_list: `group` the chosen one, `group_start`
      the page's own, each chip's count the whole list's and its link the
-     list in its group, the page's ?q= kept) #}
+     list in its group, the page's ?q= kept). The counts are an admin's
+     (15.12.2026, the owner: a Trener "shouldnt have a view in the number of
+     users"): a Trener's chips and line say none, the line keeps "prikaži sve" #}
   <div class="tagbar kao-groups" role="group" aria-label="Skupina članova" data-start="{{ group_start }}">
     {%- for g in group_chips %}
-    <a class="tag-chip" href="{{ g.href }}" data-grupa="{{ g.key }}"{% if g.key == group %} aria-current="true"{% endif %}>{{ g.word }} <span class="kao-gn">{{ g.count }}</span></a>
+    <a class="tag-chip" href="{{ g.href }}" data-grupa="{{ g.key }}"{% if g.key == group %} aria-current="true"{% endif %}>{{ g.word }}{% if is_admin %} <span class="kao-gn">{{ g.count }}</span>{% endif %}</a>
     {%- endfor %}
   </div>
-  <p class="hint kao-found" aria-live="polite"{% if group == "svi" %} hidden{% endif %}><span class="kao-n">{{ group_n }}</span> od {{ members|length }} · <a class="tlink" href="{{ group_all }}">prikaži sve</a></p>
+  <p class="hint kao-found" aria-live="polite"{% if group == "svi" %} hidden{% endif %}>{% if is_admin %}<span class="kao-n">{{ group_n }}</span> od {{ members|length }} · {% endif %}<a class="tlink" href="{{ group_all }}">prikaži sve</a></p>
   <div class="card kao-list">
     {% for m in members %}
     <div class="kao-row" data-find="{{ m.name }} · {{ m.user.email }}" data-grupe="{{ m.groups|join(' ') }}"{% if group != "svi" and group not in m.groups %} hidden{% endif %}>

@@ -369,7 +369,7 @@ def test_moja_clanarina_follows_how_each_plan_is_paid(stripe_on):
     assert 'data-confirm="Novi paket vrijedi odmah — 80 € mjesečno.' in g
 
     o = _card(page, "online")                                      # cash, sellable: onto the card
-    assert "Sljedeću uplatu obavi do" in _text(o)
+    assert "Sljedeću uplatu obavi najkasnije do" in _text(o)       # the member's words since 15.12.2026
     assert 'action="/placanje/online"' in o and '><span class="t">Prebaci na karticu</span></button>' in o
     assert "Kartica, računi, otkazivanje" not in o and "promjena" not in o
 

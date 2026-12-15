@@ -2502,6 +2502,10 @@ NEW_OPTIONAL = {
     "raspored.series.booked", "raspored.report.nothing", "raspored.next.kicker", "raspored.next.canceled",
     "raspored.next.cutoff", "raspored.month.legend_covered", "raspored.month.legend_grace", "raspored.month.legend_mine",
     "raspored.month.legend_today", "raspored.month.legend_busy", "raspored.plan.until", "raspored.month.none", "raspored.week.beyond",
+    # a plan's two dates and the month's line with no day open (15.12.2026);
+    # /moja-clanarina's "najkasnije do" before dospijeće (clanarina.status.was
+    # is among the status's, above)
+    "raspored.plan.was", "raspored.plan.pay", "raspored.month.pick", "clanarina.fact.latest",
     "raspored.week.empty", *(k for k in copy.SLOTS if k.startswith("raspored.state.")), "raspored.termin.need",
     "raspored.day.none", "raspored.gate.none", "raspored.gate.renew", "raspored.sheet.late", "raspored.sheet.booked",
     "raspored.sheet.free",
@@ -2562,7 +2566,9 @@ NEW_BEFORE = {
     "app.install.pick_item": "„Dodaj na početni zaslon”",
     "app.confirm.title": "Jesi li siguran/na?",
     "app.door.online": "Otvori online treninge",
-    "clanarina.status.grace": "— članarina vrijedi još do",
+    # (clanarina.status.grace, "— članarina vrijedi još do", left on
+    # 15.12.2026: "Još možeš rezervirati i trenirati do", the member's words
+    # for the three dates)
     "clanarina.status.valid": "Članarina vrijedi do",
     "prehrana.text_b": "— aplikaciju u koju opišeš što si jeo svojim riječima, a ona izračuna kalorije i "
                        "makronutrijente te ih usporedi s tvojim ciljevima.",
@@ -2640,15 +2646,22 @@ def test_every_new_text_is_a_slot_with_the_words_the_page_printed():
     card is the block alone) and the next termin's way to the card
     (raspored.next.calendar) went, the raspored's Google calendar card came
     (raspored.gkal.*, three, optional: its caption, its sentence, the
-    broken connection's; its buttons are the profile's)."""
-    assert len(NEW) == 334
+    broken connection's; its buttons are the profile's). 339 since
+    15.12.2026, the member's words for a plan's three dates: under the
+    month and the week its past "je vrijedila do" and "Uplata najkasnije
+    do" (raspored.plan.was, .pay), the month's line with no day open
+    (raspored.month.pick), /moja-clanarina's "najkasnije do" in "Sljedeća
+    uplata" (clanarina.fact.latest) and its paid period over before a later
+    payment day (clanarina.status.was), all five optional; the grace
+    week's words changed with them (clanarina.status.grace)."""
+    assert len(NEW) == 339
     for key in NEW:
         slot = copy.SLOTS[key]
         assert isinstance(slot, copy.Slot) and slot.max == copy.CAP, key
         assert slot.default and copy.clean(slot.default) == slot.default, key
         assert slot.required == (key not in NEW_OPTIONAL), key
         assert slot.label.startswith(NEW_LABELS[key.split(".")[0]]), key
-    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 144
+    assert NEW_OPTIONAL <= set(NEW) and len(NEW_OPTIONAL) == 149
     assert {key: copy.SLOTS[key].default for key in NEW_BEFORE} == NEW_BEFORE
     for key, label in (("raspored.termin.book", "Raspored · termin: gumb Rezerviraj (i u prozoru termina)"),
                        ("player.round.done", "Trening · krug: gumb, iza broja kruga"),

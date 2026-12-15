@@ -7,7 +7,6 @@
   "start_url": "/raspored",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#161616",
   "theme_color": "#2b2b2b",
   "icons": [

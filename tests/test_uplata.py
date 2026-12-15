@@ -64,6 +64,7 @@ def make_user(email: str, is_trainer: bool = False) -> int:
     if is_trainer:
         with db.session_scope() as s:
             s.get(User, u.id).is_trainer = True
+            s.get(User, u.id).is_admin = True      # the trainer here is Amir, an admin since 15.12.2026 (tests/test_uloge.py)
     return u.id
 
 
@@ -560,8 +561,9 @@ def test_the_tier_he_has_is_not_sold_to_him_again():
     html = unescape(c.get("/pretplata/start?razdoblje=month").text)
     now = re.search(r'(?s)<div class="sub-side">(.*?)</div>', html).group(1)
     assert copy.online_tier_names(db.copy_texts())["pro"] in now and 'class="sub-form"' in html
-    due = {m.plan: m for m in db.memberships_for(uid)}["online"].dospijece
-    assert due.strftime("%-d.%-m.%Y.") in now
+    # "Vrijedi do" is the paid period's end since 15.12.2026 (Kraj; dospijeće, a week later, until then)
+    held = {m.plan: m for m in db.memberships_for(uid)}["online"]
+    assert f'Vrijedi do</span> {held.next_payment:%-d.%-m.%Y.}' in now and f"{held.dospijece:%-d.%-m.%Y.}" not in now
 
 
 def test_nothing_is_paid_before_stripe_and_never_without_both_boxes(monkeypatch):

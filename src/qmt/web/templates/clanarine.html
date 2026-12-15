@@ -366,8 +366,14 @@
           {% if paid and paid.note %}<div class="hint next-cycle cl-note">Napomena: {{ paid.note }}</div>{% endif %}
           {% if row["trust"][m.plan] %}<div class="trust">{{ row["trust"][m.plan] }}</div>{% endif %}
           {% if m.per_slot and m.unpaid_uses %}<div class="trust">{{ m.unpaid_uses | length }} {{ termin_word(m.unpaid_uses | length) }} bez uplate</div>{% endif %}
+          {# what an uplata now buys, in the member's words for the three dates
+             (15.12.2026, the owner: staff's pages "should switch to the same
+             wording"): Kraj it extends to, then the next payment "najkasnije
+             do" its dospijeće, the payment day before that where it is not
+             Kraj ("vrijedi do" dospijeće until then) #}
           {% if by_slot %}<div class="hint next-cycle">Uplata dodaje upisani broj termina; vrijede do {{ slots_until.strftime("%-d.%-m.%Y.") }}</div>
-          {% else %}<div class="hint next-cycle">Uplata produljuje do {{ nxt.strftime("%-d.%-m.") }}{% if pay != nxt %}, sljedeća uplata {{ pay.strftime("%-d.%-m.") }}{% endif %} (vrijedi do {{ dosp.strftime("%-d.%-m.") }})</div>{% endif %}
+          {% elif pay != nxt %}<div class="hint next-cycle">Uplata produljuje do {{ nxt.strftime("%-d.%-m.") }}, sljedeća uplata {{ pay.strftime("%-d.%-m.") }}, najkasnije do {{ dosp.strftime("%-d.%-m.") }}</div>
+          {% else %}<div class="hint next-cycle">Uplata produljuje do {{ nxt.strftime("%-d.%-m.") }} (sljedeća uplata najkasnije do {{ dosp.strftime("%-d.%-m.") }})</div>{% endif %}
         </td>
       </tr>
     {% endfor %}
@@ -402,7 +408,7 @@
     </select>
     <button class="btn-sm btn-signal" type="submit">Dodaj + evidentiraj uplatu</button>
   </form>
-  <p class="hint next-cycle" data-month>Uplata: od danas do {{ new_cycle[0].strftime("%-d.%-m.") }} (vrijedi do {{ new_cycle[1].strftime("%-d.%-m.") }})</p>
+  <p class="hint next-cycle" data-month>Uplata: od danas do {{ new_cycle[0].strftime("%-d.%-m.") }} (sljedeća uplata najkasnije do {{ new_cycle[1].strftime("%-d.%-m.") }})</p>
   {% endif %}
 </div>
 {% else %}
@@ -573,7 +579,8 @@
   // plan and the member, and its three dates as the rule sets them now
   // (the form's data-dates), each the app's calendar. Its line says where
   // they land in the page's words, by the month "Uplata produljuje do …
-  // (vrijedi do …)" (a plan not held: "Nova članarina od … do …"), by
+  // (sljedeća uplata najkasnije do …)" (a plan not held: "Nova članarina od
+  // … do …"; "(vrijedi do …)" until 15.12.2026), by
   // termini "Uplata dodaje N termina; vrijede do …", as they change; under
   // it the first rule they break, the server's own sentence, and
   // "Evidentiraj" waits until none. A new Početak moves Kraj a month after
@@ -689,8 +696,12 @@
     }
     function say() {
       var b = end.value, q = parts(pay.value) ? pay.value : b, bad = problem();
-      // the fourth date named where it is not Kraj; dospijeće a week after it
-      var named = q !== b ? ", sljedeća uplata " + words(q) : "";
+      // the next payment as the member's words say it (15.12.2026: staff's
+      // pages too): "najkasnije do" dospijeće, a week after the fourth date,
+      // which is named where it is not Kraj ("vrijedi do" dospijeće until then)
+      var last = words(shift(q, grace));
+      var named = q !== b ? ", sljedeća uplata " + words(q) + ", najkasnije do " + last
+                          : " (sljedeća uplata najkasnije do " + last + ")";
       // the period's trainings where it has its own: the box's, or the paket
       // times whole months (no box); none for a plain month
       var n = nField.hidden ? String(periodN(start.value, b) || "") : nIn.value;
@@ -700,9 +711,9 @@
         says.textContent = "Uplata dodaje " + count + " " + (count % 10 === 1 && count % 100 !== 11 ? "termin" : "termina")
           + "; vrijede do " + words(b) + "." + (opener && "legacy" in opener.dataset ? " Mjesečna članarina ovog plana time prestaje." : "");
       } else if (opener && "new" in opener.dataset) {
-        says.textContent = "Nova članarina od " + words(start.value) + " do " + words(b) + named + " (vrijedi do " + words(shift(q, grace)) + ")" + counted;
+        says.textContent = "Nova članarina od " + words(start.value) + " do " + words(b) + named + counted;
       } else {
-        says.textContent = "Uplata produljuje do " + words(b) + named + " (vrijedi do " + words(shift(q, grace)) + ")" + counted;
+        says.textContent = "Uplata produljuje do " + words(b) + named + counted;
       }
       err.textContent = bad;
       go.disabled = !!bad;
@@ -767,8 +778,9 @@
   // starts from and no training added; as they are typed its line says
   // where the dates land (db.extend_membership's rule: Kraj that many days
   // later, the payment day its days after it (the pill's data-shift,
-  // 9.12.2026; where there are some, the line says Kraj too: "razdoblje do
-  // …"), dospijeće its grace week after that) and what
+  // 9.12.2026), dospijeće its grace week after that; since 15.12.2026 in the
+  // member's words, "Vrijedi do" Kraj, the next payment "najkasnije do"
+  // dospijeće, its day named where it is not Kraj) and what
   // becomes of the trainings. Of a plan held by termini it is one uplata's
   // unused ones (a choice when there are more): so many days after their
   // last day, or after today once that has passed, the same rule. A number
@@ -794,8 +806,10 @@
         el("extSays").textContent = "Vrijede do " + at(n);
         return;
       }
-      el("extSays").textContent = "Sljedeća uplata " + at(n + shiftDays) + ", vrijedi do " + at(n + shiftDays + +form.dataset.grace)
-        + (shiftDays ? ", razdoblje do " + at(n) : "")
+      // in the member's words since 15.12.2026: Kraj "vrijedi do", the next
+      // payment "najkasnije do" dospijeće, its day where it is not Kraj
+      el("extSays").textContent = "Vrijedi do " + at(n) + ", sljedeća uplata "
+        + (shiftDays ? at(n + shiftDays) + ", " : "") + "najkasnije do " + at(n + shiftDays + +form.dataset.grace)
         + (!paket ? "" : !more ? " Preostali treninzi ostaju isti."
            : " Uz preostale još " + more + (more % 10 === 1 && more !== 11 ? " trening." : " treninga."));
     }
@@ -848,12 +862,13 @@
       return t.getUTCFullYear() + "-" + ("0" + (t.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + t.getUTCDate()).slice(-2);
     }
     function words(s) { var p = parts(s); return p ? p[2] + "." + p[1] + "." + p[0] + "." : ""; }
+    // dospijeće "najkasnije do" since 15.12.2026 (the member's words; "vrijedi do" until then)
     function say() {
       var q = day.value;
       if (!parts(q) || q < end || q > shift(end, payMax)) return;
       el("odgSays").textContent = q === end
-        ? "Sljedeća uplata na kraju razdoblja, " + words(end) + ", vrijedi do " + words(shift(end, grace))
-        : "Razdoblje do " + words(end) + ", sljedeća uplata " + words(q) + ", vrijedi do " + words(shift(q, grace))
+        ? "Sljedeća uplata na kraju razdoblja, " + words(end) + ", najkasnije do " + words(shift(end, grace))
+        : "Razdoblje do " + words(end) + ", sljedeća uplata " + words(q) + ", najkasnije do " + words(shift(q, grace))
           + " Tako svaki mjesec dok ne promijeniš.";
     }
     day.addEventListener("change", say);

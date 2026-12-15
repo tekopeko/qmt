@@ -1,0 +1,139 @@
+{#- The month's day under its card, and what the week and it share
+   (15.12.2026, the owner: "In the raspored then on the monthly view, when
+   pressing a certain day, I shouldnt be sent to the weekly layout, but I
+   should be shown the slots only for that day similarly how the calendar
+   in the Karton works … My first guess is to put the slots just below the
+   calendar because they dont fit next to the calendar on the phone
+   layout"). calendar.html imports it with its context: a termin's row (the
+   phone's week, the month's day at every width), the plan's two dates,
+   the lines under the termini and the zone under the month. app.calendar
+   renders it alone with ?okvir=1: the zone, which a tap on a day swaps in.
+   Imported, it prints nothing. -#}
+{% import "_copy.html" as c with context %}
+
+{# a termin as one 56px row (the phone's week since 17.10.2026; the month's
+   day): time · title (one line) + 1:1 · the state at the right end. Staff
+   in the admin view (`roster`): a link to the termin's roster. A member:
+   a button that opens the sheet (#sheet) when the termin has something
+   for him to do, else a plain row; staff in the member view (`no_book`)
+   book nothing. `day` is the termin's day (its `date`) #}
+{% macro row(s, day, roster, no_book) %}
+      {% if roster %}
+      <a class="sess-row{% if s.past %} past{% endif %}{% if s.canceled %} canceled{% endif %}{% if s.closed %} closed{% endif %}" href="/admin/session/{{ s.id }}">
+        <span class="rt">{{ s.time }}–{{ s.end }}</span>
+        <span class="rn">{{ s.title }}</span>{% if s.one_on_one %}<span class="tag-11">1:1</span>{% endif %}
+        <span class="rs">{% if s.canceled %}{{ c.opt("raspored.state.canceled", "span", ' class="no"') }}{% elif s.closed %}{{ c.opt("raspored.state.closed", "span") }}{% else %}<span>{{ c.t("raspored.trainer.roster") }} <b class="{{ 'no' if s.full else 'ok' }}">{{ s.booked }}</b>/{{ s.capacity }}</span>{% endif %}<span class="chev" aria-hidden="true">›</span></span>
+      </a>
+      {% else %}
+      {# what a tap does: book (free, allowed, open, inside the paid period), mine (cancel while allowed), mine-late (say until when); nothing otherwise #}
+      {%- if s.canceled or s.past %}{% set act = "" %}
+      {%- elif s.mine %}{% set act = "mine" if s.can_cancel else "mine-late" %}
+      {%- elif s.allowed and not s.spent and not s.full and not s.closed and not s.after_period and not no_book %}{% set act = "book" %}
+      {%- else %}{% set act = "" %}{% endif %}
+      {%- set when = weekdays_short[day.date.weekday()] ~ " " ~ day.date.strftime("%-d.%-m.") %}
+      {% if act %}
+      <button type="button" class="sess-row{% if s.mine %} mine{% endif %}" aria-haspopup="dialog"
+              aria-label="{{ s.title }}, {{ when }} u {{ s.time }}–{{ s.end }}: {{ 'slobodno' if act == 'book' else 'rezervirano' }}"
+              data-id="{{ s.id }}" data-title="{{ s.title }}" data-date="{{ day.date.isoformat() }}" data-day="{{ when }}"
+              data-time="{{ s.time }}" data-end="{{ s.end }}" data-booked="{{ s.booked }}" data-capacity="{{ s.capacity }}"
+              data-state="{{ act }}" data-weekly="{{ '1' if s.weekly else '0' }}" data-oneonone="{{ '1' if s.one_on_one else '0' }}"
+              {%- if s.repeat_until %} data-until="{{ s.repeat_until.strftime('%-d.%-m.') }}"{% endif %}>
+      {% else %}
+      <div class="sess-row{% if s.mine %} mine{% endif %}{% if s.past %} past{% endif %}{% if s.canceled %} canceled{% endif %}{% if s.closed %} closed{% endif %}">
+      {% endif %}
+        <span class="rt">{{ s.time }}–{{ s.end }}</span>
+        <span class="rn">{{ s.title }}</span>{% if s.one_on_one %}<span class="tag-11">1:1</span>{% endif %}
+        <span class="rs">
+          {%- if s.canceled %}{{ c.opt("raspored.state.canceled", "span", ' class="no"') }}
+          {%- elif s.mine %}{{ c.opt("raspored.state.mine", "span", ' class="ok"') }}
+          {%- elif s.closed %}{{ c.opt("raspored.state.closed", "span") }}
+          {%- elif not s.past and not s.allowed %}{{ c.opt("raspored.termin.need", "span", ' class="need"') }}
+          {%- elif not s.past and s.spent %}{{ c.opt("raspored.termin.spent", "span", ' class="need"') }}
+          {%- elif s.one_on_one %}{% if s.full %}{{ c.opt("raspored.state.taken", "span", ' class="no"') }}{% else %}{{ c.opt("raspored.state.free", "span") }}{% endif %}
+          {%- elif s.full %}{{ c.opt("raspored.state.full", "span", ' class="no"') }}
+          {%- else %}<span><b class="ok">{{ s.booked }}</b>/{{ s.capacity }}</span>{% endif %}
+          {%- if act %}<span class="chev" aria-hidden="true">›</span>{% endif -%}
+        </span>
+      {% if act %}</button>{% else %}</div>{% endif %}
+      {% endif %}
+{% endmacro %}
+
+{# A plan's two dates as a member reads them (15.12.2026, the owner: "the
+   'kraj clanarine' should be the date when the subscription ends, not when
+   the end of grace period ends"): "vrijedi do" Kraj (next_payment, where
+   the paid period [Početak, Kraj) ends), "je vrijedila do" from Kraj's day
+   on, the period then being over; "najkasnije do" dospijeće, the last day
+   to pay (the payment day + 7). Each date ends its sentence with its own
+   full stop; the words are slots #}
+{% macro plan_line(m) -%}
+{{ c.t("raspored.plan.was" if m.next_payment <= today else "raspored.plan.until") }} {{ m.next_payment.strftime("%-d.%-m.%Y.") }} {{ c.t("raspored.plan.pay") }} {{ m.dospijece.strftime("%-d.%-m.%Y.") }}
+{%- endmacro %}
+
+{# under termini after a running plan's dospijeće, which offer nothing:
+   said once, with the way to renew. The sentence is one span: the line is
+   a flex row, and its words and its dates one item #}
+{% macro renew_line(m) -%}
+<p class="hint gate-line"><span>{{ plan_line(m) }} {{ c.t("raspored.gate.renew") }}</span> <a class="btn btn-sm" href="/moja-clanarina">{{ c.t("raspored.gate.renew_link") }}</a></p>
+{%- endmacro %}
+
+{# the moment they most want a plan: the way to the gym's cards, with
+   their prices and their payment windows #}
+{% macro gate_line() -%}
+<p class="hint gate-line">{{ c.t("raspored.gate.none") }} <a class="btn btn-sm" href="/#dvorana">{{ c.t("raspored.gate.link") }}</a></p>
+{%- endmacro %}
+
+{# staff's member view (28.11.2026): the booking gate's place, one muted line of their own (no slot) #}
+{% macro staff_line() -%}
+<p class="hint gate-line">Admin račun ne rezervira termine.</p>
+{%- endmacro %}
+
+{# a member past the booking window: nothing to book yet #}
+{% macro beyond() -%}
+{{ c.t("raspored.week.beyond") }} {{ weeks_ahead }} unaprijed.
+{%- endmacro %}
+
+{# The zone under the month's card (#dan, what a tap swaps): the open day's
+   panel, its heading (the weekday and the date) and its termini as the
+   phone's week has them, in the week's card, then the week's sentences for
+   a day: past the booking window, none that day, staff's line, no plan
+   running (the gate), termini after the plan's dospijeće (its dates and
+   the way to renew); with no day open, one muted line asks for one. Then
+   the month's own line under it all, the plan's two dates, or a member
+   with none running the way to the plans, unless the panel just said it.
+   data-day and data-week: the script's, for the address and the week's
+   icon #}
+{% macro zone() %}
+{%- set roster = can_edit_copy and bar_admin %}{% set no_book = can_edit_copy and not roster %}
+<div class="day-zone" id="dan"{% if panel %} data-day="{{ panel.date.isoformat() }}" data-week="{{ panel.week }}"{% endif %}>
+  {% if panel %}
+  <section class="day-panel" aria-labelledby="danNaslov">
+    <h2 id="danNaslov">{{ panel.name }} {{ panel.date.strftime("%-d.%-m.%Y.") }}</h2>
+    {% if panel.beyond %}
+    <p class="hint dz-line">{{ beyond() }}</p>
+    {% elif panel.sessions %}
+    <div class="day-col dz-rows">
+      {% for s in panel.sessions %}{{ row(s, panel, roster, no_book) }}{% endfor %}
+    </div>
+    {% else %}
+    {{ c.opt("raspored.day.none", "p", ' class="hint dz-line"') }}
+    {% endif %}
+    {% if no_book %}{{ staff_line() }}
+    {% elif not can_edit_copy and not has_active_plan %}{{ gate_line() }}
+    {% elif panel.period_plan %}{{ renew_line(panel.period_plan) }}
+    {% endif %}
+  </section>
+  {% else %}
+  {{ c.opt("raspored.month.pick", "p", ' class="hint dz-pick"') }}
+  {% endif %}
+  {% if can_edit_copy %}
+  {% elif panel and (not has_active_plan or panel.period_plan) %}{# the panel said it #}
+  {% elif valid_plan %}
+  <p class="hint month-note"><span>{{ plan_line(valid_plan) }}</span></p>
+  {% elif slots_left %}{# the line below says what is left #}
+  {% else %}
+  <p class="hint month-note">{{ c.t("raspored.month.none") }} <a class="act" href="/#dvorana">{{ c.t("raspored.gate.link") }}</a></p>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{%- if okvir %}{{ zone() }}{% endif %}

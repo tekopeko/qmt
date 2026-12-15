@@ -2,7 +2,8 @@
 
 Read this before adding or changing any text a member or a guest reads, a price, the
 landing page, or the editor. The rule in one line: **every member-facing text is a slot
-the trainer and the owner edit in place**, and a test fails for a literal that is not.
+an admin and the owner edit in place** (since 15.12.2026: a Trener, staff without the admin's
+rights, reads every page as a member does: `docs/staff.md`), and a test fails for a literal that is not.
 
 ## Routes
 
@@ -10,12 +11,12 @@ the trainer and the owner edit in place**, and a test fails for a literal that i
 |---|---|---|
 | `GET /` | public | the landing page |
 | `GET /prehrana` (`/nutricionizam` 301s to it) | public | the MojiMakrosi link page |
-| `POST /copy/{key}` | staff | saves one text (JSON); `reset=1` restores the default |
-| `POST /copy/{key}/slika` | staff | an announcement's photo |
-| `POST /aktualno/nova`, `/aktualno/{id}/obrisi`, `/aktualno/{id}/pomak` | staff | announcements: add, delete, move |
-| `POST /dvorana/nova`, `/dvorana/{id}/obrisi` | staff | the gym's cards: add, delete |
-| `POST /cjenik/stavka/nova`, `/cjenik/stavka/{id}/obrisi` | staff | the price list's own services: add, delete |
-| `GET /tekstovi` | staff | every plain slot on one page |
+| `POST /copy/{key}` | admin | saves one text (JSON); `reset=1` restores the default |
+| `POST /copy/{key}/slika` | admin | an announcement's photo |
+| `POST /aktualno/nova`, `/aktualno/{id}/obrisi`, `/aktualno/{id}/pomak` | admin | announcements: add, delete, move |
+| `POST /dvorana/nova`, `/dvorana/{id}/obrisi` | admin | the gym's cards: add, delete |
+| `POST /cjenik/stavka/nova`, `/cjenik/stavka/{id}/obrisi` | admin | the price list's own services: add, delete |
+| `GET /tekstovi` | admin | every plain slot on one page |
 | `GET /slika/{name}` | public | an announcement's photo (only names an announcement holds; cached a year) |
 
 ## Slots
@@ -57,7 +58,7 @@ Through **virtual keys** on the same route, each field edited as its slot type s
 - **The gym's cards** (`#dvorana`; `gym_cards`, up to 8): `dvorana.<id>.<field>`. A card
   with `plans` is priced by its first plan's price slots; a card the gym owner adds has
   none, its own price, and "Javi nam se" for a button, which opens the contact or, when
-  staff pick a plan in edit mode ("Gumb otvara", `buys`, `POST /dvorana/{id}/gumb`), that
+  an admin picks a plan in edit mode ("Gumb otvara", `buys`, `POST /dvorana/{id}/gumb`), that
   plan's payment window (`docs/booking.md`).
 - **The price list's own services** (`/cjenik`; `price_items`, `models.PriceItem`, up to
   40): `cjenik.<id>.<field>` (name, note, price, `unit` ("/ tretman"), base_price,
@@ -176,6 +177,11 @@ questionnaire's health consent (`upitnik.privacy_*`) link them too.
   member's Google Calendar shows with each termin, a slot since 7.12.2026,
   `profil.kalendar.location`: an event has no page to print code on, and its words are
   all the trainer's to edit, on `/tekstovi`). Staff-only templates are literals.
+- **A plan's three dates have one vocabulary** (15.12.2026; `docs/booking.md`,
+  Memberships, "What a member reads"): "vrijedi do" is Kraj alone ("je vrijedila do" from
+  its day on), "najkasnije do" is dospijeće, the last day to pay; staff's sentences too.
+  A slot printed before one of the dates names it in its label ("prije datuma kraja
+  razdoblja", "prije datuma dospijeća"), so whoever retypes it keeps the date's meaning.
 - **`/tekstovi`** lists every plain slot by page and area (`copy.text_pages`; the card
   payments' own, `copy.CARD_TEXTS`, only with Stripe's keys), with a search, so the texts
   only a member or a guest sees are in the editor's reach.

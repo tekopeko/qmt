@@ -15,11 +15,18 @@ The head and the month view (18.10.2026; two icons and arrows since
 30.11.2026): the title with the two views' icons at its right end, the
 interval centred between its two arrows right above the days, none of the
 desktop's three buttons; the icons follow the day the strip shows, the
-month's opens the month (no strip, no sheet), every number on the paid
-period's tint is AA in both themes, a tap on a day opens its week on that
-day, and the week's leads back; staff alike. Since that night the desktop
-has the same head, icons and arrows, and the month (the owner: "the same
-thing for the desktop version").
+month's opens the month (no strip), every number on the paid period's tint
+is AA in both themes, a tap on a day opens its week on that day (until
+15.12.2026: since then its termini under the month, the week's icon leading
+to that day's week), and the week's leads back; staff alike. Since that
+night the desktop has the same head, icons and arrows, and the month (the
+owner: "the same thing for the desktop version").
+
+The month's day (15.12.2026, the end of the file): a tap swaps the day's
+termini in under the month with no page loaded and presses the day at
+once, the address following; the card scrolls under the bar when the day's
+heading is off the screen and not when it is seen; the sheet books from it
+and comes back to the month; reduced motion, 360px, and no script.
 
 The week in the month's look (7.12.2026, the designer's layer): on a phone
 the week's bar and its strip of days are one card, each day a cell of the
@@ -375,10 +382,11 @@ TINT = r"""() => {
     return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
   const kind = c => (c.classList.contains('other') ? 'other ' : '')
     + (['covered', 'grace'].find(k => c.classList.contains(k)) || '');
-  // a month's cells; or a week's days, the chosen one (red) aside, the weekday's and the number's ratio.
+  // a month's cells; or a week's days, the chosen one (red) aside (since 15.12.2026 the month's open
+  // day too, the strip's red), the weekday's and the number's ratio.
   // A day's look is its cell's fill and its edge (a week's day's cell: .dcell, the month's since
   // 7.12.2026), an edge's colour only where there is one
-  return [...document.querySelectorAll('.month .mday, .day-strip button[aria-pressed="false"]')].map(c => {
+  return [...document.querySelectorAll('.month .mday[aria-pressed="false"], .day-strip button[aria-pressed="false"]')].map(c => {
     const words = c.matches('.mday') ? [c] : [...c.querySelectorAll('.wd, .dn')].filter(() => !c.classList.contains('is-empty'));
     const look = getComputedStyle(c.matches('.mday') ? c : c.querySelector('.dcell'));
     return {n: c.textContent.trim(), kind: kind(c), ratio: Math.min(99, ...words.map(w => +ratio(w).toFixed(2))),
@@ -458,20 +466,30 @@ def test_phone_switches_to_the_month_and_back(server):
 
         tap(pg, '.view-switch a[data-view="month"]')                           # Mjesec
         st = pg.evaluate(VIEW)
-        if st["search"] != f"?view=month&month={this_month}" or not st["month"] or st["strip"] or st["sheet"] \
+        if st["search"] != f"?view=month&month={this_month}" or not st["month"] or st["strip"] \
                 or st["grid"] or st["pressed"] != ["Mjesečni prikaz"] or not st["fit"] or st["cells"] != 7 * st["rows"] \
                 or st["overflow"]:
             problems.append(f"{where} Mjesec did not open the month page: {st}")
         target = pg.evaluate("""() => { const c = [...document.querySelectorAll('.month .mday:not(.other):is(.covered, .grace)')];
-                                        return c.length ? c[c.length - 1].getAttribute('href') : null; }""")
-        day = date.fromisoformat(target.rsplit("day=", 1)[1]) if target else None
+                                        return c.length ? c[c.length - 1].dataset.day : null; }""")
+        day = date.fromisoformat(target) if target else None
         if day is None or not today <= day <= today + timedelta(days=10):
             problems.append(f"{where} no paid day ahead in the month: {target}")
         else:
-            tap(pg, f'.month a.mday[href="{target}"]')                         # a tap on a paid day: its week
+            # a tap on a paid day: its termini under the month, no page
+            # loaded (15.12.2026; its week until then), and the week's icon
+            # leads to its week on it
+            pg.evaluate("window.__kept = 1")
+            pg.click(f'.month a.mday[data-day="{day}"]')
+            pg.wait_for_function(f"() => document.getElementById('dan').dataset.day === '{day}'")
+            st = pg.evaluate(VIEW)
+            if st["search"] != f"?view=month&day={day}" or not st["month"] or st["grid"] \
+                    or pg.evaluate("window.__kept") != 1 or st["links"]["week"] != f"/raspored{week_of(day)}":
+                problems.append(f"{where} a tap on {day} did not open its day under the month: {st}")
+            tap(pg, '.view-switch a[data-view="week"]')                        # Tjedan: that day's week
             st = pg.evaluate(VIEW)
             if st["search"] != week_of(day) or st["day"] != str(day) or not st["grid"]:
-                problems.append(f"{where} a tap on {day} did not open its week on it: {st}")
+                problems.append(f"{where} Tjedan did not open the day's week on it: {st}")
             tap(pg, '.view-switch a[data-view="month"]')
             tap(pg, '.view-switch a[data-view="week"]')                        # Tjedan: back to the week
             st = pg.evaluate(VIEW)
@@ -580,10 +598,16 @@ def test_phone_switches_to_the_month_and_back(server):
         size = pg.evaluate("(r => [r.width, r.height])(document.querySelector('.month .mday').getBoundingClientRect())")
         if not st["month"] or st["grid"] or st["overflow"] or not st["fit"] or min(size) < 70:
             problems.append(f"[1280px] the desktop's month: {st} {size}")
-        tap(pg, '.month a.mday:not(.other)')
+        # a day opens its termini under the month at every width (15.12.2026), as wide as its card
+        first = pg.evaluate("document.querySelector('.month a.mday:not(.other)').dataset.day")
+        pg.click(f'.month a.mday[data-day="{first}"]')
+        pg.wait_for_function(f"() => document.getElementById('dan').dataset.day === '{first}'")
         st = pg.evaluate(VIEW)
-        if not st["grid"] or st["month"]:
-            problems.append(f"[1280px] a day did not open its week: {st}")
+        wide = pg.evaluate("""() => { const z = document.getElementById('dan').getBoundingClientRect(),
+                                            m = document.querySelector('.month').getBoundingClientRect();
+                                      return Math.abs(z.left - m.left) <= 1 && Math.abs(z.right - m.right) <= 1; }""")
+        if st["grid"] or not st["month"] or st["overflow"] or not wide:
+            problems.append(f"[1280px] a day did not open under the month: {st}, as wide as it {wide}")
         ctx.close()
         browser.close()
     print("\n".join(problems))
@@ -703,10 +727,14 @@ def test_the_phone_head_has_two_icons_and_the_interval_between_its_arrows(server
             shown = h["span"]["text"]
             check(look(tap=".span-nav .go:last-child")["span"]["text"] != shown
                   and look(tap=".span-nav .go:first-child")["span"]["text"] == shown, f"{where} the months' arrows")
-            target = pg.locator(".month a.mday:not(.other)").nth(9)
-            day = date.fromisoformat(target.get_attribute("href").rsplit("day=", 1)[1])
-            h = look(tap=f'.month a.mday[href$="day={day}"]')
-            check(h["grid"] is None and h["span"]["text"] == said(day - timedelta(days=day.weekday())), f"{where} a day's week: {h['span']}")
+            # a day: its termini under the month, the head as it was (15.12.2026; its week until then)
+            day = date.fromisoformat(pg.locator(".month a.mday:not(.other)").nth(9).get_attribute("data-day"))
+            pg.tap(f'.month a.mday[data-day="{day}"]')
+            pg.wait_for_function(f"() => document.getElementById('dan').dataset.day === '{day}'")
+            h = pg.evaluate(HEAD)
+            check(h["grid"] is not None and h["days"] is None and h["span"]["text"] == shown
+                  and h["week"]["href"] == f"/raspored?week={day - timedelta(days=day.weekday())}&day={day}",
+                  f"{where} a day's tap: {h['span']} {h['week']}")
             ctx.close()
 
         for email in ("trener@test.local", "ivan@test.local"):
@@ -857,6 +885,206 @@ def test_the_phone_week_is_the_months_card(server):
         login(pg, None)
         w = pg.evaluate(CARD)
         check(not w["shown"] and w["nav"] == "rgba(0, 0, 0, 0)", f"[390px, no script] the bar: {w['nav']}, strip seen {w['shown']}")
+        ctx.close()
+        browser.close()
+    print("\n".join(problems))
+    assert not problems, f"{len(problems)} problems, listed above"
+
+
+# ---------- the month's day (15.12.2026) ----------
+
+# the month's day as a phone has it: the zone's day, its heading (its words
+# and its box), the top bar's foot, the month's card's top (#mjesec), the
+# rows (how many, how many on the screen), the days pressed, the address, a
+# page not loaded again (window.__kept), the scroll, the sideways scroll, and
+# the pressed cell's fill, drawn in as the strip's chosen day's, beside the
+# red token
+DAY = r"""() => {
+  const g = el => getComputedStyle(el);
+  const zone = document.getElementById('dan'), head = zone.querySelector('h2');
+  const bar = document.querySelector('.topbar').getBoundingClientRect();
+  const top = document.getElementById('mjesec').getBoundingClientRect();
+  const rows = [...zone.querySelectorAll('.sess-row')].map(r => r.getBoundingClientRect());
+  const p = document.createElement('i'); p.style.background = 'var(--accent-fill)'; document.querySelector('.month').appendChild(p);
+  const red = g(p).backgroundColor; p.remove();
+  const cell = document.querySelector('.month .mday[aria-pressed="true"]'), hr = head && head.getBoundingClientRect();
+  return {day: zone.dataset.day || null, head: head ? head.textContent.trim() : null,
+          headTop: hr ? hr.top : null, headBottom: hr ? hr.bottom : null, barBottom: bar.bottom, cardTop: top.top,
+          rows: rows.length, seen: rows.filter(r => r.top >= bar.bottom && r.bottom <= innerHeight).length,
+          tall: rows.every(r => r.height >= 56 && r.left >= 0 && r.right <= innerWidth),
+          pressed: [...document.querySelectorAll('.month .mday[aria-pressed="true"]')].map(a => a.dataset.day),
+          search: location.search, kept: window.__kept || 0, scrollY: Math.round(scrollY), innerHeight,
+          doc: document.documentElement.scrollHeight, zoneH: Math.round(zone.getBoundingClientRect().height),
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          fill: cell ? g(cell).backgroundColor : null, red, drawnIn: cell ? g(cell).backgroundClip === 'content-box' : null};
+}"""
+
+
+def test_a_tap_on_a_day_shows_its_termini_under_the_month(server):
+    """The owner (15.12.2026): "when pressing a certain day, I shouldnt be
+    sent to the weekly layout, but I should be shown the slots only for that
+    day … The user should be able to see something changes when he presses
+    on a certain day". At 390 × 844, light, a member whose next termin's and
+    questionnaire's cards put the month's day under the screen's edge: a
+    tap on a day loads no page; the day is pressed at once (the red fill,
+    drawn in, the strip's), while its termini are still on their way; then
+    they are under the month (its heading names it, a 56px row a termin)
+    and the address names it. Its heading was off the screen, so the
+    month's card's top goes up just under the bar, and the heading and its
+    first rows are seen. A second day, its heading seen: nothing scrolls;
+    a reload keeps it. A bookable row opens the sheet; Rezerviraj comes
+    back to the month with that day open, the flash, the row his. Under
+    reduced motion the scroll is there at once; at 360px nothing scrolls
+    sideways; without the script a day is a link, the page with that day at
+    the card's top."""
+    import re
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    from qmt.web.app import WEEKDAYS
+
+    uid = make_user("ivan@test.local", plans=("grupni",))     # no questionnaire: its card asks for it
+    for wd in range(7):                                       # termini every day
+        for hour in (7, 18, 19):
+            db.add_template("Grupni trening", wd, hour * 60, 60, 8, None)
+    today = config.today()
+    monday = today - timedelta(days=today.weekday())
+    for w in range(3):
+        db.materialize_week(monday + timedelta(days=7 * w))
+    db.book(uid, _session_at(today + timedelta(days=1), 19))  # his next termin: its card
+    d1 = today + timedelta(days=2)                            # its 18:00 is to book; the grid is its month's
+    first = d1.replace(day=1)
+    month = f"/raspored?view=month&month={first:%Y-%m}"
+    answer = re.compile(r".*/raspored\?.*okvir=1.*")
+    problems = []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    def addr(d: date) -> str:
+        """The address a day's tap leaves: its link's (month= for another month's day)."""
+        return f"?view=month{'' if d.month == first.month else f'&month={first:%Y-%m}'}&day={d}"
+
+    def login(browser, width: int, **kw):
+        # no service worker: a request it saw would pass page.route by (the answer held back, below)
+        ctx = browser.new_context(viewport={"width": width, "height": 844}, has_touch=True, is_mobile=True,
+                                  service_workers="block", **kw)
+        pg = ctx.new_page()
+        script = kw.get("java_script_enabled", True)
+        if script:
+            pg.on("pageerror", lambda e: problems.append(f"[{width}px] js: {e}"))
+        pg.goto(server + "/login")
+        if script:
+            pg.evaluate("() => { localStorage.setItem('qmt-a2hs', 'installed'); localStorage.setItem('qmt-phone', String(Date.now())); "
+                        "localStorage.setItem('qmt-theme', 'light'); }")
+        pg.fill("main input[name=email]", "ivan@test.local"); pg.fill("main input[name=password]", "lozinka123")
+        pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
+        pg.goto(server + month); pg.wait_for_load_state("networkidle")
+        if script:
+            pg.evaluate("document.fonts.ready")
+        return ctx, pg
+
+    def opened(pg, day: date) -> None:
+        pg.wait_for_function(f"() => document.getElementById('dan').dataset.day === '{day}'")
+
+    def stopped(pg) -> None:
+        """The page standing still: its scroll the same for five frames in
+        a row. Waited on frame by frame, which is what moves a smooth scroll
+        on in a headless browser (between two calls it may stand still half
+        way, and a check that waits on a clock sees it stopped there)."""
+        pg.wait_for_function("""() => new Promise(done => { let last = scrollY, same = 0;
+                                   const step = () => { if (scrollY === last) { if (++same >= 5) return done(true); }
+                                                        else { last = scrollY; same = 0; }
+                                                        requestAnimationFrame(step); };
+                                   requestAnimationFrame(step); })""", timeout=10000)
+
+    def under_bar(st: dict) -> bool:
+        return 0 <= st["cardTop"] - st["barBottom"] <= 16
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        ctx, pg = login(browser, 390)
+        where = "[390px]"
+        cells = pg.evaluate("[...document.querySelectorAll('.month .mday')].map(a => a.dataset.day)")
+        d2 = d1 + timedelta(days=1) if str(d1 + timedelta(days=1)) in cells else d1 - timedelta(days=1)   # in this grid
+        zone_top = pg.evaluate("document.getElementById('dan').getBoundingClientRect().top")
+        check(pg.evaluate("scrollY") == 0 and zone_top > 844, f"{where} the day does not start off the screen: {zone_top}")
+        pg.evaluate("window.__kept = 1")
+        held = []
+        pg.route(answer, lambda route: held.append(route))                # the day's answer kept back a while
+        pg.tap(f'.month .mday[data-day="{d1}"]')
+        early = pg.evaluate(DAY)
+        check(early["pressed"] == [str(d1)] and early["day"] != str(d1) and early["fill"] == early["red"]
+              and early["drawnIn"], f"{where} the day is not pressed while its termini are on their way: {early}")
+        for _ in range(50):
+            if held:
+                break
+            pg.wait_for_timeout(100)
+        check(len(held) == 1, f"{where} the day was asked {len(held)} times")
+        for route in held:
+            route.continue_()
+        pg.unroute(answer)
+        opened(pg, d1)
+        stopped(pg)
+        st = pg.evaluate(DAY)
+        check(st["kept"] == 1 and st["search"] == addr(d1) and st["head"] == f"{WEEKDAYS[d1.weekday()]} {d1:%-d.%-m.%Y.}"
+              and st["rows"] == 3 and st["tall"], f"{where} {d1}'s termini under the month: {st}")
+        check(under_bar(st) and st["barBottom"] <= st["headTop"] and st["headBottom"] <= st["innerHeight"] and st["seen"] >= 1,
+              f"{where} the card's top is not under the bar with the heading and a row seen: {st}")
+
+        y = st["scrollY"]
+        pg.tap(f'.month .mday[data-day="{d2}"]')                          # its heading is seen: nothing scrolls
+        opened(pg, d2)
+        stopped(pg)
+        st = pg.evaluate(DAY)
+        check(st["pressed"] == [str(d2)] and st["scrollY"] == y and st["kept"] == 1 and st["rows"] == 3
+              and st["search"] == addr(d2), f"{where} the second day ({d2}): {st}, scrolled from {y}")
+        pg.reload(); pg.wait_for_load_state("networkidle")                # the address keeps the day
+        st = pg.evaluate(DAY)
+        check(st["day"] == str(d2) and st["pressed"] == [str(d2)], f"{where} a reload lost the day: {st}")
+
+        pg.tap(f'.month .mday[data-day="{d1}"]')                          # the sheet books from the day
+        opened(pg, d1)
+        sid = _session_at(d1, 18)
+        pg.tap(f'#dan button.sess-row[data-id="{sid}"]')
+        sheet = pg.evaluate("""() => ({open: document.getElementById('sheet').open,
+          what: document.getElementById('sheetWhat').textContent,
+          view: [...document.querySelectorAll('#sheetBook input[name=view]')].map(i => i.value)})""")
+        check(sheet == {"open": True, "what": "18:00–19:00 · Grupni trening", "view": ["month"]}, f"{where} the sheet: {sheet}")
+        with pg.expect_navigation():
+            pg.click("#sheetBook button[type=submit]")
+        pg.wait_for_load_state("networkidle")
+        st = pg.evaluate(DAY)
+        state = pg.evaluate(f"(el => el && el.getAttribute('data-state'))(document.querySelector('#dan [data-id=\"{sid}\"]'))")
+        check(st["day"] == str(d1) and st["pressed"] == [str(d1)] and "ok=" in st["search"]
+              and pg.locator(".alert.ok").first.is_visible() and state == "mine",
+              f"{where} back from Rezerviraj: {st}, its row {state}")
+        ctx.close()
+
+        ctx, pg = login(browser, 390, reduced_motion="reduce")               # reduced motion: at once
+        pg.tap(f'.month .mday[data-day="{d2}"]')
+        opened(pg, d2)
+        st = pg.evaluate(DAY)
+        check(under_bar(st), f"[390px, reduced motion] not at once: {st}")
+        ctx.close()
+
+        ctx, pg = login(browser, 360)                                      # the narrowest phone
+        pg.tap(f'.month .mday[data-day="{d2}"]')
+        opened(pg, d2)
+        stopped(pg)
+        st = pg.evaluate(DAY)
+        check(st["overflow"] == 0 and st["tall"] and under_bar(st), f"[360px] the day: {st}")
+        ctx.close()
+
+        ctx, pg = login(browser, 390, java_script_enabled=False)           # no script: a link
+        with pg.expect_navigation():
+            pg.click(f'.month .mday[data-day="{d2}"]')
+        pg.wait_for_load_state("load")
+        pg.wait_for_timeout(500)
+        top = pg.evaluate("""() => [document.getElementById('mjesec').getBoundingClientRect().top,
+                                    document.querySelector('.topbar').getBoundingClientRect().bottom,
+                                    document.getElementById('dan').dataset.day, location.hash]""")
+        check(top[2] == str(d2) and top[3] == "#mjesec" and 0 <= top[0] - top[1] <= 16, f"[390px, no script] the link: {top}")
         ctx.close()
         browser.close()
     print("\n".join(problems))

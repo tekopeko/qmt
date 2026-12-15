@@ -4,17 +4,29 @@
    karton_trening.html, build 3: "the tick, the pause timer"). Included in
    a page's content; its look is base.html's (.pl-rest). Hidden until a
    rest: the page's own script starts one with window.qmtRest.begin(seconds)
-   (a ✓ with a pause, the player's rest at load), unlock() at a tap makes
-   the tone possible on iOS, stop() ends it. Its words are the player's
-   slots (player.rest.*), one slot on both pages. While it shows, a page's
-   dock (.pl-dock, the player's) is hidden and body.has-rest gives the
-   page's column room under it (each page's own rule). Since 27.11.2026 a
-   page may keep its pause across a reload, keep(key) (the gym training's,
+   (a ✓ with a pause, a Krug saved, the player's rest at load), unlock() at
+   a tap makes the tone possible on iOS, stop() ends it. Its words are the
+   player's slots (player.rest.*), one slot on both pages. While it shows, a
+   page's dock (.pl-dock, the player's) is hidden and body.has-rest gives
+   the page's column room under it (each page's own rule). Since 27.11.2026
+   a page may keep its pause across a reload, keep(key) (the gym training's,
    a key per training: a plain form that reloads the page during a pause
    must not lose it): the pause's end and length in sessionStorage under
    the key, picked up at the call while the end lies ahead; "Preskoči
    odmor" and the end forget it. The player never calls it: its pause ends
-   with its page, as it always did. #}
+   with its page, as it always did.
+   Since 15.12.2026 (the owner: "Sometimes the app rings when the timer
+   expires and sometimes not, can you check why this happens"): the tone is
+   armed by every gesture on the page, not only a ✓ (a pause that came
+   with the page, after a reload or a Krug's plain form, had no tap behind
+   it and ended silent), tried at the load of a pause the page came with,
+   and asked back whenever the browser suspended it; the screen stays awake
+   while a pause runs; the end is three beeps loud enough for a gym; and an
+   end the page saw late (hidden, frozen, the phone locked) sounds once when
+   it comes back within 20 s, later not at all. What no page can change:
+   an iPhone on silent mutes a page's sound (taking the phone's audio as a
+   player does would stop the member's own music: never done here), and an
+   iPhone does not vibrate for a page. #}
 {% import "_copy.html" as c with context %}
 <div class="pl-rest" id="plRest" role="timer" hidden>
   <span class="pl-rest-n"><span class="pl-rest-h">{{ c.t("player.rest.head") }}</span><span class="pl-rest-t">0:00</span></span>
@@ -25,18 +37,22 @@
   // The rest bar's countdown (window.qmtRest). It runs from an end time,
   // redrawn every 250 ms, so a tab woken from the background shows what is
   // really left; "Preskoči odmor" ends it at once, silently. At zero the bar
-  // says "Kreni" for about 1.5 s, then goes; the phone vibrates and two short
-  // beeps play where the browser allows it. Leaving the page ends it; nothing
-  // is kept, unless the page asked for it (keep: the gym training's).
+  // says "Kreni" for about 1.5 s, then goes; the phone vibrates and three
+  // beeps play where the browser allows it. An end the page noticed more
+  // than LATE after it came (the page hidden, frozen, the phone locked) is
+  // not sounded: the bar just goes. Leaving the page ends it; nothing is
+  // kept, unless the page asked for it (keep: the gym training's).
   (function () {
     var rest = document.getElementById("plRest");
     if (!rest) return;
     // the static words the script writes: copy slots (25.11.2026)
     var REST = {{ copy_text("player.rest.head", copy_texts) | tojson }},
         GO = {{ copy_text("player.rest.go", copy_texts) | tojson }};
+    var LATE = 20000;      // ms: an end seen later than this is past sounding (a beep minutes late is noise)
     var restH = rest.querySelector(".pl-rest-h"), restT = rest.querySelector(".pl-rest-t");
     var fill = rest.querySelector(".pl-rest-fill");
-    var end = 0, span = 1, every = null, after = null, audio = null, kept = null;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var end = 0, span = 1, every = null, after = null, audio = null, ran = false, lock = null, kept = null;
     var remember = function () {
       if (!kept) return;
       try { sessionStorage.setItem(kept, JSON.stringify({end: end, span: span})); } catch (e) {}
@@ -56,39 +72,87 @@
       if (dock) dock.hidden = on;
       document.body.classList.toggle("has-rest", on);
     };
-    var stop = function () {
-      clearInterval(every); clearTimeout(after);
-      every = after = null;
-      show(false);
+
+    // The screen stays awake while a pause runs (15.12.2026): a pause of 60
+    // to 180 s outlasts a phone's auto-lock, and a locked phone freezes the
+    // page, whose end came only when he looked again. A screen wake lock
+    // from the pause's start to the bar's going, asked again when the page
+    // comes back in front (the browser lets go of it while the page is
+    // hidden) and at a tap while none is held (Safari grants one only near
+    // a tap). Where there is none, or it is refused, nothing happens.
+    var wake = function () {
+      if (lock || !every || !navigator.wakeLock || document.visibilityState !== "visible") return;
+      var asked = lock = {};
+      try {
+        navigator.wakeLock.request("screen").then(function (held) {
+          if (lock !== asked) {                                // the pause ended while it was asked
+            try { held.release().catch(function () {}); } catch (e) {}
+            return;
+          }
+          lock = held;
+          held.addEventListener("release", function () { if (lock === held) lock = null; });
+        }, function () { if (lock === asked) lock = null; });
+      } catch (e) { lock = null; }
     };
-    // The tone's AudioContext is made and resumed at the first ✓, a tap:
-    // that is what lets iOS sound it later. Where it cannot be made or
-    // resumed, no tone, and never an error.
+    var sleep = function () {
+      var held = lock;
+      lock = null;
+      if (held && held.release) {
+        try { held.release().catch(function () {}); } catch (e) {}
+      }
+    };
+
+    // The tone's AudioContext. iOS sounds one only after a tap resumed it,
+    // and suspends or interrupts it when the screen locks, another app comes
+    // forward or a call rings; until 15.12.2026 it was made at the first ✓
+    // alone and never resumed, so a pause the page came with ended silent,
+    // and one after an interruption too. Now: made at the first gesture on
+    // the page (or when a pause starts with the page, where Chrome lets a
+    // page a tap on this site led to sound from its load) and resumed at
+    // every gesture; outside a gesture it is asked back only when it has run
+    // before (the page coming back to the front, an end to sound), so no
+    // browser is asked for what it refuses. Never an error.
+    var resume = function () {
+      if (!audio || audio.state === "running" || audio.state === "closed") return null;
+      try {
+        var p = audio.resume();
+        if (p && p.then) return p.then(function () { if (audio.state === "running") ran = true; }, function () {});
+      } catch (e) {}
+      return null;
+    };
+    var make = function () {
+      if (audio || !AC) return;
+      try { audio = new AC(); } catch (e) { audio = null; AC = null; return; }
+      try {
+        audio.addEventListener("statechange", function () { if (audio.state === "running") ran = true; });
+      } catch (e) {}
+      if (audio.state === "running") ran = true;
+    };
     var unlock = function () {
-      if (audio !== null) return;
-      audio = false;
-      try {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return;
-        audio = new AC();
-        var resumed = audio.resume && audio.resume();
-        if (resumed && resumed.catch) resumed.catch(function () {});
-      } catch (e) { audio = false; }
+      make(); resume();
+      wake();
     };
-    // two 880 Hz beeps of 120 ms, 100 ms apart, quiet
+    // a pause starting with no context yet (the page came with it): made,
+    // and asked to run, which a browser may grant with no tap here
+    var prime = function () {
+      if (audio) return;
+      make(); resume();
+    };
+    // three 880 Hz beeps of 180 ms, 120 ms apart, at a gain of .5 (two of
+    // 120 ms at .08 until 15.12.2026: unheard in a gym), each ramped in and
+    // out over 10 ms so it does not click; one oscillator a beep
     var beep = function () {
-      if (!audio || audio.state !== "running") return;
       try {
-        var t0 = audio.currentTime + .02;
-        [0, .22].forEach(function (d) {
+        var t0 = audio.currentTime + .03;
+        [0, .3, .6].forEach(function (d) {
           var o = audio.createOscillator(), g = audio.createGain(), t = t0 + d;
           o.frequency.value = 880;
           g.gain.setValueAtTime(0, t);
-          g.gain.linearRampToValueAtTime(.08, t + .01);
-          g.gain.setValueAtTime(.08, t + .11);
-          g.gain.linearRampToValueAtTime(0, t + .12);
+          g.gain.linearRampToValueAtTime(.5, t + .01);
+          g.gain.setValueAtTime(.5, t + .17);
+          g.gain.linearRampToValueAtTime(0, t + .18);
           o.connect(g); g.connect(audio.destination);
-          o.start(t); o.stop(t + .13);
+          o.start(t); o.stop(t + .19);
         });
       } catch (e) {}
     };
@@ -100,6 +164,23 @@
         if (navigator.vibrate && (!ua || ua.hasBeenActive)) navigator.vibrate([150, 80, 150]);
       } catch (e) {}
     };
+    // the end's signal: the buzz and the beeps; a context the browser
+    // suspended meanwhile (the page was away) is asked back first and sounds
+    // only if it runs while the end is still fresh
+    var ring = function () {
+      buzz();
+      if (!audio) return;
+      if (audio.state === "running") { beep(); return; }
+      if (!ran) return;
+      var due = end + LATE, back = resume();
+      if (back) back.then(function () { if (audio.state === "running" && Date.now() <= due) beep(); });
+    };
+    var stop = function () {
+      clearInterval(every); clearTimeout(after);
+      every = after = null;
+      show(false);
+      sleep();
+    };
     var draw = function () {
       var left = end - Date.now();
       if (left > 0) {
@@ -109,16 +190,19 @@
       }
       clearInterval(every); every = null;
       forget();
+      if (-left > LATE) { stop(); return; }         // seen too late: no sound, the bar goes
       restH.textContent = GO; restT.textContent = "0:00"; fill.style.transform = "scaleX(0)";
-      buzz(); beep();
+      ring();
       after = setTimeout(stop, 1500);
     };
     var run = function (until, length) {
       clearInterval(every); clearTimeout(after); after = null;
       span = length; end = until;
       restH.textContent = REST;
+      prime();
       show(true); draw();
       every = setInterval(draw, 250);
+      wake();
     };
     var begin = function (s) {
       run(Date.now() + s * 1000, s * 1000);
@@ -132,6 +216,30 @@
       if (saved && saved.end > Date.now() && saved.span > 0) run(saved.end, saved.span);
       else forget();
     };
+    // the page back in front: its context asked back, its wake lock again
+    var revive = function () {
+      if (document.visibilityState !== "visible") return;
+      if (ran) resume();
+      wake();
+    };
+    // Every gesture arms the tone (15.12.2026): the first input of any kind
+    // anywhere on the page, and each later one, makes or resumes the context.
+    // Only where the browser counts it as one (HTML's activation-triggering
+    // input): a mouse's press, a finger's or a pen's lifting (touchend,
+    // pointerup), a key but Escape, a click; a finger's pointerdown is not
+    // (it may be a scroll), and a context made there would be refused, with
+    // a console line in Chrome. Capture and passive: seen before anything
+    // else, nothing held up; cheap once the context runs.
+    var gesture = function (e) {
+      if (!e.isTrusted || (e.type === "pointerdown" && e.pointerType !== "mouse")
+          || (e.type === "keydown" && e.key === "Escape")) return;
+      unlock();
+    };
+    ["pointerdown", "pointerup", "touchend", "keydown", "click"].forEach(function (type) {
+      document.addEventListener(type, gesture, {capture: true, passive: true});
+    });
+    document.addEventListener("visibilitychange", revive);
+    window.addEventListener("pageshow", revive);
     rest.querySelector(".pl-rest-skip").addEventListener("click", function () { forget(); stop(); });
     window.addEventListener("pagehide", stop);                 // the page goes: the bar, not what is kept
     window.qmtRest = {begin: begin, stop: stop, unlock: unlock, keep: keep};

@@ -22,22 +22,22 @@
 {% import "_copy.html" as c with context %}
 {% macro guide(href="") -%}
 <div class="vodic">
-  {%- if can_edit_copy or copy_text("vodic.title", copy_texts) %}
+  {%- if can_edit_texts or copy_text("vodic.title", copy_texts) %}
   <h1 class="q-h" tabindex="-1">{{ c.t("vodic.title") }}</h1>
   {%- endif %}
   {%- for n in VODIC_SECTIONS %}
   {%- set key = "vodic." ~ n %}
   {%- set h, text, after = copy_text(key ~ ".h", copy_texts), copy_text(key ~ ".text", copy_texts), copy_text(key ~ ".after", copy_texts) %}
-  {%- if can_edit_copy or h or text or after or copy_items(key ~ ".points", copy_texts) %}
+  {%- if can_edit_texts or h or text or after or copy_items(key ~ ".points", copy_texts) %}
   <div class="v-sec">
-    {%- if can_edit_copy or h %}
+    {%- if can_edit_texts or h %}
     <h2>{{ c.t(key ~ ".h") }}</h2>
     {%- endif %}
-    {%- if can_edit_copy or text %}
+    {%- if can_edit_texts or text %}
     <p>{{ c.t(key ~ ".text") }}</p>
     {%- endif %}
     {{ c.points(key ~ ".points") }}
-    {%- if can_edit_copy or after %}
+    {%- if can_edit_texts or after %}
     <p>{{ c.t(key ~ ".after") }}</p>
     {%- endif %}
   </div>

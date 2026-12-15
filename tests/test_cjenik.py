@@ -56,7 +56,8 @@ def clean_db():
 def make_user(email: str, is_trainer: bool = False, plans: tuple[str, ...] = ()) -> int:
     with db.session_scope() as s:
         u = User(email=email, name="Ime", last_name="Prezime", birth_date=date(1990, 1, 1),
-                 password_hash=auth.hash_password("lozinka123"), email_verified=True, is_trainer=is_trainer)
+                 password_hash=auth.hash_password("lozinka123"), email_verified=True, is_trainer=is_trainer,
+                 is_admin=is_trainer)                 # the trainer here is Amir, an admin since 15.12.2026 (tests/test_uloge.py)
         s.add(u)
         s.flush()
         uid = u.id

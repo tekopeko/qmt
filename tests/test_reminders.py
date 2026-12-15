@@ -139,10 +139,12 @@ def test_each_email_goes_only_while_staff_have_it_on_and_its_days_are_staff_s(ou
 def test_a_payment_day_after_kraj_is_reminded_by_its_own_dospijece_once(outbox):
     """9.12.2026 ("Sljedeća uplata" after Kraj, db.set_pay_day): the
     membership's reminder goes by dospijeće a week after the payment day
-    (db.memberships_expiring, a statement), the email's "datum sljedeće
-    uplate" that payment day; by Kraj alone the plan lapsed a week ago and
-    nothing would go. Its ref stays the cycle's Kraj, so the payment day
-    moved after the reminder went sends no second one."""
+    (db.memberships_expiring, a statement); by Kraj alone the plan lapsed a
+    week ago and nothing would go. The email's other date is Kraj since
+    15.12.2026 (where the membership was valid until and where an uplata
+    extends it from: db.next_cycle), its payment day until then. Its ref
+    stays the cycle's Kraj, so the payment day moved after the reminder went
+    sends no second one."""
     ivan = make_user("ivan@test.local")
     db.record_payment(ivan, "grupni")
     today = config.today()
@@ -155,7 +157,7 @@ def test_a_payment_day_after_kraj_is_reminded_by_its_own_dospijece_once(outbox):
     assert [u.id for u, _ in db.memberships_expiring(3)] == [ivan] and db.memberships_expiring(1) == []
     assert reminders.run_once(evening())["clanarina"] == 1
     assert outbox["clanarina"] == [("ivan@test.local", "Grupni trening", pay + timedelta(days=Membership.GRACE_DAYS))]
-    assert outbox["clanarina_plan"] == [("grupni", pay)]
+    assert outbox["clanarina_plan"] == [("grupni", kraj)]
     db.set_pay_day(ivan, "grupni", pay + timedelta(days=1))   # moved after it went: the same cycle
     assert [u.id for u, _ in db.memberships_expiring(3)] == [ivan]
     assert reminders.run_once(evening())["clanarina"] == 0
@@ -255,10 +257,15 @@ def test_the_membership_mail_says_what_stops_and_counts_from_the_next_payment(mo
     """The membership reminder (29.11.2026, the code check: it said an
     uplata extends the plan "od dospijeća" and told an online or a prehrana
     member that his bookings stop): an uplata extends it by a month from
-    the date of the next payment, said with its date (db.next_cycle's
-    rule); after dospijeće a plan that books termini stops its bookings, the
-    online plan its online trainings, prehrana says nothing of it. Its other
-    words as they were."""
+    Kraj, said with its date (db.next_cycle's rule); after dospijeće a plan
+    that books termini stops its bookings, the online plan its online
+    trainings, prehrana says nothing of it. Since 15.12.2026 in the member's
+    words for the three dates (the owner: "the 'kraj clanarine' should be
+    the date when the subscription ends, not when the end of grace period
+    ends"): "Uplata članarine", the membership "vrijedila je do" Kraj, the
+    payment "najkasnije do" dospijeće, the preheader the notification's
+    line; "Članarina uskoro ističe", "vrijedi do" dospijeće and "od datuma
+    sljedeće uplate" until then. Its other words as they were."""
     from qmt import mailer
     html = []
     monkeypatch.setattr(mailer, "_send", lambda to, subject, body, text=None: html.append((subject, " ".join(body.split()))) or True)
@@ -266,20 +273,24 @@ def test_the_membership_mail_says_what_stops_and_counts_from_the_next_payment(mo
     for plan, label in (("grupni", "Grupni trening"), ("online", "Online trening"), ("prehrana", "Prehrana")):
         assert mailer.send_membership_reminder("ivan@test.local", label, due, plan=plan, next_payment=nxt)
     (s1, grupni), (s2, online), (s3, prehrana) = html
-    assert (s1, s2, s3) == ("Članarina uskoro ističe — Grupni trening", "Članarina uskoro ističe — Online trening",
-                            "Članarina uskoro ističe — Prehrana")
-    said = "> Tvoja članarina <strong>{}</strong> vrijedi do <strong>8.12.2026.</strong>{} </p>"
+    assert (s1, s2, s3) == ("Uplata članarine — Grupni trening", "Uplata članarine — Online trening",
+                            "Uplata članarine — Prehrana")
+    said = ("> Tvoja članarina <strong>{}</strong> vrijedila je do <strong>1.12.2026.</strong> Uplatu obavi najkasnije "
+            "do <strong>8.12.2026.</strong>{} </p>")
     assert said.format("Grupni trening", " — nakon toga rezervacije za taj tip termina više ne prolaze.") in grupni
     assert said.format("Online trening", " — nakon toga pristup online treninzima prestaje.") in online
     assert said.format("Prehrana", ".") in prehrana and "nakon toga" not in prehrana
+    assert "Grupni trening: uplati najkasnije do 8.12.2026." in grupni                 # the preheader
     for body in (grupni, online, prehrana):
         assert "gotovin" not in body and "kartic" not in body           # no cash, no card (30.11.2026)
         assert "od dospijeća" not in body and "u dvorani" not in body and "/cjenik" not in body
+        assert "vrijedi do" not in body and "uskoro ističe" not in body
+        assert "<title> Uplata članarine </title>" in body                           # its heading's words
     # a plan paid to the account leads to its payment window (30.11.2026)
-    assert "Uplata na račun produžuje članarinu za mjesec dana od datuma sljedeće uplate (1.12.2026.)." in grupni
+    assert "Uplata na račun produžuje članarinu za mjesec dana od 1.12.2026." in grupni
     assert "/uplata/grupni" in grupni and "Podaci za uplatu" in grupni
     for body in (online, prehrana):
-        assert "Uplata produžuje članarinu za mjesec dana od datuma sljedeće uplate (1.12.2026.)." in body
+        assert "Uplata produžuje članarinu za mjesec dana od 1.12.2026." in body
         assert "/moja-clanarina" in body and "/uplata/" not in body
 
 

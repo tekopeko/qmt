@@ -6,14 +6,44 @@ route, or the status colours.
 
 ## Who is who
 
+Four levels since 15.12.2026 (the owner: "I … am the owner and the highest in the
+hierarchy on the app. Then comes Amir who is the admin, then a trainer i.e. a member of
+the staff and then finally the users. The trainer is allowed to do everything Amir can do
+except changing the subscriptions, shouldnt have a view in the number of users, the
+revenue of the gym etc."; "Its okay if a Trener sees cjenik and a bank account they pay
+to. Everything the user sees should be seen by the trainer as well."; "Me and Amir appoint
+a Trainer"; "The trainer shouldnt be allowed to change any text with the "uredi tekst"
+button.."):
+
 - **The owner** is the `OWNER_EMAIL` account, by env var, never handed over in the app.
-  He alone manages roles (on `/korisnici`, which staff see since 7.12.2026), sees
-  `/statistika` and the record of acting as a member (`/kao/zapisi`): `_require_owner`.
-- **A trainer** is an account with `is_trainer`, granted by the owner on `/korisnici`.
-- **Staff** is either (`app._is_staff`; a template asks `can_edit_copy`). Every decision
-  about what a viewer sees or may do as staff asks that, never `is_trainer` alone. Staff
-  routes go through `_require_trainer`. The owner is never a member
+  Every right is his, his flags or not; his alone: `/statistika`, the record of acting as
+  a member (`/kao/zapisi`) and the admin's role (`POST /korisnici/{id}/admin`):
+  `_require_owner`, the routes of `app._OWNER_ROUTES`.
+- **An admin** (Amir) is an account with `users.is_admin`, always staff too (the CHECK
+  `ck_users_admin_staff`: `NOT is_admin OR is_trainer`); `app._is_admin` (the owner too).
+  An admin's alone (`_require_admin`, the routes of `app._ADMIN_ROUTES`): memberships and
+  uplate with the payment details (`/clanarine…`), Korisnici and the Trener's role, the
+  messages to many and the automatic notifications' card (Obavijesti), and **the in-place
+  editor whole**: every text and its reset, a photo, the announcements, the gym's cards,
+  the price list's rows, the questionnaire's questions, Tekstovi (`_can_edit_texts`, the
+  templates' `can_edit_texts`; its two fetches' JSON guard `_admin_fetch`).
+- **A Trener** is staff without them (`is_trainer` alone): every other staff route
+  (`_require_trainer`: the timetable, its termini and rosters, "Dodaj člana", Termini and
+  "Veličina grupe", the members' kartons, gym trainings and their templates, the library
+  and the programmes, the chat but Obavijesti, acting as a member). He sees a member's
+  pages as a member does (no ✎, no editable text; /cjenik, the plan cards, the payment
+  page, the questionnaire and the guide as a member reads them: he never sends the
+  questionnaire), and on staff's pages no count of members (the lists' chips) and no way
+  to an admin's page (the bar, Poruke's chips).
+- **Staff** is any of the three (`app._is_staff`; a template asks `can_edit_copy`, which
+  since 15.12.2026 says staff and nothing else: whether a viewer edits texts is
+  `can_edit_texts`). Every decision about what a viewer sees or may do as staff asks
+  that, never `is_trainer` alone. The owner is never a member
   (`db.memberships_overview` leaves him out).
+- **Every staff route is classed**: an admin's (`app._ADMIN_ROUTES`), the owner's
+  (`app._OWNER_ROUTES`), any staff's (`_require_trainer`, listed in `tests/test_uloge.py`).
+  The test walks every route of the app and fails for one that calls a guard and is in
+  no list, or in the wrong one: a route added later is classed there.
 
 ## Routes
 
@@ -25,8 +55,9 @@ route, or the status colours.
 | `GET /kao/zapisi` | owner | "Radnje u ime članova", the record |
 | `GET /kartoni` | staff | the admin's list of members → one member's karton (`POST /karton/clan`) |
 | `GET /dvoranski/clanovi` | staff | the admin's list → one member's Dvoranski treninzi (`POST /dvoranski/clan`); "Predlošci treninga →" |
-| `GET /korisnici`, `POST /korisnici/{id}/obrisi` | staff | every account, a search, deleting a member's account (below) |
-| `POST /korisnici/{id}/trainer`, `GET /statistika` | owner | the trainer role; `docs/booking.md` |
+| `GET /korisnici`, `POST /korisnici/{id}/obrisi` | admin (staff's from 7.12.2026 until 15.12.2026) | every account, a search, deleting a member's account (below) |
+| `POST /korisnici/{id}/trainer` | admin (the owner's until 15.12.2026) | the Trener's role: staff on or off (below) |
+| `POST /korisnici/{id}/admin`, `GET /statistika` | owner | the admin's role (below); `docs/booking.md` |
 
 ## The two views of a staff account
 
@@ -45,12 +76,17 @@ route, or the status colours.
   članarine, Poruke since 3.12.2026 with the count of the members' unread messages, which
   Članovi ▾ carries too, and since 5.12.2026 its three pages, Razgovori, Obavijesti
   (messages to many) and Postavke (the chat's working hours): `docs/chat.md`; Gledaj kao
-  član, Korisnici, staff's since 7.12.2026, the owner's alone until then), **Treninzi** (Raspored, Termini,
+  član, Korisnici, staff's from 7.12.2026, the owner's alone until then), **Treninzi** (Raspored, Termini,
   Dvoranski treninzi, Online treninzi, Vježbe), **Sadržaj** (Tekstovi, Cjenik, Upitnik, Vodič),
-  and the owner's **Statistika**. **The member view's bar** is a member's with every plan
-  (staff count as holding every plan and book none).
+  and the owner's **Statistika**: an admin's bar, the owner's with Statistika. **A
+  Trener's** (since 15.12.2026, base.html's `bar_admin_rights`: the bar's account's
+  rights, his own in a tab's view too): Članovi without Trenutne članarine and Korisnici,
+  Poruke without Obavijesti (its chips Razgovori and Postavke, `_poruke_nav.html`),
+  Treninzi whole, no Sadržaj (its pages are a member's to him: Cjenik in his member
+  view; Tekstovi is the editor's) and no Statistika. **The member view's bar** is a
+  member's with every plan (staff count as holding every plan and book none).
 - No tab opens its page in edit mode: every page opens in normal mode, the ✎ pill there
-  to press (`docs/copy.md`).
+  to press (`docs/copy.md`), an admin's and the owner's alone since 15.12.2026.
 
 ## The admin's lists of members
 
@@ -62,7 +98,9 @@ his running plans ("bez članarine" for none), and its entry, a small form.
 
 - A search filters as it is typed (name or email, folded; `?q=` followed).
 - **Four chips**, one chosen: Svi · Dvorana · Online · Bez članarine, each with the whole
-  list's count. The groups are derived, never stored (`app._member_groups`, the same rule
+  list's count, and "3 od 41 · prikaži sve" while one narrows the list: an admin's and the
+  owner's; a Trener's chips and line say no number (15.12.2026, the owner: "shouldnt have a
+  view in the number of users"), his rows the same. The groups are derived, never stored (`app._member_groups`, the same rule
   the two tabs ask): Dvorana while a plan of `SESSION_KINDS` runs, Online while the
   online plan runs, both when both, Bez članarine when neither. `?grupa=` in the address;
   `/kao` and Kartoni open on Svi, Dvoranski treninzi on Dvorana. Without JS each chip is
@@ -70,33 +108,50 @@ his running plans ("bez članarine" for none), and its entry, a small form.
 
 ## Korisnici: every account, and deleting one
 
-Since 7.12.2026 staff's (the owner: "He should be able to delete a user from the app
+Staff's from 7.12.2026 (the owner: "He should be able to delete a user from the app
 completely. Lets allow him to use the Korisnici tab where he can delete a user and all
 of its content completely" … "Lets implement a search bar as well on the Korisnici tab";
-the owner's alone, a wide table, until then): `GET /korisnici` is `_require_trainer`'s.
+the owner's alone, a wide table, until then), an admin's since 15.12.2026 (the roles: the
+number of users is no Trener's): `GET /korisnici` and deleting are `_require_admin`'s.
 
 - **The list**: every account, unverified ones too, the newest first (as the page always was: who
   registered is what the owner opens it for; the search finds a name), the admin's
   lists' rows (one card, a hairline between them): the name in its status's colour (a staff
-  account's the admin's), the email, one muted line of its role (vlasnik, trener,
+  account's the admin's), the email, one muted line of its role (vlasnik, admin, trener,
   polaznik), a member's plans (the running ones, then the lapsed ones with "(istekla)";
   "bez članarine" for none), "čeka potvrdu" while not verified, and "račun od 7.12.2026."
-  (its Zagreb day); at its end a member's "Karton →" (his read-only karton), the owner's
-  role button, and a member's "Obriši". Nothing scrolls sideways; no inline style.
+  (its Zagreb day); at its end a member's "Karton →" (his read-only karton), the role's
+  buttons its viewer may press (below), and a member's "Obriši". Nothing scrolls sideways; no inline style.
 - **An account nobody confirmed goes by itself** (11.12.2026, `db.delete_unverified`:
   `docs/shell.md`, "Since 11.12.2026"): the page's hint says so to the owner and to a
   trainer, "Račun koji 7 dana čeka potvrdu emaila, a na njemu nema ničega, briše se sam."
   (the number is `db.UNVERIFIED_DAYS`). While it waits, its "račun od" is the day of its
   last sign-up or link, the day the 7 are counted from.
-- **The roles stay the owner's**: `POST /korisnici/{id}/trainer` is `_require_owner`'s,
-  and only the owner's page shows its buttons, its sentence about roles and the record's
-  link.
+- **The roles** (15.12.2026; the owner: "Me and Amir appoint a Trainer"): a ladder,
+  Član ↔ Trener ↔ Admin, one step a button, each asking first (`data-confirm`), each row
+  the steps its viewer may press (`app._role_moves`). The owner: a member's "Promoviraj u
+  trenera", a Trener's "Promoviraj u admina" and "Ukini trenera", an admin's "Ukini
+  admina"; his own row none. An admin: a member's "Promoviraj u trenera" and a Trener's
+  "Ukini trenera"; an admin's, the owner's and his own role are the words of the row's
+  line alone. `POST /korisnici/{id}/trainer` (`_require_admin`) puts staff on, or off with
+  the admin's rights (flashes "… je sada trener.", "… više nije trener."); `POST
+  /korisnici/{id}/admin` (`_require_owner`) the admin's rights on, with staff, or off,
+  leaving a Trener ("… je sada admin.", "… više nije admin."). Refused: the owner's own
+  role taken ("Vlasniku se uloga ne može ukinuti."), an admin's step on an admin, the
+  owner or himself ("Ulogu admina i vlasnika mijenja samo vlasnik."). Each is one UPDATE
+  that writes both flags as the rule needs (`db.set_trainer_id`, `db.set_admin_id`;
+  locks: the account's row alone), an admin's with what he may change in its WHERE, so an
+  account made an admin meanwhile is not his: two at once leave the later one's answer,
+  never a row against the CHECK (`tests/test_uloge.py`, two connections). Out of band:
+  `scripts/make_trainer.py <email>` (a Trener), `--admin`, `--revoke`, `--admin --revoke`.
+  The owner's page alone has his sentence about roles and the record's link; an admin's
+  says "Trenera postavljaš ti, admina samo vlasnik aplikacije."
 - **The search** is `/clanarine`'s: the same field (name or email, folded, base.html's
   `qmtFilter` as it is typed, "Traži" sending `?q=` to the server's filter without the
   script), kept after a write (`app._back_with_search`, the Referer's `?q=`).
 - **Deleting an account** (`POST /korisnici/{id}/obrisi`, `db.delete_account`): a
   member's alone. Refused, each with its sentence: one's own account, the owner's (never),
-  a trainer's (the owner takes the role away first), one whose plan a card subscription
+  a staff account's (its role is taken away first), one whose plan a card subscription
   renews ("… prvo otkaži pretplatu"; one cancelling at its period's end may go); no such
   account is a 404. What goes: the account and everything that hangs on it by ON DELETE
   CASCADE (bookings, memberships, plan_extensions, reminders, push_devices,
@@ -221,12 +276,20 @@ other meanings (the karton's flags, "Nisam bio/la", the trust note).
 
 ## Data, code, tests
 
-`models.py`: `User.is_trainer`, `ActingLog`, `member_status`. `db.py`: "staff acting as a
-member: the record", `member_statuses`, `memberships_overview`. `app.py`: "the two views
+`models.py`: `User.is_trainer`, `User.is_admin` (migration `b7d41c9e2a60`, which made
+every account that was staff that day an admin, and the CHECK `ck_users_admin_staff`),
+`ActingLog`, `member_status`. `db.py`: "the roles" (`set_trainer_id`, `set_admin_id`,
+`set_trainer`), "staff acting as a member: the record", `member_statuses`,
+`memberships_overview`. `app.py`: "the roles" (`_is_admin`, `_can_edit_texts`), the
+guards (`_require_trainer`, `_require_admin`, `_admin_fetch`, `_require_owner`) and "the
+admin's routes" (`_ADMIN_ROUTES`, `_OWNER_ROUTES`), "the two views
 of a staff account", "staff act as a member" (`_ActingGuard`, `_acting_guard`,
 `_acting_check`, `_enter_member`, `_find_member`, `_kao_members`, `_member_groups`,
-`_members_list`), `_ctx` (`bar_*`, `kao`, `kao_tab`), "korisnici" (`users_page`,
-`delete_user`, `_deletion_lines`). `db.py`: "korisnici: deleting an account". Templates:
-`kao.html`, `kartoni.html`, `dvoranski_clanovi.html`, `kao_zapisi.html`, `korisnici.html`,
-`_status.html`, base.html's bar and strip. Tests: `tests/test_kao.py`, `test_nav.py`,
-`test_status.py`, `test_korisnici.py`.
+`_members_list`), `_ctx` (`bar_*`, `kao`, `kao_tab`, `can_edit_texts`, `is_admin`,
+`bar_admin_rights`), "korisnici" (`users_page`, `grant_trainer`, `grant_admin`,
+`_role_moves`, `delete_user`, `_deletion_lines`). `db.py`: "korisnici: deleting an
+account". Templates: `kao.html`, `kartoni.html`, `dvoranski_clanovi.html`,
+`kao_zapisi.html`, `korisnici.html`, `_status.html`, base.html's bar and strip.
+`scripts/make_trainer.py`. Tests: `tests/test_uloge.py` (the roles: the routes' walk,
+the refusals, a Trener's pages, the bar, the counts, the roles' control, the migration),
+`tests/test_kao.py`, `test_nav.py`, `test_status.py`, `test_korisnici.py`.

@@ -61,6 +61,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import pathlib
 import re
 import threading
 import time
@@ -101,6 +102,7 @@ def make_user(email: str, is_trainer: bool = False, plans: tuple[str, ...] = ())
     if is_trainer:
         with db.session_scope() as s:
             s.get(User, u.id).is_trainer = True
+            s.get(User, u.id).is_admin = True      # the trainer here is Amir, an admin since 15.12.2026 (tests/test_uloge.py)
     for plan in plans:
         db.record_payment(u.id, plan)
     return u.id
@@ -1185,6 +1187,78 @@ def test_edit_mode_ends_when_the_editor_leaves_the_page(server):
             pg.reload(); pg.wait_for_load_state("networkidle")
             check(normal("/"), "a reload by hand")
             problems += [f"{where} {e}" for e in errors]
+            ctx.close()
+        browser.close()
+    print("\n".join(problems))
+    assert not problems, f"{len(problems)} problems, listed above"
+
+
+# ---------- a phone held sideways (15.12.2026) ----------
+
+def test_the_installed_app_turns_with_the_phone():
+    """The manifest locks no orientation (15.12.2026, the owner: "The app
+    should have a vertical and a horizontal mode on phones, tablets etc"):
+    it said "portrait" until then, which the app installed on an Android
+    phone obeys, so it never turned there."""
+    static = pathlib.Path(web.__file__).resolve().parent / "static"
+    manifest = json.loads((static / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert "orientation" not in manifest and manifest["display"] == "standalone"
+
+
+def test_a_menu_never_runs_past_a_phone_held_sideways(server):
+    """A phone held sideways, 740 x 360, touch (15.12.2026): the trainer
+    acting as a member, the "Gledaš kao" strip lowering the pill by its
+    height, opens the account menu: it stays inside the window (it ran 4px
+    under its foot until then, where the sticky bar left no way to reach
+    its last row) and scrolls inside itself, so its last row, Odjava, comes
+    into the window; the ☰ drawer under the strip stays inside it too.
+    Upright, 390 x 844, the same menu is as tall as its rows, nothing
+    scrolls inside it. No page errors."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+    make_user("trener@test.local", is_trainer=True)
+    ivan = make_user("ivan@test.local", plans=("grupni",))
+    problems: list[str] = []
+    MENU = """() => { const m = document.getElementById('userMenu'), r = m.getBoundingClientRect();
+                      const last = [...m.querySelectorAll('a, button')].pop().getBoundingClientRect();
+                      return {open: m.classList.contains('open'), bottom: Math.round(r.bottom), H: innerHeight,
+                              inner: m.scrollHeight - m.clientHeight, last: Math.round(last.bottom)}; }"""
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            problems.append(what)
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for w, h in ((740, 360), (390, 844)):
+            ctx = browser.new_context(viewport={"width": w, "height": h}, has_touch=True, is_mobile=True)
+            pg = ctx.new_page(); errors: list[str] = []
+            pg.on("pageerror", lambda e: errors.append(f"page error: {e}"))
+            pg.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+            pg.goto(server + "/login")
+            pg.evaluate("() => { localStorage.setItem('qmt-a2hs', 'installed'); localStorage.setItem('qmt-phone', String(Date.now())); }")
+            pg.fill("main input[name=email]", "trener@test.local"); pg.fill("main input[name=password]", "lozinka123")
+            pg.click("main button[type=submit]"); pg.wait_for_load_state("networkidle")
+            entered = pg.request.post(server + f"/kao/{ivan}", max_redirects=0)
+            check(entered.status == 303, f"entering ivan's account answered {entered.status}")
+            go(pg, server + "/raspored")
+            pg.keyboard.press("Escape")
+            check(pg.locator(".kao-bar").is_visible(), f"{w}x{h}: no strip")
+            pg.tap("#avatarBtn")
+            m = pg.evaluate(MENU)
+            check(m["open"] and m["bottom"] <= m["H"], f"{w}x{h}: the account menu runs past the window: {m}")
+            if h < 500:
+                check(m["inner"] > 0, f"{w}x{h}: the account menu does not scroll inside itself: {m}")
+                pg.evaluate("() => { const m = document.getElementById('userMenu'); m.scrollTop = m.scrollHeight; }")
+                m = pg.evaluate(MENU)
+                check(m["last"] <= m["H"], f"{w}x{h}: its last row stays out of reach: {m}")
+            else:
+                check(m["inner"] == 0, f"{w}x{h}: upright, the account menu scrolls inside itself: {m}")
+            pg.keyboard.press("Escape")
+            pg.tap(".nav-burger")
+            box = pg.locator("#mainNav").bounding_box()
+            check(box is not None and box["y"] + box["height"] <= h + 1, f"{w}x{h}: the drawer runs past the window: {box}")
+            problems += [f"{w}x{h} {e}" for e in errors]
             ctx.close()
         browser.close()
     print("\n".join(problems))

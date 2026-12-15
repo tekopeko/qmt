@@ -15,9 +15,9 @@ exercises on the live site.
 | `GET /treninzi/{id}/uredi`, `POST …/edit`, `…/delete`, `…/dani` | staff | a programme's editor |
 | `GET …/dan/{did}/uredi`, `POST …/dan/{did}`, `…/pomak`, `…/obrisi`, `…/video`, `…/video/ukloni`, `…/stavke`, `…/stavke/{iid}`, `…/pomak`, `…/obrisi`, `…/vjezba`, `…/mjesto`, `…/dio/{section}/krug`, `…/dio/{section}/naziv` | staff | a day's editor |
 | `GET /treninzi/vjezbe`, `GET/POST …/nova`, `GET/POST …/{id}`, `POST …/{id}/video`, `…/video/ukloni`, `…/obrisi` | staff | the library |
-| `GET/POST /upitnik`, `POST /upitnik/pitanje/nova`, `…/{id}`, `…/{id}/pomak`, `…/{id}/obrisi` | member with a running online or gym plan; staff edit | the questionnaire and its questions |
+| `GET/POST /upitnik`, `POST /upitnik/pitanje/nova`, `…/{id}`, `…/{id}/pomak`, `…/{id}/obrisi` | member with a running online or gym plan; an admin edits (since 15.12.2026, `docs/staff.md`: a Trener reads it as a member does and never sends it) | the questionnaire and its questions |
 | `POST /upitnik/odgodi` | member alone | puts off the raspored's card that asks for it, a month (`docs/booking.md`) |
-| `GET /vodic` | member, staff | the guide through the training |
+| `GET /vodic` | member, staff (an admin edits it, a Trener reads it as a member) | the guide through the training |
 
 The gates stack: a running `online` plan → a filled questionnaire → the matched
 programmes. Staff may open and run everything; their passes are their own.
@@ -113,8 +113,8 @@ chips for tags at least two exercises carry.
 
 ## The questionnaire (`/upitnik`)
 
-- **Its questions are rows** (`UpitnikQuestion`, at most 40) the trainer adds, removes,
-  hides, reorders and classifies in edit mode: a `part` (1–4), a `kind` (choice, multi,
+- **Its questions are rows** (`UpitnikQuestion`, at most 40) the admin adds, removes,
+  hides, reorders and classifies in edit mode (the editor's, an admin's since 15.12.2026): a `part` (1–4), a `kind` (choice, multi,
   scale 1–10, yesno, text), its words, a `scoring` group (baza, navike: only a scale
   scores), a `role` (pain, a scale; injuries, a yes / no: at most one of each), `shown`.
 - **Branching**: a question may be asked only after a given answer to an earlier one

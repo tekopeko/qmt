@@ -124,7 +124,7 @@ pages, the service worker, or anything that must hold on every screen. The look 
     at an account (`db._user_keys`: every foreign key to `users.id`, read off the models,
     so a new table is asked without being listed). An account that never logged in has
     no such row by itself; one that staff touched (acted as it, wrote to it, recorded an
-    uplata) stays for staff to decide with Korisnici's "Obriši".
+    uplata) stays for an admin to decide with Korisnici's "Obriši".
   - **The days count from the last sign-up or link**: `users.created_at`, which a
     sign-up anew (`db.restart_signup`) and a login with the right password (it sends the
     link again: `db.link_asked`) move to that moment while the account is not verified.
@@ -141,7 +141,7 @@ pages, the service worker, or anything that must hold on every screen. The look 
   - At most `db.UNVERIFIED_BATCH` (500) a pass, the oldest first. The log:
     `[signup] 2 account(s) not confirmed in 7 days deleted: ids [..]`, ids alone; a
     failure by its kind alone, and the loop goes on. Korisnici's hint says the rule to
-    staff (`docs/staff.md`). `tests/test_korisnici.py` holds it.
+    an admin and the owner (`docs/staff.md`). `tests/test_korisnici.py` holds it.
   - **Not built, in the plan** (the owner: "lets keep the turnstile in the plan"):
     Cloudflare's human check on the sign-up forms, `roadmap/2026-12-11-turnstile.md`.
 - Emailed links are built from `PUBLIC_BASE_URL`, never from the request. `_safe_next`
@@ -355,7 +355,8 @@ button anywhere, and its routes answer 404.
   install banner when it is due (since 7.12.2026), else the phone's, then this one.
   `docs/booking.md`, Reminders.
 - **The rest bar** (`_rest_bar.html`, `window.qmtRest`): the player's and the gym
-  training's.
+  training's. Since 15.12.2026 its tone is armed by every gesture on the page and its
+  pause keeps the screen awake (`docs/gym-training.md`, "When the pause sounds").
 - **The pickers and filters**: `qmtCombobox` (the library's picker), `qmtFold` (case and
   Croatian letters folded for every as-you-type filter), `qmtToggleForm`.
 - **The date fields** (`qmtDatePicker`, 7.12.2026, the owner: "sync the design with the
@@ -410,9 +411,18 @@ staff session alone (`_is_staff` of the session's own account, read in the threa
 
 A manifest, icons and a root-scoped service worker (`static/sw.js`, served at `/sw.js`).
 The worker never caches HTML or `/media`; it caches `/static/` cache-first, good answers
-only. **Bump its `VERSION` when a cached asset changes** (`v6`, 7.12.2026: the manifest's
-colours and the offline page's, the designer's second round; `v5` the same day, her
-first).
+only. **Bump its `VERSION` when a cached asset changes** (`v7`, 15.12.2026: the
+manifest's portrait lock gone; `v6`, 7.12.2026: the manifest's colours and the offline
+page's, the designer's second round; `v5` the same day, her first).
+
+**The app turns with the phone** (15.12.2026, the owner: "The app should have a vertical
+and a horizontal mode on phones, tablets etc"): the manifest names no orientation. It said
+"portrait" until then, which the app installed on an Android phone obeys (an iPhone's
+Home Screen app does not read it). The worker serves the manifest from its cache, so the
+new file reaches a phone once the worker's new version is in (`v7`); an app already
+installed on Android takes it only when Chrome next compares the installed app's
+manifest with the site's, which it does at the app's launch, at most once a day, and
+then rebuilds the installed app (no step of the member's; until then it stays upright).
 
 Since `v4` (30.11.2026) it also shows the members' notifications (`docs/booking.md`,
 Reminders). **Every message shows one**, one it cannot read too: a browser takes the
@@ -450,6 +460,22 @@ number of messages that are unread for now"): the account's unread chat messages
   is dated relative to the day it was loaded). It measures overflow, contrast, tap size,
   alt text, labels, heading order and a word cut in two; it does not look: one screenshot
   at 390 px is still required.
+- **Phones on their side and tablets** (15.12.2026, with the manifest's portrait lock
+  gone): `audit.py --landscape` walks the same pages at 844 × 390 and 740 × 360 (phones
+  held sideways) and 1024 × 768 and 768 × 1024 (a tablet both ways), each a touch
+  device, dark, every check but contrast (a turned screen changes no colour; its findings
+  carry the text's size, so the baseline's accepted ones came back at the new sizes). It
+  never stamps (the Stop hook's stamp is the phone pass's) and records no baseline. What
+  is fixed or sticky fits a 360 px tall window and scrolls inside itself past it, in
+  `dvh` (the window as the toolbars leave it): the ☰ drawer and the bar's menus (the room
+  under the pill, `calc(100dvh - 96px)`, the "Gledaš kao" strip's height less while it
+  shows: `--kao-lift`), every modal (`.fb-modal`, the browser's own limit in dvh; a
+  page's own limit wins), the chat window (on a window under 500 px tall it gives back
+  the 88 px it keeps over the bubble), the install and phone cards; the rest bar and the
+  docks are short. `viewport-fit=cover` is set nowhere, so the browser keeps a turned
+  phone's notch out of the page itself and `env(safe-area-inset-left/right)` is 0:
+  nothing to add while that holds. Portrait is as it was (the phone pass, the same pages'
+  screenshots).
 - **Safari's engine**: `PYTHONPATH=tests pytest -q -p qmt_webkit tests/<file>.py` runs a
   UI test file in Playwright's WebKit. Its known artefacts: a test that builds
   `new Touch(...)`, Tab onto links, contrast measures that read the background as
@@ -464,7 +490,9 @@ number of messages that are unread for now"): the account's unread chat messages
 `static/manifest.webmanifest`, `_install.html` (the install banner's steps, the profile's
 too), `_google_button.html` and `google_dovrsi.html` (logging in with Google). `auth.py`,
 `mailer.py`, `google.py`, app.py's "auth", "logging in with Google", "the error
-pages", `_SecurityHeaders`, `_ctx`. Tests: `tests/test_auth_email.py`, `test_nav.py`,
-`test_one_send.py`, `test_headers.py`, `test_status.py`, `test_google.py`; the banner's
-order and the phone reminder `test_kao.py`, the notifications reminder `test_push.py`;
-the callback's calendar kind `test_gcal.py`.
+pages", `_SecurityHeaders`, `_ctx`. Tests: `tests/test_auth_email.py`, `test_nav.py`
+(since 15.12.2026 also the manifest's missing orientation and a menu on a phone held
+sideways), `test_one_send.py`, `test_headers.py`, `test_status.py`, `test_google.py`;
+the banner's order and the phone reminder `test_kao.py`, the notifications reminder
+`test_push.py`; the callback's calendar kind `test_gcal.py`; the audit's landscape pass
+`test_scripts.py`.

@@ -2,6 +2,7 @@
 
     python .claude/skills/qmt-design/scripts/audit.py [http://127.0.0.1:8100]
     python .claude/skills/qmt-design/scripts/audit.py --phone     # phones only, ~30 s
+    python .claude/skills/qmt-design/scripts/audit.py --landscape # phones on their side, tablets
 
 Walks every page as anon / client / owner. The full run covers dark + light at
 1280px and 390px, plus 360px in dark (the narrowest phone, where overflow shows
@@ -10,6 +11,20 @@ quick enough for the Stop hook (.claude/hooks/ui-audit-gate.sh) to run by
 itself. Phone widths emulate a touch device. A passing run against the local
 server stamps the UI's fingerprint (.claude/ui-audit.stamp), which is how the
 hook knows these exact files were checked on a phone.
+
+--landscape (15.12.2026, the owner: "The app should have a vertical and a
+horizontal mode on phones, tablets etc"; the manifest's portrait lock went
+the same day) runs the same checks, dark, on the screens a turned device
+gives: two phones on their side, 844 x 390 and 740 x 360, and a tablet both
+ways, 1024 x 768 and 768 x 1024, each a touch device (an iPad's and an
+Android tablet's pointer is coarse too), so the tap targets are measured on
+all four. All but contrast: a turned screen changes no colour, the full
+run measures it in both themes, and its findings carry the text's size,
+which a new width changes, so the hero's "prije svega" (the owner's "Leave
+them as it is", the baseline's four) came back as six new ones. It never
+stamps: the stamp says the files passed the phone pass (390 and 360 px),
+which this is not. Nor does it record a baseline: that is the full run's
+(--save-baseline with it is refused).
 
 Reports: page + element horizontal overflow, WCAG-AA contrast failures, tap
 targets under 32px, images without alt, unlabelled form controls, heading
@@ -31,10 +46,20 @@ ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 BASE = ARGS[0] if ARGS else "http://127.0.0.1:8100"
 SAVE_BASELINE = "--save-baseline" in sys.argv
 PHONE = "--phone" in sys.argv
+LANDSCAPE = "--landscape" in sys.argv
+if LANDSCAPE and (PHONE or SAVE_BASELINE):
+    sys.exit("--landscape is a pass of its own: not with --phone, and it records no baseline")
 # (theme, width) runs. Layout does not depend on the theme and contrast does not
 # depend on the width, so 360px is walked once, in dark.
 RUNS = ([("dark", 390), ("dark", 360)] if PHONE else
         [("dark", 1280), ("dark", 390), ("dark", 360), ("light", 1280), ("light", 390)])
+# (theme, width, height) runs of --landscape, each a touch device: two phones
+# on their side, a tablet on its side and upright
+LANDSCAPE_RUNS = [("dark", 844, 390), ("dark", 740, 360), ("dark", 1024, 768), ("dark", 768, 1024)]
+# every run as (theme, width, height, touch, its words in a finding's "e.g."):
+# the runs above 900px tall, a touch device below 500px wide, as always
+VIEWS = ([(t, w, h, True, f"{w}x{h}px") for t, w, h in LANDSCAPE_RUNS] if LANDSCAPE else
+         [(t, w, 900, w < 500, f"{w}px") for t, w in RUNS])
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 STAMP = ROOT / ".claude" / "ui-audit.stamp"
 
@@ -418,9 +443,9 @@ def template(pg, r: str) -> str | None:
     return day if r.endswith(":uredi") else day.removesuffix("/uredi")
 
 
-def run(pg, routes, who, theme, width, findings):
+def run(pg, routes, who, theme, size, touch, findings):
     for r in routes:
-        key = f"{who}/{theme}/{width}px{r}"
+        key = f"{who}/{theme}/{size}{r}"
         path = r
         if r.startswith("pogled:"):                   # a staff account's view switched (POST /pogled): no page
             res = pg.request.post(BASE + "/pogled", form={"view": r.split(":", 1)[1]}, max_redirects=0)
@@ -475,8 +500,10 @@ def run(pg, routes, who, theme, width, findings):
         res = pg.evaluate(CHECKS)
         findings["_onphoto"].append(res.get("onPhoto", 0))
         for k in ("overflow", "contrast", "tap", "alt", "label", "inner", "broken"):
-            if k == "tap" and width >= 500:
+            if k == "tap" and not touch:
                 continue                      # tap size is a touch concern only
+            if k == "contrast" and LANDSCAPE:
+                continue                      # a turned screen changes no colour (the docstring)
             for item in res[k]:
                 findings[k].append((key, item))
         h = res["head"][0]
@@ -494,7 +521,7 @@ def main():
     fingerprint = ui_fingerprint()        # taken BEFORE the walk: an edit made mid-run must not get stamped
     with sync_playwright() as p:
         b = p.chromium.launch()
-        for theme, width in RUNS:
+        for theme, width, height, touch, size in VIEWS:
             for email, pw, routes, who in (
                     (None, None, ANON, "anon"),
                     ("ivan@qmt.local", "lozinka123", CLIENT, "client"),
@@ -502,8 +529,8 @@ def main():
                 # 390px is a PHONE: emulate a touch device so `pointer: coarse`
                 # rules (the grown .btn-sm/.act) actually apply — otherwise every
                 # small button fails the tap check for a reason no phone has
-                ctx = b.new_context(viewport={"width": width, "height": 900},
-                                    has_touch=(width < 500), is_mobile=(width < 500))
+                ctx = b.new_context(viewport={"width": width, "height": height},
+                                    has_touch=touch, is_mobile=touch)
                 pg = ctx.new_page()
                 pg.goto(BASE + "/login")
                 pg.evaluate("t => localStorage.setItem('qmt-theme', t)", theme)
@@ -512,7 +539,7 @@ def main():
                     pg.fill("input[name=password]", pw)
                     pg.click("button[type=submit]")
                     pg.wait_for_load_state("networkidle")
-                run(pg, routes, who, theme, width, findings)
+                run(pg, routes, who, theme, size, touch, findings)
                 ctx.close()
         b.close()
 
@@ -547,8 +574,11 @@ def main():
         print(f"\n(text on photographs, unmeasured by design: {sum(findings['_onphoto'])} elements across runs)")
     print(f"\nnew findings: {total_new}")
     failed = bool(findings["overflow"] or findings["inner"] or total_new)
-    # Stamp only what was really checked: these files, served locally, and clean.
-    if not failed and fingerprint and ("127.0.0.1" in BASE or "localhost" in BASE):
+    # Stamp only what was really checked: these files, served locally, and clean;
+    # on a phone held upright (the landscape pass never stamps: its docstring)
+    if LANDSCAPE:
+        print("landscape pass " + ("FAILED" if failed else "passed") + " (it stamps nothing)")
+    elif not failed and fingerprint and ("127.0.0.1" in BASE or "localhost" in BASE):
         STAMP.write_text(fingerprint + "\n")
         print(f"phone check passed at {', '.join(sorted({str(w) for _, w in RUNS if w < 500}))}px -> stamped {STAMP.name}")
     sys.exit(1 if failed else 0)

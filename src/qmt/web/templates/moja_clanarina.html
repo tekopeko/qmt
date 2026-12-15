@@ -130,7 +130,7 @@
   <p class="hint">{{ c.t("clanarina.none.text") }}</p>
 </div>
 {% endset %}
-{% if plans or can_edit_copy %}
+{% if plans or can_edit_texts %}
 {#- no heading over the plans since 7.12.2026 (the owner: "Below "Moja
    članarina" lets also remove "Tvoji planovi" completely"): the page's title
    says whose they are, each card names its plan; the section keeps a name
@@ -143,7 +143,12 @@
     {% set paid_on = p.paid_on.strftime("%-d.%-m.%Y.") %}
     {# next_payment is Kraj, where the paid period ends (where a new uplata
        starts, a card's renewal); pay_day the day the payment is expected,
-       "Sljedeća uplata", Kraj unless staff set it later (9.12.2026) #}
+       Kraj unless staff set it later (9.12.2026); dospijeće its 7th day
+       after, the last to pay. Since 15.12.2026 one vocabulary (the owner:
+       "the clanarina should be until 22.12. … and 'sljedeca uplata' should
+       say 'najkasnije do 29.12.2026.' i.e. the end of grace period"):
+       "vrijedi do" Kraj ("je vrijedila do" from its day on), "najkasnije
+       do" dospijeće #}
     {% set next_payment, pay_day, dospijece = ("", "", "") if p.slots else (p.next_payment.strftime("%-d.%-m.%Y."), p.pay_day.strftime("%-d.%-m.%Y."), p.dospijece.strftime("%-d.%-m.%Y.")) %}
     <section class="card plan-card {{ 'is-active' if p.active else 'is-lapsed' }}" id="plan-{{ p.key }}" aria-labelledby="pc-{{ p.key }}">
       <div class="pc-head">
@@ -166,8 +171,11 @@
         {% if p.slots %}<div><dt>{{ c.t("clanarina.fact.slots") }}</dt><dd>{{ p.slots.left }} od {{ p.slots.of }}</dd></div>
         {% if p.slots.dates %}<div><dt>{{ c.t("clanarina.fact.slots_until") }}</dt><dd>{{ p.slots.dates }}</dd></div>{% endif %}
         {% else %}
-        <div><dt>{{ c.t("clanarina.fact.next") }}</dt><dd>{{ pay_day }}</dd></div>
-        <div><dt>{{ c.t("clanarina.fact.until") }}</dt><dd>{{ dospijece }}</dd></div>
+        {# in the order of their dates (15.12.2026): Kraj, then the next
+           payment: the payment day where staff set it after Kraj, then the
+           last day ("15.1.2027., najkasnije do 22.1.2027.") #}
+        <div><dt>{{ c.t("clanarina.fact.until") }}</dt><dd>{{ next_payment }}</dd></div>
+        <div><dt>{{ c.t("clanarina.fact.next") }}</dt><dd>{% if p.pay_day != p.next_payment %}{{ pay_day }}, {% endif %}{{ c.t("clanarina.fact.latest") }} {{ dospijece }}</dd></div>
         {% endif %}
         {% if p.sessions %}<div><dt>{{ c.t("clanarina.fact.paket") }}</dt><dd>{{ p.sessions }} treninga mjesečno</dd></div>{% endif %}
         {# the online plan's tier by its name: its QMove card's title on the
@@ -179,15 +187,20 @@
       </dl>
       {# the state in one plain sentence; a date ends in its own full stop.
          Its fixed words are copy slots since 25.11.2026 (clanarina.status.*),
-         its dates code #}
+         its dates code. Since 15.12.2026 "vrijedi do" Kraj, in the past from
+         its day on (a lapsed plan; a payment day after Kraj, before it), and
+         the grace week from the payment day itself (the chip's "dospijeva"):
+         "Uplata je dospjela 22.12.2026. Još možeš rezervirati i trenirati do
+         29.12.2026. Uplati na račun." (a cancelled card subscription's still
+         says its dospijeće) #}
       <p class="pc-status">
         {%- if p.slots and p.slots.ended %}{{ c.t("clanarina.status.slots_ended") }} {{ p.slots.ended.strftime("%-d.%-m.%Y.") }} {{ c.t("clanarina.status.slots_ask") }}
         {%- elif p.slots %}{{ c.t("clanarina.status.slots" if p.slots.left else "clanarina.status.spent") }}
-        {%- elif not p.active %}{{ c.t("clanarina.status.lapsed") }} {{ dospijece }} {{ c.t("clanarina.status.restart") }} {% if p.continues %}{{ next_payment }}{% else %}{{ c.t("clanarina.status.restart_now") }}{% endif %}
+        {%- elif not p.active %}{{ c.t("clanarina.status.lapsed") }} {{ next_payment }} {{ c.t("clanarina.status.restart") }} {% if p.continues %}{{ next_payment }}{% else %}{{ c.t("clanarina.status.restart_now") }}{% endif %}
         {%- elif p.cancelling %}{{ c.t("clanarina.status.cancelling") }} {{ dospijece }}
         {%- elif p.auto_renew %}{{ c.t("clanarina.status.renews") }} {{ next_payment }} {{ c.t("clanarina.status.by_card") }}
         {%- elif p.overdue %}{{ c.t("clanarina.status.overdue") }} {{ pay_day }} {{ c.t("clanarina.status.grace") }} {{ dospijece }} {{ c.t("clanarina.status.pay_gym") }}
-        {%- else %}{{ c.t("clanarina.status.valid") }} {{ dospijece }} {{ c.t("clanarina.status.next") }} {{ pay_day }} {{ c.t("clanarina.status.where") }}
+        {%- else %}{{ c.t("clanarina.status.was" if p.ended else "clanarina.status.valid") }} {{ next_payment }} {{ c.t("clanarina.status.next") }} {{ dospijece }} {{ c.t("clanarina.status.where") }}
         {%- endif -%}
       </p>
       {# only what this member can do: the door the plan opens while it runs;
@@ -255,7 +268,7 @@
   {% endfor %}
   </div>
   {% endif %}
-  {% if can_edit_copy %}
+  {% if can_edit_texts %}
   <p class="hint mc-preview">Ovo vidi član bez članarine:</p>
   {{ none_card }}
   {% endif %}

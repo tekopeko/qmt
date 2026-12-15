@@ -100,6 +100,7 @@ def upsert_user(email: str, name: str, password: str, is_trainer: bool) -> None:
         # complete profiles — otherwise every dev login bounces to /profil
         u.birth_date = u.birth_date or date(1990 + len(email) % 9, 3, 14)
         u.is_trainer = is_trainer
+        u.is_admin = is_trainer     # the studio's account is an admin (15.12.2026: docs/staff.md)
         u.email_verified = True   # dev accounts skip the email round-trip
         # "Spol" (3.12.2026): ivan a man (the questionnaire skips its woman's
         # question for him), ana a woman, sara never asked (the step before

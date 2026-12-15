@@ -62,6 +62,7 @@ def make_user(email: str, is_trainer: bool = False, plans: tuple[str, ...] = ())
     if is_trainer:
         with db.session_scope() as s:
             s.get(User, u.id).is_trainer = True
+            s.get(User, u.id).is_admin = True      # the trainer here is Amir, an admin since 15.12.2026 (tests/test_uloge.py)
     for plan in plans:
         db.record_payment(u.id, plan)
     return u.id
@@ -169,11 +170,12 @@ def test_cash_member_sees_a_card_per_plan_the_plans_to_add_and_the_ledger():
         c = text(card(page, key))
         assert c.startswith("Paket"), c[:40]
         x = m[key]
-        assert f"Uplaćeno {x.paid_on:{D}}" in c and f"Sljedeća uplata {x.next_payment:{D}}" in c
-        assert f"Vrijedi do {x.dospijece:{D}}" in c
+        # the member's words for the three dates (15.12.2026): "vrijedi do" Kraj, the last day to pay "najkasnije do"
+        assert f"Uplaćeno {x.paid_on:{D}}" in c and f"Sljedeća uplata najkasnije do {x.dospijece:{D}}" in c
+        assert f"Vrijedi do {x.next_payment:{D}}" in c
         # where and by when to pay, in one sentence (how, nowhere: 30.11.2026)
-        assert (f"Članarina vrijedi do {x.dospijece:{D}} Sljedeću uplatu obavi do "
-                f"{x.next_payment:{D}} — na račun.") in c
+        assert (f"Članarina vrijedi do {x.next_payment:{D}} Sljedeću uplatu obavi najkasnije do "
+                f"{x.dospijece:{D}} — na račun.") in c
         assert "/placanje" not in card(page, key)                      # Stripe is off: no card actions
     grupni = text(card(page, "grupni"))
     assert "Cijena 60–80 € / paket" in grupni                         # the shop's reference price
@@ -212,14 +214,15 @@ def test_a_lapsed_plan_says_so_and_one_due_soon_counts_the_days():
     assert '<span class="chip lapsed"><span class="t">istekla</span></span>' in g
     # lapsed inside the month that began at its due date: an uplata buys
     # that month (the fixed month, 29.10.2026), so it starts at the due date
-    assert f"Članarina je istekla {lapsed.dospijece:{D}} Nova uplata počinje od {lapsed.next_payment:{D}}" in text(g)
+    # (until when it was valid: its Kraj since 15.12.2026, "istekla" its dospijeće until then)
+    assert f"Članarina je vrijedila do {lapsed.next_payment:{D}} Nova uplata počinje od {lapsed.next_payment:{D}}" in text(g)
     assert "Rezerviraj termin" not in g                               # no door while lapsed
     gone = set_membership(uid, "grupni", next_payment=today - timedelta(days=40))   # a whole month unpaid
     g = card(client_for("ivan@test.local").get("/moja-clanarina").text, "grupni")
-    assert f"Članarina je istekla {gone.dospijece:{D}} Nova uplata počinje od dana uplate." in text(g)
+    assert f"Članarina je vrijedila do {gone.next_payment:{D}} Nova uplata počinje od dana uplate." in text(g)
     assert '<span class="chip due"><span><span class="t">dospijeva</span> za 3 dana</span></span>' in card(page, "online")
     assert "Otvori online treninge" in card(page, "online")           # still running: still a door
-    assert f"Vrijedi do {soon.dospijece:{D}}" in text(card(page, "online"))
+    assert f"Vrijedi do {soon.next_payment:{D}}" in text(card(page, "online"))
 
     set_membership(uid, "online", next_payment=today - timedelta(days=6))   # tomorrow, then today
     assert '<span class="chip due"><span><span class="t">dospijeva</span> sutra</span></span>' in client_for("ivan@test.local").get("/moja-clanarina").text
@@ -269,7 +272,10 @@ def test_the_month_is_fixed_an_uplata_buys_the_month_from_the_due_date(monkeypat
 def test_clanarine_says_what_an_uplata_buys_and_the_flash_names_the_same_dates():
     """Before an uplata is recorded, each plan's row says what it buys
     (db.next_cycle), the add form says it for a plan not held, "od danas";
-    the flash after it names the same dates."""
+    the flash after it names the same dates. Since 15.12.2026 in the
+    member's words (the owner: staff's pages "should switch to the same
+    wording"): Kraj "vrijedi do" (or "produljuje do"), the next payment
+    "najkasnije do" dospijeće ("vrijedi do" dospijeće until then)."""
     make_user("trener@test.local", is_trainer=True)
     uid = make_user("ivan@test.local", plans=("grupni", "online"))
     today = config.today()
@@ -281,17 +287,19 @@ def test_clanarine_says_what_an_uplata_buys_and_the_flash_names_the_same_dates()
     row = member_card(t.get("/clanarine").text, "ivan@test.local")
     for start in (add_month(due), add_month(today)):                    # grupni's month, online's fresh one
         line = (f'<div class="hint next-cycle">Uplata produljuje do {start:%-d.%-m.} '
-                f'(vrijedi do {start + timedelta(days=7):%-d.%-m.})</div>')
+                f'(sljedeća uplata najkasnije do {start + timedelta(days=7):%-d.%-m.})</div>')
         assert line in row, line
     nxt = add_month(today)
     assert (f'<p class="hint next-cycle" data-month>Uplata: od danas do {nxt:%-d.%-m.} '
-            f'(vrijedi do {nxt + timedelta(days=7):%-d.%-m.})</p>') in row
+            f'(sljedeća uplata najkasnije do {nxt + timedelta(days=7):%-d.%-m.})</p>') in row
+    lines = re.findall(r'class="hint next-cycle"[^>]*>([^<]*)<', row)
+    assert lines and not [said for said in lines if "vrijedi do" in said], lines
     r = t.post(f"/clanarine/{uid}/uplata", data={"plan": "grupni"}, follow_redirects=False)
     m = {x.plan: x for x in db.memberships_for(uid)}["grupni"]
     assert m.next_payment == add_month(due)                             # the month that began at the due date
     assert unquote(r.headers["location"]) == (
-        f"/clanarine?ok=Grupni trening: uplata evidentirana — sljedeća {add_month(due):{D}} "
-        f"(vrijedi do {add_month(due) + timedelta(days=7):{D}})")
+        f"/clanarine?ok=Grupni trening: uplata evidentirana — vrijedi do {add_month(due):{D}}, "
+        f"sljedeća uplata najkasnije do {add_month(due) + timedelta(days=7):{D}}")
 
 
 def trust(uid: int, plan: str) -> int:
@@ -380,7 +388,11 @@ def test_every_way_to_the_prices_leads_to_cjenik_and_to_his_own_plans_here():
     # open the payment windows: Cjenik sells nothing; the alert's still to
     # the plan's price there, as its words say)
     assert '<a class="btn btn-sm" href="/#dvorana"><span class="t">Odaberi plan →</span></a>' in ana.get("/raspored?view=week").text
-    assert '<a class="act" href="/#dvorana"><span class="t">Odaberi plan →</span></a>' in ana.get("/raspored?view=month").text
+    # the month: under its open day the week's gate (15.12.2026), a month with no day open its own line
+    assert '<a class="btn btn-sm" href="/#dvorana"><span class="t">Odaberi plan →</span></a>' in ana.get("/raspored?view=month").text
+    later = f"{add_month(config.today().replace(day=1)):%Y-%m}"
+    assert ('<a class="act" href="/#dvorana"><span class="t">Odaberi plan →</span></a>'
+            in ana.get(f"/raspored?view=month&month={later}").text)
     sid = db.add_oneoff_session("Grupni trening", datetime.now(config.TZ) + timedelta(days=1), 60, 8, None)
     loc = ana.post(f"/book/{sid}", data={"week": ""}, follow_redirects=False).headers["location"]
     assert '<a class="act" href="/cjenik#plan-grupni"><span class="t">Pogledaj cjenik →</span></a>' in ana.get(loc).text
@@ -648,7 +660,7 @@ def test_the_trainer_records_the_online_tier_and_the_flash_names_it():
     m = {x.plan: x for x in db.memberships_for(uid)}["online"]
     assert m.tier == "elite"
     assert loc == (f"/clanarine?ok=Online trening (QMove ELITE): uplata evidentirana — "
-                   f"sljedeća {m.next_payment:{D}} (vrijedi do {m.dospijece:{D}})")
+                   f"vrijedi do {m.next_payment:{D}}, sljedeća uplata najkasnije do {m.dospijece:{D}}")
     db.set_copy("offer.online3.title", "", None)                        # the title emptied: the default names the tier
     assert copy.online_tier_names(db.copy_texts())["elite"] == "QMove ELITE"
     db.set_copy("offer.online3.title", "QMove ELITE+", None)            # the card renamed: the tier with it
@@ -1154,8 +1166,9 @@ def test_the_page_asks_before_recording_and_undoing_and_says_what_it_did():
         "grupni": ("Poništiti uplatu?", f"Grupni trening za ivan Test — uplata od {today:{D}} Prije te uplate člana "
                    "nije bilo na ovom planu: plan se uklanja.", "Poništi uplatu", str(newest["grupni"]),
                    ["Poništi zadnju uplatu"]),
+        # since 15.12.2026 in the member's words: Kraj "vrijedi do", dospijeće "najkasnije do"
         "online": ("Poništiti uplatu?", f"Online trening za ivan Test — uplata od {today:{D}} Članarina se vraća na: "
-                   f"sljedeća uplata {back:{D}}, vrijedi do {back + timedelta(days=7):{D}}", "Poništi uplatu",
+                   f"vrijedi do {back:{D}}, sljedeća uplata najkasnije do {back + timedelta(days=7):{D}}", "Poništi uplatu",
                    str(newest["online"]), ["Poništi zadnju uplatu"])}
     assert not [f for f in undo.values() if ".." in f["data-confirm"]]
     card = member_card(page, "ivan@test.local")
@@ -1175,8 +1188,8 @@ def test_the_page_asks_before_recording_and_undoing_and_says_what_it_did():
     assert undo_it("bogus").status_code == 400
     r = undo_it("online", newest["online"])
     assert r.status_code == 303 and unquote(r.headers["location"]) == (
-        f"/clanarine?ok=Online trening: uplata od {today:{D}} je poništena — sljedeća uplata {back:{D}} "
-        f"(vrijedi do {back + timedelta(days=7):{D}})")
+        f"/clanarine?ok=Online trening: uplata od {today:{D}} je poništena — vrijedi do {back:{D}}, "
+        f"sljedeća uplata najkasnije do {back + timedelta(days=7):{D}}")
     assert state(ivan, "online") == online_first
     r = undo_it("grupni", newest["grupni"])
     assert unquote(r.headers["location"]) == f"/clanarine?ok=Grupni trening: uplata od {today:{D}} je poništena — plan je uklonjen."
@@ -1484,7 +1497,8 @@ def test_clanarine_on_a_phone_and_on_a_desktop(server):
         nxt, until = db.next_cycle({m.plan: m for m in db.memberships_for(long)}["online"], today)
         back = {m.plan: m for m in db.memberships_for(long)}["online"].next_payment       # what the undo goes back to
         check(asked == ("Online trening", "Aleksandra Magdalena Vukovićević Horvatović",
-                        f"Uplata produljuje do {nxt:{D}} (vrijedi do {until:{D}})", "Evidentiraj"), f"recording asks {asked}")
+                        f"Uplata produljuje do {nxt:{D}} (sljedeća uplata najkasnije do {until:{D}})", "Evidentiraj"),
+              f"recording asks {asked}")
         with pg.expect_navigation():
             pg.locator("#uplGo").tap()
         pg.wait_for_load_state("networkidle")
@@ -1496,13 +1510,13 @@ def test_clanarine_on_a_phone_and_on_a_desktop(server):
         pg.locator(f'tr:has({online}) form[action$="/ponisti"] button').tap()
         asked = tuple(pg.locator(s).text_content() for s in ("#confirmTitle", "#confirmText", "#confirmGo"))
         check(asked == ("Poništiti uplatu?", f"Online trening za Aleksandra Magdalena Vukovićević Horvatović — uplata od "
-                        f"{today:{D}} Članarina se vraća na: sljedeća uplata {back:{D}}, vrijedi do "
+                        f"{today:{D}} Članarina se vraća na: vrijedi do {back:{D}}, sljedeća uplata najkasnije do "
                         f"{back + timedelta(days=7):{D}}", "Poništi uplatu"), f"undoing asks {asked}")
         with pg.expect_navigation():
             pg.locator("#confirmGo").tap()
         pg.wait_for_load_state("networkidle")
         flash = pg.locator(".alert.ok").inner_text()
-        check(flash.startswith(f"Online trening: uplata od {today:{D}} je poništena — sljedeća uplata ")
+        check(flash.startswith(f"Online trening: uplata od {today:{D}} je poništena — vrijedi do ")
               and dates() == was and db.online_tier(long) == "pro", f"undone: {flash!r} {dates()} against {was}")
         pg.context.close()
         browser.close()
@@ -1769,12 +1783,12 @@ def test_an_extended_plan_books_up_to_its_new_dospijece():
     near, far = (db.add_oneoff_session("Trening", datetime.now(config.TZ) + timedelta(days=k), 60, 8, None) for k in (4, 7))
     last = db.booking_window(today)[1]
     for sid in (near, far):
-        with pytest.raises(db.BookingError, match="Članarina vrijedi do"):
+        with pytest.raises(db.BookingError, match="Uplata najkasnije do"):
             db.book(uid, sid)
     m = db.extend_membership(uid, "grupni", 3)
     assert m.dospijece == today + timedelta(days=5) <= last
     db.book(uid, near)
-    with pytest.raises(db.BookingError, match="Članarina vrijedi do"):
+    with pytest.raises(db.BookingError, match="Uplata najkasnije do"):
         db.book(uid, far)
     assert db.user_booking_ids(uid, [near, far]) == {near}
 
@@ -2007,11 +2021,11 @@ def test_the_page_extends_a_plan_says_so_and_undoes_it():
     new = due + timedelta(days=10)
     r = extend(plan="grupni", days="10", extra="2")
     assert r.status_code == 303 and unquote(r.headers["location"]) == (
-        f"/clanarine?q=ivan&ok=Grupni trening: produljeno za 10 dana i 2 treninga — sljedeća uplata {new:{D}} "
-        f"(vrijedi do {new + timedelta(days=7):{D}})")
+        f"/clanarine?q=ivan&ok=Grupni trening: produljeno za 10 dana i 2 treninga — vrijedi do {new:{D}}, "
+        f"sljedeća uplata najkasnije do {new + timedelta(days=7):{D}}")
     assert (plan_of(ivan).next_payment, pills()[0]["data-next"]) == (new, new.isoformat())
     r = extend(plan="online", days="1", extra="5")                          # no paket: its days alone
-    assert "Online trening: produljeno za 1 dan — sljedeća uplata " in unquote(r.headers["location"])
+    assert "Online trening: produljeno za 1 dan — vrijedi do " in unquote(r.headers["location"])
     html = member_card(t.get("/clanarine").text, "ivan@test.local")
     assert re.findall(r'<div class="hint next-cycle">(Produljeno[^<]+)</div>', html) == \
         ["Produljeno za 10 dana i 2 treninga", "Produljeno za 1 dan"]
@@ -2022,10 +2036,11 @@ def test_the_page_extends_a_plan_says_so_and_undoes_it():
         for plan in ("grupni", "online")]
     assert (undo[0]["data-confirm-title"], undo[0]["data-confirm"], undo[0]["data-confirm-cta"]) == (
         "Poništiti produljenje?", f"Grupni trening za ivan Test — produljenje za 10 dana i 2 treninga, upisano {today:{D}} "
-        f"Članarina se vraća na: sljedeća uplata {due:{D}}, vrijedi do {due + timedelta(days=7):{D}}", "Poništi produljenje")
+        f"Članarina se vraća na: vrijedi do {due:{D}}, sljedeća uplata najkasnije do {due + timedelta(days=7):{D}}",
+        "Poništi produljenje")
     mine = member.get("/moja-clanarina").text
     grupni, online = text(card(mine, "grupni")), text(card(mine, "online"))
-    assert f"Sljedeća uplata {new:{D}}" in grupni and f"Vrijedi do {new + timedelta(days=7):{D}}" in grupni
+    assert f"Sljedeća uplata najkasnije do {new + timedelta(days=7):{D}}" in grupni and f"Vrijedi do {new:{D}}" in grupni
     assert "Produljeno za 10 dana i 2 treninga" in grupni and "Iskorišteno 0 od 10 u ovom ciklusu" in grupni
     assert "Paket 8 treninga mjesečno" in grupni and "Produljeno za 1 dan" in online
 
@@ -2045,8 +2060,8 @@ def test_the_page_extends_a_plan_says_so_and_undoes_it():
     assert unquote(r.headers["location"]) == "/clanarine?error=Nakon te uplate članarina je produljena — prvo poništi produljenje."
     r = t.post(f"/clanarine/{ivan}/ponisti-produljenje", data=undo[0]["hidden"], follow_redirects=False)
     assert unquote(r.headers["location"]) == (
-        f"/clanarine?ok=Grupni trening: produljenje za 10 dana i 2 treninga je poništeno — sljedeća uplata {due:{D}} "
-        f"(vrijedi do {due + timedelta(days=7):{D}})")
+        f"/clanarine?ok=Grupni trening: produljenje za 10 dana i 2 treninga je poništeno — vrijedi do {due:{D}}, "
+        f"sljedeća uplata najkasnije do {due + timedelta(days=7):{D}}")
     r = t.post(f"/clanarine/{ivan}/ponisti-produljenje", data=undo[0]["hidden"], follow_redirects=False)
     assert unquote(r.headers["location"]) == "/clanarine?error=Nema produljenja koje se može poništiti."
     assert t.post(f"/clanarine/{ivan}/ponisti-produljenje", data={"plan": "bogus"}, follow_redirects=False).status_code == 400
@@ -2241,8 +2256,9 @@ def test_produlji_in_a_browser(server):
             press(pill("poluindividualni"))
             seen = pg.evaluate(SEEN)
             semi = plan_of(ivan, "poluindividualni").next_payment + timedelta(days=7)
+            # the member's words (15.12.2026): Kraj "Vrijedi do", the next payment "najkasnije do" dospijeće
             check(seen["open"] and seen["what"] == "Poluindividualni trening" and not seen["more"] and seen["days"] == "7"
-                  and seen["says"] == f"Sljedeća uplata {semi:{D}}, vrijedi do {semi + timedelta(days=7):{D}}",
+                  and seen["says"] == f"Vrijedi do {semi:{D}}, sljedeća uplata najkasnije do {semi + timedelta(days=7):{D}}",
                   f"{where} a plan without a paket: {seen}")
             check(seen["fits"] and not seen["small"] and not seen["out"] and not seen["overflow"], f"{where} the dialog: {seen}")
             press(pg.locator("[data-ext-close]"))
@@ -2258,7 +2274,7 @@ def test_produlji_in_a_browser(server):
             press(pill("grupni"))
             new = due + timedelta(days=45)                                  # over a month's end
             pg.fill("#extDays", "45"); pg.fill("#extExtra", "1")
-            line = f"Sljedeća uplata {new:{D}}, vrijedi do {new + timedelta(days=7):{D}} Uz preostale još 1 trening."
+            line = f"Vrijedi do {new:{D}}, sljedeća uplata najkasnije do {new + timedelta(days=7):{D}} Uz preostale još 1 trening."
             check(pg.evaluate(SEEN)["says"] == line, f"{where} the line: {pg.evaluate(SEEN)['says']!r}, not {line!r}")
             pg.fill("#extDays", "500")                                      # out of range: the line stays, nothing is sent
             press(pg.locator("#extForm [type=submit]"))
@@ -2268,7 +2284,7 @@ def test_produlji_in_a_browser(server):
                 press(pg.locator("#extForm [type=submit]"))
             pg.wait_for_load_state("networkidle")
             flash = pg.locator(".alert.ok").inner_text()
-            check(flash.startswith(f"Grupni trening: produljeno za 45 dana i 2 treninga — sljedeća uplata {new:{D}}")
+            check(flash.startswith(f"Grupni trening: produljeno za 45 dana i 2 treninga — vrijedi do {new:{D}}")
                   and plan_of(ivan).next_payment == new and len(sent) == 1, f"{where} sent: {flash!r} {plan_of(ivan).next_payment}")
             check("Produljeno za 45 dana i 2 treninga" in pg.locator(".cl-card").first.inner_text(), f"{where} the row's line")
             press(pg.locator('form[action$="/ponisti-produljenje"] button'))
@@ -2667,8 +2683,8 @@ def test_the_route_records_typed_dates_and_says_a_refusal():
         "plan": "grupni", "sessions": "8", "paid_on": start.isoformat(), "start": start.isoformat(),
         "end": add_month(start).isoformat()})
     said = unquote(r.headers["location"])
-    assert said.startswith("/clanarine?q=ivan&ok=Grupni trening (8 treninga/mj): uplata evidentirana — sljedeća "
-                           f"{add_month(start):{D}}"), said
+    assert said.startswith("/clanarine?q=ivan&ok=Grupni trening (8 treninga/mj): uplata evidentirana — vrijedi do "
+                           f"{add_month(start):{D}}, sljedeća uplata najkasnije do "), said
     assert (ledger(uid)[-1].paid_on, ledger(uid)[-1].period_start) == (start, start)
     n = len(ledger(uid))
     for data, sentence in (({"start": (today - 40 * DAY).isoformat(), "end": (today - DAY).isoformat()}, db.END_PAST),
@@ -2763,14 +2779,14 @@ def test_the_uplata_dialog_in_a_browser(server):
             check(seen["open"] and (seen["what"], seen["who"]) == ("Grupni trening", "Aleksandra Magdalena Vukovićević Horvatović")
                   and seen["values"] == [d.isoformat() for d in rule]
                   and seen["fields"] == [f"{d:{D}}" for d in rule] + [f"{rule[2]:{D}}"]
-                  and seen["says"] == f"Uplata produljuje do {rule[2]:{D}} (vrijedi do {rule[2] + 7 * DAY:{D}})"
+                  and seen["says"] == f"Uplata produljuje do {rule[2]:{D}} (sljedeća uplata najkasnije do {rule[2] + 7 * DAY:{D}})"
                   and not seen["err"] and not seen["go"] and seen["focus"] == "uplGo" and not sent, f"{where} opened: {seen}")
             check(seen["fits"] and not seen["small"] and not seen["out"] and seen["scroll"] <= 0 and not seen["overflow"],
                   f"{where} the dialog: {seen}")
             pick(pg, "uplStart", start, press)
             seen = pg.evaluate(SEEN)
             check(seen["values"][1:] == [start.isoformat(), add_month(start).isoformat()]
-                  and seen["says"] == f"Uplata produljuje do {add_month(start):{D}} (vrijedi do {add_month(start) + 7 * DAY:{D}})"
+                  and seen["says"] == f"Uplata produljuje do {add_month(start):{D}} (sljedeća uplata najkasnije do {add_month(start) + 7 * DAY:{D}})"
                   and not seen["err"] and not seen["go"], f"{where} Početak picked: {seen}")
             press(pg.locator("#uplEnd").locator("xpath=..").locator(".dp-field"))         # its calendar in the dialog's flow
             seen = pg.evaluate(SEEN)
@@ -2795,7 +2811,7 @@ def test_the_uplata_dialog_in_a_browser(server):
                 pg.wait_for_load_state("networkidle")
                 flash = pg.locator(".alert.ok").inner_text()
                 m, row = plan_of(ivan), ledger(ivan)[-1]
-                check(flash.startswith(f"Grupni trening (8 treninga/mj): uplata evidentirana — sljedeća {add_month(start):{D}}")
+                check(flash.startswith(f"Grupni trening (8 treninga/mj): uplata evidentirana — vrijedi do {add_month(start):{D}}")
                       and (m.paid_on, m.next_payment, m.cycle_bounds(today)) == (start, add_month(start), (start, add_month(start)))
                       and (row.paid_on, row.period_start, row.period_end) == (start, start, add_month(start)) and len(sent) == 1,
                       f"{where} sent: {flash!r} {m.next_payment} {sent}")
@@ -2863,10 +2879,11 @@ def test_a_payment_day_parts_what_is_due_from_the_period_and_runs_a_lapsed_plan_
     Kraj, it runs again (the intended use), green and bookable, nothing due
     before that day, dospijeće a week after it. Nothing else moves: Kraj,
     the uplata's dates, the ledger, the cycle and its paket. His page says
-    the payment day where it says "Sljedeća uplata", "Sljedeću uplatu obavi
-    do" and "Uplata je dospjela", and once lapsed again, where a new uplata
-    starts, Kraj. The online plan's tier (db.online_tier, a statement) reads
-    the same dospijeće."""
+    the payment day where it says "Sljedeća uplata" and "Uplata je
+    dospjela", and once lapsed again, where a new uplata starts, Kraj. Since
+    15.12.2026 in the member's words: "vrijedi do" Kraj ("je vrijedila do",
+    Kraj past), "najkasnije do" dospijeće. The online plan's tier
+    (db.online_tier, a statement) reads the same dospijeće."""
     uid = make_user("ivan@test.local")
     db.record_payment(uid, "grupni", sessions_per_cycle=8)
     db.record_payment(uid, "online", tier="pro")
@@ -2885,21 +2902,78 @@ def test_a_payment_day_parts_what_is_due_from_the_period_and_runs_a_lapsed_plan_
     assert m.quota_on(today) == 8
     assert db.cycle_usage(uid, "grupni") == {"used": 0, "quota": 8, "start": kraj, "end": add_month(kraj)}
     c = text(card(client_for("ivan@test.local").get("/moja-clanarina").text, "grupni"))
-    assert f"Sljedeća uplata {pay:{D}}" in c and f"Vrijedi do {pay + 7 * DAY:{D}}" in c
-    assert f"Članarina vrijedi do {pay + 7 * DAY:{D}} Sljedeću uplatu obavi do {pay:{D}} — na račun." in c
+    assert f"Sljedeća uplata {pay:{D}}, najkasnije do {pay + 7 * DAY:{D}}" in c and f"Vrijedi do {kraj:{D}}" in c
+    assert (f"Članarina je vrijedila do {kraj:{D}} Sljedeću uplatu obavi najkasnije do {pay + 7 * DAY:{D}} "
+            "— na račun.") in c
     m = db.set_pay_day(uid, "grupni", kraj + 8 * DAY)                      # its payment day two days ago: due
     assert plan_of(uid).is_due(today) and member_status_of(uid) == "grace"
     page = client_for("ivan@test.local").get("/moja-clanarina").text
-    assert f"Uplata je dospjela {m.pay_day:{D}} — članarina vrijedi još do {m.dospijece:{D}}" in text(card(page, "grupni"))
+    assert (f"Uplata je dospjela {m.pay_day:{D}} Još možeš rezervirati i trenirati do {m.dospijece:{D}} "
+            "Uplati na račun.") in text(card(page, "grupni"))
     assert '<span class="t">dospijeva</span> za 5 dana' in card(page, "grupni")
     db.set_pay_day(uid, "grupni", kraj + 2 * DAY)                          # dospijeće yesterday: lapsed again
     assert member_status_of(uid) == "lapsed"
     c = text(card(client_for("ivan@test.local").get("/moja-clanarina").text, "grupni"))
-    assert f"Članarina je istekla {kraj + 9 * DAY:{D}} Nova uplata počinje od {kraj:{D}}" in c   # the period's Kraj
+    assert f"Članarina je vrijedila do {kraj:{D}} Nova uplata počinje od {kraj:{D}}" in c   # the period's Kraj
     db.set_pay_day(uid, "online", kraj + 14 * DAY)
     assert db.online_tier(uid) == "pro"
     db.set_pay_day(uid, "online", kraj)                                     # back on Kraj: NULL, lapsed
     assert db.online_tier(uid) is None and plan_of(uid, "online").pay_shift_days is None
+
+
+def test_a_members_texts_say_kraj_vrijedi_do_and_dospijece_najkasnije_do():
+    """The owner (15.12.2026), of /moja-clanarina's "Vrijedi do 29.12.2026."
+    beside "Sljedeća uplata 22.12.2026.": "the clanarina should be until
+    22.12. … and 'sljedeca uplata' should say 'najkasnije do 29.12.2026.'
+    i.e. the end of grace period"; and of the raspored's "kraj clanarine",
+    the day the subscription ends. One vocabulary in every text a member
+    reads: "vrijedi do" Kraj ("je vrijedila do" from Kraj's day on: the paid
+    period [Početak, Kraj) is over), "najkasnije do" dospijeće, the payment
+    day named where staff set it after Kraj; the grace week's sentence from
+    the payment day itself, as the chip's "dospijeva". The rules stay: the
+    chip, the dates. For a plan that runs, one on its payment day, one
+    between it and dospijeće, and a later payment day (Kraj ahead, between
+    Kraj and it, on it): /moja-clanarina's facts and sentence, the line
+    under the raspored's month; /pretplata's "Vrijedi do" an online plan's
+    Kraj."""
+    uid = make_user("ivan@test.local", plans=("grupni", "online"))
+    today = config.today()
+    c = client_for("ivan@test.local")
+
+    def seen(kraj: date, shift: int | None = None) -> tuple:
+        set_membership(uid, "grupni", next_payment=kraj, paid_on=sub_month(kraj), pay_shift_days=shift)
+        m = plan_of(uid)
+        mine = card(c.get("/moja-clanarina").text, "grupni")
+        page = c.get("/raspored?view=month").text
+        i = page.index('<p class="hint month-note">')
+        return m, text(mine), text(page[i:page.index("</p>", i)]), mine
+
+    states = (
+        # (Kraj, the days to the payment day, the chip, Kraj said in the past, the grace week's sentence)
+        (today + 5 * DAY, None, '<span class="chip ok"><span class="t">aktivna</span></span>', False, False),   # it runs
+        (today, None, '<span class="t">dospijeva</span> za 7 dana', True, True),               # its payment day
+        (today - 3 * DAY, None, '<span class="t">dospijeva</span> za 4 dana', True, True),     # between it and dospijeće
+        (today + 5 * DAY, 10, '<span class="chip ok"><span class="t">aktivna</span></span>', False, False),  # later, Kraj ahead
+        (today - 3 * DAY, 10, '<span class="chip ok"><span class="t">aktivna</span></span>', True, False),   # between Kraj and it
+        (today - 10 * DAY, 10, '<span class="t">dospijeva</span> za 7 dana', True, True))      # on the later one
+    for kraj, shift, chip, past, grace in states:
+        m, said, note, html = seen(kraj, shift)
+        pay, last = m.pay_day, m.dospijece
+        where = (kraj, shift)
+        assert pay == kraj + (shift or 0) * DAY and last == pay + 7 * DAY, where
+        assert chip in html, where
+        named = f"{pay:{D}}, " if shift else ""
+        assert f"Sljedeća uplata {named}najkasnije do {last:{D}}" in said and f"Vrijedi do {kraj:{D}}" in said, (where, said)
+        if grace:
+            assert f"Uplata je dospjela {pay:{D}} Još možeš rezervirati i trenirati do {last:{D}} Uplati na račun." in said, where
+        else:
+            words = "Članarina je vrijedila do" if past else "Članarina vrijedi do"
+            assert f"{words} {kraj:{D}} Sljedeću uplatu obavi najkasnije do {last:{D}} — na račun." in said, (where, said)
+        words = "Članarina je vrijedila do" if past else "Članarina vrijedi do"
+        assert note == f"{words} {kraj:{D}} Uplata najkasnije do {last:{D}}", (where, note)
+        assert f"vrijedi do {last:{D}}" not in (said + " " + note).lower(), where       # never dospijeće
+    online = plan_of(uid, "online")
+    assert f"Vrijedi do {online.next_payment:{D}}" in text(c.get("/pretplata/start").text)
 
 
 def test_a_payment_day_out_of_its_bounds_or_of_no_such_plan_is_refused():
@@ -3116,7 +3190,7 @@ def test_a_payment_day_waits_for_a_held_plan_and_takes_turns_with_a_booking():
     db.set_pay_day(uid, "grupni", kraj)
     out = plan_held_while(uid, "grupni", book, move)                        # booked first: refused, then the day
     assert isinstance(out[0], db.BookingError) and str(out[0]) == (
-        f"Članarina vrijedi do {kraj + 7 * DAY:%-d.%-m.} — za kasnije termine treba nova uplata."), out
+        f"Uplata najkasnije do {kraj + 7 * DAY:%-d.%-m.} — za kasnije termine treba nova uplata."), out
     assert isinstance(out[1], Membership) and plan_of(uid).pay_shift_days == 10 and db.user_booking_ids(uid, [sid]) == set()
 
 
@@ -3128,7 +3202,8 @@ def test_odgodi_uplatu_on_the_page_sets_the_payment_day_and_says_it():
     and the period's end, the search kept; the row's "Sljedeća uplata" is
     then that day, "Dospijeće" its 7th after, a line under the plan says
     "Razdoblje do …", what an uplata buys keeps the days ("…, sljedeća
-    uplata … (vrijedi do …)"), and its forms carry them. Set back to Kraj,
+    uplata …, najkasnije do …": since 15.12.2026 in the member's words, the
+    flash's Kraj "vrijedi do"), and its forms carry them. Set back to Kraj,
     the sentence says so and the line goes. Each refusal shows on the page."""
     make_user("trener@test.local", is_trainer=True)
     ivan = make_user("ivan@test.local")
@@ -3157,8 +3232,8 @@ def test_odgodi_uplatu_on_the_page_sets_the_payment_day_and_says_it():
     pay = kraj + 14 * DAY
     r = odgodi(plan="grupni", date=pay.isoformat())
     assert r.status_code == 303 and unquote(r.headers["location"]) == (
-        f"/clanarine?q=ivan&ok=Grupni trening: sljedeća uplata {pay:{D}} (vrijedi do {pay + 7 * DAY:{D}}), "
-        f"razdoblje do {kraj:{D}}")
+        f"/clanarine?q=ivan&ok=Grupni trening: vrijedi do {kraj:{D}}, sljedeća uplata {pay:{D}}, "
+        f"najkasnije do {pay + 7 * DAY:{D}}")
     assert plan_of(ivan).pay_shift_days == 14
     mine = member_card(t.get("/clanarine").text, "ivan@test.local")
     cells = [text(td) for td in re.findall(r'<td class="cl-d">(.*?)</td>', mine, re.S)]
@@ -3166,15 +3241,15 @@ def test_odgodi_uplatu_on_the_page_sets_the_payment_day_and_says_it():
     assert f'<div class="hint next-cycle">Razdoblje do {kraj:{D}}</div>' in mine
     nxt = add_month(kraj)                                                   # what an uplata buys now
     assert (f'<div class="hint next-cycle">Uplata produljuje do {nxt:%-d.%-m.}, sljedeća uplata '
-            f'{nxt + 14 * DAY:%-d.%-m.} (vrijedi do {nxt + 21 * DAY:%-d.%-m.})</div>') in mine
+            f'{nxt + 14 * DAY:%-d.%-m.}, najkasnije do {nxt + 21 * DAY:%-d.%-m.}</div>') in mine
     (row,) = [f for f in forms_of(mine) if f["action"].endswith("/uplata") and f.get("data-by") == "month"]
     assert row["data-shift"] == "14"
     assert [b.get("data-shift") for b in pills(mine, "data-extend")] == ["14", None]
     assert [b["data-day"] for b in pills(mine, "data-odgodi")] == [pay.isoformat()]
     r = odgodi(plan="grupni", date=kraj.isoformat())
     assert unquote(r.headers["location"]) == (
-        f"/clanarine?q=ivan&ok=Grupni trening: sljedeća uplata opet na kraju razdoblja, {kraj:{D}} "
-        f"(vrijedi do {kraj + 7 * DAY:{D}})")
+        f"/clanarine?q=ivan&ok=Grupni trening: sljedeća uplata opet na kraju razdoblja, {kraj:{D}}, "
+        f"najkasnije do {kraj + 7 * DAY:{D}}")
     assert plan_of(ivan).pay_shift_days is None
     assert '<div class="hint next-cycle">Razdoblje do' not in member_card(t.get("/clanarine").text, "ivan@test.local")
     bad = "Datum nije ispravan — odaberi ga u kalendaru."
@@ -3194,13 +3269,16 @@ def test_odgodi_uplatu_on_the_page_sets_the_payment_day_and_says_it():
 
 def test_staffs_sentences_name_the_payment_day_and_where_the_period_ends():
     """Where the payment day is after Kraj, every staff sentence that says
-    "sljedeća uplata" says that day, dospijeće a week after it and
-    "razdoblje do" Kraj: an uplata's flash, "Produlji"'s, both undos'
-    flashes and both undos' questions (the days kept: the payment day the
-    Kraj they restore gives). Through the route an uplata's fourth date
-    sets the days; one that is no date, or before Kraj, is refused with its
-    sentence and nothing recorded; one sent for a plan held by termini is
-    not read."""
+    "sljedeća uplata" says that day, dospijeće a week after it and Kraj:
+    an uplata's flash, "Produlji"'s, both undos' flashes and both undos'
+    questions (the days kept: the payment day the Kraj they restore gives).
+    Since 15.12.2026 in the member's words (the owner: staff's pages
+    "should switch to the same wording"): "vrijedi do" Kraj, "sljedeća
+    uplata" the payment day, "najkasnije do" dospijeće (until then the
+    payment day, "(vrijedi do" dospijeće")" and ", razdoblje do" Kraj).
+    Through the route an uplata's fourth date sets the days; one that is no
+    date, or before Kraj, is refused with its sentence and nothing
+    recorded; one sent for a plan held by termini is not read."""
     make_user("trener@test.local", is_trainer=True)
     ivan = make_user("ivan@test.local")
     db.record_payment(ivan, "grupni", sessions_per_cycle=8)
@@ -3211,32 +3289,32 @@ def test_staffs_sentences_name_the_payment_day_and_where_the_period_ends():
     new = add_month(kraj)                                                   # what the next uplata buys
     r = t.post(f"/clanarine/{ivan}/uplata", data={"plan": "grupni", "sessions": "8"}, follow_redirects=False)
     assert unquote(r.headers["location"]) == (
-        f"/clanarine?ok=Grupni trening (8 treninga/mj): uplata evidentirana — sljedeća {new + 14 * DAY:{D}} "
-        f"(vrijedi do {new + 21 * DAY:{D}}), razdoblje do {new:{D}}")
+        f"/clanarine?ok=Grupni trening (8 treninga/mj): uplata evidentirana — vrijedi do {new:{D}}, "
+        f"sljedeća uplata {new + 14 * DAY:{D}}, najkasnije do {new + 21 * DAY:{D}}")
 
     def undo() -> dict:
         (form,) = [f for f in forms_of(member_card(t.get("/clanarine").text, "ivan@test.local")) if "/ponisti" in f["action"]]
         return form
 
     assert undo()["data-confirm"] == (
-        f"Grupni trening za ivan Test — uplata od {today:{D}} Članarina se vraća na: sljedeća uplata "
-        f"{kraj + 14 * DAY:{D}}, vrijedi do {kraj + 21 * DAY:{D}}, razdoblje do {kraj:{D}}")
+        f"Grupni trening za ivan Test — uplata od {today:{D}} Članarina se vraća na: vrijedi do {kraj:{D}}, "
+        f"sljedeća uplata {kraj + 14 * DAY:{D}}, najkasnije do {kraj + 21 * DAY:{D}}")
     r = t.post(f"/clanarine/{ivan}/produlji", data={"plan": "grupni", "days": "10", "extra": "0"}, follow_redirects=False)
     longer = new + 10 * DAY
     assert unquote(r.headers["location"]) == (
-        f"/clanarine?ok=Grupni trening: produljeno za 10 dana — sljedeća uplata {longer + 14 * DAY:{D}} "
-        f"(vrijedi do {longer + 21 * DAY:{D}}), razdoblje do {longer:{D}}")
+        f"/clanarine?ok=Grupni trening: produljeno za 10 dana — vrijedi do {longer:{D}}, "
+        f"sljedeća uplata {longer + 14 * DAY:{D}}, najkasnije do {longer + 21 * DAY:{D}}")
     assert undo()["data-confirm"].endswith(
-        f"Članarina se vraća na: sljedeća uplata {new + 14 * DAY:{D}}, vrijedi do {new + 21 * DAY:{D}}, "
-        f"razdoblje do {new:{D}}")
+        f"Članarina se vraća na: vrijedi do {new:{D}}, sljedeća uplata {new + 14 * DAY:{D}}, "
+        f"najkasnije do {new + 21 * DAY:{D}}")
     r = t.post(f"/clanarine/{ivan}/ponisti-produljenje", data=undo()["hidden"], follow_redirects=False)
     assert unquote(r.headers["location"]) == (
-        f"/clanarine?ok=Grupni trening: produljenje za 10 dana je poništeno — sljedeća uplata {new + 14 * DAY:{D}} "
-        f"(vrijedi do {new + 21 * DAY:{D}}), razdoblje do {new:{D}}")
+        f"/clanarine?ok=Grupni trening: produljenje za 10 dana je poništeno — vrijedi do {new:{D}}, "
+        f"sljedeća uplata {new + 14 * DAY:{D}}, najkasnije do {new + 21 * DAY:{D}}")
     r = t.post(f"/clanarine/{ivan}/ponisti", data=undo()["hidden"], follow_redirects=False)
     assert unquote(r.headers["location"]) == (
-        f"/clanarine?ok=Grupni trening: uplata od {today:{D}} je poništena — sljedeća uplata {kraj + 14 * DAY:{D}} "
-        f"(vrijedi do {kraj + 21 * DAY:{D}}), razdoblje do {kraj:{D}}")
+        f"/clanarine?ok=Grupni trening: uplata od {today:{D}} je poništena — vrijedi do {kraj:{D}}, "
+        f"sljedeća uplata {kraj + 14 * DAY:{D}}, najkasnije do {kraj + 21 * DAY:{D}}")
     assert plan_of(ivan).pay_shift_days == 14                               # every change kept it
     r = t.post(f"/clanarine/{ivan}/uplata", data={"plan": "grupni", "sessions": "8", "pay_day": (new + 5 * DAY).isoformat()},
                follow_redirects=False)
@@ -3256,7 +3334,8 @@ def test_the_uplata_dialogs_fourth_date_in_a_browser(server):
     phone (390 dark, 360 light, touch) and a desktop (1280 light): a member
     whose payment day is 14 days after Kraj; his row's dialog offers four
     dates, the fourth the uplata's Kraj and those days, its line naming it
-    ("…, sljedeća uplata … (vrijedi do …)"); a new Kraj moves it, the days
+    ("…, sljedeća uplata …, najkasnije do …" since 15.12.2026, the member's
+    words; "(vrijedi do …)" until then); a new Kraj moves it, the days
     kept, until it is picked by hand; one before Kraj or more than 20 days
     after it says its rule's sentence and "Evidentiraj" waits; one on Kraj
     leaves the line as before. A plan held by termini shows none and sends
@@ -3323,7 +3402,7 @@ def test_the_uplata_dialogs_fourth_date_in_a_browser(server):
             check(seen["open"] and seen["values"] == [d.isoformat() for d in (*rule, offered)]
                   and seen["fields"] == [f"{d:{D}}" for d in (*rule, offered)] and seen["payShown"] and not seen["payOff"]
                   and (seen["min"], seen["max"]) == (end.isoformat(), (end + 20 * DAY).isoformat())
-                  and seen["says"] == f"Uplata produljuje do {end:{D}}, sljedeća uplata {offered:{D}} (vrijedi do {offered + 7 * DAY:{D}})"
+                  and seen["says"] == f"Uplata produljuje do {end:{D}}, sljedeća uplata {offered:{D}}, najkasnije do {offered + 7 * DAY:{D}}"
                   and not seen["err"] and not seen["go"], f"{where} opened: {seen}")
             check(seen["fits"] and not seen["small"] and not seen["out"] and seen["scroll"] <= 0 and not seen["overflow"],
                   f"{where} the dialog: {seen}")
@@ -3337,7 +3416,7 @@ def test_the_uplata_dialogs_fourth_date_in_a_browser(server):
             # (since 10.12.2026 a period three days past a month has a number of
             # its own, which the line says after it: "Treninga u razdoblju")
             own = db.sessions_for_period(8, rule[1], end + 3 * DAY)
-            check(seen["says"] == f"Uplata produljuje do {end + 3 * DAY:{D}} (vrijedi do {end + 10 * DAY:{D}}), {own} treninga u razdoblju"
+            check(seen["says"] == f"Uplata produljuje do {end + 3 * DAY:{D}} (sljedeća uplata najkasnije do {end + 10 * DAY:{D}}), {own} treninga u razdoblju"
                   and not seen["err"] and not seen["go"], f"{where} on Kraj: {seen}")
             set_day(pg, "uplEnd", end)                                                    # picked by hand: it stays
             seen = pg.evaluate(SEEN)
@@ -3364,7 +3443,8 @@ def test_the_uplata_dialogs_fourth_date_in_a_browser(server):
                 pg.wait_for_load_state("networkidle")
                 flash = pg.locator(".alert.ok").inner_text()
                 m = plan_of(ivan)
-                check(flash.startswith(f"Grupni trening (8 treninga/mj): uplata evidentirana — sljedeća {end + 9 * DAY:{D}}")
+                check(flash.startswith(f"Grupni trening (8 treninga/mj): uplata evidentirana — vrijedi do {end:{D}}, "
+                                       f"sljedeća uplata {end + 9 * DAY:{D}}, najkasnije do {end + 16 * DAY:{D}}")
                       and (m.next_payment, m.pay_shift_days) == (end, 9) and len(sent) == 1
                       and f"pay_day={(end + 9 * DAY).isoformat()}" in sent[0], f"{where} sent: {flash!r} {sent}")
             ctx.close()
@@ -3379,7 +3459,8 @@ def test_odgodi_uplatu_in_a_browser(server):
     the payment day in force (Kraj for a plan without days after it), its
     calendar from Kraj to 20 days on, its line saying so ("Sljedeća uplata
     na kraju razdoblja, …"); a later day picked, the line says the period,
-    the day and dospijeće, "Tako svaki mjesec dok ne promijeniš."; one
+    the day and dospijeće ("najkasnije do" since 15.12.2026, the member's
+    words), "Tako svaki mjesec dok ne promijeniš."; one
     outside the bounds keeps the line. "Odustani", Escape and the backdrop
     close it with nothing sent. Its calendar opens inside the dialog. Sent,
     the page says so and the row says "Razdoblje do …". Nothing past the
@@ -3441,7 +3522,7 @@ def test_odgodi_uplatu_in_a_browser(server):
                       "Grupni trening", "Aleksandra Magdalena Vukovićević Horvatović", "grupni")
                   and (seen["value"], seen["field"]) == (kraj.isoformat(), f"{kraj:{D}}")
                   and (seen["min"], seen["max"]) == (kraj.isoformat(), (kraj + 20 * DAY).isoformat())
-                  and seen["says"] == f"Sljedeća uplata na kraju razdoblja, {kraj:{D}}, vrijedi do {kraj + 7 * DAY:{D}}",
+                  and seen["says"] == f"Sljedeća uplata na kraju razdoblja, {kraj:{D}}, najkasnije do {kraj + 7 * DAY:{D}}",
                   f"{where} opened: {seen}")
             check(seen["fits"] and not seen["small"] and not seen["out"] and not seen["overflow"], f"{where} the dialog: {seen}")
             press(pg.locator("#odgDlg .dp-field"))                                          # its calendar in the dialog
@@ -3450,7 +3531,7 @@ def test_odgodi_uplatu_in_a_browser(server):
             pg.keyboard.press("Escape")                                                    # the calendar shuts, the dialog stays
             pay = kraj + 14 * DAY
             set_day(pg, pay)
-            line = (f"Razdoblje do {kraj:{D}}, sljedeća uplata {pay:{D}}, vrijedi do {pay + 7 * DAY:{D}} "
+            line = (f"Razdoblje do {kraj:{D}}, sljedeća uplata {pay:{D}}, najkasnije do {pay + 7 * DAY:{D}} "
                     "Tako svaki mjesec dok ne promijeniš.")
             check(pg.evaluate(SEEN)["says"] == line, f"{where} the line: {pg.evaluate(SEEN)['says']!r}")
             set_day(pg, kraj + 25 * DAY)                                                   # out of range: the line stays
@@ -3466,8 +3547,8 @@ def test_odgodi_uplatu_in_a_browser(server):
                 press(pg.locator("#odgForm [type=submit]"))
             pg.wait_for_load_state("networkidle")
             flash = pg.locator(".alert.ok").inner_text()
-            check(flash == (f"Grupni trening: sljedeća uplata {pay:{D}} (vrijedi do {pay + 7 * DAY:{D}}), "
-                            f"razdoblje do {kraj:{D}}")
+            check(flash == (f"Grupni trening: vrijedi do {kraj:{D}}, sljedeća uplata {pay:{D}}, "
+                            f"najkasnije do {pay + 7 * DAY:{D}}")
                   and plan_of(ivan).pay_shift_days == 14 and len(sent) == 1, f"{where} sent: {flash!r} {sent}")
             check(f"Razdoblje do {kraj:{D}}" in pg.locator(".cl-card").first.inner_text(), f"{where} the row's line")
             ctx.close()
@@ -4026,12 +4107,15 @@ def test_the_uplatas_message_names_the_number_its_period_got():
     by_rule = db.sessions_for_period(12, today, end)
     assert by_rule not in (None, 12)
     said = recorded("ana@test.local", **dates)
-    assert said.startswith("/clanarine?ok=Grupni trening (12 treninga/mj): uplata evidentirana — sljedeća "), said
-    assert said.endswith(f"), {by_rule} treninga u razdoblju"), said
-    assert recorded("iva@test.local", period_sessions="21", **dates).endswith("), 21 trening u razdoblju")
+    # (the member's words since 15.12.2026: Kraj "vrijedi do", the next payment "najkasnije do")
+    assert said.startswith(f"/clanarine?ok=Grupni trening (12 treninga/mj): uplata evidentirana — vrijedi do {end:{D}}, "
+                           f"sljedeća uplata najkasnije do {end + 7 * DAY:{D}}"), said
+    assert said.endswith(f"{end + 7 * DAY:{D}}, {by_rule} treninga u razdoblju"), said
+    assert recorded("iva@test.local", period_sessions="21", **dates).endswith(f"{end + 7 * DAY:{D}}, 21 trening u razdoblju")
     plain = recorded("eva@test.local")
-    assert plain.startswith("/clanarine?ok=Grupni trening (12 treninga/mj): uplata evidentirana — sljedeća ")
-    assert "u razdoblju" not in plain and plain.endswith(")")
+    nxt = db._add_month(today)
+    assert plain == (f"/clanarine?ok=Grupni trening (12 treninga/mj): uplata evidentirana — vrijedi do {nxt:{D}}, "
+                     f"sljedeća uplata najkasnije do {nxt + 7 * DAY:{D}}")
 
 
 # The script's copy of the rule against the server's (db.sessions_for_period):
@@ -4120,14 +4204,14 @@ def test_treninga_u_razdoblju_in_the_uplata_dialog(server):
             press(pg.locator(f"{row}[data-by=month] button[type=submit]"))
             seen = pg.evaluate(SEEN)
             check(seen["open"] and not seen["box"] and seen["off"] and not seen["err"] and not seen["go"]
-                  and seen["says"] == f"Uplata produljuje do {rule[2]:{D}} (vrijedi do {rule[2] + 7 * DAY:{D}})",
+                  and seen["says"] == f"Uplata produljuje do {rule[2]:{D}} (sljedeća uplata najkasnije do {rule[2] + 7 * DAY:{D}})",
                   f"{where} opened: {seen}")
             longer = rule[2] + 14 * DAY
             n14 = db.sessions_for_period(12, rule[1], longer)
             set_day(pg, "uplEnd", longer)                                                 # days over a month: the box
             seen = pg.evaluate(SEEN)
             check(seen["box"] and not seen["off"] and seen["value"] == str(n14) and not seen["err"] and not seen["go"]
-                  and seen["says"] == f"Uplata produljuje do {longer:{D}} (vrijedi do {longer + 7 * DAY:{D}}), {n14} treninga u razdoblju",
+                  and seen["says"] == f"Uplata produljuje do {longer:{D}} (sljedeća uplata najkasnije do {longer + 7 * DAY:{D}}), {n14} treninga u razdoblju",
                   f"{where} the box: {seen}")
             check(seen["fits"] and not seen["small"] and not seen["out"] and not seen["overflow"], f"{where} the dialog: {seen}")
             set_day(pg, "uplEnd", rule[2] + 20 * DAY)                                     # it follows Kraj
@@ -4193,7 +4277,7 @@ def test_treninga_u_razdoblju_in_the_uplata_dialog(server):
                     press(pg.locator("#uplGo"))
                 pg.wait_for_load_state("networkidle")
                 flash = pg.locator(".alert.ok").inner_text()
-                check(flash.startswith(f"Grupni trening (12 treninga/mj): uplata evidentirana — sljedeća {longer:{D}}")
+                check(flash.startswith(f"Grupni trening (12 treninga/mj): uplata evidentirana — vrijedi do {longer:{D}}")
                       and periods(ivan) == {rule[1]: 19} and ledger(ivan)[-1].note == "Platio za 45 dana" and len(sent) == 1
                       and "period_sessions=19" in sent[0], f"{where} sent: {flash!r} {periods(ivan)} {sent}")
             ctx.close()

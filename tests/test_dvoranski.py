@@ -1115,7 +1115,7 @@ def test_the_cycle_and_dospijece_bound_a_counted_training():
     assert location(move(inside, today + timedelta(days=10))) == f"/dvoranski/trening/{inside}?ok=Datum je spremljen."
     assert db.gym_training(inside, ivan).held_on == today + timedelta(days=10)
     assert db.cycle_usage(ivan, "grupni")["used"] == 8
-    late = f"Članarina člana vrijedi do {due.day}.{due.month}. — za kasniji dan je treba produljiti."
+    late = f"Uplata člana najkasnije do {due.day}.{due.month}. — za kasniji dan članarinu treba produljiti."
     r = staff_add(cs, ivan, due + timedelta(days=1))
     assert location(r) == f"/dvoranski?error={late}#trening-novi"
     assert location(move(there, due + timedelta(days=1))) == f"/dvoranski/trening/{there}?error={late}"

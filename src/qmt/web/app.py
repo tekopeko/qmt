@@ -447,8 +447,9 @@ def _copy_on(ctx, key: str) -> bool:
     member-facing pages' optional texts): always for an editor (an emptied
     text is his empty box, which edit mode shows: _copy.html's opt), else
     while the slot holds a text, so an emptied lead, hint, kicker, chip or
-    empty line is no element for a reader, nor its gap."""
-    return bool(ctx.get("can_edit_copy")) or bool((ctx.get("copy_texts") or {}).get(key, copy.SLOTS[key].default))
+    empty line is no element for a reader, nor its gap. The editor is an
+    admin since 15.12.2026 (can_edit_texts): a Trener reads as a member."""
+    return bool(ctx.get("can_edit_texts")) or bool((ctx.get("copy_texts") or {}).get(key, copy.SLOTS[key].default))
 
 
 templates.env.globals["copy_on"] = _copy_on
@@ -604,9 +605,50 @@ def _is_staff(user) -> bool:
 
 
 def _can_edit_copy(user) -> bool:
-    """May this viewer edit the public copy in place, the announcements
-    among it? Staff (_is_staff): the trainer and the owner."""
+    """Staff (_is_staff), the templates' can_edit_copy. The name says what
+    it meant until 15.12.2026, editing the copy in place, staff's then;
+    since the roles it says staff alone, and the editor is an admin's
+    (_can_edit_texts, can_edit_texts)."""
     return _is_staff(user)
+
+
+# ---------- the roles (15.12.2026) ----------
+#
+# The owner: "We need a new role for a trainer who is not an admin. I … am
+# the owner and the highest in the hierarchy on the app. Then comes Amir who
+# is the admin, then a trainer i.e. a member of the staff and then finally
+# the users. The trainer is allowed to do everything Amir can do except
+# changing the subscriptions, shouldnt have a view in the number of users,
+# the revenue of the gym etc." Then: "Its okay if a Trener sees cjenik and a
+# bank account they pay to. Everything the user sees should be seen by the
+# trainer as well." · "Me and Amir appoint a Trainer" · "Statistika only me
+# if its already like that" · "The trainer shouldnt be allowed to change any
+# text with the "uredi tekst" button..". Four levels: the owner
+# (_is_owner), an admin (_is_admin), a Trener (staff, _is_staff, who is no
+# admin), a member. An admin's alone (_require_admin, _ADMIN_ROUTES):
+# memberships and uplate with the payment details, the accounts (Korisnici,
+# the Trener's role), the messages to many, and the in-place editor whole
+# (every text, the announcements, the gym's cards, the price list's rows,
+# the questionnaire's questions, Tekstovi: _can_edit_texts). The owner's
+# alone (_require_owner, _OWNER_ROUTES): Statistika, the acting record, the
+# admin's role. A Trener keeps everything else staff has (_is_staff, the
+# templates' can_edit_copy), sees a member's pages as a member does, and on
+# staff's pages no count of members and no way to an admin's page.
+# docs/staff.md.
+
+def _is_admin(user) -> bool:
+    """An admin: the owner (every right of an admin is his, as _is_staff
+    gives him every right of staff), or an account with is_admin, which is
+    always staff (models.User, ck_users_admin_staff)."""
+    return bool(user and (user.is_admin or _is_owner(user)))
+
+
+def _can_edit_texts(user) -> bool:
+    """May this viewer use the in-place editor (15.12.2026, the owner: "The
+    trainer shouldnt be allowed to change any text with the "uredi tekst"
+    button.."): an admin. The templates' can_edit_texts, beside
+    can_edit_copy, which still says the viewer is staff."""
+    return _is_admin(user)
 
 
 def _status_of(user, statuses: dict[int, str], admin: bool = True) -> str:
@@ -788,20 +830,31 @@ def _page_asked(request: Request) -> bool:
     return said if said is not None else not request.headers.get("sec-fetch-mode")
 
 
-def _staff_view(request: Request, staff: bool, acting, tab: bool) -> str | None:
+# The admin's pages a Trener opens as a member does (15.12.2026): the
+# questionnaire and the guide are "admin" above because staff edited them
+# there, and the in-place editor is an admin's alone now. A Trener reads them
+# (a one-task page, the brand alone over it), so his view stays where it was:
+# before this, opening the guide from his member view left him in the admin's.
+_EDITOR_PAGES = r"/(upitnik|vodic)"
+
+
+def _staff_view(request: Request, staff: bool, acting, tab: bool, admin: bool = True) -> str | None:
     """The view a bar is drawn in: None for a member's or a guest's (and,
     while staff act as a member in the whole app, the member's); a tab's
     view's bar is always the admin's (staff's own, over the member's page);
     else the session's view, after a page asked for (_page_asked) has taken
-    it along to its side (_page_kind: a shared page keeps it). A session
-    with no view of its own (logged in before the views) is the admin's, a
-    login's."""
+    it along to its side (_page_kind: a shared page keeps it; so does one of
+    _EDITOR_PAGES for staff without the admin's rights, `admin` false). A
+    session with no view of its own (logged in before the views) is the
+    admin's, a login's."""
     if not staff:
         return None
     if tab:
         return "admin"
     if acting is None and _page_asked(request):
         kind = _page_kind(request.url.path)
+        if not admin and re.fullmatch(_EDITOR_PAGES, request.url.path.rstrip("/") or "/"):
+            kind = "shared"
         if kind in VIEWS:
             request.session["view"] = kind
     view = request.session.get("view")
@@ -858,7 +911,7 @@ def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **ext
     tab = acting is not None and "as_scope" in request.session
     bar = acting[0] if tab else user
     bar_staff = _can_edit_copy(bar)
-    view = _staff_view(request, bar_staff, acting, tab)
+    view = _staff_view(request, bar_staff, acting, tab, _is_admin(bar))
     # whose status the bar's avatar and its menu's name wear (28.11.2026,
     # build 3 of the admin view): the bar's account's, a member's own (the
     # member's while staff act as him in the whole app), a staff account's
@@ -898,9 +951,14 @@ def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **ext
             # while Google's two values are set (config.google_login)
             "google_login": config.google_login(),
             # in-place editable copy: the edited texts (a route that has read
-            # them already passes its dict), and whether this viewer may edit
+            # them already passes its dict), and whether this viewer is staff
+            # (can_edit_copy: its editor since 15.12.2026 can_edit_texts, below)
             "copy_texts": db.copy_texts() if copy_texts is None else copy_texts,
             "can_edit_copy": _can_edit_copy(user),
+            # the roles (15.12.2026): whether this viewer uses the in-place
+            # editor (an admin's; can_edit_copy above says staff), has the
+            # admin's rights, and whether the bar's account has them (its menus)
+            "can_edit_texts": _can_edit_texts(user), "is_admin": _is_admin(user), "bar_admin_rights": _is_admin(bar),
             # whose sex the page's slash forms read as (27.11.2026, the
             # filter gendered and copy_text): the user the page is for, the
             # member while staff act as him, None for a guest and for one
@@ -1311,12 +1369,11 @@ def _copy_save(request: Request, key: str, text: str, index: str, reset: str, pa
     line's (cjenik.<id>.<field>, see _copy_save_price_item) and an upitnik
     question's (upitnik.<id>.<field>, see _copy_save_question). A rows slot
     (the opening hours) is edited a cell or a row at a time, and an
-    emptied cell stays empty (see _copy_save_rows)."""
-    user = current_user(request)
-    if user is None:
-        return JSONResponse({"ok": False, "error": "Prijava je istekla — prijavi se ponovno."}, status_code=401)
-    if not _can_edit_copy(user):
-        return JSONResponse({"ok": False, "error": "Tekstove uređuje samo trener."}, status_code=403)
+    emptied cell stays empty (see _copy_save_rows). An admin's alone since
+    15.12.2026 (_admin_fetch)."""
+    user, refused = _admin_fetch(request)
+    if refused:
+        return refused
     slot = copy.SLOTS.get(key)
     if slot is None:
         found = _announcement_field(key)
@@ -1867,12 +1924,11 @@ def copy_image_upload(request: Request, key: str, slika: UploadFile | None = Fil
     Each upload gets a new name, which is what lets /slika have browsers keep
     a photo for good; the slot's previous photo is deleted once the new one
     is recorded. Removing it is reset=1 on POST /copy/{key}. An
-    announcement's photo (aktualno.<id>.image, a row's) goes the same way."""
-    user = current_user(request)
-    if user is None:
-        return JSONResponse({"ok": False, "error": "Prijava je istekla — prijavi se ponovno."}, status_code=401)
-    if not _can_edit_copy(user):
-        return JSONResponse({"ok": False, "error": "Tekstove uređuje samo trener."}, status_code=403)
+    announcement's photo (aktualno.<id>.image, a row's) goes the same way.
+    An admin's alone since 15.12.2026 (_admin_fetch)."""
+    user, refused = _admin_fetch(request)
+    if refused:
+        return refused
     slot, ann_id = copy.SLOTS.get(key), None
     if slot is None:
         found = _announcement_field(key)
@@ -1993,7 +2049,7 @@ def landing(request: Request):
     # the announcements (#aktualno): a visitor's are the shown ones; an
     # editor's every one, a hidden one marked off, and "+ Dodaj najavu"
     # while there is room for another
-    editor = _can_edit_copy(user)
+    editor = _can_edit_texts(user)
     news = db.announcements(all=editor)
     # the gym's cards (#dvorana) the same way, and "+ Dodaj karticu"; a
     # card's note names its other plans (plan_labels)
@@ -2013,7 +2069,7 @@ def aktualno_nova(request: Request):
     after the last one, with placeholder texts to retype in place, shown, no
     photo. Back to the landing's announcements; at the cap with a sentence
     why."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if db.add_announcement(user.id) is None:
@@ -2026,7 +2082,7 @@ def aktualno_obrisi(request: Request, ann_id: int):
     """The editor's "Obriši najavu" (edit mode, a plain form the pill sends
     at its second tap): the card goes, then its photo's file. A card already
     gone is nothing to do."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     image = db.delete_announcement(ann_id)
@@ -2040,7 +2096,7 @@ def dvorana_gumb(request: Request, card_id: int, plan: str = Form("")):
     """The editor's "Gumb otvara" on a gym card that stands for no plan (a
     fetch, 30.11.2026): the plan whose payment window its button opens, ""
     for the contact (db.set_gym_card_buys)."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return JSONResponse({"ok": False}, status_code=401)
     try:
@@ -2061,7 +2117,7 @@ def aktualno_pomak(request: Request, ann_id: int, smjer: str = Form("")):
     the one-shot flag base.html sets). At either end, for a card gone or a
     direction that is neither, nothing moves and it comes back the same
     way."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     db.move_announcement(ann_id, smjer, user.id)
@@ -2076,7 +2132,7 @@ def dvorana_nova(request: Request):
     after the last of the gym's, with placeholder texts to retype in place,
     shown, standing for no plan (its own price, the contact for a button).
     Back to the gym's section; at the cap with a sentence why."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if db.add_gym_card(user.id) is None:
@@ -2088,7 +2144,7 @@ def dvorana_nova(request: Request):
 def dvorana_obrisi(request: Request, card_id: int):
     """The editor's "Obriši karticu" (edit mode, a plain form the pill sends
     at its second tap). A card already gone is nothing to do."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     db.delete_gym_card(card_id)
@@ -2120,7 +2176,7 @@ def cjenik(request: Request):
         request, user, copy_texts=db.copy_texts(), tiers=ONLINE_TIERS, pakets=PAKETI, services=services,
         my_tier=(online.tier if online.tier in ONLINE_TIERS else ONLINE_TIERS[0]) if online is not None else None,
         mine={m.plan for m in running}, SERVICE=copy.PRICE_ITEM_SLOTS,
-        can_add_service=_can_edit_copy(user) and sum(map(len, services.values())) < db.MAX_PRICE_ITEMS))
+        can_add_service=_can_edit_texts(user) and sum(map(len, services.values())) < db.MAX_PRICE_ITEMS))
 
 
 # ---------- the price list's own services: add and delete (their fields: POST /copy/{key}) ----------
@@ -2130,7 +2186,7 @@ def cjenik_nova(request: Request, section: str = Form("")):
     """The editor's "+ Dodaj uslugu" under a section (edit mode, a plain
     form): a new card at its end, with placeholder texts to retype in place.
     Back to that section; a section that is none, or the cap, says why."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     try:
@@ -2146,7 +2202,7 @@ def cjenik_nova(request: Request, section: str = Form("")):
 def cjenik_obrisi(request: Request, item_id: int):
     """The editor's "Obriši uslugu" (edit mode, a plain form the pill sends
     at its second tap). A service already gone is nothing to do."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     section = db.delete_price_item(item_id)
@@ -2242,9 +2298,16 @@ def moja_clanarina(request: Request):
             chip = ("active", "ok", "")
         # the card's heading is the plan.<plan>.name slot (the template)
         plans.append({"key": m.plan, "active": active, "chip": chip,
-                      # the grace week: the payment day has passed (Kraj, or the
-                      # day staff set after it: 9.12.2026), dospijeće has not
-                      "overdue": not m.per_slot and active and today > m.pay_day,
+                      # the grace week: from the payment day (Kraj, or the day
+                      # staff set after it: 9.12.2026) through dospijeće. Since
+                      # 15.12.2026 from the payment day itself, the chip's
+                      # "dospijeva" (Membership.is_due), so the two never
+                      # disagree: the day after it until then
+                      "overdue": m.is_due(today),
+                      # the paid period is over (Kraj's day or later: [Početak,
+                      # Kraj)), said "je vrijedila do" (15.12.2026); before the
+                      # grace week only with a payment day after Kraj
+                      "ended": not m.per_slot and today >= m.next_payment,
                       # lapsed while the month that began at the due date (Kraj)
                       # still runs: an uplata buys that month (db.next_cycle), not one from today
                       "continues": not m.per_slot and not active and today < add_month(m.next_payment),
@@ -2407,7 +2470,9 @@ def _sub_view(user, tier: str, period: str) -> dict:
     d = db.payment_details()
     return {"tier": tier, "slot": slot, "period": period, "amount_key": amount, "unit_key": unit, "euro": euro,
             "priced": _numeric(texts.get(amount, copy.SLOTS[amount].default)), "start": today, "end": end,
-            "held": copy.online_tier_names(texts)[mine] if mine else "", "until": held.dospijece if held is not None else None,
+            # "Vrijedi do" the held plan's Kraj (15.12.2026: where its paid
+            # period ends, as /moja-clanarina's fact; its dospijeće until then)
+            "held": copy.online_tier_names(texts)[mine] if mine else "", "until": held.next_payment if held is not None else None,
             "same": mine == tier, "open": "online" in payments.sellable_plans(),
             "phone": (d.phone if d is not None else "") or config.STUDIO_PHONE, "email": config.STUDIO_EMAIL}
 
@@ -2672,8 +2737,9 @@ def _month_overview(plans, first: date, today: date, booked: set[date], load: di
     Monday on or before the 1st to the Sunday on or after the last day. Each
     day carries what its cell says (a member's tint from `plans`, his
     membership rows: models.covered_days, green for paid, amber for the
-    grace week; the dot of a booking of his; today's ring) and the week a
-    tap on it opens. Staff (30.11.2026, no rows) hold no plan and book
+    grace week; the dot of a booking of his; today's ring); a tap on it
+    opened its week until 15.12.2026, since then its termini under the
+    month (_month_zone). Staff (30.11.2026, no rows) hold no plan and book
     nothing: their month is the days alone, today's ringed. Since 5.12.2026
     each day's termini too (`load`, _month_load): how many and the share of
     the day's places taken (its bar, 0–100), and whether the day is past."""
@@ -2687,7 +2753,7 @@ def _month_overview(plans, first: date, today: date, booked: set[date], load: di
         for d in (monday + timedelta(days=i) for i in range(7)):
             got = load.get(d)
             days.append({"date": d, "in_month": d.month == first.month, "is_today": d == today,
-                         "covered": covered.get(d, ""), "has_mine": d in booked, "week": monday.isoformat(),
+                         "covered": covered.get(d, ""), "has_mine": d in booked,
                          "past": d < today, "n": got["n"] if got else 0,
                          "busy": (min(100, round(100 * got["booked"] / got["places"])) if got and got["places"] else 0)})
         weeks.append(days)
@@ -2738,11 +2804,148 @@ def _read_series_report(booked: str | None, skipped: str | None, paket: str | No
             if misses or quota or spent else None)
 
 
+def _termini_days(user, staff: bool, plans, first: date, count: int, today: date, now: datetime,
+                  window_last: date, beyond: bool = False) -> tuple[list[dict], object]:
+    """The days [first, first + count) as the raspored draws them: the
+    week's seven, and since 15.12.2026 the month's open day (count 1, its
+    panel under the month): each day's termini with what each offers this
+    viewer, precomputed so the templates stay logic-free; and the plan whose
+    dospijeće the earliest termin after it passes (the line under the
+    termini says the plan's dates), else None. `beyond`: a member's days
+    past the booking window, which hold nothing (the caller says why). One
+    rule for the week and the month's day, so a member's day never shows
+    another kind's termini than his week does."""
+    start = datetime(first.year, first.month, first.day, tzinfo=config.TZ)
+    rows = [] if beyond else db.sessions_between(start, start + timedelta(days=count), now)
+    mine = db.user_booking_ids(user.id, [r["session"].id for r in rows])
+    my_plans = set(_running(plans, today))       # the kinds he may book: db.active_plan_kinds', from his rows
+    # A member sees the termini of his own gym plans (30.11.2026, the
+    # owner: "Users should be shown time slots in the schedule only of
+    # gym programmes they have a subscription to, not every type of
+    # training in the gym. Admin view sees everrything obviously"), and
+    # any he holds already, so he can always drop it. With no gym plan
+    # running he sees them all, none to book (the owner's choice that
+    # day: what the studio has). What he may book is book()'s rule
+    # (db._refusal), not this list's: it hides, it never admits.
+    own = my_plans & set(SESSION_KINDS)
+    if own and not staff:
+        rows = [r for r in rows if r["session"].kind in own or r["session"].id in mine]
+    # a client's running plans and their dospijeće: a termin after it
+    # cannot be booked (db._refusal's "razdoblje"), so its row offers
+    # nothing and the day says the plan's dates; a weekly repeat stops at
+    # the earlier of it and the window's last day (db._series_dates).
+    # Never the trainer's: he does not book.
+    paid_until = {} if staff else {m.plan: m for m in plans if m.is_active(today) and not m.per_slot}
+    # held by termini (30.11.2026): no dospijeće; the last day of the
+    # last of them bounds a repeat, none left offers nothing, and
+    # whether there is one for a termin's own day is book()'s rule
+    # (Membership.takes)
+    by_slot = {} if staff else {m.plan: m for m in plans if m.is_active(today) and m.per_slot}
+    slots_end = {plan: max(p.until for p, _ in m.open_packs(today)) for plan, m in by_slot.items()
+                 if m.open_packs(today)}
+
+    # Group into day columns; precompute everything the template needs so it
+    # stays logic-free.
+    days, period_plan = [], None
+    for i in range(count):
+        d = first + timedelta(days=i)
+        sessions = []
+        for r in rows:
+            sess = r["session"]
+            local = sess.starts_at.astimezone(config.TZ)
+            if local.date() != d:
+                continue
+            held = paid_until.get(sess.kind)
+            until = held.dospijece if held is not None else None
+            last_day = until or slots_end.get(sess.kind)
+            bound = min(last_day, window_last) if last_day else None
+            after_period = bool(until) and d > until
+            if after_period and (period_plan is None or until < period_plan.dospijece):
+                period_plan = held
+            spent = sess.kind in by_slot and sess.kind not in slots_end
+            # the ones left end before it: no offer here either, and the
+            # line under the termini says until when each lasts
+            if (sess.kind in slots_end and sess.starts_at > now and sess.id not in mine
+                    and not by_slot[sess.kind].takes([db.slot_use(sess.starts_at)])):
+                after_period = True
+            sessions.append({
+                "id": sess.id, "title": sess.title,
+                "time": local.strftime("%H:%M"),
+                "end": (local + timedelta(minutes=sess.duration_min)).strftime("%H:%M"),
+                "booked": r["booked"], "capacity": r["places"],
+                "full": r["booked"] >= r["places"],
+                "canceled": sess.canceled,
+                "past": sess.starts_at <= now,
+                # empty, and CLOSE_EMPTY_HOURS or less to go (db.is_closed)
+                "closed": r["closed"],
+                "mine": sess.id in mine,
+                "can_cancel": sess.id in mine and now < db.cancel_deadline(sess),
+                "one_on_one": r["places"] == 1,
+                # may this client book this kind? (trainer never books via UI)
+                "allowed": staff or sess.kind in my_plans,
+                # his, but the bought termini are used up
+                "spent": spent,
+                # after his plan's dospijeće: nothing to book here yet
+                "after_period": after_period,
+                # from the weekly timetable: the phone's sheet offers the
+                # "isti termin svaki tjedan do …" checkbox on these, with
+                # the series' bound, while a later week falls inside it
+                "weekly": sess.template_id is not None,
+                "repeat_until": (bound if sess.template_id is not None and bound
+                                 and d + timedelta(days=7) <= bound else None),
+            })
+        # key is "sessions", NOT "items" — Jinja resolves dict.items to the builtin method
+        days.append({"date": d, "name": WEEKDAYS[d.weekday()], "is_today": d == today, "sessions": sessions,
+                     # the day strip's dot: a booking of the client's own that day
+                     "has_mine": any(s["mine"] for s in sessions)})
+    return days, period_plan
+
+
+def _month_day(month: str | None, day: str | None, today: date) -> tuple[date, date | None]:
+    """The month view's month and its open day (15.12.2026: a tap on a day
+    shows that day's termini under the month, no longer its week): the day
+    ?day= names, in the month ?month= names when that month's grid holds it
+    (another month's day tapped in it keeps the grid), else in the day's
+    own month; with no day named (or none that is a date of 2020–2100, as
+    ?week='s) the month ?month= names (_month_start) and today when that is
+    today's month, else no day."""
+    picked = _iso_day(day)
+    if picked is not None and WEEKS_FROM <= picked <= WEEKS_UNTIL:
+        if month:
+            shown = _month_start(month, today)
+            start, stop = _month_grid(shown)
+            if start <= picked <= stop:
+                return shown, picked
+        return picked.replace(day=1), picked
+    shown = _month_start(month, today)
+    return shown, (today if shown == today.replace(day=1) else None)
+
+
+def _month_zone(user, staff: bool, plans, shown: date, open_day: date | None, today: date, now: datetime,
+                window_last: date) -> dict:
+    """What the month says under its card (_raspored_dan.html's zone): the
+    open day's panel, its termini by the week's rule (_termini_days), past
+    the booking window none for a member (`beyond`), the plan whose
+    dospijeće a termin of it passes, its week (the week's icon leads there);
+    and the plan of the furthest dospijeće among those that book termini by
+    the month, whose two dates the line under the month says. The caller
+    has made the day's termini (the page with the month's, the zone alone
+    with its week's)."""
+    panel = None
+    if open_day is not None:
+        beyond = not staff and open_day > window_last
+        got, period = _termini_days(user, staff, plans, open_day, 1, today, now, window_last, beyond=beyond)
+        panel = dict(got[0], beyond=beyond, period_plan=period, week=_monday_of(open_day).isoformat())
+    held = [m for m in plans if m.plan in SESSION_KINDS and m.is_active(today) and not m.per_slot]
+    return {"panel": panel, "open_day": open_day, "month_key": f"{shown:%Y-%m}",
+            "valid_plan": max(held, key=lambda m: m.dospijece) if held else None}
+
+
 @app.get("/raspored", response_class=HTMLResponse)
 def calendar(request: Request, week: str | None = None, series: str | None = None,
              day: str | None = None, view: str | None = None, month: str | None = None,
              booked: str | None = None, skipped: str | None = None, paket: str | None = None,
-             termini: str | None = None):
+             termini: str | None = None, okvir: str | None = None):
     user = current_user(request)
     if user is None:
         from urllib.parse import quote
@@ -2761,7 +2964,15 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
     window_last = db.booking_window(today)[1]
     last_monday = window_last - timedelta(days=6)
     plans = _member_plans(request, user)              # _ctx's read too (29.11.2026): one a page
-    beyond_window, period_until = False, None
+    beyond_window, period_plan, shown_month, open_day = False, None, None, None
+    gym_plan = any(m.plan in SESSION_KINDS and m.is_active(today) for m in plans)
+    # what is left of the plans held by termini and until when
+    # (30.11.2026), said under the week and the month: (the plan's key,
+    # its name, [(how many, "30.12.")], a 0 with no date for none)
+    slots_left = [] if staff else [
+        (m.plan, PLAN_LABELS[m.plan],
+         [(n, f"{until:%-d.%-m.}") for until, n in db.slots_by_date(m, today)] or [(0, "")])
+        for m in sorted(plans, key=lambda m: PLAN_TYPES.index(m.plan)) if m.per_slot and m.is_active(today)]
     # ?view=month: the month overview (the phone's month icon) in the week
     # grid's place, for staff too since 30.11.2026. Since 5.12.2026 the page
     # opens on it (the owner: "on raspored the monthly view like this is the
@@ -2770,11 +2981,21 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
     asked_week = any(x is not None for x in (week, day, series, booked, skipped, paket, termini))
     month_view = view == "month" or (view != "week" and not asked_week)
     if month_view:
-        shown_month = _month_start(month, today)
-        # no grid, strip or sheet to fill: the week is only where "Tjedan"
-        # (and a ✕'s way back) leads, the month's today, else its 1st
-        selected_day = today if shown_month == today.replace(day=1) else shown_month
+        # its open day (15.12.2026, _month_day): the week is only where
+        # "Tjedan" leads, that day's, else the month's 1st's
+        shown_month, open_day = _month_day(month, day, today)
+        selected_day = open_day or shown_month
         monday, days = _monday_of(selected_day), []
+        if okvir:
+            # the zone alone (?okvir=1, a tap on a day: the script swaps it
+            # in), the page's own guards above: the day's week's termini
+            # made (the page makes its month's), the panel, the line
+            if open_day is not None:
+                db.materialize_weeks([_monday_of(open_day)])
+            return templates.TemplateResponse(request, "_raspored_dan.html", _ctx(
+                request, user, okvir=True, today=today, has_active_plan=gym_plan, slots_left=slots_left,
+                weeks_ahead=db.weeks_text(config.BOOKING_WEEKS),
+                **_month_zone(user, staff, plans, shown_month, open_day, today, now, window_last)))
     else:
         try:
             asked = date.fromisoformat(week) if week else today
@@ -2786,93 +3007,13 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         db.materialize_week(monday)
 
         beyond_window = not staff and monday > last_monday
-        start = datetime(monday.year, monday.month, monday.day, tzinfo=config.TZ)
-        rows = [] if beyond_window else db.sessions_between(start, start + timedelta(days=7), now)
-        mine = db.user_booking_ids(user.id, [r["session"].id for r in rows])
-        my_plans = set(_running(plans, today))       # the kinds he may book: db.active_plan_kinds', from his rows
-        # A member sees the termini of his own gym plans (30.11.2026, the
-        # owner: "Users should be shown time slots in the schedule only of
-        # gym programmes they have a subscription to, not every type of
-        # training in the gym. Admin view sees everrything obviously"), and
-        # any he holds already, so he can always drop it. With no gym plan
-        # running he sees them all, none to book (the owner's choice that
-        # day: what the studio has). What he may book is book()'s rule
-        # (db._refusal), not this list's: it hides, it never admits.
-        own = my_plans & set(SESSION_KINDS)
-        if own and not staff:
-            rows = [r for r in rows if r["session"].kind in own or r["session"].id in mine]
-        # a client's running plans and their dospijeće: a termin after it
-        # cannot be booked (db._refusal's "razdoblje"), so its row offers
-        # nothing and the week says until when the plan runs; a weekly
-        # repeat stops at the earlier of it and the window's last day
-        # (db._series_dates). Never the trainer's: he does not book.
-        paid_until = {} if staff else {m.plan: m.dospijece for m in plans if m.is_active(today) and not m.per_slot}
-        # held by termini (30.11.2026): no dospijeće; the last day of the
-        # last of them bounds a repeat, none left offers nothing, and
-        # whether there is one for a termin's own day is book()'s rule
-        # (Membership.takes)
-        by_slot = {} if staff else {m.plan: m for m in plans if m.is_active(today) and m.per_slot}
-        slots_end = {plan: max(p.until for p, _ in m.open_packs(today)) for plan, m in by_slot.items()
-                     if m.open_packs(today)}
-
+        days, period_plan = _termini_days(user, staff, plans, monday, 7, today, now, window_last, beyond=beyond_window)
         # the strip's tint, the month's (30.11.2026): paid days green, the
         # grace week's amber; staff hold no plan
         covered = {} if staff else covered_days(plans, monday, monday + timedelta(days=6), today,
                                                 db.paid_spans(plans, monday))
-
-        # Group into 7 day columns; precompute everything the template needs so it
-        # stays logic-free.
-        days = []
-        for i in range(7):
-            d = monday + timedelta(days=i)
-            sessions = []
-            for r in rows:
-                sess = r["session"]
-                local = sess.starts_at.astimezone(config.TZ)
-                if local.date() != d:
-                    continue
-                until = paid_until.get(sess.kind)
-                last_day = until or slots_end.get(sess.kind)
-                bound = min(last_day, window_last) if last_day else None
-                after_period = bool(until) and d > until
-                if after_period:
-                    period_until = min(period_until or until, until)
-                spent = sess.kind in by_slot and sess.kind not in slots_end
-                # the ones left end before it: no offer here either, and the
-                # line under the termini says until when each lasts
-                if (sess.kind in slots_end and sess.starts_at > now and sess.id not in mine
-                        and not by_slot[sess.kind].takes([db.slot_use(sess.starts_at)])):
-                    after_period = True
-                sessions.append({
-                    "id": sess.id, "title": sess.title,
-                    "time": local.strftime("%H:%M"),
-                    "end": (local + timedelta(minutes=sess.duration_min)).strftime("%H:%M"),
-                    "booked": r["booked"], "capacity": r["places"],
-                    "full": r["booked"] >= r["places"],
-                    "canceled": sess.canceled,
-                    "past": sess.starts_at <= now,
-                    # empty, and CLOSE_EMPTY_HOURS or less to go (db.is_closed)
-                    "closed": r["closed"],
-                    "mine": sess.id in mine,
-                    "can_cancel": sess.id in mine and now < db.cancel_deadline(sess),
-                    "one_on_one": r["places"] == 1,
-                    # may this client book this kind? (trainer never books via UI)
-                    "allowed": staff or sess.kind in my_plans,
-                    # his, but the bought termini are used up
-                    "spent": spent,
-                    # after his plan's dospijeće: nothing to book here yet
-                    "after_period": after_period,
-                    # from the weekly timetable: the phone's sheet offers the
-                    # "isti termin svaki tjedan do …" checkbox on these, with
-                    # the series' bound, while a later week falls inside it
-                    "weekly": sess.template_id is not None,
-                    "repeat_until": (bound if sess.template_id is not None and bound
-                                     and d + timedelta(days=7) <= bound else None),
-                })
-            # key is "sessions", NOT "items" — Jinja resolves dict.items to the builtin method
-            days.append({"date": d, "name": WEEKDAYS[i], "is_today": d == today, "sessions": sessions,
-                         # the day strip's dot: a booking of the client's own that day
-                         "has_mine": any(s["mine"] for s in sessions), "covered": covered.get(d, "")})
+        for d in days:
+            d["covered"] = covered.get(d["date"], "")
 
         # The day a phone shows (one day at a time, chosen on the day strip):
         # ?day= when it falls in this week, else today when the week holds it,
@@ -2939,25 +3080,28 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         overview = _month_overview([] if staff else plans, shown_month, today,
                                    set() if staff else {d["date"] for d in mine_days},
                                    _month_load(user, staff, plans, shown_month, today, now))
-        # "Članarina vrijedi do …": the furthest dospijeće of an active plan that books termini
-        overview["valid_until"] = max((m.dospijece for m in plans if m.plan in SESSION_KINDS
-                                       and m.is_active(today) and not m.per_slot), default=None)
+        # under the card, its open day's panel and the plan's two dates
+        # (15.12.2026); _month_load made the termini of its window's weeks
+        overview.update(_month_zone(user, staff, plans, shown_month, open_day, today, now, window_last))
 
-    gym_plan = any(m.plan in SESSION_KINDS and m.is_active(today) for m in plans)
     return templates.TemplateResponse(request, "calendar.html", _ctx(
         request, user,
         # the card that asks a member of the gym for the questionnaire
         # (1.12.2026): it never stops a booking, and only filling it ends it
         ask_upitnik=not staff and gym_plan and db.upitnik_due(user, today),
         days=days, monday=monday, series_offer=series_offer, selected_day=selected_day,
+        # the day a form comes back on (its `day`): the week's shown day, the
+        # month's open one, none with none open (15.12.2026)
+        shown_day=(open_day.isoformat() if open_day else "") if month_view else selected_day.isoformat(),
         prev_week=(monday - timedelta(days=7)).isoformat(),
         # none past the window's last week for a client (the phone's swipe too)
         next_week=(None if not staff and monday >= last_monday
                    else (monday + timedelta(days=7)).isoformat()),
         beyond_window=beyond_window, weeks_ahead=db.weeks_text(config.BOOKING_WEEKS),
-        # the week's termini after a running plan's dospijeće: the earliest
-        # such dospijeće, said once under the termini
-        period_until=period_until,
+        # the week's termini after a running plan's dospijeće: the plan of
+        # the earliest such dospijeće, its two dates said once under the
+        # termini (15.12.2026: Kraj and dospijeće, the tense by `today`)
+        period_plan=period_plan, today=today,
         series_report=None if staff else _read_series_report(booked, skipped, paket, termini),
         mine_days=mine_days, next_booking=next_booking, cutoff_hours=config.CANCEL_CUTOFF_HOURS,
         # his Google Calendar's card under the next termin (#gkal, 8.12.2026,
@@ -2974,20 +3118,15 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
         # books termini (SESSION_KINDS; 29.11.2026: online or prehrana alone
         # never said so)
         has_active_plan=gym_plan,
-        # what is left of the plans held by termini and until when
-        # (30.11.2026), said under the week and the month: (the plan's key,
-        # its name, [(how many, "30.12.")], a 0 with no date for none)
-        slots_left=[] if staff else [
-            (m.plan, PLAN_LABELS[m.plan],
-             [(n, f"{until:%-d.%-m.}") for until, n in db.slots_by_date(m, today)] or [(0, "")])
-            for m in sorted(plans, key=lambda m: PLAN_TYPES.index(m.plan)) if m.per_slot and m.is_active(today)],
+        slots_left=slots_left,
         view="month" if month_view else "week", **overview,
     ))
 
 
 def _redirect_back(week: str, error: str | None = None, ok: str | None = None,
                    cta: str | None = None, series: int | None = None,
-                   day: str = "", report: dict | None = None) -> RedirectResponse:
+                   day: str = "", report: dict | None = None, view: str = "",
+                   month: str = "") -> RedirectResponse:
     """Back to the calendar, on the right week, with feedback visible.
     The separator depends on whether `back` already has a query string —
     "/&error=..." is not a query string and the message silently vanishes.
@@ -2996,10 +3135,18 @@ def _redirect_back(week: str, error: str | None = None, ok: str | None = None,
     off-site href. `series` (a session id) asks the calendar to offer that
     booking's weekly repeat. `day` is the day a phone was showing (ISO; any
     other value is dropped), so the page comes back on it. `report` is a
-    series run's dates left out (_series_report), for the dialog."""
+    series run's dates left out (_series_report), for the dialog. Since
+    15.12.2026 `view` "month" (a form of the month's page: its day panel's
+    sheet, the ✕ of its next termin and its bookings, the repeat offered
+    after a booking made there) comes back to the month, `month` the grid it
+    showed (YYYY-MM; anything else is dropped) and `day` its open day; the
+    week's forms send no view and come back to the week."""
     from urllib.parse import quote
 
-    back = f"/raspored?week={week}" if week else "/raspored"
+    if view == "month":
+        back = "/raspored?view=month" + (f"&month={month}" if re.fullmatch(r"\d{4}-\d{2}", month) else "")
+    else:
+        back = f"/raspored?week={week}" if week else "/raspored"
     shown = _iso_day(day)
     for key, val in (("day", shown and shown.isoformat()), ("error", error), ("ok", ok),
                      ("cta", cta), ("series", series), *(report or {}).items()):
@@ -3010,21 +3157,27 @@ def _redirect_back(week: str, error: str | None = None, ok: str | None = None,
 
 @app.post("/book/{session_id}")
 def book(request: Request, session_id: int, background: BackgroundTasks, week: str = Form(""), series: str = Form(""),
-         day: str = Form("")):
+         day: str = Form(""), view: str = Form(""), month: str = Form("")):
     """A booking (db.book), and with `series` "1" its weekly repeat. Since
     8.12.2026, once it is in, his Google calendar's sync after the response
     (gcal_sync.soon, a background task: the booking never waits on Google;
-    every answer below carries it, the series' refusal's too)."""
+    every answer below carries it, the series' refusal's too). Since
+    15.12.2026 one made from the month's day comes back to it (`view`,
+    `month`: _redirect_back)."""
     user = current_user(request)
     if user is None:
         return RedirectResponse("/login", status_code=303)
+
+    def back(error: str | None = None, **said) -> RedirectResponse:
+        return _redirect_back(week, error, day=day, view=view, month=month, **said)
+
     try:
         db.book(user.id, session_id)
     except db.MembershipRequired as e:
         # the one refusal with a fix: send the price of the plan they just tried
-        return _redirect_back(week, str(e), cta=e.kind, day=day)
+        return back(str(e), cta=e.kind)
     except db.BookingError as e:
-        return _redirect_back(week, str(e), day=day)
+        return back(str(e))
     background.add_task(gcal_sync.soon, [user.id])
     if series == "1":
         # the phone's sheet: "Isti termin svaki tjedan" ticked, so the repeat
@@ -3033,7 +3186,7 @@ def book(request: Request, session_id: int, background: BackgroundTasks, week: s
         try:
             res = db.book_series(user.id, session_id)
         except db.BookingError as e:
-            return _redirect_back(week, "Rezervirano ✓, ali " + _lower_first(str(e)), day=day)
+            return back("Rezervirano ✓, ali " + _lower_first(str(e)))
         text, any_more = _series_feedback(res)
         # a date left out: the dialog says which and why (#seriesDlg)
         report = _series_report(res)
@@ -3041,10 +3194,9 @@ def book(request: Request, session_id: int, background: BackgroundTasks, week: s
             # the booking stands, the repeat found nothing to add: say so
             # without contradicting the ✓ ("nijedan termin nije rezerviran")
             why = text.split(" — ", 1)[1] if " — " in text else ""
-            return _redirect_back(week, ok="Rezervirano ✓ — samo ovaj termin" + (", " + why if why else "."),
-                                  day=day, report=report)
-        return _redirect_back(week, ok="Rezervirano ✓ — " + _lower_first(text), day=day, report=report)
-    return _redirect_back(week, ok="Rezervirano ✓", series=session_id, day=day)
+            return back(ok="Rezervirano ✓ — samo ovaj termin" + (", " + why if why else "."), report=report)
+        return back(ok="Rezervirano ✓ — " + _lower_first(text), report=report)
+    return back(ok="Rezervirano ✓", series=session_id)
 
 
 def _lower_first(text: str) -> str:
@@ -3086,43 +3238,49 @@ def _series_feedback(res: dict) -> tuple[str, bool]:
 
 @app.post("/book/{session_id}/series")
 def book_series(request: Request, session_id: int, background: BackgroundTasks, week: str = Form(""),
-                day: str = Form("")):
+                day: str = Form(""), view: str = Form(""), month: str = Form("")):
     """"Isti termin svaki tjedan": the slot just booked, on every later week
     of the booking window up to the plan's dospijeće (the rules are
     db.book_series'). A date left out opens the dialog (#seriesDlg). Since
-    8.12.2026 his Google calendar's sync after the response."""
+    8.12.2026 his Google calendar's sync after the response; since
+    15.12.2026 back to the month when offered there (`view`, `month`)."""
     user = current_user(request)
     if user is None:
         return RedirectResponse("/login", status_code=303)
+
+    def back(error: str | None = None, **said) -> RedirectResponse:
+        return _redirect_back(week, error, day=day, view=view, month=month, **said)
+
     if not db.user_booking_ids(user.id, [session_id]):
         # the offer only ever follows the client's own booking
-        return _redirect_back(week, "Nemaš rezervaciju za ovaj termin.", day=day)
+        return back("Nemaš rezervaciju za ovaj termin.")
     try:
         res = db.book_series(user.id, session_id)
     except db.MembershipRequired as e:
-        return _redirect_back(week, str(e), cta=e.kind, day=day)
+        return back(str(e), cta=e.kind)
     except db.BookingError as e:
-        return _redirect_back(week, str(e), day=day)
+        return back(str(e))
     background.add_task(gcal_sync.soon, [user.id])
     text, ok = _series_feedback(res)
     report = _series_report(res)
-    return (_redirect_back(week, ok=text, day=day, report=report) if ok
-            else _redirect_back(week, text, day=day, report=report))
+    return back(ok=text, report=report) if ok else back(text, report=report)
 
 
 @app.post("/cancel/{session_id}")
-def cancel(request: Request, session_id: int, background: BackgroundTasks, week: str = Form(""), day: str = Form("")):
+def cancel(request: Request, session_id: int, background: BackgroundTasks, week: str = Form(""), day: str = Form(""),
+           view: str = Form(""), month: str = Form("")):
     """A booking dropped (db.cancel_booking); since 8.12.2026 his Google
-    calendar's sync after the response."""
+    calendar's sync after the response; since 15.12.2026 back to the month
+    when dropped there (`view`, `month`: _redirect_back)."""
     user = current_user(request)
     if user is None:
         return RedirectResponse("/login", status_code=303)
     try:
         db.cancel_booking(user.id, session_id)
     except db.BookingError as e:
-        return _redirect_back(week, str(e), day=day)
+        return _redirect_back(week, str(e), day=day, view=view, month=month)
     background.add_task(gcal_sync.soon, [user.id])
-    return _redirect_back(week, ok="Rezervacija je otkazana.", day=day)
+    return _redirect_back(week, ok="Rezervacija je otkazana.", day=day, view=view, month=month)
 
 
 # a verification link (6.12.2026, the second security review, its second
@@ -3555,6 +3713,69 @@ def _require_owner(request: Request):
     return user, None
 
 
+# ---------- the admin's routes (15.12.2026, the roles) ----------
+
+def _require_admin(request: Request):
+    """An admin's route (_is_admin: an admin, the owner): nobody logged in
+    to the login; anyone else, a Trener or a member, the 403 a member gets
+    from _require_trainer. While staff act as a member the request is the
+    member's (current_user), refused as he is."""
+    user = current_user(request)
+    if user is None:
+        return None, RedirectResponse("/login", status_code=303)
+    if not _is_admin(user):
+        raise HTTPException(status_code=403, detail="Samo admin")
+    return user, None
+
+
+def _admin_fetch(request: Request):
+    """_require_admin for the in-place editor's fetches (POST /copy/{key},
+    /copy/{key}/slika), answered in JSON as they always were: (the admin,
+    None), or (None, the refusal): 401 for nobody logged in, 403 for anyone
+    else (a Trener, a member, staff acting as one)."""
+    user = current_user(request)
+    if user is None:
+        return None, JSONResponse({"ok": False, "error": "Prijava je istekla — prijavi se ponovno."}, status_code=401)
+    if not _can_edit_texts(user):
+        return None, JSONResponse({"ok": False, "error": "Tekstove uređuje samo admin."}, status_code=403)
+    return user, None
+
+
+# Which staff routes are an admin's (_require_admin, _admin_fetch) and which
+# the owner's (_require_owner), by method and path as the router has them;
+# every other staff route is any staff's (_require_trainer).
+# tests/test_uloge.py walks every route of the app: a route that calls one
+# of the guards is in the list its guard says, so a route added later is
+# classed here or there.
+_ADMIN_ROUTES = frozenset({
+    # memberships and uplate, the payment details ("except changing the subscriptions")
+    ("GET", "/clanarine"), ("GET", "/clanarine/podaci"), ("POST", "/clanarine/podaci"),
+    *(("POST", f"/clanarine/{{user_id}}/{what}") for what in (
+        "uplata", "ukloni", "ponisti", "produlji", "ponisti-produljenje", "odgodi", "treninga", "napomena")),
+    # the accounts ("the number of users"), the Trener's role ("Me and Amir appoint a Trainer")
+    ("GET", "/korisnici"), ("POST", "/korisnici/{user_id}/obrisi"), ("POST", "/korisnici/{user_id}/trainer"),
+    # the messages to many (the page counts the members a message reaches) and
+    # the automatic notifications' card, which is drawn on that page
+    ("GET", "/poruke/obavijesti"), ("POST", "/poruke/obavijesti"), ("POST", "/poruke/obavijesti/proba"),
+    ("POST", "/poruke/automatske"), ("POST", "/poruke/automatske/proba"),
+    # the in-place editor ("The trainer shouldnt be allowed to change any text
+    # with the "uredi tekst" button.."): a text, a photo, the announcements,
+    # the gym's cards, the price list's rows, the questionnaire's questions,
+    # every text on one page
+    ("POST", "/copy/{key}"), ("POST", "/copy/{key}/slika"),
+    ("POST", "/aktualno/nova"), ("POST", "/aktualno/{ann_id}/obrisi"), ("POST", "/aktualno/{ann_id}/pomak"),
+    ("POST", "/dvorana/nova"), ("POST", "/dvorana/{card_id}/obrisi"), ("POST", "/dvorana/{card_id}/gumb"),
+    ("POST", "/cjenik/stavka/nova"), ("POST", "/cjenik/stavka/{item_id}/obrisi"),
+    ("POST", "/upitnik/pitanje/nova"), ("POST", "/upitnik/pitanje/{question_id}"),
+    ("POST", "/upitnik/pitanje/{question_id}/pomak"), ("POST", "/upitnik/pitanje/{question_id}/obrisi"),
+    ("GET", "/tekstovi"),
+})
+_OWNER_ROUTES = frozenset({
+    ("GET", "/statistika"), ("GET", "/kao/zapisi"),
+    ("POST", "/korisnici/{user_id}/admin"),             # the admin's role
+})
+
+
 # ---------- staff act as a member ("Gledaj kao član", 26.11.2026) ----------
 #
 # The owner: "What if we have a user selection somewhere in the app for the
@@ -3977,7 +4198,7 @@ def tekstovi_page(request: Request):
     calendar's, the player's, the login pages', the dialogs', a confirm's,
     a placeholder's). Its search filters as it is typed (the script; the
     whole list without it)."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     # without the card payments' texts while those are off (copy.text_pages, 30.11.2026)
@@ -5109,7 +5330,7 @@ def upitnik_page(request: Request, od: str = ""):
     user = current_user(request)
     if user is None:
         return RedirectResponse(f"/login?next={quote('/upitnik')}", status_code=303)
-    editor = _can_edit_copy(user)
+    editor = _can_edit_texts(user)
     if not editor and not _has_upitnik(user):
         return RedirectResponse("/karton?error=" + quote(UPITNIK_REFUSED), status_code=303)
     rows = db.upitnik_questions()
@@ -5176,9 +5397,9 @@ def _upitnik_submit(request: Request, form):
         from urllib.parse import quote
         return RedirectResponse(
             "/upitnik?od=1&error=" + quote("Upitnik ispunjava član sam — privola mora biti njegova."), status_code=303)
-    if _can_edit_copy(user):
-        return RedirectResponse(
-            "/upitnik?od=1&error=Upitnik+ispunjavaju+članovi+—+ovdje+se+uređuju+samo+tekstovi.", status_code=303)
+    if _can_edit_copy(user):                         # staff never fill it; since 15.12.2026 an admin alone edits it
+        return RedirectResponse("/upitnik?od=1&error=Upitnik+ispunjavaju+članovi" + (
+            "+—+ovdje+se+uređuju+samo+tekstovi." if _can_edit_texts(user) else "."), status_code=303)
     import json
     from urllib.parse import quote
 
@@ -5225,13 +5446,14 @@ def upitnik_spol(request: Request, sex: str = Form(""), od: str = Form("")):
     """The step before the questionnaire for an account never asked "Spol"
     (3.12.2026): f, m or x, then the questionnaire. Refused without one,
     back to it. A member's (staff acting as him set his, as on the
-    profile); staff have no questionnaire to fill."""
+    profile); an admin, who edits the questionnaire, has none to fill, and
+    a Trener, who reads it as a member does (15.12.2026), sets his own here."""
     from urllib.parse import quote
 
     user = current_user(request)
     if user is None:
         return RedirectResponse("/login?next=" + quote("/upitnik"), status_code=303)
-    if _can_edit_copy(user):
+    if _can_edit_texts(user):                        # a Trener reads it as a member: this step his too (15.12.2026)
         return RedirectResponse("/upitnik", status_code=303)
     back = "/upitnik" + ("?od=1" if od == "1" else "")
     try:
@@ -5280,9 +5502,26 @@ def _chat_view(request: Request, user) -> dict:
     if not acting:
         db.mark_read(user.id, by_staff=False)
     sent = db.sent_today(user.id)
-    return {"messages": db.thread(user.id), "can_write": not sent,
+    messages = db.thread(user.id)
+    return {"messages": messages, "can_write": not sent,
             "editable": db.editable_message(user.id) if sent else None,
-            "acting": acting, "message_max": db.MESSAGE_MAX, "tz": config.TZ}
+            "acting": acting, "message_max": db.MESSAGE_MAX, "tz": config.TZ,
+            # who of the staff wrote each (15.12.2026, _writer): its writer's first name and role
+            "writers": {m.id: _writer(m.sender) for m in messages if m.from_staff}}
+
+
+def _writer(sender) -> tuple[str, bool] | None:
+    """Who of the staff wrote a message, as his member is told (15.12.2026,
+    the owner: "when a message is sent to a user, it should be said if its
+    Amir sending the message or the Trainer and which Trainer"): (the
+    writer's first name, whether he is a Trener: staff who is no admin, his
+    role now, no column on the message). _chat.html says it under the
+    message, "Amir" or "Trener Marko" (the word the slot poruke.trainer, the
+    admin's to change), and _tell_member's title the same. None for no
+    writer (the automatic reply, an account gone) and for one with no name:
+    the word alone, as before. Never his last name, nor his address."""
+    name = (sender.name or "").strip() if sender is not None else ""
+    return (name, not _is_admin(sender)) if name else None
 
 
 @app.get("/poruke", response_class=HTMLResponse)
@@ -5474,12 +5713,24 @@ def _tell_member(member_id: int, message_id: int, text: str) -> None:
     "poruka-<message>" (a second no longer takes the first's place:
     Android's own number on the icon counts them; his reading closes them,
     base.html), with `badge`, his unread messages with this one
-    (db.member_unread), the number an iPhone's installed app shows (sw.js)."""
+    (db.member_unread), the number an iPhone's installed app shows (sw.js).
+    Since 15.12.2026 the title names its writer as his thread does
+    (_writer), in words that decline no name and give no verb a gender:
+    "Odgovor: Amir" / "Odgovor: Trener Marko" after his own message, else
+    "Nova poruka: Amir" / "Nova poruka: Trener Marko"; with no name, the
+    two titles of before."""
     devices = db.push_devices_of(member_id)
     if not devices:
         return
-    talk = [m for m in db.thread(member_id) if not m.auto and m.broadcast_id is None]
-    title = "Trener ti je odgovorio" if len(talk) > 1 and not talk[-2].from_staff else "Poruka od trenera"
+    thread = db.thread(member_id)
+    talk = [m for m in thread if not m.auto and m.broadcast_id is None]
+    reply = len(talk) > 1 and not talk[-2].from_staff
+    who = next((_writer(m.sender) for m in thread if m.id == message_id), None)
+    if who is None:
+        title = "Trener ti je odgovorio" if reply else "Poruka od trenera"
+    else:
+        word = db.copy_texts().get("poruke.trainer", copy.SLOTS["poruke.trainer"].default)
+        title = ("Odgovor: " if reply else "Nova poruka: ") + (f"{word} {who[0]}" if who[1] else who[0])
     try:
         reminders.notify(devices, {"title": title, "body": _short(text), "url": "/poruke",
                                    "tag": f"poruka-{message_id}", "badge": db.member_unread(member_id)},
@@ -5545,7 +5796,7 @@ def _ids(values: list[str]) -> set[int]:
 
 @app.get("/poruke/obavijesti", response_class=HTMLResponse)
 def poruke_obavijesti(request: Request):
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     return _broadcast_page(request, user)
@@ -5559,7 +5810,7 @@ def poruke_obavijest(request: Request, background: BackgroundTasks, tekst: str =
     was filled."""
     from urllib.parse import quote
 
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     members = _kao_members()
@@ -5613,7 +5864,7 @@ def poruke_obavijest_proba(request: Request, tekst: str = Form(""), clan: list[s
     the sender's own devices alone; nothing stored. The form's script asks
     with fetch (X-Proba: 1, JSON); without it the form is drawn again as
     filled, saying how it went."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     error = ok = None
@@ -5676,7 +5927,7 @@ async def poruke_automatske(request: Request):
 def _save_auto(request: Request, form):
     from urllib.parse import quote
 
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     auto = _auto_form(form)
@@ -5698,7 +5949,7 @@ async def poruke_automatske_proba(request: Request):
 
 
 def _auto_trial(request: Request, form):
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     auto = _auto_form(form)
@@ -5840,7 +6091,7 @@ def upitnik_pitanje_nova(request: Request):
     question after the last one, a scale in part 2 that scores nothing,
     shown, with placeholder texts to retype in place (copy.UPITNIK_BLANK).
     Back to it on /upitnik; at the cap with a sentence why."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     question = db.add_upitnik_question(user.id)
@@ -5872,7 +6123,7 @@ async def upitnik_pitanje(request: Request, question_id: int):
 
 def _upitnik_pitanje(request: Request, form, question_id: int):
     """POST /upitnik/pitanje/{id} after its form is read (upitnik_pitanje)."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     changes = {key: value for key, value in form.items() if isinstance(value, str)}
@@ -5896,7 +6147,7 @@ def upitnik_pitanje_pomak(request: Request, question_id: int, smjer: str = Form(
     one it is asked after (27.10.2026) is refused: back to the top of the
     page, where the sentence shows ("Potpitanje ne može ići ispred svog
     pitanja."; his page says it at the press already, data-refuse)."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     try:
@@ -5914,7 +6165,7 @@ def upitnik_pitanje_obrisi(request: Request, question_id: int):
     (the karton prints them under "(pitanje uklonjeno)"). Back to /upitnik,
     at the question that was before it (the first one, when it was first).
     A question already gone is nothing to do."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     ids = [q.id for q in db.upitnik_questions()]
@@ -9293,29 +9544,35 @@ def _clanarine_back(request: Request, **flash: str) -> RedirectResponse:
     return _back_with_search(request, "/clanarine", **flash)
 
 
-def _pay_said(m, end: date | None = None) -> str:
-    """"15.1.2027. (vrijedi do 22.1.2027.)": the payment day ("sljedeća
-    uplata", 9.12.2026: Membership.pay_day) and dospijeće of `m`'s period
-    that ends on `end` (its own Kraj by default), as staff's sentences say
-    them after "sljedeća uplata"; where the payment day is after Kraj,
-    ", razdoblje do 1.1.2027." after them, so staff see where the paid
-    period ends. Where the two are one day, the words of before it, letter
-    for letter."""
-    end = m.next_payment if end is None else end
+def _next_said(m, end: date) -> str:
+    """"najkasnije do 8.1.2027.": the next payment of `m`'s period that ends
+    on `end`, as a member's words say it since 15.12.2026 (the owner, of
+    staff's pages too: "Yes, they should switch to the same wording"): its
+    last day, dospijeće, and before it the payment day where staff set it
+    after Kraj ("15.1.2027., najkasnije do 22.1.2027.")."""
     pay = m.pay_day_for(end)
-    said = f"{pay:%-d.%-m.%Y.} (vrijedi do {m.dospijece_for(end):%-d.%-m.%Y.})"
-    return said + (f", razdoblje do {end:%-d.%-m.%Y.}" if pay != end else "")
+    return (f"{pay:%-d.%-m.%Y.}, " if pay != end else "") + f"najkasnije do {m.dospijece_for(end):%-d.%-m.%Y.}"
+
+
+def _pay_said(m, end: date | None = None) -> str:
+    """"vrijedi do 1.1.2027., sljedeća uplata najkasnije do 8.1.2027.": the
+    period of `m` that ends on `end` (its own Kraj by default) as staff's
+    sentences say it since 15.12.2026, in a member's words for the three
+    dates: "vrijedi do" Kraj alone, then the next payment (_next_said), its
+    day named where it is not Kraj ("vrijedi do 1.1.2027., sljedeća uplata
+    15.1.2027., najkasnije do 22.1.2027."). Until then the payment day and
+    "(vrijedi do" dospijeće")" after "sljedeća uplata", and ", razdoblje do"
+    Kraj after them where the two parted (9.12.2026)."""
+    end = m.next_payment if end is None else end
+    return f"vrijedi do {end:%-d.%-m.%Y.}, sljedeća uplata {_next_said(m, end)}"
 
 
 def _back_to(m, nxt: date) -> str:
-    """What an undo's question says the plan goes back to: the payment day
-    and dospijeće of the Kraj it restores, the plan's days after Kraj as
-    they are now (no undo changes them, 9.12.2026), and that Kraj where the
-    payment day is after it."""
-    pay = m.pay_day_for(nxt)
-    said = (f"Članarina se vraća na: sljedeća uplata {pay.strftime('%-d.%-m.%Y.')}, "
-            f"vrijedi do {m.dospijece_for(nxt).strftime('%-d.%-m.%Y.')}")
-    return said + (f", razdoblje do {nxt.strftime('%-d.%-m.%Y.')}" if pay != nxt else "")
+    """What an undo's question says the plan goes back to: the Kraj it
+    restores and its next payment (_pay_said), the plan's days after Kraj
+    as they are now (no undo changes them, 9.12.2026). Its last date's
+    full stop ends it."""
+    return f"Članarina se vraća na: {_pay_said(m, nxt)}"
 
 
 def _undo_text(label: str, who: str, p, m) -> str:
@@ -9383,7 +9640,7 @@ def clanarine_page(request: Request):
     `?q=` keeps the cards whose member's name or email holds every word
     typed (models.matches, folded): the page without its script, which
     filters the same way as it is typed; the rest are drawn hidden."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     texts = db.copy_texts()
@@ -9537,7 +9794,7 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
     rule's number, db.sessions_for_period; one that is no whole number from
     1 to db.PERIOD_SESSIONS_MAX, db.PERIOD_SESSIONS_BAD); and `note`
     ("Napomena"), staff's own words on the uplata, any plan (db.clean_note)."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if plan not in PLAN_TYPES:
@@ -9581,13 +9838,13 @@ def clanarine_uplata(request: Request, user_id: int, plan: str = Form(...),
     own = m.period_number(m.next_payment - timedelta(days=1)) if m.next_payment is not None else None
     counted = f", {own} {plural(own, 'trening', 'treninga', 'treninga')} u razdoblju" if own else ""
     msg = (f"{PLAN_LABELS[plan]}{f' ({quota} treninga/mj)' if quota else ''}{named}: uplata evidentirana — "
-           f"sljedeća {_pay_said(m)}{counted}")
+           f"{_pay_said(m)}{counted}")
     return _clanarine_back(request, ok=msg)
 
 
 @app.post("/clanarine/{user_id}/ukloni")
 def clanarine_ukloni(request: Request, user_id: int, plan: str = Form(...)):
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if not db.remove_membership(user_id, plan):
@@ -9606,7 +9863,7 @@ def clanarine_ponisti(request: Request, user_id: int, plan: str = Form(...), pay
     page drawn before a newer uplata undoes nothing more. The flash names
     the uplata's day and what the plan is now; refused, the error's
     sentence."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if plan not in PLAN_TYPES:
@@ -9618,7 +9875,7 @@ def clanarine_ponisti(request: Request, user_id: int, plan: str = Form(...), pay
         return _clanarine_back(request, error=str(e))
     now = ("plan je uklonjen." if m is None else
            f"preostalo termina: {m.slots_left(config.today())}." if m.per_slot else
-           f"sljedeća uplata {_pay_said(m)}")
+           _pay_said(m))
     msg = f"{PLAN_LABELS[plan]}: uplata od {p.paid_on.strftime('%-d.%-m.%Y.')} je poništena — {now}"
     return _clanarine_back(request, ok=msg)
 
@@ -9662,7 +9919,7 @@ def details_page(request: Request):
     """"Podaci za uplatu" (30.11.2026), staff alone: the account members pay
     to, the number they ask at, the exact prices and their bazna cijena
     (models.PaymentDetails)."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     return redirect or _details_page(request, user)
 
 
@@ -9680,7 +9937,7 @@ async def details_save(request: Request):
 
 def _details_save(request: Request, form: dict[str, str]):
     """details_save after its form is read (the database and the email)."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     fields = {name: re.sub(r"\s+", " ", form.get(name, "")).strip()[:size] for name, size in DETAILS_FIELDS.items()}
@@ -9737,7 +9994,7 @@ def clanarine_produlji(request: Request, user_id: int, plan: str = Form(...), da
     trainings as it was, with `extra` more where staff add some; of a plan
     held by termini, one uplata's unused termini (`pack`, its id) `days`
     later (db.extend_membership, whose refusals show as the error)."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if plan not in PLAN_TYPES:
@@ -9752,7 +10009,7 @@ def clanarine_produlji(request: Request, user_id: int, plan: str = Form(...), da
                                            f"preostali termini vrijede: {_slots_said(m)}")
     # a plan without a paket takes no trainings, whatever was posted
     given = _extension_text(n, more if m.sessions_per_cycle else 0)
-    return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: produljeno za {given} — sljedeća uplata {_pay_said(m)}")
+    return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: produljeno za {given} — {_pay_said(m)}")
 
 
 @app.post("/clanarine/{user_id}/ponisti-produljenje")
@@ -9762,7 +10019,7 @@ def clanarine_ponisti_produljenje(request: Request, user_id: int, plan: str = Fo
     extension undone while nothing newer stands on it
     (db.void_last_extension). `extension` is the one the page showed, as
     "Poništi zadnju uplatu" posts its uplata."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if plan not in PLAN_TYPES:
@@ -9774,7 +10031,7 @@ def clanarine_ponisti_produljenje(request: Request, user_id: int, plan: str = Fo
     undone = f"{PLAN_LABELS[plan]}: produljenje za {_extension_text(ext.days, ext.extra_sessions)} je poništeno — "
     if m.per_slot:
         return _clanarine_back(request, ok=f"{undone}preostali termini vrijede: {_slots_said(m)}")
-    return _clanarine_back(request, ok=f"{undone}sljedeća uplata {_pay_said(m)}")
+    return _clanarine_back(request, ok=f"{undone}{_pay_said(m)}")
 
 
 @app.post("/clanarine/{user_id}/odgodi")
@@ -9785,8 +10042,11 @@ def clanarine_odgodi(request: Request, user_id: int, plan: str = Form(...), type
     every month until staff change it (db.set_pay_day, whose refusals show
     as the error; a field `date` that is no date, or none, the uplata
     dialog's sentence). Says the payment day, dospijeće and, where they
-    part, the period's end; the search kept."""
-    user, redirect = _require_trainer(request)
+    part, the period's end; the search kept. Since 15.12.2026 in the
+    member's words (_pay_said): "vrijedi do" Kraj, the next payment
+    "najkasnije do" dospijeće; back on Kraj, Kraj named once, as the
+    period's end."""
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if plan not in PLAN_TYPES:
@@ -9801,9 +10061,10 @@ def clanarine_odgodi(request: Request, user_id: int, plan: str = Form(...), type
         m = db.set_pay_day(user_id, plan, day)
     except db.BookingError as e:
         return _clanarine_back(request, error=str(e))
-    if m.pay_day != m.next_payment:                  # "… (vrijedi do …), razdoblje do 1.1.2027."
-        return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: sljedeća uplata {_pay_said(m)}")
-    return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: sljedeća uplata opet na kraju razdoblja, {_pay_said(m)}")
+    if m.pay_day != m.next_payment:                  # "vrijedi do 1.1.2027., sljedeća uplata 15.1.2027., najkasnije do …"
+        return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: {_pay_said(m)}")
+    return _clanarine_back(request, ok=f"{PLAN_LABELS[plan]}: sljedeća uplata opet na kraju razdoblja, "
+                                       f"{m.next_payment:%-d.%-m.%Y.}, {_next_said(m, m.next_payment)}")
 
 
 @app.post("/clanarine/{user_id}/treninga")
@@ -9814,7 +10075,7 @@ def clanarine_treninga(request: Request, user_id: int, plan: str = Form(...), n:
     that is no whole number, the range's sentence). Says what the period
     allows now (an extension's trainings with it) and until when; the
     search kept."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if plan not in PLAN_TYPES:
@@ -9838,7 +10099,7 @@ def clanarine_napomena(request: Request, user_id: int, plan: str = Form(...), pa
     an uplata undone, another member's or another plan's is refused with
     its sentence). Says which uplata's note was kept or cleared; the
     search kept. The member never reads it."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if plan not in PLAN_TYPES:
@@ -9982,15 +10243,18 @@ def statistika(request: Request):
         plans=PLAN_TYPES, plan_abbr=PLAN_ABBR, plan_labels=PLAN_LABELS))
 
 
-# ---------- korisnici (every account; roles the owner's, deleting staff's) ----------
+# ---------- korisnici (every account; the roles, deleting an account: an admin's) ----------
 #
-# Until 7.12.2026 the owner's alone. Since then staff's (the owner: "He
+# Until 7.12.2026 the owner's alone. Then staff's (the owner: "He
 # should be able to delete a user from the app completely. Lets allow him to
 # use the Korisnici tab where he can delete a user and all of its content
 # completely" … "Lets implement a search bar as well on the Korisnici tab"):
-# the list and deleting an account are _require_trainer's, the roles stay
-# _require_owner's (POST /korisnici/{id}/trainer), and only the owner's
-# page shows their controls and their sentence.
+# the list and deleting an account were _require_trainer's, the roles
+# _require_owner's. Since 15.12.2026 (the roles) the page, deleting and the
+# Trener's role are _require_admin's ("the number of users" is no Trener's;
+# "Me and Amir appoint a Trainer"), the admin's role the owner's
+# (POST /korisnici/{id}/admin), each row's buttons what its viewer may press
+# (_role_moves).
 
 def _deletion_lines(found: dict[str, int]) -> list[str]:
     """What deleting an account takes with it, in words, a line a kind and
@@ -10025,9 +10289,10 @@ def users_page(request: Request):
     what the owner opens it for, and the search finds a name), each with
     its name in its status's colour, its
     email, "čeka potvrdu" while it is not verified, its role (vlasnik,
-    trener, polaznik), a member's plans (the running ones, then the lapsed
+    admin, trener, polaznik), a member's plans (the running ones, then the lapsed
     ones marked so), the day it registered, and its actions: a member's
-    "Karton →", the owner's role button, and "Obriši" for an account staff
+    "Karton →", the role's buttons this viewer may press (_role_moves, since
+    15.12.2026 an admin's page: the owner's alone until then), and "Obriši" for an account staff
     may delete (a member's: never a staff account), whose dialog says in
     numbers what goes (db.account_contents, one statement for the page).
     `?q=` keeps the rows whose name or email holds every word typed
@@ -10035,7 +10300,7 @@ def users_page(request: Request):
     script, which filters the same way as it is typed; the rest are drawn
     hidden. The page reads the same number of statements for 5 accounts as
     for 500."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     users, today = db.list_all_users(), config.today()
@@ -10054,7 +10319,8 @@ def users_page(request: Request):
             # each name's colour (28.11.2026, build 3 of the admin view): a
             # member's status from the rows read above, a staff account's the admin's
             "status": "admin" if staff else member_status(held, today),
-            "role": "vlasnik" if _is_owner(u) else "trener" if u.is_trainer else "polaznik",
+            "role": "vlasnik" if _is_owner(u) else "admin" if u.is_admin else "trener" if u.is_trainer else "polaznik",
+            "moves": _role_moves(user, u),
             # a member's plans in words: the running ones, then the lapsed ones
             "plans": "" if staff else " · ".join(
                 [PLAN_LABELS[m.plan] for m in held if m.is_active(today)]
@@ -10078,8 +10344,41 @@ def _korisnici_back(request: Request, **flash: str) -> RedirectResponse:
 
 @app.post("/korisnici/{user_id}/trainer")
 def grant_trainer(request: Request, user_id: int, revoke: str = Form("")):
-    """Granting or taking away the trainer role: the owner's alone, as ever
-    (staff see /korisnici since 7.12.2026, not its role controls)."""
+    """Granting or taking away the trainer role (staff): the owner's, and
+    since 15.12.2026 an admin's too (the owner: "Me and Amir appoint a
+    Trainer"), who may change only an account that is neither an admin,
+    nor the owner, nor his own (ROLE_NOT_YOURS; asked in the write itself,
+    db.set_trainer_id: an account made an admin meanwhile is not his).
+    Taken away, staff takes the admin's rights with it. The owner's own
+    role is never taken."""
+    user, redirect = _require_admin(request)
+    if redirect:
+        return redirect
+    with db.session_scope() as s:
+        target = s.get(db.User, user_id)
+    if target is None:
+        raise HTTPException(status_code=404)
+    if revoke == "1" and _is_owner(target):
+        return _korisnici_back(request, error="Vlasniku se uloga ne može ukinuti.")
+    if not db.set_trainer_id(user_id, revoke != "1", by_admin=None if _is_owner(user) else user.id):
+        return _korisnici_back(request, error=ROLE_NOT_YOURS)
+    msg = f"{target.name or target.email} " + ("više nije trener." if revoke == "1" else "je sada trener.")
+    return _korisnici_back(request, ok=msg)
+
+
+# ---- the admin's role (15.12.2026), the owner's alone ----
+
+# an admin's press on an admin's, the owner's or his own role
+ROLE_NOT_YOURS = "Ulogu admina i vlasnika mijenja samo vlasnik."
+
+
+@app.post("/korisnici/{user_id}/admin")
+def grant_admin(request: Request, user_id: int, revoke: str = Form("")):
+    """Making an account an admin, or taking the admin's rights away (the
+    owner: "I … am the owner and the highest in the hierarchy on the app.
+    Then comes Amir who is the admin"): the owner's alone. Made an admin,
+    an account is staff too; taken away, it stays staff, a Trener
+    (db.set_admin_id). The owner's own role is never taken."""
     user, redirect = _require_owner(request)
     if redirect:
         return redirect
@@ -10089,9 +10388,24 @@ def grant_trainer(request: Request, user_id: int, revoke: str = Form("")):
         raise HTTPException(status_code=404)
     if revoke == "1" and _is_owner(target):
         return _korisnici_back(request, error="Vlasniku se uloga ne može ukinuti.")
-    db.set_trainer_id(user_id, revoke != "1")
-    msg = f"{target.name or target.email} " + ("više nije trener." if revoke == "1" else "je sada trener.")
+    if not db.set_admin_id(user_id, revoke != "1"):
+        raise HTTPException(status_code=404)
+    msg = f"{target.name or target.email} " + ("više nije admin." if revoke == "1" else "je sada admin.")
     return _korisnici_back(request, ok=msg)
+
+
+def _role_moves(viewer, u) -> dict[str, bool]:
+    """The role's buttons `viewer` gets on `u`'s row of /korisnici
+    (15.12.2026), a step of the ladder each, Član ↔ Trener ↔ Admin, every
+    press asking first: a member's "Promoviraj u trenera", a Trener's
+    "Promoviraj u admina" (the owner's) and "Ukini trenera", an admin's
+    "Ukini admina" (the owner's). An admin sees an admin's role, the
+    owner's and his own as words; nobody's button takes the owner's."""
+    owner = _is_owner(viewer)
+    staff_his = not _is_owner(u) and (owner or (not u.is_admin and u.id != viewer.id))
+    trener = u.is_trainer and not u.is_admin and not _is_owner(u)
+    return {"to_trener": staff_his and not u.is_trainer, "to_admin": owner and trener,
+            "off_trener": staff_his and trener, "off_admin": owner and u.is_admin and not _is_owner(u)}
 
 
 # the word the question asks for before an account goes, and its refusal
@@ -10118,7 +10432,7 @@ def delete_user(request: Request, user_id: int, background: BackgroundTasks, pot
     taken away at Google after the response (gcal_sync.forget: the app's
     calendar deleted, the token revoked, best effort): the deletion never
     waits on Google nor fails because of it."""
-    user, redirect = _require_trainer(request)
+    user, redirect = _require_admin(request)
     if redirect:
         return redirect
     if fold(potvrda).strip() != fold(DELETE_WORD):

@@ -19,13 +19,16 @@ the bubble while staff act as a member.
 | `POST /poruke/uredi` | a member, not while staff act as him | today's message changed, until the trainer reads it; answered as `POST /poruke` |
 | `GET /poruke/clanovi` | staff | Razgovori, the inbox: every conversation, the newest first, each its unread count; "Nova poruka", every member a way into his thread |
 | `GET`/`POST /poruke/clan/{member_id}` | staff | one thread, read as it opens (not by the owner); a reply (no limit); 404 for staff or nobody |
-| `GET`/`POST /poruke/obavijesti` | staff | Obavijesti: a message to many (the form), the automatic notifications' card (5.12.2026, `docs/booking.md`) and the ones sent |
-| `POST /poruke/automatske`, `…/proba` | staff | the automatic notifications' settings; the Sunday reminder as typed to the sender's own devices |
-| `POST /poruke/obavijesti/proba` | staff | that message as a notification to the sender's own devices; `X-Proba: 1` is JSON |
-| `GET`/`POST /poruke/postavke` | staff | Postavke: the working hours, the automatic reply's text, this device's notifications |
+| `GET`/`POST /poruke/obavijesti` | admin (staff's until 15.12.2026) | Obavijesti: a message to many (the form), the automatic notifications' card (5.12.2026, `docs/booking.md`) and the ones sent |
+| `POST /poruke/automatske`, `…/proba` | admin (staff's until 15.12.2026) | the automatic notifications' settings; the Sunday reminder as typed to the sender's own devices |
+| `POST /poruke/obavijesti/proba` | admin (staff's until 15.12.2026) | that message as a notification to the sender's own devices; `X-Proba: 1` is JSON |
+| `GET`/`POST /poruke/postavke` | staff | Postavke: the working hours, the automatic reply's text (edited in place: an admin's since 15.12.2026), this device's notifications |
 
 Članovi ▾ → Poruke opens Razgovori; the three pages are chips under their title
-(`_poruke_nav.html`), Razgovori's with the unread count.
+(`_poruke_nav.html`), Razgovori's with the unread count. **Obavijesti is an admin's**
+(15.12.2026, the roles, `docs/staff.md`: its form counts the members a message reaches,
+and a Trener sees no number of members), its card of the automatic notifications with
+it: a Trener's chips are Razgovori and Postavke, the rest of the chat his as any staff's.
 
 ## Rules
 
@@ -33,8 +36,15 @@ the bubble while staff act as a member.
   unique index `uq_messages_member_day` (`member_id`, `day`, `NOT from_staff`) holds it,
   so sends at once never both pass, with no lock (`tests/test_poruke.py`). A message is
   cleaned as a copy text (line breaks kept) and is 1 to `MESSAGE_MAX` (1000) characters
-  (the CHECK too). Staff reply without a limit, any staff account; the member sees every
-  reply as from "Trener" (the slot `poruke.trainer`), staff see who wrote it.
+  (the CHECK too). Staff reply without a limit, any staff account. **The member reads who
+  of the staff wrote** (15.12.2026, the owner: "it should be said if its Amir sending the
+  message or the Trainer and which Trainer"; `app._writer`, the thread's `writers`): an
+  admin's or the owner's message by the writer's first name alone ("Amir"), a Trener's by
+  the word and his first name ("Trener Marko", the word the slot `poruke.trainer`), by
+  the writer's role now (no column on the message); a message to many by its writer's
+  the same; the automatic reply, a writer whose account went and one with no name by the
+  word alone ("Trener", "Trener · automatska poruka"). Never a last name nor an address.
+  Staff see each writer's full name.
 - **He edits it until the trainer reads it** (5.12.2026, the owner: "lets allow them to
   edit the message so that the accidental sends have a remedy"; `db.edit_member_message`):
   today's only, as often as he likes; "uređeno" beside it on both sides (`edited_at`);
@@ -60,8 +70,10 @@ the bubble while staff act as a member.
 - **Staff write to any member, any time** (that evening, the owner: "Amir … should be able
   to send a message to anyone at any time"): Razgovori's "Nova poruka" lists every member,
   searchable, each a way into his thread, where staff write first. The member's
-  notification says "Trener ti je odgovorio" after his own message, else "Poruka od
-  trenera".
+  notification names the writer as his thread does, in words that decline no name and
+  give no verb a gender: "Odgovor: Amir" / "Odgovor: Trener Marko" after his own message,
+  else "Nova poruka: Amir" / "Nova poruka: Trener Marko" (15.12.2026); for a writer with
+  no name, "Trener ti je odgovorio" and "Poruka od trenera", as before.
 - **In the hours** a member's message is a notification to **every staff device switched
   on** (`db.staff_push_devices`: the trainer's, the owner's; "Nova poruka: <name>", his
   first words, opening the thread). **Outside them** it goes in all the same, nobody is

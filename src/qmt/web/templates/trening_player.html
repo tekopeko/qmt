@@ -559,9 +559,12 @@
         if (on && between > 0) rest.begin(between);
       });
       // The rest between exercises starts at load, when no tap has happened
-      // on this page yet: no AudioContext exists and the browser may refuse
-      // to vibrate, so this rest may end silent and still. The bar's "Kreni"
-      // is the signal then (a ✓ pressed meanwhile makes the tone possible).
+      // on this page yet. Since 15.12.2026 the bar makes its tone's context
+      // then, which a browser that lets a page reached by a tap on this site
+      // sound (Chrome) runs at once; on an iPhone the first touch anywhere on
+      // the page arms it (_rest_bar.html), not only a ✓. Untouched there,
+      // and where the browser refuses to vibrate before a tap, this rest
+      // still ends silent and still: the bar's "Kreni" is the signal then.
       var odmor = parseInt(form.getAttribute("data-odmor"), 10) || 0;
       if (odmor > 0) rest.begin(odmor);
     }

@@ -3,8 +3,9 @@
 {% block title %}Korisnici — QMT{% endblock %}
 {% block head %}
 <style>
-  /* Korisnici (the admin's Članovi → Korisnici; staff's since 7.12.2026, the
-     owner's alone until then): every account, as the admin's lists of
+  /* Korisnici (the admin's Članovi → Korisnici; an admin's since
+     15.12.2026, staff's from 7.12.2026, the owner's alone until then):
+     every account, as the admin's lists of
      members show theirs (kao.html's rows, their numbers: the same shape,
      with more at its end), a 760px column. Until 7.12.2026 a wide table
      with inline styles that scrolled sideways on a phone.
@@ -19,7 +20,8 @@
      day, and the page's hint says when it goes by itself,
      db.delete_unverified, 11.12.2026); at the row's end its actions, which wrap under
      the words on a narrow phone: a member's "Karton →" (.act, his
-     read-only karton), the owner's role button, and "Obriši"
+     read-only karton), the role's buttons (15.12.2026: the owner's and an
+     admin's, a ladder's step each), and "Obriši"
      (.act.act-quiet, shown by the script: its dialog needs it), each one
      footprint. */
   .ko { max-width: 760px; }
@@ -69,14 +71,16 @@
 {% endblock %}
 {% block content %}
 <h1>Korisnici</h1>
+{# the roles (15.12.2026): the owner sets each account's, an admin a
+   member's and a Trener's; the sentence says who may do what #}
 {% if owner %}
 <p class="hint">
-  Svi registrirani računi. Trener upravlja rasporedom, treninzima i vidi polaznike —
-  uloge dodjeljuje samo vlasnik aplikacije. Račun koji {{ unverified_days }} dana čeka potvrdu emaila, a na njemu nema ničega, briše se sam.
+  Svi registrirani računi. Trener vodi raspored, kartone i treninge polaznika; admin uz to članarine i uplate,
+  korisnike i tekstove te postavlja trenere — admina postavlja samo vlasnik aplikacije. Račun koji {{ unverified_days }} dana čeka potvrdu emaila, a na njemu nema ničega, briše se sam.
 </p>
 <p class="hint ko-log">Što je osoblje napravilo u ime članova: <a class="tlink" href="/kao/zapisi">zapis radnji</a>.</p>
 {% else %}
-<p class="hint">Svi registrirani računi. Račun člana može se obrisati sa svim njegovim podacima. Račun koji {{ unverified_days }} dana čeka potvrdu emaila, a na njemu nema ničega, briše se sam.</p>
+<p class="hint">Svi registrirani računi. Račun člana može se obrisati sa svim njegovim podacima. Trenera postavljaš ti, admina samo vlasnik aplikacije. Račun koji {{ unverified_days }} dana čeka potvrdu emaila, a na njemu nema ničega, briše se sam.</p>
 {% endif %}
 
 <div class="ko">
@@ -96,22 +100,43 @@
         {% if r.name != u.email %}<span class="ko-mail">{{ u.email }}</span>{% endif %}
         <span class="ko-facts">{{ r.role }}{% if not r.staff %} · {{ r.plans or "bez članarine" }}{% endif %}{% if not u.email_verified %} · <span class="ko-wait">čeka potvrdu</span>{% endif %} · <span class="ko-since">račun od {{ r.since.strftime("%-d.%-m.%Y.") }}</span></span>
       </div>
-      {% if not r.staff or (owner and r.role == "trener") %}
+      {% set mv = r.moves %}
+      {% if not r.staff or mv.to_admin or mv.off_trener or mv.off_admin %}
       <div class="ko-acts">
         {% if not r.staff %}<a class="act" href="/karton/{{ u.id }}">Karton →</a>{% endif %}
-        {# the roles stay the owner's (POST /korisnici/{id}/trainer: _require_owner) #}
-        {% if owner and r.role == "trener" %}
+        {# the role's buttons (15.12.2026, app._role_moves): a step of the
+           ladder each, Član ↔ Trener ↔ Admin, each asking first; Trener's
+           POST /korisnici/{id}/trainer (an admin's and the owner's), Admin's
+           POST /korisnici/{id}/admin (the owner's). An admin's, the owner's
+           and one's own role, to an admin, are the words on the line above #}
+        {% if mv.to_admin %}
+        <form method="post" action="/korisnici/{{ u.id }}/admin"
+              data-confirm-title="Promovirati u admina?"
+              data-confirm="{{ u.name or u.email }} će uz posao trenera voditi članarine i uplate, korisnike i tekstove te postavljati trenere."
+              data-confirm-cta="Promoviraj">
+          <button class="act" type="submit">Promoviraj u admina</button>
+        </form>
+        {% endif %}
+        {% if mv.off_trener %}
         <form method="post" action="/korisnici/{{ u.id }}/trainer"
               data-confirm-title="Ukinuti trenera?"
-              data-confirm="{{ u.name or u.email }} gubi pristup rasporedu, članarinama i kartonima polaznika."
+              data-confirm="{{ u.name or u.email }} gubi pristup rasporedu, kartonima i treninzima polaznika."
               data-confirm-cta="Ukini ulogu">
           <input type="hidden" name="revoke" value="1">
           <button class="act act-quiet" type="submit">Ukini trenera</button>
         </form>
-        {% elif owner and not r.staff %}
+        {% elif mv.off_admin %}
+        <form method="post" action="/korisnici/{{ u.id }}/admin"
+              data-confirm-title="Ukinuti admina?"
+              data-confirm="{{ u.name or u.email }} ostaje trener, bez članarina i uplata, korisnika i tekstova."
+              data-confirm-cta="Ukini ulogu">
+          <input type="hidden" name="revoke" value="1">
+          <button class="act act-quiet" type="submit">Ukini admina</button>
+        </form>
+        {% elif mv.to_trener %}
         <form method="post" action="/korisnici/{{ u.id }}/trainer"
               data-confirm-title="Promovirati u trenera?"
-              data-confirm="{{ u.name or u.email }} će vidjeti sve polaznike, rasporede, članarine i treninge."
+              data-confirm="{{ u.name or u.email }} će voditi raspored, kartone i treninge polaznika i pisati im poruke, bez članarina, korisnika i tekstova."
               data-confirm-cta="Promoviraj">
           <button class="act" type="submit">Promoviraj u trenera</button>
         </form>

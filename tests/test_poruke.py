@@ -69,6 +69,7 @@ def make_user(email: str, is_trainer: bool = False, sex: str | None = None, plan
     if is_trainer:
         with db.session_scope() as s:
             s.get(User, u.id).is_trainer = True
+            s.get(User, u.id).is_admin = True      # the trainer here is Amir, an admin since 15.12.2026 (tests/test_uloge.py)
     for plan in plans:
         db.record_payment(u.id, plan)
     return u.id
@@ -181,7 +182,8 @@ def test_staff_see_every_thread_read_it_and_answer_without_a_limit(monkeypatch):
     home = ci.get("/").text
     assert re.search(r'<span class="chat-dot" aria-hidden="true">3</span>', home) and ", 3 nepročitano" in home
     nit = ci.get("/poruke/nit").text
-    assert nit.count('class="chat-row"') == 3 and nit.count('class="chat-row mine"') == 1 and "Trener" in nit
+    assert nit.count('class="chat-row"') == 3 and nit.count('class="chat-row mine"') == 1
+    assert nit.count('<p class="chat-meta">Studio · <time') == 3      # an admin's replies by his first name (15.12.2026)
     assert 'class="chat-dot"' not in ci.get("/").text
     assert "pročitano" in t.get(f"/poruke/clan/{ivan}").text                               # his reading, said to staff
     r = t.post(f"/poruke/clan/{ivan}", data={"tekst": " "}, follow_redirects=False)
@@ -644,7 +646,9 @@ def test_staff_write_to_any_member_first_and_the_title_says_which_it_is(monkeypa
     time": Razgovori's "Nova poruka" lists every member (none of staff),
     each a way into his thread, written or not; staff write first there.
     The member's notification: "Poruka od trenera" for a message he did
-    not answer to, "Trener ti je odgovorio" for one after his own."""
+    not answer to, "Trener ti je odgovorio" for one after his own; since
+    15.12.2026 with its writer's name, "Nova poruka: Studio" and "Odgovor:
+    Studio" (the roles: tests/test_uloge.py)."""
     titles = []
     monkeypatch.setattr("qmt.reminders.notify", lambda devices, message, ttl: titles.append(message["title"]) or True)
     ivan, ana = make_user("ivan@test.local"), make_user("ana@test.local")
@@ -662,7 +666,7 @@ def test_staff_write_to_any_member_first_and_the_title_says_which_it_is(monkeypa
     t.post(f"/poruke/clan/{ivan}", data={"tekst": "Vidimo se u srijedu."})
     db.send_broadcast(amir, "Svima", [ivan], "Svi")
     t.post(f"/poruke/clan/{ivan}", data={"tekst": "I ponesi uteg."})
-    assert titles == ["Poruka od trenera", "Trener ti je odgovorio", "Poruka od trenera", "Poruka od trenera"]
+    assert titles == ["Nova poruka: Studio", "Odgovor: Studio", "Nova poruka: Studio", "Nova poruka: Studio"]
     assert [r.member.id for r in db.inbox()] == [ivan]
 
 

@@ -8,18 +8,18 @@ they came to be is in `roadmap/STATUS.md` and git.
 
 | Route | Who | What |
 |---|---|---|
-| `GET /raspored` | member; staff by their view | the week calendar and booking |
-| `POST /book/{session_id}` (`series=1` books the weekly repeat too), `POST /book/{session_id}/series` | member | a booking, a weekly series |
-| `POST /cancel/{session_id}` | member | drops a booking (its gym training with it: `docs/gym-training.md`, rule 3) |
+| `GET /raspored` | member; staff by their view | the month (a day's termini under it; with `?okvir=1` that zone alone, which a tap swaps in) and the week; booking |
+| `POST /book/{session_id}` (`series=1` books the weekly repeat too), `POST /book/{session_id}/series` | member | a booking, a weekly series; `view=month` (with `month`, `day`) comes back to the month |
+| `POST /cancel/{session_id}` | member | drops a booking (its gym training with it: `docs/gym-training.md`, rule 3); `view=month` as a booking |
 | `GET /admin`, `POST /admin/templates`, `GET /admin/templates/{id}`, `POST …/edit`, `…/delete`, `…/toggle`, `POST /admin/oneoff` | staff | "Termini": the weekly timetable as an editable grid, one-off termini |
 | `POST /admin/grupa` | staff | "Veličina grupe" on Termini: how many every group termin takes |
 | `GET /admin/session/{id}`, `POST …/cancel`, `POST …/dodaj`, `POST …/ukloni` | staff | a termin's roster; cancelling a termin; since 10.12.2026 "Dodaj člana", a member added to a termin that has begun, and "Ukloni" of a row so added (Booking, below) |
-| `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/odgodi`, `…/treninga`, `…/napomena`, `…/ukloni` | staff | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan's payment day set after its Kraj ("Odgodi uplatu", since 9.12.2026), the number of trainings of the member's own period ("Treninga", since 10.12.2026), staff's note on an uplata ("Napomena", since 10.12.2026), a plan removed |
+| `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/odgodi`, `…/treninga`, `…/napomena`, `…/ukloni` | admin | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan's payment day set after its Kraj ("Odgodi uplatu", since 9.12.2026), the number of trainings of the member's own period ("Treninga", since 10.12.2026), staff's note on an uplata ("Napomena", since 10.12.2026), a plan removed |
 | `GET /moja-clanarina` | member; staff see it to edit its texts | a member's own plans, his "Računi" |
 | `GET /cjenik` | everyone (while `PUBLIC_PRICES=off`, members) | the price list, a card a service: it sells nothing |
-| `POST /cjenik/stavka/nova`, `POST /cjenik/stavka/{id}/obrisi` | staff | a service of the price list: add, delete (`docs/copy.md`) |
+| `POST /cjenik/stavka/nova`, `POST /cjenik/stavka/{id}/obrisi` | admin | a service of the price list: add, delete (`docs/copy.md`) |
 | `GET /uplata/{plan}`, `…/podaci` (JSON), `…/kod.png` | member (a visitor logs in first) | a plan's payment window: the account, the amount, the reference, the code |
-| `GET`/`POST /clanarine/podaci` | staff | "Podaci za uplatu": the account, the contact, the exact prices |
+| `GET`/`POST /clanarine/podaci` | admin | "Podaci za uplatu": the account, the contact, the exact prices |
 | `GET`/`POST /pretplata/{tier}` | member; the POST closed while staff act as him | an online tier's confirmation before its payment |
 | `GET /uvjeti-koristenja`, `GET /ugovor-o-pretplati`, `GET /privatnost` | public | the legal texts (`docs/copy.md`) |
 | `POST /profil/obavijesti`, `…/stanje`, `…/iskljuci`, `…/proba`, `…/kljuc` | the account logged in, not while acting (staff since 5.12.2026, from Poruke → Postavke) | push notifications in this browser (JSON); `…/kljuc` the app's key, for the reminder card |
@@ -28,6 +28,10 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `GET /korisnici`, `POST /korisnici/{user_id}/obrisi` | staff (the owner's alone until 7.12.2026) | every account, a search; deleting a member's account (`docs/staff.md`) |
 | `POST /korisnici/{user_id}/trainer` | owner | granting and taking the trainer role |
 | `GET /statistika` | owner | uplate per plan and month, from the ledger |
+
+Who may what among staff since 15.12.2026 (an admin, a Trener; `docs/staff.md`): "admin" above is an admin
+or the owner (`_require_admin`), "staff" any staff. The accounts' routes (`/korisnici…`, the roles) are in
+`docs/staff.md`.
 
 ## One booking mechanism
 
@@ -179,8 +183,10 @@ they came to be is in `roadmap/STATUS.md` and git.
   termini in his own calendar"). With no running plan that books termini, one line under the termini: "Nemaš
   aktivnu članarinu — bez nje rezervacija nije moguća." with "Odaberi plan →", which leads
   to the gym's cards on the front page (`/#dvorana`: `/cjenik` sells nothing). A
-  termin after his dospijeće offers nothing; the week says once "Članarina vrijedi do
-  8.5. — za kasnije termine produlji članarinu.".
+  termin after his dospijeće offers nothing; the week says once, with the plan's two
+  dates in a member's words (Memberships, "What a member reads"), "Članarina vrijedi do
+  1.5.2026. Uplata najkasnije do 8.5.2026. — za kasnije termine produlji članarinu."
+  ("Članarina vrijedi do 8.5. — …", dospijeće alone, until 15.12.2026).
 - **"Ispuni upitnik prije treninga"** (1.12.2026, the owner: "optional with an option to
   postpone the notification for a month, but it never goes away until the user fills it
   out"): a card above the week and the month for a member with a gym plan running who
@@ -211,10 +217,62 @@ they came to be is in `roadmap/STATUS.md` and git.
   next-termin card and right above the days, the interval centred between its two arrows
   ("30.11. – 6.12.2026."), in the same place in both views. No "danas": the tab leads to
   it. **The month** (`?view=month&month=YYYY-MM`, for staff too; bigger from 861 px): a
-  tap on a day opens its week on that day; its own days are in full ink, other months'
-  muted. **Since 5.12.2026 the month opens `/raspored`** (the owner: "on raspored the
-  monthly view like this is the default view opened"); the week when one is asked for
-  (`?view=week`, `?week=`, `?day=`, or what a booking comes back with).
+  tap on a day opens that day's termini under it (below; its week until 15.12.2026); its
+  own days are in full ink, other months' muted. **Since 5.12.2026 the month opens
+  `/raspored`** (the owner: "on raspored the monthly view like this is the default view
+  opened"); the week when one is asked for (`?view=week`, `?week=`, a `?day=` without
+  `view=month`, or what a booking made in the week comes back with). The week is reached
+  from the month by its icon alone; the icon leads to the open day's week.
+- **The month's day** (15.12.2026, the owner: "In the raspored then on the monthly view,
+  when pressing a certain day, I shouldnt be sent to the weekly layout, but I should be
+  shown the slots only for that day similarly how the calendar in the Karton works. The
+  user should be able to see something changes when he presses on a certain day … My
+  first guess is to put the slots just below the calendar because they dont fit next to
+  the calendar on the phone layout"). The zone under the month's card (`#dan`,
+  `_raspored_dan.html`'s `zone`, at every width, as wide as the card):
+  - **The panel**: a heading naming the day ("Srijeda 16.12.2026."), then its termini as
+    the phone's week has them (the same 56 px rows, `_raspored_dan.html`'s `row`, in the
+    week's card; the rows' look is the week's, shown at every width here), the same
+    `#sheet` behind a row with something to do ("Rezerviraj" with the weekly repeat,
+    "Otkaži rezervaciju"). Its termini are the week's rule (`app._termini_days`, which the
+    week uses too): a member's own gym plans' and any he holds, all of them with none; staff
+    every one, the admin view's rows leading to the roster, the member view's booking
+    nothing. Under them the week's sentences for a day: "Nema termina"; past the booking
+    window "Termini se objavljuju 4 tjedna unaprijed." and no termin; staff's member view
+    "Admin račun ne rezervira termine."; no running plan the gate ("Nemaš aktivnu
+    članarinu — bez nje rezervacija nije moguća." and "Odaberi plan →"); termini after his
+    dospijeće the plan's dates and the way to renew (the week's line). Then the month's own
+    line, the plan's two dates or, with no plan, "Nemaš aktivnu članarinu za treninge u
+    dvorani." and "Odaberi plan →", unless the panel just said the same (no plan, a day
+    after dospijeće): it is in the zone so a day's swap takes it along.
+  - **Which day is open**: `?view=month&day=YYYY-MM-DD`, in the month `month=` names when
+    that month's grid holds the day (another month's day tapped in it keeps the grid),
+    else the day's own month (`app._month_day`); with none named (or none that is a date
+    of 2020–2100) today when the month shown is today's, else none, and one muted line
+    asks for one (`raspored.month.pick`). The arrows lead to another month with no day,
+    but today in today's month.
+  - **The mark**: the open day is pressed (`aria-pressed`, the days are `role="button"`
+    links), the strip's chosen day: the red fill drawn in from the cell's edge (the
+    designer's layer), the number and a booking's dot white, the busy bar in that ink; a
+    paid day's green under it as the strip's, a due day's dashed gold edge and today's ring
+    (`aria-current="date"`) around it.
+  - **Without the script** a day is a link, `?view=month&day=…#mjesec` (`month=` for
+    another month's day): the page with that day, at the card's top (`#mjesec`'s
+    `scroll-margin-top`, just under the top bar). **With it** a tap loads no page: the day
+    is pressed at once, its zone is fetched (the same address with `?okvir=1`: the zone
+    alone, the page's own guards, a member's own view) and swapped in, the address follows
+    (`history.replaceState`, so a reload and the back button keep the day), and so do the
+    forms that carry the shown day and the week's icon; only the newest answer counts, and
+    a failed one (or a login page) follows the link. Space presses a day as Enter does.
+  - **Seen on a phone**: when the panel's heading is not on the screen after the tap (the
+    month fills a 390 × 844 screen), the month's card's top scrolls up just under the top
+    bar, so the calendar and the heading with its first rows are seen; smooth, instant
+    under reduced motion; no scroll when the heading is seen already.
+  - **What a booking comes back to**: the month's forms (its day's sheet, the ✕ of "Tvoj
+    sljedeći termin" and "Moje rezervacije" on the month, the repeat offered after a booking
+    made there) send `view=month`, `month` (the grid shown) and `day` (the open day), and
+    `app._redirect_back` comes back to `?view=month&month=…&day=…` with the flash; the
+    week's forms send no view and come back to the week, as ever.
 - **A day's busy bar** (5.12.2026, the owner's choice "Busy bar"; `app._month_load`): a
   thin bar under a day's number that fills with the share of its places taken; a track
   alone, termini all free; none, no termin that day. The termini counted are the ones the
@@ -223,7 +281,8 @@ they came to be is in `roadmap/STATUS.md` and git.
   window. No words under it (its "N termina" / "N slobodnih" lines went the same
   evening, the owner: "Please remove "7 termina 7 slobodnih" text from here
   completely"). A past day's bar is fainter. The month makes the window's termini with
-  `db.materialize_weeks`, one statement for its weeks.
+  `db.materialize_weeks`, one statement for its weeks (its day's zone alone, `?okvir=1`,
+  its day's week, one statement too).
 - **The plan's colours**, in the month (other months' days too, lighter), on the phone's
   strip and on the desktop's columns: green on each day a gym
   plan of his has paid for, amber where only a grace week covers it
@@ -309,13 +368,48 @@ they came to be is in `roadmap/STATUS.md` and git.
   - **"Sljedeća uplata"** (`Membership.pay_day`): the day the next payment is expected,
     from which the 7 days to dospijeće count. Kraj itself unless staff set it later, at most
     `PAY_SHIFT_MAX` (20) days, never earlier. Due-ness reads it: `is_due` (amber from it,
-    not from Kraj), the status, the chip "dospijeva", `/moja-clanarina`'s "Sljedeća uplata",
-    "Sljedeću uplatu obavi do …" and "Uplata je dospjela …", `/clanarine`'s columns, staff's
-    sentences, the push "Članarina je istekla" (on that day), the reminder by dospijeće,
-    the reminder email's payment day, `online_tier`. Between Kraj and it the plan simply
-    runs: active, green, bookable, nothing due; the raspored tints those days green,
-    covered by arrangement, not paid (`models.covered_days`), amber from it through
-    dospijeće.
+    not from Kraj), the status, the chip "dospijeva", `/moja-clanarina`'s "Sljedeća
+    uplata" (named where it is not Kraj) and its grace week's sentence ("Uplata je
+    dospjela …", from that day itself since 15.12.2026, the chip's day: from the day after
+    it until then), `/clanarine`'s columns, staff's sentences, the push "Članarina je
+    istekla" (on that day), the reminder by dospijeće, `online_tier`. Between Kraj and it
+    the plan simply runs: active, green, bookable, nothing due; the raspored tints those
+    days green, covered by arrangement, not paid (`models.covered_days`), amber from it
+    through dospijeće.
+  - **What a member reads** (15.12.2026, the owner, of `/moja-clanarina` showing "Sljedeća
+    uplata 22.12.2026." and "Vrijedi do 29.12.2026.": "In the raspored for users the 'kraj
+    clanarine' should be the date when the subscription ends, not when the end of grace
+    period ends. Similarly on the 'moje clanarine', the clanarina should be until 22.12. …
+    and 'sljedeca uplata' should say 'najkasnije do 29.12.2026.' i.e. the end of grace
+    period"). One vocabulary, words only (no rule, status or timing moved): **"vrijedi do"
+    is Kraj** alone, "je vrijedila do" from Kraj's day on (the paid period [Početak, Kraj)
+    is over then; where the payment day is Kraj, its first amber day); **dospijeće is
+    "najkasnije do"**, the
+    last day to pay, with the next payment; the payment day is named only where staff set
+    it after Kraj. The word "poček" is never used. Until then "vrijedi do" carried
+    dospijeće. Where it shows:
+    - `/moja-clanarina`: the facts "Vrijedi do" Kraj and "Sljedeća uplata" "najkasnije do
+      29.12.2026." ("15.1.2027., najkasnije do 22.1.2027." with a later payment day); the
+      sentence while it runs "Članarina vrijedi do 22.12.2026. Sljedeću uplatu obavi
+      najkasnije do 29.12.2026. — na račun." ("je vrijedila do" between Kraj and a later
+      payment day, `clanarina.status.was`), from the payment day through dospijeće "Uplata
+      je dospjela 22.12.2026. Još možeš rezervirati i trenirati do 29.12.2026. Uplati na
+      račun.", lapsed "Članarina je vrijedila do 22.12.2026. Nova uplata počinje od …" (a
+      cancelled card subscription's "vrijedi do" its dospijeće, as before: dormant).
+      `/pretplata`'s "Vrijedi do" a held online plan's Kraj.
+    - The raspored, under the month and in the week's line (`_raspored_dan.html`'s
+      `plan_line`): "Članarina vrijedi do 22.12.2026. Uplata najkasnije do 29.12.2026."
+      ("Članarina je vrijedila do …" from Kraj's day on).
+    - The notification three days before dospijeće "Uplata članarine", "Grupni trening:
+      uplati najkasnije do 29.12.2026."; its email (Reminders); the payment day's
+      "Članarina je istekla": "Grupni trening: uplati najkasnije do 29.12.2026. Do tada još
+      možeš trenirati i rezervirati.".
+    - Staff's pages the same since that day (the owner: "Yes, they should switch to the same
+      wording"): `/clanarine` and its dialogs and flashes ("The ledger and an uplata",
+      below); its columns "Sljedeća uplata" and "Dospijeće" and "Razdoblje do" Kraj stay.
+    - The two refusals that name dospijeće say it the same way: `db._refusal`'s "Uplata
+      najkasnije do 8.5. — za kasnije termine treba nova uplata." and `db.gym_after_due`'s
+      "Uplata člana najkasnije do 8.5. — za kasniji dan članarinu treba produljiti."
   - **Stored as the distance, shown and typed as a date**: `memberships.pay_shift_days`,
     1 to 20 (a CHECK), NULL the same day as Kraj (migration `a0e23ad136d0`). It is a standing
     arrangement ("the ones paying on the 15. of the month"): every later uplata (typed or
@@ -467,8 +561,10 @@ they came to be is in `roadmap/STATUS.md` and git.
     `sessions` and `tier` where they do not fit), and `record_payment` refuses it with a
     ValueError for termini and on Stripe's path, as it refuses typed dates there. The
     dialog's line names it where it is not Kraj: "Uplata produljuje do 1.1.2027., sljedeća
-    uplata 15.1.2027. (vrijedi do 22.1.2027.)", and the same in "Nova članarina od … do …".
-    An undo of the uplata does not bring back the days it replaced.
+    uplata 15.1.2027., najkasnije do 22.1.2027." (on Kraj "Uplata produljuje do 1.1.2027.
+    (sljedeća uplata najkasnije do 8.1.2027.)"; "(vrijedi do 22.1.2027.)" until
+    15.12.2026), and the same in "Nova članarina od … do …". An undo of the uplata does not
+    bring back the days it replaced.
   - **"Treninga u razdoblju"** (10.12.2026, Memberships above): for grupni with a paket
     (the one chosen in the row's select at that moment, the add form's too), a number
     field the dialog shows only while Početak to Kraj is no whole number of months. It
@@ -477,7 +573,7 @@ they came to be is in `roadmap/STATUS.md` and git.
     `db.PERIOD_SESSIONS_MAX` (300). Hidden and unsent for "neograničeno", for termini and
     for whole months (from two on the server stores `paket × k` by itself). The line says
     it after the dates wherever the period has one of its own: "Uplata produljuje do
-    15.1.2027. (vrijedi do 22.1.2027.), 18 treninga u razdoblju". A form without the
+    15.1.2027. (sljedeća uplata najkasnije do 22.1.2027.), 18 treninga u razdoblju". A form without the
     script or without the field gets the rule's number; one out of range is refused after
     the dates' refusals, the dialog and the server saying the same sentence: "Upiši od 1
     do 300 treninga.". The form's field is `period_sessions`, `record_payment`'s
@@ -552,7 +648,8 @@ they came to be is in `roadmap/STATUS.md` and git.
 - **`/clanarine`**: a card per member in the alphabet's order (his name in his status's
   colour), a search over them (kept after a write), and per plan: its dates (for one held
   by termini "Preostalo 3 od 5 termina" and until when; its form takes how many an uplata buys), what an
-  uplata recorded now buys ("Uplata produljuje do 1.6. (vrijedi do 8.6.)"), "Evidentiraj
+  uplata recorded now buys ("Uplata produljuje do 1.6. (sljedeća uplata najkasnije do 8.6.)";
+  "(vrijedi do 8.6.)" until 15.12.2026), "Evidentiraj
   uplatu" (asks first: since 7.12.2026 one dialog for the page, `#uplDlg`, which names
   the member and the plan, offers the three dates as the rule sets them, each the app's
   calendar, says where they land in the row's words as they change and the first rule they
@@ -568,28 +665,36 @@ they came to be is in `roadmap/STATUS.md` and git.
   **"Sljedeća uplata" on the page** (9.12.2026): the column "Sljedeća uplata" is the
   plan's payment day and "Dospijeće" its 7th day after; while the payment day is after
   Kraj, a line under the plan says where the paid period ends ("Razdoblje do 1.1.2027.");
-  "Uplata produljuje do … (vrijedi do …)" keeps meaning the Kraj and dospijeće of the
-  cycle an uplata would buy, the days in it, and names the payment day where it differs
-  ("Uplata produljuje do 1.2., sljedeća uplata 15.2. (vrijedi do 22.2.)"). Every staff
-  sentence that says "sljedeća uplata {date} (vrijedi do {date})" (an uplata's flash,
-  "Produlji"'s and its dialog's line, both undos' flashes and questions) says the payment
-  day and, where it differs from Kraj, ", razdoblje do {Kraj}" after it; where they are
-  one day, the sentence of before, letter for letter. **"Odgodi uplatu"** (a plan held by
+  "Uplata produljuje do … (sljedeća uplata najkasnije do …)" keeps meaning the Kraj and
+  dospijeće of the cycle an uplata would buy, the days in it, and names the payment day
+  where it differs ("Uplata produljuje do 1.2., sljedeća uplata 15.2., najkasnije do
+  22.2."). **Staff's sentences say the three dates in a member's words** (15.12.2026,
+  Memberships, "What a member reads"; the owner: "Yes, they should switch to the same
+  wording"): an uplata's flash, "Produlji"'s and its dialog's line, both undos' flashes
+  and questions say "vrijedi do {Kraj}, sljedeća uplata najkasnije do {dospijeće}", the
+  payment day before "najkasnije" where it differs from Kraj ("vrijedi do 1.1.2027.,
+  sljedeća uplata 15.1.2027., najkasnije do 22.1.2027."; `app._pay_said`,
+  `app._next_said`): "Grupni trening (8 treninga/mj): uplata evidentirana — vrijedi do
+  1.1.2027., sljedeća uplata najkasnije do 8.1.2027.", "… produljeno za 10 dana — vrijedi
+  do …", "Članarina se vraća na: vrijedi do …". Until then "sljedeća uplata {payment day}
+  (vrijedi do {dospijeće})", ", razdoblje do {Kraj}" after it where the two parted.
+  Where a sentence names Kraj another way ("produljuje do", "od … do …", "na kraju
+  razdoblja"), it is not said twice. **"Odgodi uplatu"** (a plan held by
   the month, after "Produlji" among the quiet actions, its pill shown by the script):
   one dialog for the page, `#odgDlg` (`#extDlg`'s idiom), the kicker "Odgodi uplatu",
   the plan, the member, one date "Sljedeća uplata" (the app's calendar, from Kraj to 20
   days after it, set to the day in force), a line ("Razdoblje do 1.1.2027., sljedeća uplata
-  15.1.2027., vrijedi do 22.1.2027. Tako svaki mjesec dok ne promijeniš."; on Kraj:
-  "Sljedeća uplata na kraju razdoblja, 1.1.2027., vrijedi do 8.1.2027."), "Odustani" /
+  15.1.2027., najkasnije do 22.1.2027. Tako svaki mjesec dok ne promijeniš."; on Kraj:
+  "Sljedeća uplata na kraju razdoblja, 1.1.2027., najkasnije do 8.1.2027."), "Odustani" /
   "Spremi"; `POST /clanarine/{user_id}/odgodi` (`plan`, `date`), `db.set_pay_day`: the
   member's row, then the membership's; any time, a lapsed plan too (set to a day whose
   dospijeće is today or later, it runs again: the intended use); no booking moves, no
   uplata is written, `next_payment` stays. Refused, each its sentence: the two of the
   fourth date, "Datum nije ispravan — odaberi ga u kalendaru.", "Član više nema račun.",
   "Član više nema ovu članarinu.", and for a plan by termini "Plan po terminima nema datum
-  sljedeće uplate.". Done: "Grupni trening: sljedeća uplata 15.1.2027. (vrijedi do
-  22.1.2027.), razdoblje do 1.1.2027.", back on Kraj "Grupni trening: sljedeća uplata
-  opet na kraju razdoblja, 1.1.2027. (vrijedi do 8.1.2027.)".
+  sljedeće uplate.". Done: "Grupni trening: vrijedi do 1.1.2027., sljedeća uplata
+  15.1.2027., najkasnije do 22.1.2027.", back on Kraj "Grupni trening: sljedeća uplata
+  opet na kraju razdoblja, 1.1.2027., najkasnije do 8.1.2027.".
   **"Treninga"** (10.12.2026, Memberships above; a plan with a paket, after "Odgodi
   uplatu", its pill shown by the script, its `aria-label` "Treninga: Grupni trening, Ivan
   Horvat"): one dialog for the page, `#trnDlg` (`#odgDlg`'s idiom), the kicker "Treninga
@@ -706,8 +811,8 @@ draft.
 They are **emails**, and since 30.11.2026 **push notifications** too (the last part of
 this section). `mailer.py` is the only file that talks to Resend, `push.py` the only one
 that posts to a push service; `reminders.py` decides. Three kinds: "Sutra imaš trening" (one a member, listing tomorrow's
-booked termini), the membership's "Članarina uskoro ističe" (staff's days before the
-dospijeće, 3 by default) and "Termini uskoro istječu" (since 5.12.2026 its own: unused
+booked termini), the membership's "Uplata članarine" ("Članarina uskoro ističe" until
+15.12.2026; staff's days before the dospijeće, 3 by default) and "Termini uskoro istječu" (since 5.12.2026 its own: unused
 bought termini, staff's days before their last day, 7 by default; once a date, so one
 staff move on is reminded of anew). **One way a reminder** (5.12.2026, the owner: "I
 feel like that will be too much spam"): a member with a device gets its notification
@@ -721,12 +826,23 @@ tomorrow gets none). `scripts/send_reminders.py` forces a pass whatever the hour
 an email notifies the owner, once (`send_new_user_notice`); a failed send never blocks a
 verification.
 
-**A payment day after Kraj** (9.12.2026, Memberships above): "Članarina uskoro ističe" goes
-by the plan's own dospijeće, a week after its payment day (`db.memberships_expiring`), and
-its email's "datum sljedeće uplate" is that payment day, the date the member's page calls
-"Sljedeća uplata"; "Članarina je istekla" goes on the payment day, not on Kraj
+**A payment day after Kraj** (9.12.2026, Memberships above): "Uplata članarine" goes by
+the plan's own dospijeće, a week after its payment day (`db.memberships_expiring`);
+"Članarina je istekla" goes on the payment day, not on Kraj
 (`db.memberships_entering_grace`). Both refs stay the cycle's Kraj (`next_payment`), so a
 payment day staff move after a reminder went sends no second one of that cycle.
+
+**Their words** (15.12.2026, a member's words for the three dates: Memberships, "What a
+member reads"): the notification "Uplata članarine", "Grupni trening: uplati najkasnije do
+29.12.2026." (dospijeće; "Članarina uskoro ističe", "… vrijedi do" dospijeće, until
+then); its email the same title and heading, "Tvoja članarina Grupni trening vrijedila je
+do 22.12.2026. Uplatu obavi najkasnije do 29.12.2026. — nakon toga rezervacije za taj tip
+termina više ne prolaze." (Kraj, past: the reminder goes from the payment day on, Kraj or
+later), its preheader the notification's line, and "Uplata na račun produžuje članarinu
+za mjesec dana od 22.12.2026.", from Kraj, `db.next_cycle`'s month whatever the payment
+day (until then "od datuma sljedeće uplate" and the payment day, which with a payment day
+after Kraj named a day the month does not start on). Staff's settings name it "Uplata
+članarine", its days "Dana prije roka za uplatu".
 
 **The emails' look** (5.12.2026, the owner: "With a QMT logo, a friendly form saying Bok
 "name", dobrodošao!"): one layout, `mailer._page`: the logo over a white card in the app's
@@ -749,13 +865,16 @@ disabled.
   set after it, 9.12.2026; the grace week's first, amber day), from 09:00,
   once per plan per cycle (`p:istekla`, its tag `istekla-<plan>`, since 10.12.2026 by
   that name, migration `621e08e48502` renaming the claims already made;
-  `db.memberships_entering_grace`): until when it still books, and the way to its payment
-  window. Plans by the month only.
+  `db.memberships_entering_grace`): the last day to pay and that he books and trains
+  until then ("Grupni trening: uplati najkasnije do 29.12.2026. Do tada još možeš trenirati
+  i rezervirati.", since 15.12.2026; "do 29.12. još možeš trenirati i rezervirati. Uplati
+  na vrijeme." until then), and the way to its payment window. Plans by the month only.
 - **Staff switch them** (5.12.2026, the owner: "a section in the "poruke" tab where Amir can
   turn on/control the automated push notifications"; `db.push_settings`, one row, Poruke →
   Obavijesti → "Automatske obavijesti"): each reminder's notification and email on or off
-  (two checkboxes a row, since the same evening; migration `e5a9c3d1b746`), "Članarina
-  uskoro ističe" its days before the dospijeće (1–7, both ways), "Termini uskoro
+  (two checkboxes a row, since the same evening; migration `e5a9c3d1b746`), "Uplata
+  članarine" ("Članarina uskoro ističe" until 15.12.2026) its days before the dospijeće
+  (1–7, both ways), "Termini uskoro
   istječu" its days before their last day (3–14), "Članarina je istekla" a notification
   alone. Defaults: every notification on but the Sunday one; the emails of the membership
   and of the termini on, "Sutra imaš trening" by email off; 3 and 7 days.
@@ -1053,24 +1172,36 @@ begun" (since 10.12.2026: `late_refusal`, `add_late`, `remove_late`, `added_late
 since 8.12.2026 also what the events took from `kalendar.py`, which went with the
 link) are pure; `gcal_sync.py` writes his Google calendar (the sync, the pool after a
 write, the pass, connecting and disconnecting, the token's encryption) and `google.py`
-is the one that talks to Google. `app.py`: "calendar", "trainer admin", "članarine",
+is the one that talks to Google. `app.py`: "calendar" (since 15.12.2026 `_termini_days`,
+the week's and the month's day's termini; `_month_day`, `_month_zone`), "trainer admin",
+"članarine" (`_pay_said`, `_next_said`: a plan's dates in staff's sentences),
 "korisnici", "paying to the account", "push notifications", "his termini in his Google
 Calendar". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
 `pretplata.html` (each a page, and its inside in `_window.html`'s dialog with
-`?okvir=1`), `_pay_style.html`, `_pay_script.html`, `uplata_podaci.html`, `calendar.html`,
+`?okvir=1`), `_pay_style.html`, `_pay_script.html`, `uplata_podaci.html`, `calendar.html`
+and `_raspored_dan.html` (since 15.12.2026: the month's day under it, `?okvir=1` alone, and
+the termin's row, the plan's dates and the lines the week shares with it),
 `admin.html`, `template_edit.html`, `roster.html`, `clanarine.html`,
 `moja_clanarina.html`, `korisnici.html`, `statistika.html`.
 
 ## Tests
 
-`tests/test_booking.py`, `test_termini.py` (the plans held by termini),
+`tests/test_booking.py` (since 15.12.2026, after the month view's, the month's day: its link,
+the panel for the named day, today's by default, none in a month without today, the
+pressed day, the zone alone, a member's day the termini of his week, the week's
+sentences for a day, staff's rows, what a booking and a cancellation come back to),
+`test_termini.py` (the plans held by termini),
 `test_uplata.py` (the account, the windows, the confirmation, the login window),
 `test_push.py` (the notifications; since 10.12.2026 the istekla claims' migration and a
 chat message's tag and number), `test_dodaj_clana.py` ("Dodaj člana", 10.12.2026: which
 termini, what is waived and what holds with each sentence, the count up and back,
 "Ukloni", who reaches the routes, nobody told, the page, two connections at once, the
 migration, a name searched and tapped on a phone),
-`test_raspored_ui.py`, `test_clanarina.py` (an uplata's typed dates; since 9.12.2026 at
+`test_raspored_ui.py` (since 15.12.2026 a tap on a month's day in a browser: no page
+loaded, the day pressed at once, the address, the scroll rule at 390 × 844, a second
+day, the sheet booking from it, reduced motion, 360 px, no script),
+`test_clanarina.py` (since 15.12.2026 a member's words for the three dates in each state,
+and staff's sentences in them; an uplata's typed dates; since 9.12.2026 at
 its end "Sljedeća uplata": its migration, `set_pay_day` and its refusals, what keeps the
 days and what drops them, the uplata's fourth date, the termini on trust, the two
 connections, the page and staff's sentences, `#uplDlg`'s fourth field and `#odgDlg` in a

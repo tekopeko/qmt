@@ -14,7 +14,7 @@
  * Since 10.12.2026 a chat message's also sets the number on the installed
  * app's icon (badge, below).
  */
-const VERSION = "qmt-v6";   // v6 (7.12.2026): the designer's second round (the offline page's colours, the manifest's: her greys); v5 (7.12.2026): the designer's palette (the offline page's colours, the manifest's); v4 (30.11.2026): notifications (push, notificationclick); v3 (29.11.2026): only a good answer is cached (an error page was kept for good), and the manifest's second shortcut is Dvoranski treninzi; v2: the icons changed (18.10.2026, white ground, the mark inside the safe zone); ?v=2 on their URLs steps past Cloudflare's 4 h cache of the old files
+const VERSION = "qmt-v7";   // v7 (15.12.2026): the manifest's portrait lock gone (the app turns with the phone), a cached asset; v6 (7.12.2026): the designer's second round (the offline page's colours, the manifest's: her greys); v5 (7.12.2026): the designer's palette (the offline page's colours, the manifest's); v4 (30.11.2026): notifications (push, notificationclick); v3 (29.11.2026): only a good answer is cached (an error page was kept for good), and the manifest's second shortcut is Dvoranski treninzi; v2: the icons changed (18.10.2026, white ground, the mark inside the safe zone); ?v=2 on their URLs steps past Cloudflare's 4 h cache of the old files
 const STATIC = `${VERSION}-static`;
 const STATIC_ASSETS = [
   "/static/icons/icon-192.png?v=2",

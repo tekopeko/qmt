@@ -945,8 +945,17 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "clanarina.chip.cancelling": Slot("otkazana · vrijedi do kraja", CAP, "Članarina · plan: oznaka otkazane pretplate"),
     "clanarina.fact.price": Slot("Cijena", CAP, "Članarina · plan: Cijena", required=True),
     "clanarina.fact.paid": Slot("Uplaćeno", CAP, "Članarina · plan: Uplaćeno", required=True),
+    # the three dates as a member reads them (15.12.2026, the owner: "the
+    # clanarina should be until 22.12. … and 'sljedeca uplata' should say
+    # 'najkasnije do 29.12.2026.' i.e. the end of grace period"): "Vrijedi
+    # do" Kraj, where the paid period ends; "Sljedeća uplata" its last day,
+    # dospijeće, after "najkasnije do", and before it the payment day where
+    # staff set it after Kraj ("15.1.2027., najkasnije do 22.1.2027."). The
+    # payment day until then, and dospijeće beside "Vrijedi do"
     "clanarina.fact.next": Slot("Sljedeća uplata", CAP, "Članarina · plan: Sljedeća uplata", required=True),
-    "clanarina.fact.until": Slot("Vrijedi do", CAP, "Članarina · plan: Vrijedi do", required=True),
+    "clanarina.fact.latest": Slot("najkasnije do", CAP,
+                                  "Članarina · plan: Sljedeća uplata, najkasnije do (ispred datuma dospijeća)"),
+    "clanarina.fact.until": Slot("Vrijedi do", CAP, "Članarina · plan: Vrijedi do (kraj razdoblja)", required=True),
     "clanarina.fact.paket": Slot("Paket", CAP, "Članarina · plan: Paket (broj treninga ili razina)", required=True),
     "clanarina.fact.used": Slot("Iskorišteno", CAP, "Članarina · plan: Iskorišteno", required=True),
     # a plan held by termini (30.11.2026): "3 od 5" (code)
@@ -955,8 +964,13 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                        required=True),
     # staff's "Produlji" (30.11.2026), while the cycle it lengthened is his: "10 dana", "10 dana i 2 treninga" (code)
     "clanarina.fact.extended": Slot("Produljeno za", CAP, "Članarina · plan: Produljeno za", required=True),
-    # the status box: each state's fixed words around its dates
-    "clanarina.status.lapsed": Slot("Članarina je istekla", CAP, "Članarina · stanje: istekla, prije datuma"),
+    # the status box: each state's fixed words around its dates (since
+    # 15.12.2026 "vrijedi do" Kraj and "najkasnije do" dospijeće, above;
+    # a lapsed plan said "istekla" its dospijeće until then, the grace week
+    # "— članarina vrijedi još do" it, a running plan "vrijedi do" it and
+    # "Sljedeću uplatu obavi do" the payment day)
+    "clanarina.status.lapsed": Slot("Članarina je vrijedila do", CAP,
+                                    "Članarina · stanje: istekla, prije datuma kraja razdoblja"),
     "clanarina.status.restart": Slot("Nova uplata počinje od", CAP, "Članarina · stanje: istekla, nova uplata od"),
     "clanarina.status.restart_now": Slot("dana uplate.", CAP, "Članarina · stanje: istekla, nova uplata od dana uplate"),
     "clanarina.status.cancelling": Slot("Pretplata je otkazana i vrijedi do", CAP,
@@ -965,11 +979,17 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                     "Članarina · stanje: pretplata karticom, prije datuma"),
     "clanarina.status.by_card": Slot("karticom.", CAP, "Članarina · stanje: pretplata karticom, iza datuma"),
     "clanarina.status.overdue": Slot("Uplata je dospjela", CAP, "Članarina · stanje: dospjela uplata, prije datuma"),
-    "clanarina.status.grace": Slot("— članarina vrijedi još do", CAP, "Članarina · stanje: dospjela uplata, vrijedi još do"),
+    "clanarina.status.grace": Slot("Još možeš rezervirati i trenirati do", CAP,
+                                   "Članarina · stanje: dospjela uplata, do kad još može rezervirati i trenirati"),
     "clanarina.status.pay_gym": Slot("Uplati na račun.", CAP,
                                      "Članarina · stanje: dospjela uplata, gdje se plaća"),
-    "clanarina.status.valid": Slot("Članarina vrijedi do", CAP, "Članarina · stanje: aktivna, prije datuma"),
-    "clanarina.status.next": Slot("Sljedeću uplatu obavi do", CAP, "Članarina · stanje: aktivna, sljedeća uplata do"),
+    "clanarina.status.valid": Slot("Članarina vrijedi do", CAP, "Članarina · stanje: aktivna, prije datuma kraja razdoblja"),
+    # a plan whose payment day staff set after Kraj, between the two: its
+    # paid period over, nothing due yet
+    "clanarina.status.was": Slot("Članarina je vrijedila do", CAP,
+                                 "Članarina · stanje: aktivna, razdoblje završilo prije dana uplate, prije datuma"),
+    "clanarina.status.next": Slot("Sljedeću uplatu obavi najkasnije do", CAP,
+                                  "Članarina · stanje: aktivna, sljedeća uplata najkasnije do (datum dospijeća)"),
     "clanarina.status.where": Slot("— na račun.", CAP, "Članarina · stanje: aktivna, gdje se plaća"),
     "clanarina.status.slots": Slot("Neiskorišteni termini istječu na taj datum. Otkazan na vrijeme, termin ti se vraća.", CAP,
                                    "Članarina · stanje: ima kupljenih termina"),
@@ -1442,9 +1462,23 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
     "raspored.month.legend_today": Slot("danas", CAP, "Raspored · mjesec: legenda, danas"),
     # (5.12.2026) the bar under a day's number: how full its termini are
     "raspored.month.legend_busy": Slot("popunjenost termina", CAP, "Raspored · mjesec: legenda, popunjenost"),
+    # the plan's two dates under the month and the week (15.12.2026, the
+    # owner: "the 'kraj clanarine' should be the date when the subscription
+    # ends, not when the end of grace period ends"): Kraj, "je vrijedila"
+    # from its day on, then dospijeće, the last day to pay ("Članarina
+    # vrijedi do 22.12.2026. Uplata najkasnije do 29.12.2026."); until then
+    # "Članarina vrijedi do" dospijeće alone
     "raspored.plan.until": Slot("Članarina vrijedi do", CAP,
-                                "Raspored · članarina: Članarina vrijedi do, prije datuma (mjesec i tjedan)"),
+                                "Raspored · članarina: Članarina vrijedi do, prije datuma kraja razdoblja (mjesec i tjedan)"),
+    "raspored.plan.was": Slot("Članarina je vrijedila do", CAP,
+                              "Raspored · članarina: Članarina je vrijedila do, kad je kraj razdoblja prošao"),
+    "raspored.plan.pay": Slot("Uplata najkasnije do", CAP,
+                              "Raspored · članarina: Uplata najkasnije do, prije datuma dospijeća"),
     "raspored.month.none": Slot("Nemaš aktivnu članarinu za treninge u dvorani.", CAP, "Raspored · mjesec: bez članarine"),
+    # (15.12.2026) a tap on a day shows its termini under the month; with
+    # none open (a month without today), this line where they would be
+    "raspored.month.pick": Slot("Odaberi dan u kalendaru da vidiš njegove termine.", CAP,
+                                "Raspored · mjesec: kad nijedan dan nije odabran"),
     "raspored.gate.link": Slot("Odaberi plan →", CAP, "Raspored · članarina: poveznica Odaberi plan (mjesec i tjedan)",
                                required=True),
     "raspored.week.beyond": Slot("Termini se objavljuju", CAP,

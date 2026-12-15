@@ -68,6 +68,7 @@ def make_user(email: str, is_trainer: bool = False, plans: tuple[str, ...] = ())
     if is_trainer:
         with db.session_scope() as s:
             s.get(User, u.id).is_trainer = True
+            s.get(User, u.id).is_admin = True      # the trainer here is Amir, an admin since 15.12.2026 (tests/test_uloge.py)
     for plan in plans:
         db.record_payment(u.id, plan)
     return u.id
@@ -440,7 +441,8 @@ def test_the_two_reminders_come_at_their_hours_once_and_in_place_of_the_emails(s
     due = {m.plan: m for m in db.memberships_for(ivan)}["grupni"].dospijece
     assert [url for url, *_ in service["posts"]] == [address(1), address(2)]
     for _, message, headers in service["posts"]:
-        assert message == {"title": "Članarina uskoro ističe", "body": f"Grupni trening: vrijedi do {due:%-d.%-m.%Y.}",
+        # the member's words for the three dates (15.12.2026): the last day to pay, dospijeće, "najkasnije do"
+        assert message == {"title": "Uplata članarine", "body": f"Grupni trening: uplati najkasnije do {due:%-d.%-m.%Y.}",
                            "url": "/uplata/grupni", "tag": "clanarina-grupni"}
         assert headers["TTL"] == str(reminders.TTL_MEMBERSHIP)
     service["posts"].clear()
@@ -606,7 +608,7 @@ const tap = url => on.notificationclick({ notification: { close() {}, data: url 
     home = "https://qmt.example/"
     assert got["opened"] == [home + "uplata/grupni", home, home, home, home, home, home + "uplata/grupni"]
     assert got["focused"] == ["raspored"]                                             # a training is never led away
-    assert 'const VERSION = "qmt-v6"' in SW.read_text()     # v4 brought these; v5 (7.12.2026) the designer's palette, v6 her second round
+    assert 'const VERSION = "qmt-v7"' in SW.read_text()     # v4 brought these; v5 (7.12.2026) the designer's palette, v6 her second round, v7 (15.12.2026) the manifest's portrait lock gone
 
 
 def test_the_migration_makes_two_empty_tables_and_back():
@@ -941,9 +943,11 @@ def test_the_day_the_paid_month_ends_says_the_grace_week_began_once(service, mai
     got = sorted((m["tag"], m["title"], m["body"], m["url"]) for _, m, _ in service["posts"])
     assert got == [
         ("istekla-grupni", "Članarina je istekla",
-         f"Grupni trening: do {due:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.", "/uplata/grupni"),
+         f"Grupni trening: uplati najkasnije do {due:%-d.%-m.%Y.} Do tada još možeš trenirati i rezervirati.",
+         "/uplata/grupni"),
         ("istekla-online", "Članarina je istekla",
-         f"Online trening: do {due:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.", "/moja-clanarina")]
+         f"Online trening: uplati najkasnije do {due:%-d.%-m.%Y.} Do tada još možeš trenirati i rezervirati.",
+         "/moja-clanarina")]
     assert {url for url, *_ in service["posts"]} == {address(1)} and mails == []
     assert all(h["TTL"] == str(reminders.TTL_MEMBERSHIP) for *_, h in service["posts"])
     service["posts"].clear()
@@ -984,7 +988,8 @@ def test_a_payment_day_after_kraj_brings_the_grace_notification_on_that_day(serv
     assert reminders.run_once(at(9)) == {"clanarina": 0, "termin": 0, "push": 1, "failed": 0}
     due = today + timedelta(days=Membership.GRACE_DAYS)
     assert [(m["title"], m["body"]) for _, m, _ in service["posts"]] == [
-        ("Članarina je istekla", f"Grupni trening: do {due:%-d.%-m.} još možeš trenirati i rezervirati. Uplati na vrijeme.")]
+        ("Članarina je istekla", f"Grupni trening: uplati najkasnije do {due:%-d.%-m.%Y.} Do tada još možeš trenirati i "
+                                 "rezervirati.")]
     with db.session_scope() as s:
         assert list(s.scalars(select(ReminderLog.ref).where(ReminderLog.user_id == ivan))) == [
             f"grupni:{(today - timedelta(days=3)).isoformat()}"]

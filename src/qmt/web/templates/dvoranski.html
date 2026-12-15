@@ -101,7 +101,7 @@
 {# the gate; staff acting as such a member (28.11.2026) read under it why nothing is offered:
    their own words, no slot #}
 {% if copy_on("gym.tab.no_plan") or staff_gate %}
-<div class="card dv-gate">{% if copy_on("gym.tab.no_plan") %}<p{% if can_edit_copy %} data-opt{% endif %}><strong>{{ c.t("gym.tab.no_plan") }}</strong></p>{% endif %}
+<div class="card dv-gate">{% if copy_on("gym.tab.no_plan") %}<p{% if can_edit_texts %} data-opt{% endif %}><strong>{{ c.t("gym.tab.no_plan") }}</strong></p>{% endif %}
 {%- if staff_gate %}<p class="hint dv-gate-staff">Član nema aktivnu članarinu za dvoranu, pa mu se trening ne može dodati.</p>{% endif %}</div>
 {% endif %}
 {% else %}

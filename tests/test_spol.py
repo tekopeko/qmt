@@ -190,7 +190,8 @@ def test_the_migration_adds_the_sex_and_its_check_and_back():
     col = {c["name"]: c for c in sa_inspect(db.engine).get_columns("users")}["sex"]
     assert col["nullable"] and str(col["type"]) == "VARCHAR(1)" and col["default"] is None
     assert [db.get_user(u).sex for u in (ivan, ana)] == [None, None]
-    assert {c["name"] for c in sa_inspect(db.engine).get_check_constraints("users")} == {"ck_users_sex"}
+    assert {c["name"] for c in sa_inspect(db.engine).get_check_constraints("users")} == {
+        "ck_users_sex", "ck_users_admin_staff"}                                 # the second the roles' (15.12.2026)
     for value in ("f", "m", None):
         assert _takes("UPDATE users SET sex = :v WHERE id = :i", v=value, i=ivan), value
     for value in ("x", "F", "M", "ž", ""):

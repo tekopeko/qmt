@@ -267,7 +267,8 @@ as not said (`docs/copy.md`); the questionnaire asks a man none of its questions
 Every static text of the karton is a slot, `karton.<area>.<name>`, on a member's own
 karton, a staff account's own and the read-only karton (their variants `karton.staff.*`).
 At the bottom of a staff account's own karton, in edit mode only, the panel "Svi tekstovi
-kartona" lists them all, so the texts only a member sees are in reach. The rules of slots:
+kartona" lists them all, so the texts only a member sees are in reach (the editor's: an
+admin's and the owner's since 15.12.2026, `docs/staff.md`; a Trener's karton has none). The rules of slots:
 `docs/copy.md`. Staff's own chrome stays code (`tests/test_copy_rule.py`'s allowlist):
 "Otvori kao član", "Vidi samo trener", and since 7.12.2026 a termin ahead's "Pripremi
 trening" and its line of when it opens for the member, which only staff acting as him
