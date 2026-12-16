@@ -193,6 +193,13 @@ or the owner (`_require_admin`), "staff" any staff. The accounts' routes (`/kori
     his bought termini for that day), `LATE_PAKET` with its count, and after the plan's
     dospijeće the training's add's "Uplata člana najkasnije do 8.5. — za kasniji dan
     članarinu treba produljiti." (`gym_after_due`); "Termin je popunjen." as it is.
+  - **A Trener reads three of them otherwise** (16.12.2026, here and on a termin that has
+    begun; the owner, of the paket's sentence that sent a Trener to a page he cannot
+    open: "Yes, reword it"): uplate and Članarine are an admin's alone, so `LATE_NO_PLAN`,
+    `LATE_NO_SLOT` and `LATE_PAKET` end "… — javi adminu da evidentira uplatu s početkom
+    na taj dan ili ranije." and "… — javi adminu da poveća „Treninga u razdoblju” pa ga
+    dodaj." (`db._late_words`; the route passes `_is_admin`, `add_late` and `add_ahead`
+    take `admin`). The rules are the same.
   - **For him an ordinary booking with no `added_by`**: the mark "dodano naknadno" and
     its "Ukloni" are a late arrival's; this one he drops himself like any of his (until
     the cutoff), or staff as him. His Google Calendar follows as after any booking

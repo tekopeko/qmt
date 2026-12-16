@@ -406,6 +406,38 @@ def test_dodaj_clana_ahead_refuses_by_book_s_rules_in_staff_s_words(sent):
     assert t.post("/admin/session/999999999/dodaj", data={"user_id": ids["ivan"]}).status_code == 404
 
 
+def test_dodaj_clana_ahead_sends_a_trener_to_an_admin(sent):
+    """The refusals whose way out is uplate or Članarine, read by a Trener,
+    who has neither (16.12.2026, the owner: "Yes, reword it"): "javi adminu
+    da …"; the owner reads them as before (the test above). Nothing written,
+    nobody told."""
+    ids = cast()
+    running(ids["ana"], 8)
+    nika = make_user("nika@test.local", plans=())                           # one bought termin, used
+    db.record_payment(nika, "individualni", slots=1)
+    t = client_for("coach@test.local")                                      # staff alone: a Trener
+    d = ahead(2)
+    sid = termin(at(d, 18))
+    for k in range(8):                                                       # Ana's 8 of 8 in this cycle
+        booked(ids["ana"], termin(at(config.today() + timedelta(days=k % 4 + 1), 7 + k)))
+    booked(nika, termin(at(d, 8), kind="individualni", places=1, title="Individualni"))
+    solo = termin(at(d, 9), kind="individualni", places=1, title="Individualni")
+    paket = db.cycle_usage(ids["ana"], "grupni", on=d)
+    assert paket["used"] >= paket["quota"] == 8
+    cases = [(sid, ids["sara"], "Član nema članarinu „Grupni trening” koja pokriva taj dan — "
+                                "javi adminu da evidentira uplatu s početkom na taj dan ili ranije."),
+             (solo, nika, "Član nema termin za taj dan — "
+                          "javi adminu da evidentira uplatu s početkom na taj dan ili ranije."),
+             (sid, ids["ana"], f"Paket je iskorišten ({paket['used']} od {paket['quota']}) — "
+                               "javi adminu da poveća „Treninga u razdoblju” pa ga dodaj.")]
+    for termin_id, uid, sentence in cases:
+        before = bookings(termin_id)
+        r = t.post(f"/admin/session/{termin_id}/dodaj", data={"user_id": uid}, follow_redirects=False)
+        assert location(r) == f"/admin/session/{termin_id}?error={sentence}", uid
+        assert "Članarinama" not in location(r) and bookings(termin_id) == before
+    assert sent["push"] == [] and sent["mail"] == []
+
+
 def test_dodaj_clana_on_a_begun_termin_is_as_before_and_comes_back_to_the_panel(sent):
     """One that has begun: add_late's (added_by, "dodano naknadno"), nobody
     told, back where the panel sent it."""

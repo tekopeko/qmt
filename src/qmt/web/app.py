@@ -4599,7 +4599,11 @@ def roster_add(request: Request, session_id: int, background: BackgroundTasks, u
     synced as after any booking (gcal_sync.soon), and he is told: a
     notification, "Novi termin u tvom rasporedu" (reminders.tell_added).
     Which of the two is the termin's start as read here; the add takes the
-    termin's lock either way. Back to the panel or the page."""
+    termin's lock either way. Back to the panel or the page.
+
+    Since 16.12.2026 a refusal that names the way out through uplate or
+    Članarine reads to a Trener "javi adminu da …" (db._late_words: he has
+    neither page; the owner: "Yes, reword it")."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -4609,7 +4613,9 @@ def roster_add(request: Request, session_id: int, background: BackgroundTasks, u
         raise HTTPException(status_code=404)
     ahead = sess.starts_at > datetime.now(config.TZ)
     try:
-        member = db.add_ahead(user_id, session_id) if ahead else db.add_late(user.id, user_id, session_id)
+        admin = _is_admin(user)          # a Trener's refusal sends him to an admin, not to Članarine
+        member = (db.add_ahead(user_id, session_id, admin=admin) if ahead
+                  else db.add_late(user.id, user_id, session_id, admin=admin))
     except LookupError:
         raise HTTPException(status_code=404)
     except db.BookingError as e:

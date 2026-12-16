@@ -153,7 +153,11 @@ def said(sid: int, sentence: str) -> str:
 
 
 def staff() -> tuple[int, TestClient]:
+    """An admin, as the studio's account is: the refusals below are in an
+    admin's words (a Trener's: test_a_trener_is_sent_to_an_admin)."""
     coach = make_user("coach@test.local", first="Amir", is_trainer=True, plans=())
+    with db.session_scope() as s:
+        s.get(User, coach).is_admin = True
     return coach, client_for("coach@test.local")
 
 
@@ -286,6 +290,36 @@ def test_the_paket_holds_and_already_on_the_roster_is_said():
     assert location(add(t, sid, ivan)) == said(sid, full) and bookings(sid) == []
     booked(ana, sid)
     assert location(add(t, sid, ana)) == said(sid, "Član je već na popisu.") and bookings(sid) == [(ana, None)]
+
+
+def test_a_trener_is_sent_to_an_admin():
+    """A Trener (staff alone: neither Članarine nor uplate are his; the
+    owner, 16.12.2026, of the paket's sentence that sent him to a page he
+    cannot open: "Yes, reword it") reads the three refusals whose way out is
+    an admin's as "javi adminu da …"; nothing written."""
+    sara = make_user("sara@test.local", plans=())
+    ivan = make_user("ivan@test.local")
+    nika = make_user("nika@test.local", plans=())
+    db.record_payment(nika, "individualni", slots=1)
+    set_packs(nika, "individualni", 1, 0, 20)                                # bought today, after the termin began
+    running(ivan, 8)
+    mia = make_user("mia@test.local", first="Mia", is_trainer=True, plans=())
+    with db.session_scope() as s:
+        assert s.get(User, mia).is_trainer and not s.get(User, mia).is_admin
+    t = client_for("mia@test.local")
+    for k in range(1, 9):                                                    # 8 of 8 in his cycle
+        booked(ivan, termin(datetime.combine(config.today() + timedelta(days=k), dtime(18), tzinfo=config.TZ)))
+    sid = termin(at(2))
+    solo = termin(at(2), kind="individualni", places=1, title="Individualni")
+    cases = [(sid, sara, "Član nema članarinu „Grupni trening” koja pokriva taj dan — "
+                         "javi adminu da evidentira uplatu s početkom na taj dan ili ranije."),
+             (solo, nika, "Član nema termin za taj dan — "
+                          "javi adminu da evidentira uplatu s početkom na taj dan ili ranije."),
+             (sid, ivan, "Paket je iskorišten (8 od 8) — javi adminu da poveća „Treninga u razdoblju” pa ga dodaj.")]
+    for termin_id, uid, sentence in cases:
+        where = location(add(t, termin_id, uid))
+        assert where == said(termin_id, sentence), uid
+        assert "Članarinama" not in where and bookings(termin_id) == []
 
 
 # ---------- the count, "Ukloni" ----------

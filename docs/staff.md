@@ -30,7 +30,9 @@ button.."):
 - **A Trener** is staff without them (`is_trainer` alone): every other staff route
   (`_require_trainer`: the timetable, its termini and rosters, "Dodaj člana", Termini and
   "Veličina grupe", since 15.12.2026 the admin's raspored whole (a termin removed for its
-  date, a day closed and opened, "+ Termin": `docs/booking.md`), the members' kartons, gym trainings and their templates, the library
+  date, a day closed and opened, "+ Termin": `docs/booking.md`; a refusal of "Dodaj
+  člana" whose way out is an uplata or Članarine tells him "javi adminu da …" since
+  16.12.2026), the members' kartons, gym trainings and their templates, the library
   and the programmes, the chat but Obavijesti, acting as a member). He sees a member's
   pages as a member does (no ✎, no editable text; /cjenik, the plan cards, the payment
   page, the questionnaire and the guide as a member reads them: he never sends the

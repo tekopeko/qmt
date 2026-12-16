@@ -2014,8 +2014,25 @@ LATE_NO_PLAN = ("Član nema članarinu „{}” koja pokriva taj dan — "      
 LATE_NO_SLOT = "Član nema termin za taj dan — evidentiraj uplatu s početkom na taj dan ili ranije."
 # {}, {}: the trainings counted in that cycle, and how many it allows
 LATE_PAKET = "Paket je iskorišten ({} od {}) — povećaj „Treninga u razdoblju” na Članarinama pa ga dodaj."
+# The same three as a Trener reads them (16.12.2026; the owner, of the paket's sentence that
+# sends a Trener to a page he cannot open: "Yes, reword it"): uplate and Članarine are an
+# admin's alone (docs/staff.md), so his way out is to tell one
+LATE_NO_PLAN_TRENER = ("Član nema članarinu „{}” koja pokriva taj dan — "
+                       "javi adminu da evidentira uplatu s početkom na taj dan ili ranije.")
+LATE_NO_SLOT_TRENER = ("Član nema termin za taj dan — "
+                       "javi adminu da evidentira uplatu s početkom na taj dan ili ranije.")
+LATE_PAKET_TRENER = "Paket je iskorišten ({} od {}) — javi adminu da poveća „Treninga u razdoblju” pa ga dodaj."
 LATE_NOT_HELD = "Član nije na popisu."
 LATE_OWN = "Ukloniti se može samo član dodan naknadno."
+
+
+def _late_words(admin: bool) -> tuple[str, str, str]:
+    """(no plan, no bought termin, the paket spent) in the words of who adds
+    the member: an admin is told what to do on Članarine, a Trener, who has
+    neither that page nor uplate, to tell an admin (16.12.2026)."""
+    if admin:
+        return LATE_NO_PLAN, LATE_NO_SLOT, LATE_PAKET
+    return LATE_NO_PLAN_TRENER, LATE_NO_SLOT_TRENER, LATE_PAKET_TRENER
 
 
 def late_refusal(sess: TrainingSession | None, now: datetime) -> str | None:
@@ -2035,7 +2052,7 @@ def late_refusal(sess: TrainingSession | None, now: datetime) -> str | None:
     return None
 
 
-def add_late(staff_id: int, user_id: int, session_id: int) -> User:
+def add_late(staff_id: int, user_id: int, session_id: int, admin: bool = True) -> User:
     """Staff add a member to a termin that has begun (10.12.2026, the
     roster's "Dodaj člana": someone came who thought he had booked, or
     forgot to): an ordinary Booking (his history, his count, his gym
@@ -2059,7 +2076,8 @@ def add_late(staff_id: int, user_id: int, session_id: int) -> User:
     booking's rule), which the booking then uses as his own would
     (LATE_NO_SLOT); and a place in his paket in the cycle that holds the
     day, one count with every booking (_cycle_used against quota_on:
-    LATE_PAKET says how many and where staff raise it).
+    LATE_PAKET says how many and where staff raise it). The last three are
+    said to a Trener (`admin` False) in his words: _late_words.
 
     Locks in book()'s order: the session row FOR UPDATE (two adds of one
     member take turns: the second finds him on the roster), then his row as
@@ -2086,19 +2104,20 @@ def add_late(staff_id: int, user_id: int, session_id: int) -> User:
         if _holds(s, user_id, session_id):
             raise BookingError(LATE_HELD)
         day = sess.starts_at.astimezone(config.TZ).date()
+        no_plan, no_slot, paket = _late_words(admin)
         m = _membership(s, user_id, sess.kind, lock=True)
         if m is not None and m.per_slot:
             if not m.takes([slot_use(sess.starts_at)]):
-                raise BookingError(LATE_NO_SLOT)
+                raise BookingError(no_slot)
         elif m is None or day not in _covered_days([m], day, day, config.today(), paid_spans([m], day)):
-            raise BookingError(LATE_NO_PLAN.format(PLAN_LABELS.get(sess.kind, sess.kind)))
+            raise BookingError(no_plan.format(PLAN_LABELS.get(sess.kind, sess.kind)))
         else:
             quota = m.quota_on(day)
             if quota:
                 start, end = m.cycle_bounds(day)
                 used = _cycle_used(s, user_id, sess.kind, start, end)
                 if used >= quota:
-                    raise BookingError(LATE_PAKET.format(used, quota))
+                    raise BookingError(paket.format(used, quota))
         s.add(Booking(user_id=user_id, session_id=session_id, added_by=staff_id))
         return member
 
@@ -2109,32 +2128,35 @@ def add_late(staff_id: int, user_id: int, session_id: int) -> User:
 _TERMIN_REFUSALS = ("otkazan", "prošao", "zatvoren", "prozor")
 
 
-def _ahead_refusal(s: Session, user_id: int, sess: TrainingSession, reason: str) -> str | None:
+def _ahead_refusal(s: Session, user_id: int, sess: TrainingSession, reason: str, admin: bool = True) -> str | None:
     """book()'s refusal of a member (_refusal's reason), in the words staff
     read when they add one to a termin that has begun, where there are such
     words: on the roster (LATE_HELD), no plan of the kind running
     (LATE_NO_PLAN), none of his bought termini for that day (LATE_NO_SLOT),
     the paket spent (LATE_PAKET, its count and its number), and after the
     plan's dospijeće the words of a training staff add (gym_after_due). None
-    for any other: the member's words stand ("Termin je popunjen."). His
-    membership row is held already (_refusal's lock)."""
+    for any other: the member's words stand ("Termin je popunjen."). The
+    plan's, the termini's and the paket's are a Trener's when `admin` is
+    False (_late_words). His membership row is held already (_refusal's
+    lock)."""
+    no_plan, no_slot, paket = _late_words(admin)
     if reason == "već rezervirano":
         return LATE_HELD
     if reason == "članarina":
-        return LATE_NO_PLAN.format(PLAN_LABELS.get(sess.kind, sess.kind))
+        return no_plan.format(PLAN_LABELS.get(sess.kind, sess.kind))
     if reason == "termini":
-        return LATE_NO_SLOT
+        return no_slot
     m = s.scalar(select(Membership).where(Membership.user_id == user_id, Membership.plan == sess.kind))
     if reason == "razdoblje" and m is not None:
         return gym_after_due(m.dospijece)
     if reason == "paket" and m is not None:
         day = sess.starts_at.astimezone(config.TZ).date()
         start, end = m.cycle_bounds(day)
-        return LATE_PAKET.format(_cycle_used(s, user_id, sess.kind, start, end), m.quota_on(day))
+        return paket.format(_cycle_used(s, user_id, sess.kind, start, end), m.quota_on(day))
     return None
 
 
-def add_ahead(user_id: int, session_id: int) -> User:
+def add_ahead(user_id: int, session_id: int, admin: bool = True) -> User:
     """"Dodaj člana" on a termin still ahead (15.12.2026; the owner: "Dodaj
     člana" may work for a termin still ahead too): staff book the member by
     every rule of book() (_refusal, unchanged: the window, the plan, its
@@ -2144,8 +2166,9 @@ def add_ahead(user_id: int, session_id: int) -> User:
     his. Refused, nothing written: the termin's own refusals as book() says
     them (_TERMIN_REFUSALS); an account that is gone (ACCOUNT_GONE), or
     staff's or the owner's (LATE_STAFF), as add_late says them; then the
-    member's in staff's words where there are some (_ahead_refusal), else in
-    book()'s. Returns the member (the flash names him; the route tells him).
+    member's in staff's words where there are some (_ahead_refusal: an
+    admin's, or a Trener's when `admin` is False), else in book()'s. Returns
+    the member (the flash names him; the route tells him).
     LookupError: no such termin.
 
     Locks, book()'s: the session row FOR UPDATE, then _refusal's (his row
@@ -2167,7 +2190,7 @@ def add_ahead(user_id: int, session_id: int) -> User:
         if member.is_trainer or _is_owner_email(member.email):
             raise BookingError(LATE_STAFF)
         if refused:
-            said = _ahead_refusal(s, user_id, sess, refused[0])
+            said = _ahead_refusal(s, user_id, sess, refused[0], admin)
             raise BookingError(said) if said else refused[1]
         s.add(Booking(user_id=user_id, session_id=session_id))
         return member
