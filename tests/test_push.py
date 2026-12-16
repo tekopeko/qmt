@@ -294,15 +294,26 @@ def test_one_member_never_touches_another_s_device_and_a_browser_is_one_member_s
     assert i.post("/profil/obavijesti/stanje", data={"endpoint": address()}).json()["on"] is False
 
 
-def test_staff_have_no_card_on_their_profile_and_cannot_switch_a_member_s_on_for_themselves():
+STAFF_LEAD = "Na ovom uređaju, kad član pošalje poruku u radnom vremenu. Svaki uređaj uključuješ posebno."
+
+
+def test_staff_have_the_card_on_their_profile_and_cannot_switch_a_member_s_on_for_themselves():
     """While staff act as a member, the browser is theirs: his reminders
     would come to their phone. Since 5.12.2026 a staff account switches its
     own on (Poruke → Postavke, the same routes: a member's message in the
-    chat's working hours, tests/test_poruke.py); its profile draws no card."""
+    chat's working hours, tests/test_poruke.py), and since 16.12.2026 on its
+    own profile too (the owner: "It should be the same for me and for the
+    users, I want to have that option as well"): the member's card with the
+    app's key, its lead staff's words; a member's keeps his."""
     make_user("trener@test.local", is_trainer=True)
     uid = make_user("ivan@test.local")
     c = client_for("trener@test.local")
-    assert 'id="push"' not in c.get("/profil").text
+    own = c.get("/profil").text
+    card = own.split('id="push"', 1)[1].split("</section>", 1)[0]
+    assert f'data-key="{db.push_keys().public}"' in card and STAFF_LEAD in card and 'data-do="on"' in card
+    assert 'data-do="test"' in card and "disabled" not in card and "Podsjetnici ti stižu emailom" not in card
+    members = client_for("ivan@test.local").get("/profil").text
+    assert 'id="push"' in members and STAFF_LEAD not in members
     paths = ("", "/stanje", "/iskljuci", "/proba")
     for path in paths:
         assert TestClient(app).post(f"/profil/obavijesti{path}", data=browser()).status_code == 401

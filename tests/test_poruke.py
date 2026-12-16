@@ -510,14 +510,15 @@ def test_outside_the_hours_the_automatic_reply_and_no_notification(monkeypatch):
 
 def test_staff_switch_their_own_notifications_on_and_their_test_says_what_they_get(monkeypatch):
     """Since 5.12.2026 a staff account switches its own on (Postavke; the
-    profile's routes, its profile still without the card); while acting as
-    a member never. Its test notification speaks of a member's message."""
+    profile's routes, and since 16.12.2026 its own profile's card too:
+    tests/test_push.py); while acting as a member never. Its test
+    notification speaks of a member's message."""
     make_user("studio@test.local", is_trainer=True)
     ivan = make_user("ivan@test.local")
     t = client_for("studio@test.local")
     endpoint = "https://fcm.googleapis.com/fcm/send/amir"
     p256dh, secret = _keys()
-    assert 'id="push"' not in t.get("/profil").text
+    assert 'id="push"' in t.get("/profil").text and 'id="push"' in t.get("/poruke/postavke").text
     assert t.post("/profil/obavijesti", data={"endpoint": endpoint, "p256dh": p256dh, "auth_key": secret}).json() == \
         {"ok": True, "on": True}
     assert [d.endpoint for d in db.staff_push_devices()] == [endpoint]

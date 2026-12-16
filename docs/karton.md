@@ -219,7 +219,8 @@ password: "forgot password"). The height is the karton's.
 suggested changes for an installation popup", 3. being "Put the install steps on Profil as
 well, so a member who closed the popup, or Amir helping one, can find them any time.
 Today they exist only in the popup."): a card after "Obavijesti" (after Račun on a
-profile with none), in their look, with the install banner's title, lead and steps (its
+profile with none; a staff account's own profile has "Obavijesti" too since 16.12.2026,
+its lead staff's words: `docs/chat.md`), in their look, with the install banner's title, lead and steps (its
 slots, `app.install.*`; the steps and the button one partial, `_install.html`). Drawn
 hidden; base.html's script shows it on a phone in a browser tab alone (a coarse pointer,
 not the app on the home screen; nothing without JavaScript): iOS's steps on an iPhone or

@@ -81,8 +81,13 @@ it: a Trener's chips are Razgovori and Postavke, the rest of the chat his as any
   (`Message.auto`, no writer): the slot `poruke.away` as he reads it (the owner's words,
   the trainer's voice, "vi"; an emptied text sends none). A refused message gets none.
 - **Staff's notifications**: a staff account switches its own on in Postavke (the
-  profile's routes and script, `_push_script.html`; its profile draws no card). Its test
-  speaks of a member's message. Never while staff act as a member.
+  profile's routes and script, `_push_script.html`), and since 16.12.2026 on its own
+  profile too, in the member's card "Obavijesti" with Postavke's words for its lead (the
+  owner: "Why dont I see the ukljuci obavijesti when I login as an admin on the my
+  profil? It should be the same for me and for the users, I want to have that option as
+  well"; `push_staff`). Its test speaks of a member's message. Never while staff act as
+  a member. Each device is switched on for itself: on 16.12.2026 the studio's account
+  had one device on and its phone showed nothing.
 - **One notification a message, and the number on the app's icon** (10.12.2026, the
   owner: "can we have a notification on the app when downloaded to show the number of
   notifications which were not read. The number of messages that are unread for now";

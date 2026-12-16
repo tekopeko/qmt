@@ -112,10 +112,15 @@
    the card and the one state it is in (without it there is no push at all).
    While staff act as the member (5.12.2026) it is drawn as he first sees it,
    shown, its button disabled, a line saying why: the browser is theirs, and
-   switched on here his notifications would come to their phone. #}
+   switched on here his notifications would come to their phone.
+   A staff account's own profile (16.12.2026, the owner: "It should be the
+   same for me and for the users, I want to have that option as well"): the
+   same card, its lead and its "no notifications here" staff's own words,
+   Poruke → Postavke's (a staff device is told of a member's message). #}
 <section class="card push" id="push" aria-labelledby="pushTitle"{% if push_key %} data-key="{{ push_key }}" hidden{% endif %}>
   <h2 id="pushTitle">{{ c.t("profil.push.title") }}</h2>
-  {{ c.opt("profil.push.lead", "p", ' class="hint"') }}
+  {% if push_staff %}<p class="hint">Na ovom uređaju, kad član pošalje poruku u radnom vremenu. Svaki uređaj uključuješ posebno.</p>
+  {% else %}{{ c.opt("profil.push.lead", "p", ' class="hint"') }}{% endif %}
   {% if push_preview %}
   <div data-state="off"><button type="button" class="btn btn-sm" disabled>{{ c.t("profil.push.on") }}</button></div>
   <p class="push-say">Pregled: obavijesti član uključuje sam, na svom uređaju.</p>
@@ -130,7 +135,7 @@
   </div>
   <p class="push-say" data-state="blocked" hidden>{{ c.t("profil.push.blocked") }}</p>
   <p class="push-say" data-state="ios" hidden>{{ c.t("profil.push.ios") }}</p>
-  <p class="push-say" data-state="none" hidden>{{ c.t("profil.push.none") }}</p>
+  <p class="push-say" data-state="none" hidden>{% if push_staff %}Ovaj preglednik ne podržava obavijesti.{% else %}{{ c.t("profil.push.none") }}{% endif %}</p>
   <div role="status">
     <p class="push-say" data-say="sent" hidden>{{ c.t("profil.push.sent") }}</p>
     <p class="push-say" data-say="wait" hidden>{{ c.t("profil.push.wait") }}</p>

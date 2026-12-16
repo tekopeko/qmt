@@ -4743,16 +4743,21 @@ def profil_page(request: Request):
     # (tz: the Račun card's registration date, in the studio's time zone;
     # sexes: "Spol"'s options after its none, 27.11.2026; the fields'
     # maxlength the columns', 29.11.2026)
-    # notifications (30.11.2026): a member's own, so none for staff (they get
-    # no reminders) nor while they act as him: the key his browser subscribes
-    # with, None for no card
+    # notifications (30.11.2026): the account's own, so none while staff act
+    # as a member: the key the browser subscribes with, None for no card
     # (5.12.2026: while staff act as him, the card as a preview, its button
-    # disabled, the owner: "I dont see the "ukljuci obavijesti" option")
-    key = db.push_keys().public if not _is_staff(user) and not _actor(request) else None
+    # disabled, the owner: "I dont see the "ukljuci obavijesti" option").
+    # A staff account's own profile has the card too since 16.12.2026 (the
+    # owner: "Why dont I see the ukljuci obavijesti when I login as an admin
+    # on the my profil? It should be the same for me and for the users"): it
+    # was on Poruke → Postavke alone since 5.12., and still is there; the
+    # same routes and script, the card's lead staff's (push_staff: what a
+    # staff device is told is a member's message, not a member's reminders)
+    key = db.push_keys().public if not _actor(request) else None
     return templates.TemplateResponse(request, "profil.html", _ctx(
         request, user, first_login="dopuni" in request.query_params, tz=config.TZ, sexes=SEXES,
         name_max=PROFILE_NAME_MAX, phone_max=PROFILE_PHONE_MAX, push_key=key,
-        push_preview=_actor(request) is not None,
+        push_preview=_actor(request) is not None, push_staff=_is_staff(user) and not _actor(request),
         # the card "Kalendar", his Google Calendar (8.12.2026; since the
         # link went the same day, the card is this alone): its state, None
         # for no card; never while staff act as him (the consent is his)

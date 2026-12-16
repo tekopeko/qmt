@@ -2377,8 +2377,9 @@ def test_the_profile_has_the_install_steps_for_every_account_but_while_acting():
     proposals: "Put the install steps on Profil as well, so a member who
     closed the popup, or Amir helping one, can find them any time"): a card drawn hidden (its
     script shows it on a phone in a browser tab), id install, right after
-    "Obavijesti" on a member's profile and after Račun on a staff
-    account's, which has no "Obavijesti"; never while staff act as a
+    "Obavijesti" on a member's profile and on a staff account's (which has
+    "Obavijesti" too since 16.12.2026; until then the card came after
+    Račun there); never while staff act as a
     member (it is about the device, theirs). Its steps and its button are
     the install banner's own markup (_install.html, one source), the
     banner's ids kept."""
@@ -2387,9 +2388,8 @@ def test_the_profile_has_the_install_steps_for_every_account_but_while_acting():
     mine, staff, banner = ci.get("/profil").text, c.get("/profil").text, ci.get("/raspored").text
     head = '<section class="card install" id="install" aria-labelledby="installTitle" hidden>'
     assert mine.count('id="install"') == staff.count('id="install"') == 1 and head in mine and head in staff
-    assert re.search(r'<section class="card push" [^>]*>.*?</section>\s*<section class="card install"', mine, re.S)
-    assert 'id="push"' not in staff and re.search(r'<div class="card acct">.*?</div>\s*<section class="card install"', staff,
-                                                  re.S)
+    for page in (mine, staff):
+        assert re.search(r'<section class="card push" [^>]*>.*?</section>\s*<section class="card install"', page, re.S)
     assert all(f'id="{x}"' in banner for x in ("a2hs", "a2hsIos", "a2hsAndroid", "a2hsInstall"))
 
     def steps(markup: str) -> tuple[str, str]:
@@ -2515,8 +2515,8 @@ def test_on_a_phone_the_install_banner_goes_first_and_the_profile_keeps_its_step
         ctx, pg, errors = _login(browser, server, "coach@test.local", 390, "light", ua=ANDROID)
         go(pg, server + "/profil")
         s = pg.evaluate(INSTALL)
-        check(s["card"] and s["android"] and s["prev"] == "card acct" and s["overflow"] == 0,
-              f"[trainer] /profil, the card after Račun: {s}")
+        check(s["card"] and s["android"] and s["prev"] == "push" and s["overflow"] == 0,
+              f"[trainer] /profil, the card after Obavijesti (a staff account's too since 16.12.2026): {s}")
         problems += [f"[trainer] {e}" for e in errors]
         ctx.close()
 

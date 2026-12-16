@@ -183,6 +183,10 @@ ALLOWED: dict[str, set[str]] = {
         # (5.12.2026) the line under the "Obavijesti" card's preview while
         # staff act as the member: staff's own words, which a member never reads
         "Pregled: obavijesti član uključuje sam, na svom uređaju.",
+        # (16.12.2026) the card on a staff account's own profile: its lead and
+        # its "not here", Poruke → Postavke's words, which a member never reads
+        "Na ovom uređaju, kad član pošalje poruku u radnom vremenu. Svaki uređaj uključuješ posebno.",
+        "Ovaj preglednik ne podržava obavijesti.",
     },
     "cjenik.html": {
         # the editor's own controls (edit mode only)
