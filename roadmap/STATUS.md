@@ -2,7 +2,7 @@
 
 ## 16.12.2026, 18:00 — LIVE: the admin's one Raspored, a Trener's words; the designer's account filled (f0e6466; Fable 5.2, direct)
 
-The owner, of the two things left open below: "1) Yes, reword it. 2) This is okay, its Amir's fault in that case and she can go to both timeslots in that case. After we fix 1) we can deploy. Check if the app is healthy and if everything is operational please". Then: "We have a new user Ana Kovačević Ivošević, that is the designer … Can we artificially fill her account with subscriptions and content like for example for filip maric".
+The owner, of the two things left open below: "1) Yes, reword it. 2) This is okay, its Amir's fault in that case and she can go to both timeslots in that case. After we fix 1) we can deploy. Check if the app is healthy and if everything is operational please". Then: "We have a new user …, that is the designer … Can we artificially fill her account with subscriptions and content like for example for filip maric".
 
 - **A Trener's refusal of "Dodaj člana"** (f0e6466; `docs/booking.md`, `docs/staff.md`): the three whose way out is an uplata or Članarine end "… — javi adminu da evidentira uplatu s početkom na taj dan ili ranije." and "… — javi adminu da poveća „Treninga u razdoblju” pa ga dodaj." (`db._late_words`; `add_late` and `add_ahead` take `admin`). An admin's and the owner's are as they were. `test_dodaj_clana.py`'s staff is an admin now (it was a Trener since `is_admin` exists, and read an admin's words).
 - **"Vrati termin" and a member one over the paket: left**, on his word.
