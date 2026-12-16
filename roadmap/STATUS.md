@@ -1,5 +1,16 @@
 # Where the last session left off — 16.12.2026 (QMT on qmtraining.eu).
 
+## 16.12.2026, 19:23 — LIVE: "Obavijesti" on a staff account's own profile (6024dfb; Fable 5.2, direct)
+
+The owner, after Amir saw nothing on his phone of a member's message ("Amir says he doesnt see the notification at all. Why?"), then: "Why dont I see the ukljuci obavijesti when I login as an admin on the my profil? It should be the same for me and for the users, I want to have that option as well".
+
+- **What was found of Amir's phone** (read on production, nothing sent to it): the message came at 18:05, in the chat's hours (Mon–Fri 07–12 and 16–21), and went to every staff device switched on, no error logged; the studio's account has ONE device on, since 7.12., never tested ("Pošalji probnu"), and the server cannot tell which device it is; the Trener's account has none. An Android phone numbers the icon only from a notification waiting in its bar. The owner was given Amir's steps (Poruke → Postavke, the card, the test, the phone's own settings).
+- **The change** (`docs/chat.md`): the profile's card "Obavijesti" is drawn for a staff account too (the same routes and script; `push_staff`), its lead and its "not in this browser" Postavke's words; Postavke keeps its card; while staff act as a member the preview as before. The install steps follow it on a staff profile too.
+- **Checked**: the files touched, then the whole suite, `1331 passed` in 28 min; the whole audit, 0 new (the phone pass stamped); the card looked at on the trainer's profile at 390 and 360 px, both themes, no sideways scroll (a headless browser refuses notifications, so its button state was shown by hand for the image).
+- **The deploy**: the log since 17:58 read first (1252 requests, no error); dump `/opt/backups/qmt-pre-profil-obavijesti-20261216T182251.sql.gz` (42 tables, whole); 19:23, healthy, no migration, counts as before.
+- **Asked the same evening, answered, nothing changed**: the (1) on Poruke stays for the owner until the trainer opens the thread (his mirror of 5.12.); how a member switches notifications on (53 of 94 members have, 56 devices); the demo member Marko Horvat's login: the five demo accounts of September (ids 34–38) still take the password the old CLAUDE.md documented (`git show bb8eab6^:CLAUDE.md`, line 82), Filip's is random. **Open, the owner's**: that password is in the repository's history, and he is about to give the designer the repository: offered to make four of them random and have him change Marko's himself.
+- **Offered, not built**: the monthly "Uključi obavijesti" card for a staff account that has none on the device (it is a member's alone today).
+
 ## 16.12.2026, 18:00 — LIVE: the admin's one Raspored, a Trener's words; the designer's account filled (f0e6466; Fable 5.2, direct)
 
 The owner, of the two things left open below: "1) Yes, reword it. 2) This is okay, its Amir's fault in that case and she can go to both timeslots in that case. After we fix 1) we can deploy. Check if the app is healthy and if everything is operational please". Then: "We have a new user …, that is the designer … Can we artificially fill her account with subscriptions and content like for example for filip maric".
