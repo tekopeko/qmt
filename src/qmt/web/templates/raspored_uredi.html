@@ -1,0 +1,372 @@
+{% extends "base.html" %}
+{#- The weekly timetable's edit mode (17.12.2026): the admin view's raspored
+   with ?uredi=<kind> (app._weekly_edit), staff's alone, a Trener's too. The
+   owner: "Can we make this editing of the raspored user friendly in the
+   sense that not every termin has to be entered manually but I choose "tip
+   termina" on the raspored, go to edit mode and then I can see every hourly
+   time slot which is not yet selected as open and then he can change the
+   template just by clicking to activate or not activate a certain
+   timeslot. Similar for all other "tip termina". If there is a special
+   kind of training which is longer or shorter than 60 minutes. He can still
+   add it via the +Termin which we ill rename to "Dodaj custom termin""; and
+   "Dont put the grid on weekends please".
+   The head and how it works; the kind's select, "Dodaj custom termin" and
+   "Gotovo" (back to the week the raspored showed); the legend; the grid,
+   Monday to Friday, a row an hour (06:00 to 21:00 and any other open one),
+   each cell open (a plain weekly slot of the kind stands there: 60
+   minutes, on the hour) or closed. A tap marks a cell to be opened or
+   closed, a second takes the mark back; nothing is written until "Spremi
+   promjene" in the bar at the window's foot, one POST of the marks alone
+   (/raspored/predlozak). Without the script the cells are the form's
+   checkboxes (their marks' look by :checked, the bar by :has, "Odbaci" the
+   form's reset); the script makes each a button (aria-pressed), counts the
+   marks in the bar in words and asks first before a save that closes hours
+   with booked termini, and before marks would be lost. Under the grid the
+   kind's slots that are no cell, each to its form, and the group's
+   "Veličina grupe" (#grupa, Termini's form until that day). No week's
+   arrows, day tools or termini: the weekly timetable is no week's.
+   Staff's own chrome: fixed words, no slot. -#}
+{% import "_raspored_admin.html" as adm with context %}
+{% from "_places.html" import places_script %}
+{% block title %}Uređivanje tjednog rasporeda — QMT{% endblock %}
+{% block head %}
+{{ adm.styles() }}
+<style>
+  /* ===== the edit mode (17.12.2026): one column, the month's width from
+     861px (820px), centred under the head and the bar ===== */
+  .ud { max-width: 820px; margin: 0 auto; }
+  .ud-head-kind { color: var(--text); }
+
+  /* the legend: a swatch a look, the four of them (the calendars' legend's
+     line: a swatch, a word) */
+  .ud-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin: 0 0 12px; padding: 0;
+               list-style: none; font-size: .82rem; }
+  .ud-legend li { display: inline-flex; align-items: center; gap: 7px; }
+
+  /* ===== the grid: five days, a row an hour; the hour's label in a
+     column of its own (muted, tabular), the days' heads the month's (600
+     .72rem uppercase, muted). On a phone all five fit with no sideways
+     scroll: a cell is as wide as its column and 44px tall (the tap
+     target; 40px at the least). From 861px roomier. ===== */
+  .ud-card { padding: 10px 8px 12px; }
+  .ud-grid { display: grid; grid-template-columns: 3.1em repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .ud-dh { padding: 2px 0 4px; text-align: center; font: 600 .72rem var(--font-body); letter-spacing: .04em;
+           text-transform: uppercase; color: var(--muted); }
+  .ud-h { display: flex; align-items: center; justify-content: flex-end; padding-right: 6px;
+          font: 600 .76rem var(--font-body); font-variant-numeric: tabular-nums; color: var(--muted); }
+  @media (min-width: 861px) {
+    .ud-card { padding: 16px 18px 18px; }
+    .ud-grid { grid-template-columns: 4em repeat(5, minmax(0, 1fr)); gap: 6px; }
+    .ud-dh { font-size: .78rem; }
+  }
+
+  /* a cell: without the script a label holding its checkbox (the form's
+     field: unseen, the label is the tap target and draws its focus), with
+     it a button (aria-pressed). Its four looks differ by more than colour:
+     closed the inset grey under a hairline, no sign; open the calendars'
+     deep green under a white ✓; a mark, a dashed red edge (not saved yet)
+     round the ground the hour will have, its sign what the save does: to
+     be opened a light green under a red +, to be closed the grey under a
+     red −. The sign is drawn by its span (aria-hidden), the words a screen
+     reader hears are .ud-sr's (.st-sr's way: clipped, against the cell's
+     right edge). Each look keeps its ground under the pointer (base.html's
+     button:hover would fill it red); a mouse's hover rings it. */
+  .ud-cell, .ud-sw { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0;
+                     margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md);
+                     background: var(--surface-2); color: var(--muted); box-shadow: none; transform: none;
+                     font: 800 1.3rem/1 var(--font-body); letter-spacing: 0; text-transform: none; }
+  .ud-cell { min-height: 44px; cursor: pointer; transition: background .12s, border-color .12s; }
+  .ud-cell:hover { background: var(--surface-2); transform: none; }
+  .ud-sw { flex: none; width: 26px; height: 20px; border-radius: 6px; font-size: .78rem; }
+  .ud-cell input { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; opacity: 0; pointer-events: none; }
+  .ud-sr { position: absolute; top: 0; right: 0; white-space: nowrap; clip-path: inset(50%); pointer-events: none;
+           font: 400 .7rem/1 var(--font-body); }
+  .ud-cell.is-open, .ud-cell.is-open:hover, .ud-sw.is-open {
+    background: var(--good-deep); border-color: var(--good-deep); color: var(--good-deep-ink); }
+  .ud-cell[aria-pressed="true"], .ud-cell[aria-pressed="true"]:hover, label.ud-cell:has(input:checked), .ud-sw.is-on {
+    background: color-mix(in srgb, var(--good-deep) 18%, var(--surface)); border: 2px dashed var(--accent-fill);
+    color: var(--accent-tint-ink); font-size: 1.7rem; }
+  .ud-cell.is-open[aria-pressed="true"], .ud-cell.is-open[aria-pressed="true"]:hover,
+  label.ud-cell.is-open:has(input:checked), .ud-sw.is-open.is-on { background: var(--surface-2); }
+  .ud-sw.is-on { font-size: 1rem; }
+  .ud-cell.is-open .ud-sign::before, .ud-sw.is-open .ud-sign::before { content: "✓"; }
+  .ud-cell[aria-pressed="true"] .ud-sign::before, label.ud-cell:has(input:checked) .ud-sign::before,
+  .ud-sw.is-on .ud-sign::before { content: "+"; }
+  .ud-cell.is-open[aria-pressed="true"] .ud-sign::before, label.ud-cell.is-open:has(input:checked) .ud-sign::before,
+  .ud-sw.is-open.is-on .ud-sign::before { content: "−"; }
+  label.ud-cell:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (hover: hover) {
+    .ud-cell:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 35%, transparent); }
+  }
+  @media (min-width: 861px) { .ud-cell { min-height: 46px; } }
+
+  /* ===== the bar at the window's foot while a cell is marked: what will
+     happen in words, "Odbaci" and "Spremi promjene"; none without a mark
+     (the script's .has-marks; without the script :has). A card (the inner
+     set), sticky inside the form: over the grid while the grid is on the
+     screen, under it after. On a phone the words over the buttons. ===== */
+  .ud-bar { display: none; position: sticky; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 5;
+            margin-top: 12px; padding: 10px 12px 10px 16px; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+  .ud-form.has-marks .ud-bar, .ud-form:has(.ud-cell input:checked) .ud-bar { display: flex; }
+  /* over the editor's fixed "✎ Uredi tekstove" (an admin's), as the
+     player's rest bar stands (base.html) */
+  body:has(.copy-toggle) .ud-bar { bottom: calc(70px + env(safe-area-inset-bottom, 0px)); }
+  .ud-count { flex: 1 1 200px; min-width: 0; margin: 0; font-weight: 600; font-size: .92rem; overflow-wrap: anywhere; }
+  .ud-acts { display: flex; gap: 8px; margin-left: auto; }
+
+  /* ===== the kind's slots that are no cell ("Posebni termini u tjednom
+     rasporedu"): a card of rows, a hairline between them, each its day and
+     time, its title, "Uredi" at its right end ===== */
+  .ud-custom { margin-top: 28px; }
+  .ud-custom h2, .ud .gs h2 { font-size: 1.05rem; margin-bottom: 4px; }
+  .ud-list { list-style: none; margin: 10px 0 0; padding: 2px 16px; }
+  .ud-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 0;
+                border-top: 1px solid var(--line); }
+  .ud-list li:first-child { border-top: 0; }
+  .ud-when { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ud-what { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+  .ud-list .act { margin-left: auto; }
+
+  /* "Veličina grupe" (1.12.2026; Termini's until 17.12.2026): the one
+     number every group termin takes, its form beside its words, under them
+     on a phone */
+  .gs { margin: 28px 0 0; padding: 18px 20px; scroll-margin-top: 90px;
+        display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 28px; }
+  .gs-say { flex: 1 1 320px; min-width: 0; }
+  .gs form { display: flex; align-items: flex-end; gap: 10px; margin: 0; }
+  .gs input { width: 96px; font-variant-numeric: tabular-nums; }
+  .gs .field { margin: 0; }
+  .gs button { min-height: 40px; }                  /* the field's height */
+</style>
+{% endblock %}
+{% block content %}
+<h1>Uređivanje tjednog rasporeda</h1>
+<p class="hint"><strong class="ud-head-kind">{{ kind_labels[kind] }}</strong> · Dodirni sat da ga otvoriš ili zatvoriš. Vrijedi za svaki tjedan, a sprema se tek na „Spremi promjene”.</p>
+
+{# the kind's select (the bar's "Tip termina" without "Svi tipovi": the
+   script shows another kind at once, asking first while marks wait), then
+   "Dodaj custom termin" (its dialog needs the script) and "Gotovo" #}
+<div class="adm-bar">
+  <form class="tip-form" method="get" action="/raspored" id="udTip">
+    {% if day %}<input type="hidden" name="day" value="{{ day }}">{% endif %}
+    <label for="udSel">Tip termina</label>
+    <span class="tip-row">
+      <select id="udSel" name="uredi">
+        {% for k in kinds %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ kind_labels[k] }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="act tip-go">Prikaži</button>
+    </span>
+  </form>
+  <div class="adm-links">
+    <a class="act" href="#noviDlg" data-novi hidden>Dodaj custom termin</a>
+    <a class="act" href="{{ done }}">Gotovo</a>
+  </div>
+</div>
+
+<div class="ud">
+  <ul class="ud-legend hint" aria-label="Oznake">
+    <li><span class="ud-sw is-open" aria-hidden="true"><span class="ud-sign"></span></span>Otvoren</li>
+    <li><span class="ud-sw" aria-hidden="true"><span class="ud-sign"></span></span>Zatvoren</li>
+    <li><span class="ud-sw is-on" aria-hidden="true"><span class="ud-sign"></span></span>Otvara se</li>
+    <li><span class="ud-sw is-open is-on" aria-hidden="true"><span class="ud-sign"></span></span>Zatvara se</li>
+  </ul>
+
+  <form method="post" action="/raspored/predlozak" id="udForm" class="ud-form" autocomplete="off">
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <input type="hidden" name="natrag" value="{{ here }}">
+    <div class="card ud-card">
+      <div class="ud-grid" role="group" aria-label="Tjedni raspored: {{ kind_labels[kind] }}">
+        <span aria-hidden="true"></span>
+        {% for d in days_short %}<span class="ud-dh" aria-hidden="true">{{ d }}</span>{% endfor %}
+        {% for row in grid %}
+        <span class="ud-h" aria-hidden="true">{{ row.label }}</span>
+        {% for cell in row.cells %}
+        <label class="ud-cell{% if cell.open %} is-open{% endif %}" data-cell="{{ cell.key }}" data-say="{{ cell.say }}"{% if cell.open %} data-booked="{{ cell.booked }}"{% endif %}>
+          <input type="checkbox" name="{{ 'zatvori' if cell.open else 'otvori' }}" value="{{ cell.key }}">
+          <span class="ud-sign" aria-hidden="true"></span><span class="ud-sr">{{ cell.say }}, {{ "otvoren: zatvori" if cell.open else "zatvoren: otvori" }}</span>
+        </label>
+        {% endfor %}
+        {% endfor %}
+      </div>
+    </div>
+    <div class="card ud-bar">
+      <p class="ud-count" id="udCount" aria-live="polite">Označeni sati mijenjaju se tek na „Spremi promjene”.</p>
+      <div class="ud-acts">
+        <button type="reset" class="btn-ghost btn-sm">Odbaci</button>
+        <button type="submit" class="btn btn-sm">Spremi promjene</button>
+      </div>
+    </div>
+  </form>
+
+  {% if custom %}
+  {# the kind's slots that are no cell: another length, another minute, a
+     Saturday's or a Sunday's ("Dont put the grid on weekends please"), each
+     to its form, which comes back here #}
+  <section class="ud-custom" aria-labelledby="udCustomH">
+    <h2 id="udCustomH">Posebni termini u tjednom rasporedu</h2>
+    <p class="hint">Drugo trajanje, početak koji nije na puni sat ili vikend: svaki se uređuje na svom obrascu.</p>
+    <ul class="card ud-list">
+      {% for t in custom %}
+      <li><span class="ud-when">{{ t.day }} {{ t.time }}</span><span class="ud-what">{{ t.title }}</span><a class="act" href="{{ t.href }}" aria-label="Uredi: {{ t.day }} {{ t.time }}, {{ t.title }}">Uredi</a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if kind == "grupni" %}
+  <section class="card gs" id="grupa" aria-labelledby="gsH">
+    <div class="gs-say">
+      <h2 id="gsH">Veličina grupe</h2>
+      <p class="hint">Vrijedi za sve grupne termine koji dolaze i za svaki tekst u kojem piše <strong>{grupa}</strong>.
+        Ako je smanjiš, nitko ne gubi rezervirano mjesto. Prošli termini ostaju kakvi su bili.</p>
+    </div>
+    <form method="post" action="/admin/grupa">
+      <input type="hidden" name="natrag" value="{{ here }}">
+      <div class="field"><label for="g-size">Broj mjesta</label>
+        <input id="g-size" type="number" name="size" value="{{ group_size }}" min="{{ group_min }}" max="{{ group_max }}" required></div>
+      <button type="submit" class="btn btn-sm">Spremi</button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{{ adm.novi_dialog(here, kind) }}
+{# where a way out goes once its question is answered (the script's) #}
+<form id="udLeave" method="get" action="/raspored" hidden></form>
+{% endblock %}
+{% block scripts %}
+{{ places_script() }}
+{{ adm.novi_script() }}
+<script>
+  // The weekly timetable's grid (17.12.2026). Each cell's label becomes a
+  // button (aria-pressed: marked), its checkbox the form's field still, kept
+  // in the form unseen; a tap marks it and a second takes the mark back,
+  // the bar says what a save does ("3 termina se otvaraju, 2 se
+  // zatvaraju"), "Odbaci" (the form's reset) takes every mark back. Nothing
+  // is written by a tap.
+  (function () {
+    var form = document.getElementById("udForm"), count = document.getElementById("udCount");
+    if (!form || !count || !window.URLSearchParams) return;
+    var keep = document.createElement("div");
+    keep.hidden = true;
+    form.appendChild(keep);
+    var cells = [].map.call(form.querySelectorAll("label.ud-cell"), function (lab) {
+      var b = document.createElement("button"), box = lab.querySelector("input");
+      b.type = "button";
+      b.className = lab.className;
+      ["data-cell", "data-say", "data-booked"].forEach(function (x) {
+        if (lab.hasAttribute(x)) b.setAttribute(x, lab.getAttribute(x));
+      });
+      b.appendChild(lab.querySelector(".ud-sign"));
+      b.appendChild(lab.querySelector(".ud-sr"));
+      keep.appendChild(box);
+      lab.parentNode.replaceChild(b, lab);
+      b.addEventListener("click", function () { box.checked = !box.checked; show(b, box); tally(); });
+      return {b: b, box: box};
+    });
+    function show(b, box) {
+      var open = b.classList.contains("is-open");
+      b.setAttribute("aria-pressed", box.checked ? "true" : "false");
+      b.querySelector(".ud-sr").textContent = b.getAttribute("data-say") + (open ? ", otvoren" : ", zatvoren")
+        + (box.checked ? (open ? ", zatvara se" : ", otvara se") : "");
+    }
+    // a count and its noun as Croatian says it: 1, 21 … ; 2–4, 22–24 …; the rest
+    function said(n, one, few, many) {
+      var t = n % 10, h = n % 100;
+      return n + " " + (t === 1 && h !== 11 ? one : t >= 2 && t <= 4 && (h < 12 || h > 14) ? few : many);
+    }
+    function tally() {
+      var opening = 0, closing = 0, booked = 0;
+      cells.forEach(function (c) {
+        if (!c.box.checked) return;
+        if (c.b.classList.contains("is-open")) { closing++; booked += +(c.b.getAttribute("data-booked") || 0); }
+        else opening++;
+      });
+      var words = [];
+      if (opening) words.push(said(opening, "termin se otvara", "termina se otvaraju", "termina se otvara"));
+      if (closing) words.push(words.length ? said(closing, "se zatvara", "se zatvaraju", "se zatvara")
+                                           : said(closing, "termin se zatvara", "termina se zatvaraju", "termina se zatvara"));
+      form.classList.toggle("has-marks", opening + closing > 0);
+      if (words.length) count.textContent = words.join(", ");
+      return {marks: opening + closing, booked: booked};
+    }
+    cells.forEach(function (c) { show(c.b, c.box); });
+    tally();
+    form.addEventListener("reset", function () {
+      setTimeout(function () { cells.forEach(function (c) { show(c.b, c.box); }); tally(); }, 0);
+    });
+
+    // A save that closes hours whose termini ahead hold bookings asks first
+    // (base.html's confirm, read at the submit after this one): those
+    // termini stay, and the way to them
+    form.addEventListener("submit", function () {
+      var t = tally();
+      if (t.booked) {
+        form.setAttribute("data-confirm-title", "Zatvoriti sate s rezervacijama?");
+        form.setAttribute("data-confirm", "Rezervirani termini zatvorenih sati ostaju u rasporedu: " + t.booked
+          + ". Ukloni ih pojedinačno, „Ukloni samo ovaj termin”, pa članovi dobivaju obavijest."
+          + " Termini tih sati koje nitko nije rezervirao nestaju iz rasporeda.");
+        form.setAttribute("data-confirm-cta", "Spremi promjene");
+      } else {
+        form.removeAttribute("data-confirm");
+      }
+    });
+
+    // Marks not saved are never lost by a slip: another kind, "Gotovo", any
+    // link or form of the page asks first (base.html's styled confirm, its
+    // way on through #udLeave or the form itself), a dialog's ✕ does not
+    var LEAVE_TITLE = "Odbaciti označene promjene?", LEAVE_CTA = "Odbaci promjene";
+    function marked() { return form.classList.contains("has-marks"); }
+    function asking(f) {
+      f.setAttribute("data-confirm-title", LEAVE_TITLE);
+      f.setAttribute("data-confirm", "Označeni sati nisu spremljeni (" + count.textContent
+        + "). Spremi ih s „Spremi promjene” ili ih odbaci.");
+      f.setAttribute("data-confirm-cta", LEAVE_CTA);
+      f.setAttribute("data-ud-leave", "");
+    }
+    function leave(href) {
+      var u = new URL(href, location.href), go = document.getElementById("udLeave");
+      go.setAttribute("action", u.pathname);
+      go.textContent = "";
+      u.searchParams.forEach(function (v, k) {
+        var x = document.createElement("input");
+        x.type = "hidden"; x.name = k; x.value = v;
+        go.appendChild(x);
+      });
+      asking(go);
+      window.qmtAskConfirm(go);
+    }
+    document.addEventListener("click", function (e) {
+      if (!marked() || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var a = e.target.closest && e.target.closest("a[href]");
+      if (!a || a.hasAttribute("data-novi") || a.hasAttribute("download") || (a.target && a.target !== "_self")) return;
+      var href = a.getAttribute("href");
+      if (!href || href.charAt(0) === "#" || new URL(a.href, location.href).origin !== location.origin) return;
+      e.preventDefault();
+      leave(a.href);
+    }, true);
+    document.addEventListener("submit", function (e) {
+      var f = e.target;
+      if (!f || f === form || f.id === "udLeave" || (f.getAttribute("method") || "").toLowerCase() === "dialog") return;
+      if (marked()) {
+        if (!f.hasAttribute("data-confirm")) asking(f);
+      } else if (f.hasAttribute("data-ud-leave")) {
+        ["data-confirm", "data-confirm-title", "data-confirm-cta", "data-ud-leave"].forEach(function (x) { f.removeAttribute(x); });
+      }
+    }, true);
+
+    // the kind's select: another kind at once (its "Prikaži" without the
+    // script), its question first while marks wait
+    var sel = document.getElementById("udSel");
+    if (sel) {
+      var was = sel.value, shown = sel.form.querySelector(".tip-go");
+      if (shown) shown.hidden = true;
+      sel.addEventListener("change", function () {
+        var q = new URLSearchParams(new FormData(sel.form));
+        if (!marked()) { sel.form.submit(); return; }
+        sel.value = was;
+        leave("/raspored?" + q.toString());
+      });
+    }
+  })();
+</script>
+{% endblock %}

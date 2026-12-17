@@ -1,22 +1,20 @@
 {% extends "base.html" %}
 {% from "_places.html" import places_field, places_script %}
-{% block title %}Uredi stavku — QMT{% endblock %}
+{% block title %}Uredi za svaki tjedan — QMT{% endblock %}
 {% block content %}
-{# opened from a termin's panel on the raspored ("Uredi za svaki tjedan",
-   15.12.2026): its crumb and its two forms lead back there (natrag) #}
-{% if natrag %}
+{# a weekly slot's form, opened from a termin's panel on the raspored
+   ("Uredi za svaki tjedan", 15.12.2026) and from the edit mode's list of
+   the slots that are no cell (17.12.2026): its crumb and its two forms
+   lead back there (natrag; with none, /raspored: Termini until then) #}
 <nav class="crumbs" aria-label="Putanja"><a href="{{ natrag }}">Raspored</a><span class="sep">/</span><span class="here">{{ t.title }}</span></nav>
-{% else %}
-<nav class="crumbs" aria-label="Putanja"><a href="/admin">Termini</a><span class="sep">/</span><span class="here">{{ t.title }}</span></nav>
-{% endif %}
-<h1>Uredi stavku rasporeda</h1>
+<h1>Uredi za svaki tjedan</h1>
 <p class="hint" style="margin-bottom:22px;">
   Promjena vrijedi za sve <strong>buduće termine bez rezervacija</strong> — oni se preračunaju
-  automatski. Termini koje je netko već rezervirao ostaju kakvi jesu (otkaži ih ručno ako treba).
+  automatski. Termini koje je netko već rezervirao ostaju kakvi jesu (ukloni ih pojedinačno ako treba).
 </p>
 
 <form method="post" action="/admin/templates/{{ t.id }}/edit" style="max-width:560px;">
-  {% if natrag %}<input type="hidden" name="natrag" value="{{ natrag }}">{% endif %}
+  <input type="hidden" name="natrag" value="{{ natrag }}">
   <div class="field"><label for="title">Naziv</label>
     <input id="title" type="text" name="title" value="{{ t.title }}" required></div>
   <div class="field"><label for="kind">Tip termina (određuje koja članarina vrijedi)</label>
@@ -32,19 +30,22 @@
       <input id="time" type="time" name="time" value="{{ time_value }}" required></div>
     <div class="field"><label for="duration">Trajanje (min)</label>
       <input id="duration" type="number" name="duration_min" value="{{ t.duration_min }}" min="15" step="5"></div>
-    {{ places_field("capacity", t.capacity or 1, group_size, "/admin#grupa") }}
+    {{ places_field("capacity", t.capacity or 1, group_size, "/raspored?uredi=grupni#grupa") }}
   </div>
   <div class="field"><label for="note">Napomena (neobavezno)</label>
     <input id="note" type="text" name="note" value="{{ t.note or '' }}"></div>
   <button type="submit" class="btn-signal">Spremi promjene</button>
 </form>
 
+{# "Ukloni za svaki tjedan" ("Obriši stavku" until 17.12.2026: the pair of
+   the termin's "Ukloni samo ovaj termin" and "Uredi za svaki tjedan"),
+   its question what goes and what stays #}
 <form method="post" action="/admin/templates/{{ t.id }}/delete" style="margin-top:26px;"
-      data-confirm-title="Obrisati iz rasporeda?"
-      data-confirm="&quot;{{ t.title }}&quot; — budući termini bez rezervacija nestaju; rezervirani ostaju dok ih ne otkažeš."
-      data-confirm-cta="Obriši stavku">
-  {% if natrag %}<input type="hidden" name="natrag" value="{{ natrag }}">{% endif %}
-  <button type="submit" class="btn-ghost" style="border-color:var(--danger); color:var(--danger);">Obriši stavku</button>
+      data-confirm-title="Ukloniti za svaki tjedan?"
+      data-confirm="„{{ t.title }}”, {{ weekdays[t.weekday] | lower }} {{ time_value }}–{{ end }}. Budući termini koje nitko nije rezervirao nestaju iz rasporeda; rezervirani ostaju na svojim datumima (ukloni ih pojedinačno, „Ukloni samo ovaj termin”, ako treba)."
+      data-confirm-cta="Ukloni za svaki tjedan">
+  <input type="hidden" name="natrag" value="{{ natrag }}">
+  <button type="submit" class="btn-ghost" style="border-color:var(--danger); color:var(--danger);">Ukloni za svaki tjedan</button>
 </form>
 {% endblock %}
 {% block scripts %}{{ places_script() }}{% endblock %}

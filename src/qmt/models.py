@@ -32,7 +32,7 @@ PLAN_TYPES = SESSION_KINDS + ("online", "prehrana")
 # How many a group termin takes (1.12.2026, the owner: "it should be 8
 # everywhere. Lets store this number at only one place to avoid this mistake
 # in the future"). The one place is GymSettings.group_size, which staff
-# change on /admin ("Veličina grupe", db.set_group_size); GROUP_SIZE is what
+# change in the raspored's edit mode ("Veličina grupe", db.set_group_size; on /admin until 17.12.2026); GROUP_SIZE is what
 # it starts as, where no row says otherwise. No group termin or weekly slot
 # keeps a number of its own (capacity NULL; his "7A": no exceptions) but one
 # that has started, which keeps the size it had once the size changes
@@ -1493,8 +1493,9 @@ class PaymentDetails(Base):
 class GymSettings(Base):
     """What the studio sets for the whole gym (1.12.2026; one row, id 1):
     `group_size`, how many a group termin takes, the one place that number
-    is kept (GROUP_SIZE above). Staff change it on /admin
-    (db.set_group_size); `updated_by` the staff member."""
+    is kept (GROUP_SIZE above). Staff change it in the raspored's edit mode
+    (db.set_group_size; on /admin until 17.12.2026); `updated_by` the staff
+    member."""
 
     __tablename__ = "gym_settings"
     __table_args__ = (CheckConstraint("id = 1", name="ck_gym_settings_one"),

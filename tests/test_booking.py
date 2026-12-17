@@ -789,13 +789,22 @@ def _slot_sessions(tid: int) -> list[tuple[int, date, bool]]:
     return [(r.id, r.starts_at.astimezone(config.TZ).date(), r.canceled) for r in rows]
 
 
-def test_a_cancelled_termin_survives_an_edit_and_a_pause_still_cancelled():
+def _paused(tid: int, paused: bool) -> None:
+    """Weekly slot `tid` switched off or on by its flag (session_templates.active
+    stays: a paused slot, "Pauziraj"'s leftover, makes no termini; no route
+    pauses one since 17.12.2026)."""
+    with db.session_scope() as s:
+        s.get(SessionTemplate, tid).active = not paused
+
+
+def test_a_cancelled_termin_survives_an_edit_still_cancelled():
     """The prune never takes a cancelled termin (29.11.2026): its row is what
     keeps that date cancelled (uq_session_template_start: a week view
-    materializes nothing where one stands). An edit of its slot and a pause,
-    which prune the unbooked rest, leave it cancelled, and its week, viewed
-    again (activated again too), gets no second termin there; until then
-    the edit pruned it and the next week view made the date a live termin."""
+    materializes nothing where one stands). An edit of its slot, which
+    prunes the unbooked rest, leaves it cancelled, and its week, viewed
+    again, gets no second termin there; until then the edit pruned it and
+    the next week view made the date a live termin. (A pause did the same
+    until "Pauziraj" went on 17.12.2026.)"""
     tid = db.add_template("Grupni", 0, 18 * 60, 60, 8, None)
     monday = _materialized_next_week()
     [(sid, day, _)] = _slot_sessions(tid)
@@ -803,51 +812,11 @@ def test_a_cancelled_termin_survives_an_edit_and_a_pause_still_cancelled():
     assert db.update_template(tid, "Grupni večernji", 0, 18 * 60, 90, None, None)     # an edit: its title, its length
     _materialized_next_week()
     assert _slot_sessions(tid) == [(sid, day, True)]
-    assert db.set_template_active(tid, False)                                        # a pause
-    assert _slot_sessions(tid) == [(sid, day, True)]
-    assert db.set_template_active(tid, True)                                         # and running again
     db.materialize_week(monday)
     assert _slot_sessions(tid) == [(sid, day, True)]
     make_user("ivan@test.local")
     week = client_for("ivan@test.local").get(f"/raspored?week={monday}").text
     assert week.count(f'/book/{sid}"') == 0 and len(_slot_sessions(tid)) == 1        # still one, offered to nobody
-
-
-def test_a_paused_slot_takes_its_unbooked_termini_and_keeps_the_booked():
-    """Pauziraj (POST /admin/templates/<id>/toggle, db.set_template_active,
-    29.11.2026; until then it only flipped the flag, so the weeks already
-    opened stayed bookable): the slot's future termini nobody booked are
-    gone at once, as on an edit, its booked one stays, and the week views
-    make none new; Aktiviraj brings them back as the weeks are viewed. The
-    toggle says which: "Stavka je pauzirana. Budući termini bez rezervacija
-    su uklonjeni; rezervirani ostaju." / "Stavka je ponovno aktivna."; a
-    slot that is gone, the page with no word."""
-    from urllib.parse import unquote
-    uid = make_user("ivan@test.local")
-    make_user("trener@test.local", is_trainer=True)
-    ct, ci = client_for("trener@test.local"), client_for("ivan@test.local")
-    tid = db.add_template("Grupni", 0, 18 * 60, 60, 8, None)
-    monday = _materialized_next_week()
-    after = monday + timedelta(days=7)
-    db.materialize_week(after)
-    [(booked_sid, booked_day, _), (free_sid, free_day, _)] = _slot_sessions(tid)
-    db.book(uid, booked_sid)
-
-    r = ct.post(f"/admin/templates/{tid}/toggle", data={"active": "0"}, follow_redirects=False)
-    assert unquote(r.headers["location"]) == ("/admin?ok=Stavka je pauzirana. Budući termini bez rezervacija su "
-                                              "uklonjeni; rezervirani ostaju.")
-    assert _slot_sessions(tid) == [(booked_sid, booked_day, False)]
-    for week in (monday, after):                                  # a client's week views: none new
-        assert ci.get(f"/raspored?week={week}").status_code == 200
-    assert _slot_sessions(tid) == [(booked_sid, booked_day, False)]
-    assert db.user_booking_ids(uid, [booked_sid]) == {booked_sid}
-
-    r = ct.post(f"/admin/templates/{tid}/toggle", data={"active": "1"}, follow_redirects=False)
-    assert unquote(r.headers["location"]) == "/admin?ok=Stavka je ponovno aktivna."
-    ci.get(f"/raspored?week={after}")
-    assert [(d, c) for _, d, c in _slot_sessions(tid)] == [(booked_day, False), (free_day, False)]
-    r = ct.post("/admin/templates/987654/toggle", data={"active": "0"}, follow_redirects=False)
-    assert r.headers["location"] == "/admin"
 
 
 def _lock_waiters() -> int:
@@ -1726,12 +1695,12 @@ def test_series_refuses_one_off_termini_missing_plans_and_slots_off_the_timetabl
         db.book_series(ana, sid)
 
     db.book(uid, sid)
-    db.set_template_active(tid, False)               # the trainer switched the slot off
+    _paused(tid, True)                               # a slot switched off ("Pauziraj"'s leftover, gone 17.12.2026)
     assert db.series_preview(uid, sid) is None
     with pytest.raises(db.BookingError, match="više nije u tjednom rasporedu"):
         db.book_series(uid, sid)
 
-    db.set_template_active(tid, True)                # ...or moved it a day on: the booked
+    _paused(tid, False)                              # ...or moved it a day on: the booked
     db.update_template(tid, "Tjedni trening", (day.weekday() + 1) % 7, 18 * 60, 60, 8, None)
     assert db.series_preview(uid, sid) is None       # termin stays, its old weekday is not repeated
     with pytest.raises(db.BookingError, match="više nije u tjednom rasporedu"):
@@ -2947,7 +2916,8 @@ def test_termini_of_one_hour_stand_in_one_order():
     """A group and a reformer run side by side all day (the owner's
     screenshot: the reformer first at 8, the group first at 9): at one hour
     they stand in SESSION_KINDS' order, whichever was made first, in the
-    week (a member of both, staff) and in the admin's timetable."""
+    week (a member of both, staff) and in the weekly timetable's list
+    (db.list_templates; Termini's page drew it until 17.12.2026)."""
     make_user("trener@test.local", is_trainer=True, plans=())
     make_user("ana@test.local", plans=("grupni", "reformer"))
     day = config.today() + timedelta(days=2)
@@ -2960,8 +2930,7 @@ def test_termini_of_one_hour_stand_in_one_order():
     for email in ("ana@test.local", "trener@test.local"):
         page = client_for(email).get(f"/raspored?week={monday}").text
         assert [n for n in re.findall(r'<span class="rn">([^<]+)</span>', page) if n in want] == want, email
-    page = client_for("trener@test.local").get("/admin").text
-    assert re.findall(r'<div class="name">tjedni ([^<]+)<', page) == want
+    assert [t.title for t in db.list_templates()] == [f"tjedni {name}" for name in want]
 
 
 def test_the_reformer_is_a_type_of_its_own():

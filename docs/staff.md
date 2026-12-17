@@ -28,9 +28,10 @@ button.."):
   the price list's rows, the questionnaire's questions, Tekstovi (`_can_edit_texts`, the
   templates' `can_edit_texts`; its two fetches' JSON guard `_admin_fetch`).
 - **A Trener** is staff without them (`is_trainer` alone): every other staff route
-  (`_require_trainer`: the timetable, its termini and rosters, "Dodaj člana", Termini and
-  "Veličina grupe", since 15.12.2026 the admin's raspored whole (a termin removed for its
-  date, a day closed and opened, "+ Termin": `docs/booking.md`; a refusal of "Dodaj
+  (`_require_trainer`: the timetable, its termini and rosters, "Dodaj člana", "Veličina
+  grupe", since 15.12.2026 the admin's raspored whole (a termin removed for its date, a
+  day closed and opened, "Dodaj custom termin", and since 17.12.2026 its edit mode, the
+  weekly timetable's grid, Termini's content until then: `docs/booking.md`; a refusal of "Dodaj
   člana" whose way out is an uplata or Članarine tells him "javi adminu da …" since
   16.12.2026), the members' kartons, gym trainings and their templates, the library
   and the programmes, the chat but Obavijesti, acting as a member). He sees a member's
@@ -81,9 +82,11 @@ button.."):
   (messages to many) and Postavke (the chat's working hours): `docs/chat.md`; Gledaj kao
   član, Korisnici, staff's from 7.12.2026, the owner's alone until then), **Treninzi** (Raspored,
   Dvoranski treninzi, Online treninzi, Vježbe; Termini until 15.12.2026, the owner: "the
-  Raspored tab is pretty much just a double of the same thing": since then `/admin` is the
+  Raspored tab is pretty much just a double of the same thing": then `/admin` was the
   weekly template's page, reached from the admin's raspored, "Tjedni predložak i
-  postavke", and its pages light Raspored), **Sadržaj** (Tekstovi, Cjenik, Upitnik, Vodič),
+  postavke", until 17.12.2026, and since a redirect to the raspored's edit mode
+  (`/raspored?uredi=grupni`); `/admin/…`, a termin's page and a weekly slot's form,
+  lights Raspored), **Sadržaj** (Tekstovi, Cjenik, Upitnik, Vodič),
   and the owner's **Statistika**: an admin's bar, the owner's with Statistika. **A
   Trener's** (since 15.12.2026, base.html's `bar_admin_rights`: the bar's account's
   rights, his own in a tab's view too): Članovi without Trenutne članarine and Korisnici,

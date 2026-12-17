@@ -751,7 +751,7 @@
   <p class="hint" style="padding: 30px 0 10px;">{{ dan.beyond() }}</p>
 {% elif week_empty and (can_edit_copy or copy_on("raspored.week.empty")) %}
   <p class="hint" style="padding: 30px 0 10px;">{{ c.t("raspored.week.empty") }}
-  {% if roster %}<a class="act act-quiet" href="/admin" data-novi>{{ c.t("raspored.week.add") }}</a>{% endif %}</p>
+  {% if roster %}<a class="act act-quiet" href="#noviDlg" data-novi hidden>{{ c.t("raspored.week.add") }}</a>{% endif %}</p>
 {% endif %}
 <div class="week{% if week_empty %} all-empty{% endif %}" data-selected="{{ selected_day.isoformat() }}"
      data-week="{{ monday.isoformat() }}" data-prev="{{ prev_week }}" data-next="{{ next_week or '' }}">

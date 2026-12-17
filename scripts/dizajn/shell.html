@@ -235,9 +235,11 @@
     var exact = u.pathname + u.search, mapped = exact, order = [state.g];
     // the raspored's two views (7.12.2026): the switch's and the arrows' links name a week or a
     // month by its date, which is no page here; each leads to that view's one page (the trainer's
-    // month is held as /raspored?view=month since 15.12.2026: the exact address finds it first)
+    // month is held as /raspored?view=month since 15.12.2026: the exact address finds it first;
+    // the trainer's edit mode, 17.12.2026, is the group's one page)
     if (u.pathname === "/raspored" && u.search) {
-      mapped = /[?&]view=month/.test(u.search) ? "/raspored" : /[?&](week|view=week)/.test(u.search) ? "/raspored?view=week" : exact;
+      mapped = /[?&]uredi=/.test(u.search) ? "/raspored?uredi=grupni"
+             : /[?&]view=month/.test(u.search) ? "/raspored" : /[?&](week|view=week)/.test(u.search) ? "/raspored?view=week" : exact;
     }
     DATA.groups.forEach(function (_, i) { if (i !== state.g) order.push(i); });
     // this page's group before any other; in a group the address as it is, the raspored's view,

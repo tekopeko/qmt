@@ -1425,7 +1425,7 @@ def test_off_the_two_areas_a_request_ends_the_view_before_it_runs():
     for free in ("/static/logo.png", "/sw.js", "/healthz", "/favicon.ico", "/apple-touch-icon.png"):
         c.get(free, headers=PAGE)
         assert keys(c).get("as_scope") == "tab", free                  # never the end of the view
-    r = c.get("/admin", follow_redirects=False)                        # no page asked for: his at once
+    r = c.get("/kartoni", follow_redirects=False)                      # no page asked for: his at once
     assert r.status_code == 200 and "<h1>" in r.text and keys(c) == {}
     enter_tab(c, ivan)
     r = c.post(f"/book/{sid}?kao={ivan}", follow_redirects=False)       # his marker, off the areas

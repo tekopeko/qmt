@@ -121,6 +121,8 @@ CLIENT = ["/", "/raspored", "/raspored?ok=Rezervirano+%E2%9C%93", "/raspored?vie
 # /programi, lists programmes, not the client's, so the owner's walk takes
 # the path the client's found).
 # /tekstovi (25.11.2026): every text of the app on one page, the admin's.
+# /raspored?uredi=grupni (17.12.2026): the raspored's edit mode, the group's
+# grid and "Veličina grupe", where Termini's page, /admin, went.
 # /kao (26.11.2026): "Gledaj kao član", the picker of members to act as;
 # /kao/zapisi its record, the owner's.
 # The template (26.11.2026, build 2: the seed's dvoranski "Predložak —
@@ -142,7 +144,7 @@ CLIENT = ["/", "/raspored", "/raspored?ok=Rezervirano+%E2%9C%93", "/raspored?vie
 # the member view's calendar), staff's own karton and tab with no search,
 # /treninzi the list by razina, Moja članarina.
 OWNER = ["/", "/raspored", "/raspored?view=month", "/raspored?view=week", "/kartoni", "/dvoranski/clanovi", "/dvoranski/predlosci", "gymtpl:Kružni trening",
-         "/admin", "/clanarine", "/clanarine/podaci", "/korisnici", "/statistika", "/programi", "/treninzi/vjezbe", "vjezba:Goblet čučanj",
+         "/raspored?uredi=grupni", "/clanarine", "/clanarine/podaci", "/korisnici", "/statistika", "/programi", "/treninzi/vjezbe", "vjezba:Goblet čučanj",
          "dan:1:uredi", "predlozak:uredi", "predlozak:dan", "/profil", "/tekstovi", "/kao", "/kao/zapisi",
          "/poruke/clanovi",                                       # the trainer's inbox (3.12.2026)
          "nit:1", "/poruke/obavijesti", "/poruke/postavke",       # a thread, messages to many, the hours (5.12.2026)

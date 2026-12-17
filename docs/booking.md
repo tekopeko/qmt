@@ -8,11 +8,14 @@ they came to be is in `roadmap/STATUS.md` and git.
 
 | Route | Who | What |
 |---|---|---|
-| `GET /raspored` | member; staff by their view | the month (a day's termini under it; with `?okvir=1` that zone alone, which a tap swaps in) and the week; booking. Since 15.12.2026 staff's admin view opens on the week, `?tip=<kind>` its kind's filter (`?tip=svi` clears it), `?termin=<id>` a termin's panel opened at load (below, "The admin's raspored") |
+| `GET /raspored` | member; staff by their view | the month (a day's termini under it; with `?okvir=1` that zone alone, which a tap swaps in) and the week; booking. Since 15.12.2026 staff's admin view opens on the week, `?tip=<kind>` its kind's filter (`?tip=svi` clears it), `?termin=<id>` a termin's panel opened at load (below, "The admin's raspored"); since 17.12.2026 `?uredi=<kind>` (with `day`, where "Gotovo" leads back to) the weekly timetable's edit mode, the admin view's alone (below, "The weekly timetable's edit mode") |
+| `POST /raspored/predlozak` | staff | since 17.12.2026 the edit mode's "Spremi promjene": the kind, the cells to open (`otvori`) and to close (`zatvori`), `natrag` |
 | `POST /book/{session_id}` (`series=1` books the weekly repeat too), `POST /book/{session_id}/series` | member | a booking, a weekly series; `view=month` (with `month`, `day`) comes back to the month |
 | `POST /cancel/{session_id}` | member | drops a booking (its gym training with it: `docs/gym-training.md`, rule 3); `view=month` as a booking |
-| `GET /admin`, `POST /admin/templates`, `GET /admin/templates/{id}`, `POST …/edit`, `…/delete`, `…/toggle`, `POST /admin/oneoff` | staff | "Termini": the weekly timetable as an editable grid, one-off termini; since 15.12.2026 the weekly template's page, reached from the raspored ("Tjedni predložak i postavke"), no longer from the bar. `POST /admin/templates` and `/admin/oneoff` take `week` (the raspored's "+ Termin": back to that week); `GET /admin/templates/{id}` takes `natrag` (a termin's "Uredi za svaki tjedan"), which its edit and delete carry back to the raspored |
-| `POST /admin/grupa` | staff | "Veličina grupe" on Termini: how many every group termin takes |
+| `GET /admin` | staff (a member 403) | "Termini", the weekly template's page, until 17.12.2026 (from the bar until 15.12.2026, then the raspored's "Tjedni predložak i postavke"); since then a redirect to `/raspored?uredi=grupni`, where its content went |
+| `POST /admin/templates`, `POST /admin/oneoff` | staff | "Dodaj custom termin"'s two ways ("+ Termin" 15.–17.12.2026; Termini's two forms until then): `week` back to that week, since 17.12.2026 `natrag` (the edit mode's address) back to the edit mode; with neither, this week (Termini until then) |
+| `GET /admin/templates/{id}`, `POST …/edit`, `…/delete` | staff | a weekly slot's form, "Uredi za svaki tjedan": `natrag` (a termin's panel's, the edit mode's list's) which its edit and "Ukloni za svaki tjedan" carry back; with none, `/raspored`. `…/toggle` ("Pauziraj") went on 17.12.2026: a 404 |
+| `POST /admin/grupa` | staff | "Veličina grupe": how many every group termin takes; since 17.12.2026 in the edit mode of the group (on Termini until then), `natrag` back there |
 | `GET /admin/session/{id}`, `POST …/cancel`, `POST …/dodaj`, `POST …/ukloni` | staff | a termin's roster; cancelling a termin ("Ukloni samo ovaj termin" / "Vrati termin" since 15.12.2026, its members told); since 10.12.2026 "Dodaj člana", a member added to a termin that has begun, and since 15.12.2026 to one still ahead, and "Ukloni" of a row added late (Booking, below). Since 15.12.2026 `?okvir=1` is its panel on the raspored and the three posts take `natrag` (back to the raspored's week, the panel open again) |
 | `POST /admin/dan/{day}/zatvori`, `POST /admin/dan/{day}/otvori` | staff | since 15.12.2026 "Zatvori cijeli dan" and "Otvori dan" (below, "A termin removed for its date, a day closed"); `natrag` back to the raspored |
 | `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/odgodi`, `…/treninga`, `…/napomena`, `…/ukloni` | admin | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan's payment day set after its Kraj ("Odgodi uplatu", since 9.12.2026), the number of trainings of the member's own period ("Treninga", since 10.12.2026), staff's note on an uplata ("Napomena", since 10.12.2026), a plan removed |
@@ -45,8 +48,9 @@ or the owner (`_require_admin`), "staff" any staff. The accounts' routes (`/kori
   in `SESSION_KINDS`' order everywhere (`db._kind_order`).
 - **How many a group takes is kept in one place** (1.12.2026, the owner: "it should be 8
   everywhere. Lets store this number at only one place", and no exceptions):
-  `gym_settings.group_size`, which he and the gym owner change on Termini ("Veličina
-  grupe", 2 to 40, `db.set_group_size`). `models.GROUP_SIZE` is only what it starts as. A
+  `gym_settings.group_size`, which he and the gym owner change in the raspored's edit
+  mode of the group since 17.12.2026, on Termini until then ("Veličina grupe", 2 to 40,
+  `db.set_group_size`). `models.GROUP_SIZE` is only what it starts as. A
   weekly group slot and a group termin keep no number of their own (`capacity` NULL: the
   CHECKs, `db.own_places`, which leaves out one a form sends); every other kind has one.
   **Read a termin's places with `db.places(row, db.group_size())`**, or a
@@ -71,10 +75,18 @@ or the owner (`_require_admin`), "staff" any staff. The accounts' routes (`/kori
   is what keeps that date cancelled. The prune first locks the template's future sessions
   FOR UPDATE in `starts_at` order (the order `book_series` locks in), then deletes in a
   second statement those with no booking (`NOT EXISTS`) and not cancelled, so a booking
-  being committed at that moment survives.
-- **Pauziraj** (`db.set_template_active(id, False)`) prunes the same way, so weeks already
-  opened stop offering the slot; booked termini stay. Aktiviraj lets the weeks materialize
-  again.
+  being committed at that moment survives. A deletion ("Ukloni za svaki tjedan", a closed
+  hour of the edit mode: `db._remove_slot`) takes the table `session_templates` first
+  since 17.12.2026 (`db._SLOTS_LOCK`, SHARE ROW EXCLUSIVE), the edit mode's save's lock,
+  then the termini, then the row.
+- **"Pauziraj" went on 17.12.2026** (the owner: "I would remove the "pauziraj" option
+  completely, this just makes things complicated"): its route, `POST
+  /admin/templates/{id}/toggle`, and `db.set_template_active`. The column
+  `session_templates.active` stays, so the release before this one still runs on the
+  database (`DEPLOY.md`, a rollback; none is paused on production): a paused slot makes
+  no termini (the materializations, a day's closing, a series read it), and opening its
+  hour in the edit mode runs it again instead of making a second one. Until then a pause
+  pruned as an edit does and "Aktiviraj" let the weeks materialize again.
 - **An empty termin closes** `CLOSE_EMPTY_HOURS` (4) before it starts (`db.is_closed`:
   derived, never stored). One booking keeps it open to anyone until it starts. The
   calendar says "zatvoreno", dimmed, never crossed out.
@@ -372,8 +384,13 @@ section).
 - **The bar above the week and the month** (`_raspored_admin.html`'s `toolbar`): "Tip
   termina", a labelled select ("Svi tipovi", then each of `SESSION_KINDS` by its
   `PLAN_LABELS` name; with the script a choice shows at once, without it "Prikaži"),
-  "+ Termin" (the week's) and "Tjedni predložak i postavke" (`/admin`, Termini, which
-  left the bar). One wrapping row: under each other on a phone.
+  "Uredi tjedni raspored" (since 17.12.2026: a form to the edit mode of the kind shown,
+  the group's while every kind is, with the day shown, `data-shown-day`; next section)
+  and "Dodaj custom termin" (the week's). One wrapping row: under each other on a phone.
+  "+ Termin" and "Tjedni predložak i postavke" (`/admin`, Termini) until 17.12.2026 (the
+  owner: "why did we keep the "tjedni predlozak i postavke" button. Can't he edit
+  everything from the raspored tab now? … I would remove the "tjedni predlozak i
+  postavke" button completely").
 - **"Tip termina"** is kept in the staff account's session (`tip`): set by `?tip=<kind>`,
   cleared by `?tip=svi` (or any value that is no kind), so it holds across the week's
   arrows, the two views, a day's tap, a form's way back and with no script (the select's
@@ -414,16 +431,104 @@ section).
   beside her red dot) and "Otvori dan". Each asks first with its counts: the termini it
   removes or brings back (every kind) and the members it tells (`db.holders`, one
   statement for the page).
-- **"+ Termin"** (`#noviDlg`): one dialog with the fields of Termini's two forms (Naziv,
-  Tip termina, Datum or Dan, Početak, Trajanje, the places where the kind has its own,
-  Napomena) and one choice, "Samo ovaj datum" or "Svaki tjedan": the script sets the
+- **"Dodaj custom termin"** (`#noviDlg`, `_raspored_admin.html`'s `novi_dialog`; "+
+  Termin" until 17.12.2026, the owner: "If there is a special kind of training which is
+  longer or shorter than 60 minutes. He can still add it via the +Termin which we ill
+  rename to "Dodaj custom termin""): one dialog with the fields of Termini's two forms
+  (Naziv, Tip termina, Datum or Dan, Početak, Trajanje, the places where the kind has its
+  own, Napomena) and one choice, "Samo ovaj datum" or "Svaki tjedan": the script sets the
   form's action, `/admin/oneoff` or `/admin/templates`, and disables the other's day
   field. It opens on the day the week shows (its date, its weekday) and the filter's
   kind. Back to the week of that date on that day, with a flash ("Termin je dodan." /
   "Termin je dodan u tjedni raspored: ponavlja se svaki tjedan."), a refusal back to the
-  week it was opened on. Without the script "+ Termin" leads to Termini's forms
-  (`/admin#nova`), **which stay** (the smaller change; Termini's own forms come back to
-  Termini as before). The empty week's "Dodaj ih u rasporedu →" opens the dialog too.
+  week it was opened on; from the edit mode (next section) back to the edit mode. Its
+  dialog needs the script, so its ways in are drawn `hidden` and the script shows them
+  (its way without one was Termini's forms, `/admin#nova`, until 17.12.2026). The empty
+  week's "Dodaj ih u rasporedu →" opens the dialog too.
+
+## The weekly timetable's edit mode (17.12.2026)
+
+The owner: "Can we make this editing of the raspored user friendly in the sense that not
+every termin has to be entered manually but I choose "tip termina" on the raspored, go to
+edit mode and then I can see every hourly time slot which is not yet selected as open and
+then he can change the template just by clicking to activate or not activate a certain
+timeslot. Similar for all other "tip termina""; the same day "Dont put the grid on
+weekends please". `/raspored?uredi=<kind>` (`app._weekly_edit`, `raspored_uredi.html`):
+the admin view's alone, any staff (a Trener too); any other value, a member, staff's
+member view: the raspored as it is. No week's arrows, no day's tools, no termini: the
+weekly timetable is no week's.
+
+- **The head**: "Uređivanje tjednog rasporeda", then the kind's name and how it works
+  ("Dodirni sat da ga otvoriš ili zatvoriš. Vrijedi za svaki tjedan, a sprema se tek na
+  „Spremi promjene”."). **The bar**: the kind's select (the toolbar's "Tip termina"
+  without "Svi tipovi"; with the script another kind shows at once, without it
+  "Prikaži"; the session's filter is not touched), "Dodaj custom termin" and "Gotovo",
+  back to the week of `day` (the day the raspored showed; with none, `/raspored`).
+- **The grid**: five columns, Monday to Friday (no Saturday, no Sunday, whatever the kind
+  holds), a row for every hour's start from 06:00 to 21:00 (`app.GRID_HOURS`) and for any
+  other hour where an open cell stands. A cell is a weekday and an hour of the kind
+  (`db.grid_cell`): **open** while a plain weekly slot of the kind stands there (60
+  minutes, on the hour, running), else **closed**; an open one knows how many of its
+  termini ahead hold a booking and are not removed (`data-booked`, `db.weekly_hours`).
+  A tap marks a cell to be opened or closed, a second takes the mark back; nothing is
+  written by a tap. Its four looks differ by more than colour: closed the inset grey, no
+  sign; open the calendars' deep green under a white ✓; to be opened a light green
+  inside a dashed red edge under a red +; to be closed the grey inside the dashed red
+  edge under a red −; a legend above the grid names them. A screen reader hears
+  "ponedjeljak 07:00, otvoren" (", zatvara se" while marked); with the script a cell is
+  a button (`aria-pressed`). Five columns fit a 360px phone with no sideways scroll, a
+  cell 44px tall.
+- **The bar at the window's foot** (`.ud-bar`, sticky in the form; over the editor's ✎
+  for an admin), while a cell is marked: what a save does in words ("3 termina se
+  otvaraju, 2 se zatvaraju"), "Odbaci" (the form's reset) and "Spremi promjene".
+- **Questions** (base.html's styled confirm, never a native one): a save that closes
+  hours whose termini ahead hold bookings asks first with their number and the way to
+  them ("Rezervirani termini zatvorenih sati ostaju u rasporedu: 4. Ukloni ih
+  pojedinačno, „Ukloni samo ovaj termin”, pa članovi dobivaju obavijest."); while marks
+  wait, another kind, "Gotovo", any link and any form of the page ask "Odbaciti označene
+  promjene?" first (a dialog's ✕ does not).
+- **Without the script** each cell is a checkbox of the one form (its name `otvori` on a
+  closed cell, `zatvori` on an open one), its mark's look by `:checked`, the bar by
+  `:has`, "Odbaci" the form's reset: the save works the same, with no count in words and
+  no question. "Dodaj custom termin" needs the script (not drawn without it).
+- **Saving** (`POST /raspored/predlozak`, `db.set_weekly_hours`, one transaction): the
+  marks alone, never the whole grid, so a page drawn before another account's save never
+  undoes it. A cell to open with no slot gets a new weekly slot of 60 minutes, its title
+  the one most of the kind's running slots carry (a tie: the oldest slot's; none, the
+  kind's `PLAN_LABELS` name), its places for every kind but the group the number most of
+  them carry (none: 1), a group's none (the one size), no note; a cell that holds a
+  paused slot ("Pauziraj"'s leftover) gets it running again instead. A cell to close:
+  each running slot in it goes as "Ukloni za svaki tjedan" takes one (its termini ahead
+  nobody booked go; the booked, the removed and the past stay, no longer the slot's). A
+  mark another account answered first (a cell to open that is open, to close that is
+  closed) is skipped. Back to the edit mode with a flash that counts and says what
+  stayed: "Tjedni raspored je promijenjen: otvoreno 3, zatvoreno 2. Rezervirani termini
+  zatvorenih sati ostaju u rasporedu: 4." (a zero part left out; the last sentence only
+  with such termini; "Ništa nije promijenjeno: tjedni raspored je već takav." for none).
+  Refused, nothing written: a mark of a Saturday or a Sunday (`db.WEEKEND_REFUSAL`:
+  "Subota i nedjelja nisu u tjednoj mreži: termin za vikend dodaj s „Dodaj custom
+  termin”, Svaki tjedan."), a cell that is no weekday's hour, one marked both ways, a kind
+  that is none (`db.CELL_REFUSAL`). One log line, counts and ids alone: `[raspored]
+  weekly grupni by 3: opened 2, closed 1, kept 4`.
+- **Locks**: the table `session_templates` first (`db._SLOTS_LOCK`, SHARE ROW EXCLUSIVE:
+  no other save, slot's add, edit or deletion shares it; a week's materialization, which
+  reads the slots, never waits on it), so a second save waits for the first and reads
+  what it wrote: two saves at once never make two slots for one cell
+  (`tests/test_raspored_uredi.py`, two connections). Then each closing slot's termini
+  (FOR UPDATE in `starts_at` order), then its row.
+- **Under the grid**: "Posebni termini u tjednom rasporedu", the kind's running slots
+  that are no cell (another length, another minute, a Saturday's or a Sunday's), each
+  its day and time, its title and "Uredi" (its form, which comes back here); none, no
+  list. A weekend's slot or one of another length is added with "Dodaj custom termin"
+  ("Svaki tjedan"). Then for the group "Veličina grupe" (`id="grupa"`, Termini's form
+  until that day: its number, 2 to 40, "Spremi"), back here with its flash; the places'
+  hint in the dialog and the slot's form leads to `/raspored?uredi=grupni#grupa`.
+- **The weekly slot's form** (`template_edit.html`, "Uredi za svaki tjedan"): its crumb
+  "Raspored / <title>", to `natrag` or `/raspored`; "Obriši stavku" is "Ukloni za svaki
+  tjedan" since that day, asking "„Grupni trening”, ponedjeljak 07:00–08:00. Budući
+  termini koje nitko nije rezervirao nestaju iz rasporeda; rezervirani ostaju na svojim
+  datumima (…)"; its flashes "Promjena je spremljena u tjednom rasporedu. …" and "Termin
+  je uklonjen iz tjednog rasporeda. …".
 
 ## A termin removed for its date, a day closed (15.12.2026)
 
@@ -1348,7 +1453,10 @@ needs a booking inside the cutoff makes the booking row directly.
 `note` and `PAYMENT_NOTE_MAX` since 10.12.2026, the same migration), `PlanExtension`, `ReminderLog`, `PaymentDetails`, `PushKeys`,
 `PushDevice`, `GoogleCalendar`; `PAY_PLANS`, `PAKETI`, `PRICE_KEYS`, `PLAN_TYPES`,
 `SESSION_KINDS`, `PLAN_LABELS`, `ONLINE_TIERS`, `PAYMENT_METHODS`, `member_status`.
-`db.py`: the sections "timetable", "a termin removed for one date, a day closed" (since
+`db.py`: the sections "timetable" (since 17.12.2026 `_SLOTS_LOCK`, `_remove_slot`),
+"the weekly timetable's grid" (since 17.12.2026: `GRID_DAYS`, `GRID_MINUTES`,
+`grid_cell`, `WeeklyHours`, `weekly_hours`, `WeeklyChange`, `set_weekly_hours`, `_most`,
+`WEEKEND_REFUSAL`, `CELL_REFUSAL`), "a termin removed for one date, a day closed" (since
 15.12.2026: `Removed`, `_set_removed`, `set_session_canceled`, `set_day_removed`,
 `day_bounds`, `holders`), "booking", "staff add a member to a termin that has
 begun" (since 10.12.2026: `late_refusal`, `add_late`, `remove_late`, `added_late`,
@@ -1365,8 +1473,10 @@ is the one that talks to Google. `reminders.py` since 15.12.2026 also "a termin 
 a member on, removed or brought back" (`termin_line`, `tell_added`, `tell_changed`),
 `mailer.py` `changed_words` and `send_termini_changed`. `app.py`: "calendar" (since
 15.12.2026 `_termini_days`, the week's and the month's day's termini; `_month_day`,
-`_month_zone`; `_day_tools`, `_admin_view`), "trainer admin" (since 15.12.2026
-`_raspored_path`, `_flashed`, `_week_of`, `_termin_back`, `_told`, `_day_change`),
+`_month_zone`; `_day_tools`, `_admin_view`; since 17.12.2026 `GRID_HOURS`,
+`_weekly_edit`, the edit mode), "trainer admin" (since 15.12.2026
+`_raspored_path`, `_flashed`, `_week_of`, `_termin_back`, `_told`, `_day_change`; since
+17.12.2026 "the weekly timetable's grid": `_GRID_MARK`, `save_weekly_hours`),
 "članarine" (`_pay_said`, `_next_said`: a plan's dates in staff's sentences),
 "korisnici", "paying to the account", "push notifications", "his termini in his Google
 Calendar". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
@@ -1375,9 +1485,11 @@ Calendar". Templates: `_uplata.html` / `uplata.html`, `_pretplata.html` /
 and `_raspored_dan.html` (since 15.12.2026: the month's day under it, `?okvir=1` alone, and
 the termin's row, the plan's dates and the lines the week shares with it),
 `_raspored_admin.html` (since 15.12.2026: the admin view's bar, a day's tools, the two
-dialogs, their styles and script), `_roster.html` (since 15.12.2026: a termin's inside,
-its page's and its panel's),
-`admin.html`, `template_edit.html`, `roster.html`, `clanarine.html`,
+dialogs, their styles and script; since 17.12.2026 `novi_dialog` and `novi_script`, the
+edit mode's too), `_roster.html` (since 15.12.2026: a termin's inside,
+its page's and its panel's), `raspored_uredi.html` (since 17.12.2026: the edit mode;
+`admin.html`, Termini, went that day),
+`template_edit.html`, `roster.html`, `clanarine.html`,
 `moja_clanarina.html`, `korisnici.html`, `statistika.html`.
 
 ## Tests
@@ -1390,9 +1502,16 @@ sentences for a day, staff's rows, what a booking and a cancellation come back t
 `test_raspored_admin.py` (since 15.12.2026 the admin's raspored: the week it opens on,
 "Tip termina", a termin's panel and its guard, "Kao član" from it, "Dodaj člana" ahead
 with each refusal and begun, a termin removed and back with who is told and who sees it,
-a day closed and opened, one past the window, "+ Termin" both ways and the slot's form
+a day closed and opened, one past the window, "+ Termin" ("Dodaj custom termin" since 17.12.2026) both ways and the slot's form
 back, a Trener, two connections at once, and in a browser the panel on a phone and from
 861px, its form back with it open, the filter, a day's question, 360px),
+`test_raspored_uredi.py` (since 17.12.2026 the edit mode: who gets it and for which
+kinds, the grid from the template, a save's opens and closes by the rule, a mark
+answered first, a paused slot run again, what a closing keeps, the flashes, a weekend's
+mark refused, two connections at once, "Pauziraj" gone and `/admin` a redirect,
+"Veličina grupe" there and back, the slot's form's words, the toolbar and "Dodaj custom
+termin" back, and in a browser at 390 px the taps, the bar, the questions and a save,
+360 px),
 `test_uplata.py` (the account, the windows, the confirmation, the login window),
 `test_push.py` (the notifications; since 10.12.2026 the istekla claims' migration and a
 chat message's tag and number), `test_dodaj_clana.py` ("Dodaj člana", 10.12.2026: which

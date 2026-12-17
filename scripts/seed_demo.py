@@ -50,7 +50,7 @@ CLIENTS = [
 # 16:05/16:10/16:15 capacity hack the old Setmore setup needed; a group has no
 # places of its own (None: models.GROUP_SIZE). INDIVIDUAL 1:1
 # Mon-Fri 20:00-21:00 (placeholder until the trainer confirms his real slots —
-# he can edit everything in /admin now).
+# he edits everything on the raspored, in its edit mode).
 GROUP_DAYS = [0, 2, 3, 4]                     # pon, sri, čet, pet
 GROUP_HOURS = ["07:00", "16:00", "17:00", "18:00", "19:00"]
 # REFORMER 1:1 beside every group (30.11.2026, as the trainer entered it):

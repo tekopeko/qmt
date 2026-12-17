@@ -203,7 +203,8 @@ has not said, and every guest, gets every page as before.
 
 ## The group's size in a text
 
-How many a group takes is one number, changed on Termini (`docs/booking.md`), and **a text
+How many a group takes is one number, changed in the raspored's edit mode of the group
+(Termini until 17.12.2026; `docs/booking.md`), and **a text
 says it as `{grupa}`** (`copy.GROUP_TOKEN`, 1.12.2026). Every text of this page prints it
 as the number (`app._with_group`, in the filter `gendered` and in `copy_text`), and the
 editor sees and types the word, as with the slash forms (`data-raw`, and `shown` in a

@@ -40,9 +40,12 @@
     // name a week or a month by its date, which is no page here; each leads
     // to that view's one page (a member's month is /raspored itself; the
     // trainer's, whose raspored opens on the week since 15.12.2026, is held
-    // as /raspored?view=month, which the exact address finds first)
+    // as /raspored?view=month, which the exact address finds first). The
+    // trainer's edit mode (17.12.2026) is one page too, the group's: its
+    // way in and another kind carry the kind and a day
     if (u.pathname === "/raspored" && u.search) {
-      mapped = /[?&]view=month/.test(u.search) ? "/raspored"
+      mapped = /[?&]uredi=/.test(u.search) ? "/raspored?uredi=grupni"
+             : /[?&]view=month/.test(u.search) ? "/raspored"
              : /[?&](week|view=week)/.test(u.search) ? "/raspored?view=week" : exact;
     }
     MAP.grupe.forEach(function (g) { if (g.mapa === MAPA) order.push(g); });

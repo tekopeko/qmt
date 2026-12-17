@@ -1383,31 +1383,205 @@ def update_template(template_id: int, title: str, weekday: int, start_min: int,
         return True
 
 
+# The weekly slots' table, locked before any slot's termini (17.12.2026): a
+# deletion and a save of the grid take it in this mode, which conflicts with
+# itself and with a slot's add or edit (their own write's ROW EXCLUSIVE; an
+# edit flushes before its prune), never with a week's materialization (it
+# reads the slots). Two writers wait for each other at the table, never on
+# each other's termini in a circle.
+_SLOTS_LOCK = "LOCK TABLE session_templates IN SHARE ROW EXCLUSIVE MODE"
+
+
+def _remove_slot(s, t: SessionTemplate, now: datetime) -> int:
+    """A weekly slot out of the timetable ("Ukloni za svaki tjedan", a
+    closed hour of the grid): its future termini nobody booked go
+    (_prune_future_unbooked: the booked, the removed and the past stay),
+    then its row (the termini that stay lose their link to it, template_id
+    NULL: ondelete SET NULL). Returns how many of its termini after `now`
+    stay booked and not removed, counted under the prune's locks."""
+    _prune_future_unbooked(s, t.id)
+    kept = s.scalar(select(func.count()).select_from(TrainingSession).where(
+        TrainingSession.template_id == t.id, TrainingSession.starts_at > now, ~TrainingSession.canceled))
+    s.delete(t)
+    return kept
+
+
 def delete_template(template_id: int) -> bool:
+    """"Ukloni za svaki tjedan" (_remove_slot); False for no such slot.
+
+    Locks: the table first (since 17.12.2026, _SLOTS_LOCK), then
+    the slot's future termini (FOR UPDATE in starts_at order), then its row.
+    Until then the table's lock came with the row's deletion, after the
+    termini, the other way round from a save of the grid that closes the
+    same hour (set_weekly_hours): the two could wait on each other."""
     with session_scope() as s:
+        s.execute(sa_text(_SLOTS_LOCK))
         t = s.get(SessionTemplate, template_id)
         if t is None:
             return False
-        _prune_future_unbooked(s, template_id)
-        s.delete(t)          # booked/past sessions survive via ondelete=SET NULL
+        _remove_slot(s, t, datetime.now(config.TZ))
         return True
 
 
-def set_template_active(template_id: int, active: bool) -> bool:
-    """Pause a weekly slot (`active` False) or run it again; False for no
-    such slot. Pausing prunes its future termini that nobody booked and the
-    trainer did not cancel (_prune_future_unbooked, as an edit does), so
-    the weeks already opened offer none of it, as the others do not
-    (29.11.2026: until then it only flipped the flag); a booked one stays,
-    as on an edit. Active again, its weeks materialize as ever."""
+# ---------- the weekly timetable's grid (17.12.2026) ----------
+#
+# The owner (17.12.2026): "Can we make this editing of the raspored user
+# friendly in the sense that not every termin has to be entered manually but
+# I choose "tip termina" on the raspored, go to edit mode and then I can see
+# every hourly time slot which is not yet selected as open and then he can
+# change the template just by clicking to activate or not activate a certain
+# timeslot. Similar for all other "tip termina". If there is a special kind
+# of training which is longer or shorter than 60 minutes. He can still add
+# it via the +Termin"; and the same day "Dont put the grid on weekends
+# please". A kind's grid is its plain weekly slots: Monday to Friday, 60
+# minutes, on the hour, one cell each, (weekday, hour). Every other slot of
+# the kind (another length, another minute, a Saturday or a Sunday) is no
+# cell: the page lists it under the grid and its own form edits it.
+# "Pauziraj" went that day (the owner: "I would remove the "pauziraj" option
+# completely, this just makes things complicated"); session_templates.active
+# stays, for the release before this one runs on the database (DEPLOY.md's
+# rollback): a paused slot still makes no termini and is no open cell, and
+# opening its cell runs it again.
+
+GRID_DAYS, GRID_MINUTES = 5, 60                   # Monday to Friday; a cell is an hour
+WEEKEND_REFUSAL = ("Subota i nedjelja nisu u tjednoj mreži: termin za vikend dodaj s „Dodaj custom termin”, "
+                   "Svaki tjedan.")
+CELL_REFUSAL = "Neispravan sat tjednog rasporeda: ništa nije promijenjeno."
+
+
+def grid_cell(t: SessionTemplate) -> tuple[int, int] | None:
+    """A weekly slot's cell in its kind's grid, (weekday, hour), or None
+    for a slot that is no cell: another length, another minute, a
+    Saturday's or a Sunday's."""
+    if t.weekday < GRID_DAYS and t.duration_min == GRID_MINUTES and t.start_min % 60 == 0:
+        return t.weekday, t.start_min // 60
+    return None
+
+
+class WeeklyHours(NamedTuple):
+    """A kind's weekly timetable as its grid draws it (weekly_hours): each
+    open cell, (weekday, hour), with how many of its termini ahead hold a
+    booking and are not removed (a closing keeps those, so the page asks
+    first with their number); and its running slots that are no cell, by
+    day and time."""
+
+    open: dict[tuple[int, int], int]
+    custom: list[SessionTemplate]
+
+
+def weekly_hours(kind: str, now: datetime | None = None) -> WeeklyHours:
+    """The grid of `kind` (the edit mode of the admin's raspored): its
+    running slots, the plain ones as open cells, the rest listed. Two
+    statements, the slots and their booked termini ahead."""
+    now = now or datetime.now(config.TZ)
     with session_scope() as s:
-        t = s.get(SessionTemplate, template_id)
-        if t is None:
-            return False
-        t.active = active
-        if not active:
-            _prune_future_unbooked(s, template_id)
-        return True
+        slots = list(s.scalars(select(SessionTemplate).where(SessionTemplate.kind == kind, SessionTemplate.active)
+                               .order_by(SessionTemplate.weekday, SessionTemplate.start_min, SessionTemplate.id)))
+        booked = dict(s.execute(
+            select(TrainingSession.template_id, func.count(TrainingSession.id))
+            .where(TrainingSession.template_id.in_([t.id for t in slots]), TrainingSession.starts_at > now,
+                   ~TrainingSession.canceled, select(Booking.id).where(Booking.session_id == TrainingSession.id).exists())
+            .group_by(TrainingSession.template_id)).all()) if slots else {}
+    opened: dict[tuple[int, int], int] = {}
+    custom = []
+    for t in slots:
+        cell = grid_cell(t)
+        if cell is None:
+            custom.append(t)
+        else:
+            opened[cell] = opened.get(cell, 0) + booked.get(t.id, 0)
+    return WeeklyHours(opened, custom)
+
+
+def _most(slots: list[SessionTemplate], value):
+    """The value most of `slots` carry, a tie the oldest slot's (`slots`
+    oldest first); None for no slot."""
+    counts: dict = {}
+    for t in slots:
+        counts[value(t)] = counts.get(value(t), 0) + 1
+    if not counts:
+        return None
+    top = max(counts.values())
+    return next(value(t) for t in slots if counts[value(t)] == top)
+
+
+class WeeklyChange(NamedTuple):
+    """What a save of a kind's grid did (set_weekly_hours): how many cells
+    it opened and how many it closed (a mark another account answered
+    first counts in neither), and how many termini ahead of the closed ones
+    stay, booked and not removed."""
+
+    opened: int
+    closed: int
+    kept: int
+
+
+def set_weekly_hours(kind: str, opening, closing) -> WeeklyChange:
+    """A save of `kind`'s grid: the cells (weekday, hour) to open and the
+    ones to close, the marks staff made, never the whole grid (a page drawn
+    before another account's save must not undo it). In ONE transaction,
+    for that kind's plain slots alone:
+
+    - a cell to open with no slot gets a new weekly slot of 60 minutes, its
+      title the one most of the kind's running slots carry (a tie: the
+      oldest slot's; none, PLAN_LABELS), its places the number most of them
+      carry (none: 1), a group's none (the one size: own_places), no note;
+      a cell that holds a paused slot gets it running again instead;
+    - a cell to close: each running slot in it goes as "Ukloni za svaki
+      tjedan" takes one (_remove_slot: its future termini nobody booked go,
+      the booked, the removed and the past stay);
+    - a cell to open that is open, or to close that is closed (another
+      account was first), is skipped.
+
+    ValueError with staff's sentence, nothing written: a Saturday or a
+    Sunday (WEEKEND_REFUSAL: the grid's days are five), a cell that is no
+    weekday's hour, one marked both ways, a kind that is none (CELL_REFUSAL).
+
+    Locks: the table session_templates first (_SLOTS_LOCK, SHARE
+    ROW EXCLUSIVE, which no other save, slot's add, edit or deletion shares,
+    while a week's materialization, which only reads the slots, never waits
+    on it): a second save waits there for the first to commit and then reads
+    what it wrote, so two saves at once never make two slots for one cell.
+    Then each closing slot's future termini (FOR UPDATE in starts_at order,
+    _prune_future_unbooked), then its row. A table's lock before its rows."""
+    opening, closing = set(opening), set(closing)
+    marks = opening | closing
+    if any(weekday in (5, 6) for weekday, _ in marks):
+        raise ValueError(WEEKEND_REFUSAL)
+    if (kind not in SESSION_KINDS or opening & closing
+            or any(not (0 <= weekday < GRID_DAYS and 0 <= hour <= 23) for weekday, hour in marks)):
+        raise ValueError(CELL_REFUSAL)
+    now = datetime.now(config.TZ)
+    with session_scope() as s:
+        s.execute(sa_text(_SLOTS_LOCK))
+        slots = list(s.scalars(select(SessionTemplate).where(SessionTemplate.kind == kind)
+                               .order_by(SessionTemplate.created_at, SessionTemplate.id)))
+        running = [t for t in slots if t.active]
+        title = _most(running, lambda t: t.title) or PLAN_LABELS[kind]
+        places = None if kind == GROUP_KIND else (_most(running, lambda t: t.capacity) or 1)
+        cells: dict[tuple[int, int], list[SessionTemplate]] = {}
+        for t in slots:
+            cell = grid_cell(t)
+            if cell is not None:
+                cells.setdefault(cell, []).append(t)
+        closed = kept = 0
+        for cell in sorted(closing):
+            gone = [t for t in cells.get(cell, ()) if t.active]
+            for t in gone:
+                kept += _remove_slot(s, t, now)
+            closed += bool(gone)
+        opened = 0
+        for weekday, hour in sorted(opening):
+            here = cells.get((weekday, hour), [])
+            if any(t.active for t in here):
+                continue
+            if here:
+                here[0].active = True                      # a paused one, the oldest: running again
+            else:
+                s.add(SessionTemplate(title=title, kind=kind, weekday=weekday, start_min=hour * 60,
+                                      duration_min=GRID_MINUTES, capacity=own_places(kind, places), note=None))
+            opened += 1
+        return WeeklyChange(opened, closed, kept)
 
 
 def _materialize(s, t: SessionTemplate, day: date) -> datetime:
@@ -1427,6 +1601,26 @@ def _materialize(s, t: SessionTemplate, day: date) -> datetime:
     return starts
 
 
+def _materialized(work) -> None:
+    """A materialization (`work`, what it does with a session) in its own
+    transaction, and once more when a weekly slot it read went meanwhile
+    (17.12.2026). A slot removed between the reading of the slots and the
+    insert of one of its termini fails that insert on the termin's link to
+    it (an IntegrityError, the whole statement gone): a member's raspored
+    answered with an error at the moment staff closed an hour. That moment
+    was a rare "Obriši stavku" until an hour could be closed with a tap
+    (set_weekly_hours). The second run reads the slots as they then are; a
+    second failure is raised, as the first was until now."""
+    for last in (False, True):
+        try:
+            with session_scope() as s:
+                work(s)
+            return
+        except IntegrityError:
+            if last:
+                raise
+
+
 def materialize_week(monday) -> None:
     """Ensure every active template has a concrete session in the given week.
 
@@ -1441,11 +1635,14 @@ def materialize_week(monday) -> None:
         # Past weeks render whatever exists; fabricating "history" or letting a
         # client mint unbounded rows by walking ?week= is not materialization's job.
         return
-    with session_scope() as s:
+
+    def work(s) -> None:
         templates = s.scalars(select(SessionTemplate).where(SessionTemplate.active)
                               .order_by(SessionTemplate.id)).all()  # stable order: no deadlocks
         for t in templates:
             _materialize(s, t, monday + timedelta(days=t.weekday))
+
+    _materialized(work)         # once more if a slot went meanwhile (17.12.2026)
 
 
 def materialize_weeks(mondays) -> None:
@@ -1462,7 +1659,8 @@ def materialize_weeks(mondays) -> None:
     weeks = sorted({m for m in mondays if this_monday <= m <= last_day - timedelta(days=6)})
     if not weeks:
         return
-    with session_scope() as s:
+
+    def work(s) -> None:
         templates = s.scalars(select(SessionTemplate).where(SessionTemplate.active)
                               .order_by(SessionTemplate.id)).all()
         rows = []
@@ -1474,6 +1672,8 @@ def materialize_weeks(mondays) -> None:
                                                                           t.start_min % 60, tzinfo=config.TZ)})
         if rows:
             s.execute(pg_insert(TrainingSession).values(rows).on_conflict_do_nothing(constraint="uq_session_template_start"))
+
+    _materialized(work)         # once more if a slot went meanwhile (17.12.2026)
 
 
 def sessions_between(start: datetime, end: datetime, now: datetime | None = None) -> list[dict]:

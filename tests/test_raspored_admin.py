@@ -197,16 +197,17 @@ def cell(page: str, d: date) -> str:
 def test_the_admin_view_opens_on_the_week_and_a_member_and_the_member_view_on_the_month():
     """Staff's admin view: /raspored is today's week (the month its icon's,
     ?view=month); the member view and a member: the month, as before. The
-    admin view's bar above it: "Tip termina", "+ Termin", the weekly
-    template's page."""
+    admin view's bar above it: "Tip termina", "Uredi tjedni raspored" and
+    "Dodaj custom termin" (since 17.12.2026: "+ Termin" and the weekly
+    template's page until then; tests/test_raspored_uredi.py)."""
     ids = cast()
     t = client_for("trener@test.local")
     page = t.get("/raspored").text
     assert WEEK in page and MONTH not in page and f'data-week="{monday_of(config.today())}"' in page
-    assert '<select id="tipSel" name="tip">' in page and 'href="/admin#nova" data-novi>+ Termin</a>' in page
-    assert '<a class="act act-quiet" href="/admin">Tjedni predložak i postavke</a>' in page
+    assert '<select id="tipSel" name="tip">' in page and 'href="#noviDlg" data-novi hidden>Dodaj custom termin</a>' in page
+    assert ">Uredi tjedni raspored</button>" in page and "Tjedni predložak i postavke" not in page
     month = t.get("/raspored?view=month").text
-    assert MONTH in month and '<select id="tipSel" name="tip">' in month and "data-novi>+ Termin" not in month
+    assert MONTH in month and '<select id="tipSel" name="tip">' in month and "data-novi hidden>Dodaj custom termin" not in month
     t.post("/pogled", data={"view": "member"})
     page = t.get("/raspored").text
     assert MONTH in page and 'id="tipSel"' not in page and 'id="terminDlg"' not in page
@@ -216,8 +217,8 @@ def test_the_admin_view_opens_on_the_week_and_a_member_and_the_member_view_on_th
 
 def test_the_bar_has_no_termini_and_its_page_lights_raspored():
     """Termini left the bar (Treninzi: Raspored, Dvoranski treninzi, Online
-    treninzi, Vježbe); /admin is reached from the raspored and lights its
-    Raspored, with a way back."""
+    treninzi, Vježbe); /admin, reached from the raspored until 17.12.2026,
+    leads to the raspored's edit mode since, which lights its Raspored."""
     cast()
     t = client_for("coach@test.local")
     page = t.get("/raspored").text
@@ -227,8 +228,7 @@ def test_the_bar_has_no_termini_and_its_page_lights_raspored():
     assert 'href="/admin"' not in menu
     admin = t.get("/admin").text
     assert '<a href="/raspored" role="menuitem" aria-current="page">' in admin
-    assert '<nav class="crumbs" aria-label="Putanja"><a href="/raspored">Raspored</a>' in admin
-    assert '<h2 id="nova"' in admin                     # "+ Termin"'s way without the script
+    assert "<h1>Uređivanje tjednog rasporeda</h1>" in admin
 
 
 # ---------- "Tip termina" ----------
@@ -613,7 +613,9 @@ def test_a_day_past_the_booking_window_is_made_closed_and_stays_closed(monkeypat
     db.add_template("Jutarnji", d.weekday(), 9 * 60, 60, None, None)
     db.add_template("Večernji", d.weekday(), 18 * 60, 60, None, None)
     paused = db.add_template("Pauzirani", d.weekday(), 12 * 60, 60, None, None)
-    db.set_template_active(paused, False)
+    from qmt.models import SessionTemplate
+    with db.session_scope() as s:                       # paused ("Pauziraj"'s leftover: no route pauses one since 17.12.2026)
+        s.get(SessionTemplate, paused).active = False
     t = client_for("trener@test.local")
     url = f"/raspored?week={monday_of(d)}&day={d}"
     page = t.get(url).text
@@ -640,9 +642,10 @@ def test_plus_termin_both_ways_comes_back_to_the_week_and_the_slot_s_form_to_the
     """The dialog posts to Termini's routes with the week it showed:
     "Samo ovaj datum" (/admin/oneoff) back to its date's week on its day,
     "Svaki tjedan" (/admin/templates) back to the shown week on its
-    weekday; a refusal back to the week. Termini's own form still back to
-    Termini. A templated termin's panel offers "Uredi za svaki tjedan",
-    whose form comes back to the raspored after a save or a delete."""
+    weekday; a refusal back to the week. A form with no week (Termini's,
+    which went on 17.12.2026) back to this week. A templated termin's panel
+    offers "Uredi za svaki tjedan", whose form comes back to the raspored
+    after a save or a delete."""
     cast()
     t = client_for("coach@test.local")
     monday = monday_of(config.today())
@@ -672,7 +675,8 @@ def test_plus_termin_both_ways_comes_back_to_the_week_and_the_slot_s_form_to_the
                                       "time": "09:00"}, follow_redirects=False)
     assert location(r) == f"/raspored?week={monday}&error=Neispravan datum ili vrijeme."
     r = t.post("/admin/templates", data={"title": "Termini", "weekday": "1", "time": "09:00"}, follow_redirects=False)
-    assert location(r) == "/admin"                                          # Termini's own form, as ever
+    assert location(r) == (f"/raspored?week={monday}&day={monday + timedelta(days=1)}"   # no week: this one
+                           "&ok=Termin je dodan u tjedni raspored: ponavlja se svaki tjedan.")
     later = ahead(15)
     t.get(f"/raspored?week={monday_of(later)}")                             # its weeks made
     with db.session_scope() as s:
@@ -686,13 +690,15 @@ def test_plus_termin_both_ways_comes_back_to_the_week_and_the_slot_s_form_to_the
     assert f'<input type="hidden" name="natrag" value="{back.replace("&", "&amp;")}">' in form
     r = t.post(f"/admin/templates/{slot.id}/edit", data={"natrag": back, "title": "Večernji", "kind": "grupni",
                                                        "weekday": "3", "time": "20:00"}, follow_redirects=False)
-    assert location(r) == back + "&ok=Stavka je ažurirana. Budući termini bez rezervacija su preračunati."
+    assert location(r) == back + ("&ok=Promjena je spremljena u tjednom rasporedu. Budući termini bez rezervacija su "
+                                  "preračunati; rezervirani ostaju kakvi jesu.")
     r = t.post(f"/admin/templates/{slot.id}/edit", data={"natrag": "https://example.com/raspored", "title": "Večernji",
                                                        "kind": "grupni", "weekday": "3", "time": "20:00"},
                follow_redirects=False)
-    assert location(r).startswith("/admin?ok=")                             # a way back that is not the raspored's
+    assert location(r).startswith("/raspored?ok=")                          # a way back that is not the raspored's
     r = t.post(f"/admin/templates/{slot.id}/delete", data={"natrag": back}, follow_redirects=False)
-    assert location(r) == back + "&ok=Stavka je obrisana."
+    assert location(r) == back + ("&ok=Termin je uklonjen iz tjednog rasporeda. Budući termini bez rezervacija su "
+                                  "uklonjeni; rezervirani ostaju na svojim datumima.")
 
 
 # ---------- a Trener, two staff at once ----------

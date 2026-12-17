@@ -9,12 +9,15 @@
    showing the number of "Polaznici" of each time slot."
    calendar.html and _raspored_dan.html import it with their context and
    call it for the admin view alone (their `roster`): the bar above the
-   week and the month ("Tip termina", "+ Termin", the weekly template's
-   page), a day's "Zatvori cijeli dan" / "Otvori dan", a removed termin's
-   word, a termin's panel (#terminDlg, filled from its page with ?okvir=1:
-   _roster.html) and "+ Termin"'s dialog (#noviDlg), their styles and their
-   script. Imported, it prints nothing. Staff's own chrome: fixed words, no
-   slot (a member never reads them). -#}
+   week and the month ("Tip termina", "Uredi tjedni raspored", "Dodaj
+   custom termin"; "+ Termin" and the weekly template's page until
+   17.12.2026), a day's "Zatvori cijeli dan" / "Otvori dan", a removed
+   termin's word, a termin's panel (#terminDlg, filled from its page with
+   ?okvir=1: _roster.html) and "Dodaj custom termin"'s dialog (#noviDlg),
+   their styles and their script; raspored_uredi.html, the weekly
+   timetable's edit mode, the styles, the dialog and its script. Imported,
+   it prints nothing. Staff's own chrome: fixed words, no slot (a member
+   never reads them). -#}
 {% from "_places.html" import places_field, places_script %}
 {% import "_roster.html" as r with context %}
 
@@ -23,8 +26,10 @@
 <style>
   /* ===== the admin's bar above the week and the month: "Tip termina" (a
      select that shows its kind at once with the script, its "Prikaži"
-     without it), then "+ Termin" (the week's) and the weekly template's
-     page. One wrapping row: under each other on a phone. ===== */
+     without it), then "Uredi tjedni raspored" (a form: the edit mode of
+     the kind shown) and "Dodaj custom termin" (the week's). One wrapping
+     row: under each other on a phone. The edit mode's bar is the same
+     row. ===== */
   .adm-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
              gap: 10px 16px; margin: 0 0 14px; }
   .tip-form { margin: 0; min-width: 0; }
@@ -32,6 +37,7 @@
   /* its height, never min-height: Safari's engine ignores the latter on a styled select */
   .tip-form select { width: auto; max-width: 100%; height: 40px; padding-top: 0; padding-bottom: 0; }
   .adm-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .adm-links form { margin: 0; }
   .adm-links .act { white-space: normal; text-align: left; }
   /* a narrowed raspored says so (the brief: "so nobody takes a narrowed
      week for the whole of it") */
@@ -80,8 +86,8 @@
                         border-radius: var(--r-lg) var(--r-lg) 0 0; }
     .adm-dlg > .fb-box { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
   }
-  /* "+ Termin": the choice as two pills (the landing's .period idiom),
-     then the fields Termini's two forms had */
+  /* "Dodaj custom termin": the choice as two pills (the landing's .period
+     idiom), then the fields Termini's two forms had */
   .novi-how { display: flex; gap: 3px; padding: 3px; margin: 14px 0 16px; border-radius: 999px;
               background: var(--surface); border: 1px solid var(--line); }
   .novi-how label { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 40px; margin: 0;
@@ -98,8 +104,13 @@
 {# the bar above the week and the month: the kind's filter, kept in the
    session (app.calendar): its form carries the shown week and day (the
    strip's and the month's scripts keep `day` on the day shown:
-   data-shown-day), or the month and its open day; "+ Termin" (the week's;
-   without the script Termini's forms); the weekly template's page #}
+   data-shown-day), or the month and its open day; "Uredi tjedni raspored"
+   (17.12.2026, the owner: "I choose "tip termina" on the raspored, go to
+   edit mode"): the edit mode of the kind shown, the group's while every
+   kind is, carrying the day shown, the week its "Gotovo" leads back to;
+   "Dodaj custom termin" (the week's; "+ Termin" until 17.12.2026, the
+   owner's words; its dialog needs the script, so it waits hidden for it:
+   its way without one was Termini's forms, which went that day) #}
 {% macro toolbar(view) %}
 {%- if view == "month" %}
 {%- set keep = "/raspored?view=month&month=" ~ month_key ~ ("&day=" ~ open_day.isoformat() if open_day else "") %}
@@ -125,8 +136,12 @@
     </span>
   </form>
   <div class="adm-links">
-    {% if view != "month" %}<a class="act" href="/admin#nova" data-novi>+ Termin</a>{% endif %}
-    <a class="act act-quiet" href="/admin">Tjedni predložak i postavke</a>
+    <form class="ud-go" method="get" action="/raspored">
+      <input type="hidden" name="uredi" value="{{ tip or 'grupni' }}">
+      <input type="hidden" name="day" value="{{ shown_day }}" data-shown-day>
+      <button type="submit" class="act">Uredi tjedni raspored</button>
+    </form>
+    {% if view != "month" %}<a class="act" href="#noviDlg" data-novi hidden>Dodaj custom termin</a>{% endif %}
   </div>
 </div>
 {% if tip %}<p class="hint tip-said">Prikazani su samo termini tipa <strong>{{ kind_labels[tip] }}</strong>. <a class="tlink" href="{{ keep }}&tip=svi">Prikaži sve</a></p>{% endif %}
@@ -168,21 +183,29 @@
 {% endmacro %}
 
 {# the two dialogs: a termin's panel, filled by the script from the
-   termin's page (?okvir=1), and "+ Termin", one form for Termini's two:
-   "Samo ovaj datum" posts to /admin/oneoff, "Svaki tjedan" to
-   /admin/templates (the script sets the action and keeps the other's day
-   field out), each back to this week #}
+   termin's page (?okvir=1), and "Dodaj custom termin" (novi_dialog) #}
 {% macro dialogs() %}
 <dialog id="terminDlg" class="fb-modal adm-dlg" aria-labelledby="tpTitle">
   <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
   <div class="fb-box" id="terminBody"></div>
 </dialog>
+{{ novi_dialog() }}
+{% endmacro %}
+
+{# "Dodaj custom termin"'s dialog ("+ Termin" until 17.12.2026), the week's
+   and the edit mode's: one form for Termini's two, "Samo ovaj datum" posts
+   to /admin/oneoff, "Svaki tjedan" to /admin/templates (the script sets the
+   action and keeps the other's day field out), each back to this week, or
+   from the edit mode (`back`, its address: natrag) back to the edit mode.
+   It opens on the filter's kind, the edit mode's (`kind`) #}
+{% macro novi_dialog(back="", kind="") %}
 <dialog id="noviDlg" class="fb-modal adm-dlg" aria-labelledby="noviTitle">
   <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
   <div class="fb-box">
     <h2 id="noviTitle">Novi termin</h2>
     <form method="post" action="/admin/oneoff" id="noviForm" class="novi-form">
       <input type="hidden" name="week" value="{{ monday.isoformat() }}">
+      {% if back %}<input type="hidden" name="natrag" value="{{ back }}">{% endif %}
       <div class="novi-how" role="radiogroup" aria-label="Ponavljanje">
         <label><input type="radio" name="koliko" value="jednom" checked>Samo ovaj datum</label>
         <label><input type="radio" name="koliko" value="tjedno">Svaki tjedan</label>
@@ -191,7 +214,7 @@
         <input id="n-title" type="text" name="title" placeholder="npr. Grupni trening" required></div>
       <div class="field"><label for="n-kind">Tip termina</label>
         <select id="n-kind" name="kind">
-          {% for k in kinds %}<option value="{{ k }}"{% if k == (tip or "grupni") %} selected{% endif %}>{{ kind_labels[k] }}</option>{% endfor %}
+          {% for k in kinds %}<option value="{{ k }}"{% if k == (kind or tip or "grupni") %} selected{% endif %}>{{ kind_labels[k] }}</option>{% endfor %}
         </select></div>
       <div class="novi-grid">
         <div class="field" data-for="jednom"><label for="n-day">Datum</label>
@@ -200,7 +223,7 @@
           <select id="n-wd" name="weekday" disabled>{% for w in weekdays %}<option value="{{ loop.index0 }}"{% if loop.index0 == selected_day.weekday() %} selected{% endif %}>{{ w }}</option>{% endfor %}</select></div>
         <div class="field"><label for="n-time">Početak</label><input id="n-time" type="time" name="time" value="18:00" required></div>
         <div class="field"><label for="n-dur">Trajanje (min)</label><input id="n-dur" type="number" name="duration_min" value="60" min="15" step="5"></div>
-        {{ places_field("n-cap", 1, group_size, "/admin#grupa") }}
+        {{ places_field("n-cap", 1, group_size, "/raspored?uredi=grupni#grupa") }}
       </div>
       <div class="field"><label for="n-note">Napomena (neobavezno)</label><input id="n-note" type="text" name="note"></div>
       <div class="fb-actions">
@@ -280,11 +303,21 @@
       open(id, document.querySelector("main > .alert"));
     }
   })();
+</script>
+{{ novi_script() }}
+{% endmacro %}
 
-  // "+ Termin" (15.12.2026): one dialog for Termini's two forms; its
-  // choice sets where the form posts and which day field it sends (the
-  // other one disabled: neither sent nor asked for). It opens on the day
-  // the week shows (a phone's strip moves it): its date, its weekday.
+{# "Dodaj custom termin"'s script (#noviDlg), the week's and the edit
+   mode's #}
+{% macro novi_script() %}
+<script>
+  // "Dodaj custom termin" ("+ Termin", 15.12.2026): one dialog for
+  // Termini's two forms; its choice sets where the form posts and which
+  // day field it sends (the other one disabled: neither sent nor asked
+  // for). It opens on the day the week shows (a phone's strip moves it):
+  // its date, its weekday. Its ways in are drawn hidden (no dialog without
+  // the script: 17.12.2026, Termini's forms, their way until then, went):
+  // shown here.
   (function () {
     var dlg = document.getElementById("noviDlg"), form = document.getElementById("noviForm");
     if (!dlg || !dlg.showModal || !form) return;
@@ -299,6 +332,7 @@
     }
     [].forEach.call(form.querySelectorAll('input[name="koliko"]'), function (x) { x.addEventListener("change", how); });
     how();
+    [].forEach.call(document.querySelectorAll("a[data-novi]"), function (a) { a.hidden = false; });
     document.addEventListener("click", function (e) {
       if (e.target.closest("#noviDlg [data-novi-close]")) { dlg.close(); return; }
       var go = e.target.closest("a[data-novi]");

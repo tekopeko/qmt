@@ -3006,11 +3006,58 @@ def _month_zone(user, staff: bool, plans, shown: date, open_day: date | None, to
             "valid_plan": max(held, key=lambda m: m.dospijece) if held else None}
 
 
+# The edit mode's rows (17.12.2026): an hour's start from 06:00 to 21:00,
+# and any other hour at which an open cell stands (db.weekly_hours)
+GRID_HOURS = range(6, 22)
+
+
+def _weekly_edit(request: Request, user, kind: str, day: str | None):
+    """The admin's raspored in its edit mode (?uredi=<kind>, 17.12.2026; the
+    owner: "I choose "tip termina" on the raspored, go to edit mode and then
+    I can see every hourly time slot which is not yet selected as open and
+    then he can change the template just by clicking to activate or not
+    activate a certain timeslot"; "Dont put the grid on weekends please"):
+    the kind's grid, Monday to Friday, a row an hour, each cell open or
+    closed (db.weekly_hours: an open one with its booked termini ahead,
+    which a closing keeps, so the page asks first with their number); the
+    kind's slots that are no cell listed under it, each to its form; the
+    group's "Veličina grupe"; "Dodaj custom termin". No week: the weekly
+    timetable is no week's. `day`, the day the raspored showed: "Gotovo"
+    leads back to its week, and every form of the page carries the edit
+    mode's address with it (`here`)."""
+    from urllib.parse import quote
+
+    picked = _iso_day(day)
+    if picked is not None and not WEEKS_FROM <= picked <= WEEKS_UNTIL:
+        picked = None
+    here = f"/raspored?uredi={kind}" + (f"&day={picked.isoformat()}" if picked else "")
+    hours = db.weekly_hours(kind)
+    grid = [{"label": f"{hour:02d}:00", "cells": [
+        {"key": f"{wd}-{hour}", "open": (wd, hour) in hours.open, "booked": hours.open.get((wd, hour), 0),
+         "say": f"{DAY_WEEKDAYS[wd]} {hour:02d}:00"} for wd in range(db.GRID_DAYS)]}
+        for hour in sorted(set(GRID_HOURS) | {hour for _, hour in hours.open})]
+    custom = []
+    for t in hours.custom:
+        end = (t.start_min + t.duration_min) % (24 * 60)
+        custom.append({"day": WEEKDAYS[t.weekday], "title": t.title,
+                       "time": f"{t.start_min // 60:02d}:{t.start_min % 60:02d}–{end // 60:02d}:{end % 60:02d}",
+                       "href": f"/admin/templates/{t.id}?natrag={quote(here)}"})
+    shown = picked or config.today()
+    return templates.TemplateResponse(request, "raspored_uredi.html", _ctx(
+        request, user, kind=kind, kinds=SESSION_KINDS, kind_labels=PLAN_LABELS, grid=grid, custom=custom,
+        days_short=WEEKDAYS_SHORT[:db.GRID_DAYS], here=here, day=picked.isoformat() if picked else "",
+        done=f"/raspored?week={_monday_of(picked).isoformat()}&day={picked.isoformat()}" if picked else "/raspored",
+        # "Dodaj custom termin"'s dialog opens on the day the raspored showed (its date, its weekday)
+        weekdays=WEEKDAYS, monday=_monday_of(shown), selected_day=shown,
+        group_size=db.group_size(), group_min=GROUP_MIN, group_max=GROUP_MAX))
+
+
 @app.get("/raspored", response_class=HTMLResponse)
 def calendar(request: Request, week: str | None = None, series: str | None = None,
              day: str | None = None, view: str | None = None, month: str | None = None,
              booked: str | None = None, skipped: str | None = None, paket: str | None = None,
-             termini: str | None = None, okvir: str | None = None, tip: str | None = None):
+             termini: str | None = None, okvir: str | None = None, tip: str | None = None,
+             uredi: str | None = None):
     user = current_user(request)
     if user is None:
         from urllib.parse import quote
@@ -3039,6 +3086,11 @@ def calendar(request: Request, week: str | None = None, series: str | None = Non
             request.session.pop("tip", None)
     kind = request.session.get("tip") if admin else None
     kind = kind if kind in SESSION_KINDS else None
+    # the weekly timetable's edit mode (?uredi=<kind>, 17.12.2026): the
+    # admin view's alone; any other value, a member, the member view: the
+    # raspored as it is
+    if admin and uredi in SESSION_KINDS:
+        return _weekly_edit(request, user, uredi, day)
 
     today = config.today()
     now = datetime.now(config.TZ)
@@ -4303,50 +4355,42 @@ def tekstovi_page(request: Request):
     return templates.TemplateResponse(request, "tekstovi.html", _ctx(request, user, text_pages=pages, total=total))
 
 
-@app.get("/admin", response_class=HTMLResponse)
+@app.get("/admin")
 def admin_page(request: Request):
+    """Termini, the weekly template's page, went on 17.12.2026 (the owner:
+    "Can't he edit everything from the raspored tab now? That was the goal,
+    to have everything on the raspored tab"): an old link lands where its
+    content went, the raspored's edit mode, the group's grid with "Veličina
+    grupe". Asked for as a page it takes the view along to the admin's, as
+    Termini did (_staff_view), or the raspored would be the member view's."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    # the timetable as the same 7-column week the clients see, but editable
-    days = [{"name": name, "templates": []} for name in WEEKDAYS]
-    group = db.group_size()
-    for t in db.list_templates():                # already weekday+time ordered
-        end = (t.start_min + t.duration_min) % (24 * 60)
-        days[t.weekday]["templates"].append({
-            "id": t.id, "title": t.title, "active": t.active, "kind": t.kind,
-            "places": db.places(t, group), "note": t.note,
-            "time": f"{t.start_min // 60:02d}:{t.start_min % 60:02d}",
-            "end": f"{end // 60:02d}:{end % 60:02d}",
-        })
-    return templates.TemplateResponse(request, "admin.html", _ctx(
-        request, user, days=days, weekdays=WEEKDAYS,
-        kinds=SESSION_KINDS, kind_labels=PLAN_LABELS,
-        group_size=group, group_min=GROUP_MIN, group_max=GROUP_MAX,
-    ))
+    _staff_view(request, True, None, False)
+    return RedirectResponse("/raspored?uredi=grupni", status_code=303)
 
 
 @app.post("/admin/grupa")
-def set_group_size(request: Request, size: str = Form("")):
-    """"Veličina grupe" on Termini: how many every group termin ahead takes,
-    the one place that number is kept (db.set_group_size, the owner's "Lets
-    store this number at only one place"). Lowered, it takes nobody's
-    booking: the flash says how many termini hold more than it."""
+def set_group_size(request: Request, size: str = Form(""), natrag: str = Form("")):
+    """"Veličina grupe": how many every group termin ahead takes, the one
+    place that number is kept (db.set_group_size, the owner's "Lets store
+    this number at only one place"). Lowered, it takes nobody's booking: the
+    flash says how many termini hold more than it. Since 17.12.2026 in the
+    raspored's edit mode, the group's grid (on Termini until then), and back
+    there (`natrag`, the edit mode it was sent from; else the group's)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    from urllib.parse import quote
-
+    back = _raspored_path(natrag) or "/raspored?uredi=grupni"
     try:
         _, over = db.set_group_size(int(size), user.id)
     except ValueError:                           # no number, or past its bounds
-        return RedirectResponse("/admin?error=" + quote(f"Veličina grupe je od {GROUP_MIN} do {GROUP_MAX} mjesta."),
-                                status_code=303)
+        return _flashed(back, error=f"Veličina grupe je od {GROUP_MIN} do {GROUP_MAX} mjesta.")
     msg = f"Grupni termini sada imaju {int(size)} {plural(int(size), 'mjesto', 'mjesta', 'mjesta')}."
     if over:
         msg += (f" Više od toga već je rezervirano u {over} {plural(over, 'terminu', 'termina', 'termina')}: "
                 "nitko ne gubi mjesto, a novih rezervacija tamo nema dok se ne oslobodi.")
-    return RedirectResponse("/admin?ok=" + quote(msg), status_code=303)
+    return _flashed(back, ok=msg)
 
 
 def _raspored_path(natrag: str | None) -> str | None:
@@ -4380,30 +4424,30 @@ def _week_of(value: str) -> date | None:
 def add_template(request: Request, title: str = Form(...), weekday: int = Form(...),
                  time: str = Form(...), duration_min: int = Form(60),
                  capacity: int = Form(1), note: str = Form(""),
-                 kind: str = Form("grupni"), week: str = Form("")):
+                 kind: str = Form("grupni"), week: str = Form(""), natrag: str = Form("")):
     """A new weekly slot. `capacity` is every kind's but a group's, which
-    takes the one size (db.own_places). Since 15.12.2026 the raspored's
-    "+ Termin" ("Svaki tjedan") posts here too, with the week it showed
-    (`week`): back to that week, on the slot's day, with a flash; Termini's
-    own form back to Termini, as ever."""
+    takes the one size (db.own_places). The raspored's dialog posts here
+    ("Svaki tjedan"; "+ Termin" since 15.12.2026, "Dodaj custom termin"
+    since 17.12.2026), with the week it showed (`week`): back to that week,
+    on the slot's day, with a flash; from the edit mode (`natrag`, its
+    address) back to the edit mode. Termini's own form, which came back to
+    Termini, went with it on 17.12.2026: a form with neither, this week."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    monday = _week_of(week)
+    back = _raspored_path(natrag)
+    monday = _week_of(week) or _monday_of(config.today())
     try:
         start_min = _parse_slot(weekday, time)        # edit_template's check, one rule (29.11.2026)
         if kind not in SESSION_KINDS:
             raise ValueError
     except ValueError:
-        return _flashed(f"/raspored?week={monday.isoformat()}" if monday else "/admin",
-                        error="Neispravan dan ili vrijeme.")
+        return _flashed(back or f"/raspored?week={monday.isoformat()}", error="Neispravan dan ili vrijeme.")
     db.add_template(title.strip(), weekday, start_min,
                     max(15, min(240, duration_min)), max(1, min(40, capacity)),
                     note.strip() or None, kind)
-    if monday:
-        return _flashed(f"/raspored?week={monday.isoformat()}&day={(monday + timedelta(days=weekday)).isoformat()}",
-                        ok="Termin je dodan u tjedni raspored: ponavlja se svaki tjedan.")
-    return RedirectResponse("/admin", status_code=303)
+    return _flashed(back or f"/raspored?week={monday.isoformat()}&day={(monday + timedelta(days=weekday)).isoformat()}",
+                    ok="Termin je dodan u tjedni raspored: ponavlja se svaki tjedan.")
 
 
 def _parse_slot(weekday: int, time: str):
@@ -4415,19 +4459,23 @@ def _parse_slot(weekday: int, time: str):
 
 @app.get("/admin/templates/{template_id}", response_class=HTMLResponse)
 def edit_template_page(request: Request, template_id: int, natrag: str | None = None):
-    """A weekly slot's form. Since 15.12.2026 a termin's panel opens it
-    ("Uredi za svaki tjedan") with the raspored's week to come back to
-    (`natrag`, _raspored_path), which its two forms carry."""
+    """A weekly slot's form: a termin's panel opens it ("Uredi za svaki
+    tjedan", 15.12.2026) with the raspored's week to come back to, and
+    since 17.12.2026 the edit mode's list of the slots that are no cell,
+    with the edit mode (`natrag`, _raspored_path), which its two forms
+    carry; with none, back to /raspored (Termini until that day)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
     t = db.get_template(template_id)
     if t is None:
         raise HTTPException(status_code=404)
+    end = (t.start_min + t.duration_min) % (24 * 60)
     return templates.TemplateResponse(request, "template_edit.html", _ctx(
         request, user, t=t, weekdays=WEEKDAYS,
         kinds=SESSION_KINDS, kind_labels=PLAN_LABELS, group_size=db.group_size(),
-        time_value=f"{t.start_min // 60:02d}:{t.start_min % 60:02d}", natrag=_raspored_path(natrag) or "",
+        time_value=f"{t.start_min // 60:02d}:{t.start_min % 60:02d}", end=f"{end // 60:02d}:{end % 60:02d}",
+        natrag=_raspored_path(natrag) or "/raspored",
     ))
 
 
@@ -4436,8 +4484,9 @@ def edit_template(request: Request, template_id: int, title: str = Form(...),
                   weekday: int = Form(...), time: str = Form(...),
                   duration_min: int = Form(60), capacity: int = Form(1),
                   note: str = Form(""), kind: str = Form("grupni"), natrag: str = Form("")):
-    """An edited weekly slot (db.update_template); back to Termini, or since
-    15.12.2026 to the raspored it was opened from (`natrag`)."""
+    """An edited weekly slot (db.update_template); back to the raspored it
+    was opened from (`natrag`, since 15.12.2026), else /raspored (Termini
+    until 17.12.2026)."""
     from urllib.parse import quote
 
     user, redirect = _require_trainer(request)
@@ -4454,34 +4503,60 @@ def edit_template(request: Request, template_id: int, title: str = Form(...),
     db.update_template(template_id, title.strip(), weekday, start_min,
                        max(15, min(240, duration_min)), max(1, min(40, capacity)),
                        note.strip() or None, kind)
-    return _flashed(back or "/admin", ok="Stavka je ažurirana. Budući termini bez rezervacija su preračunati.")
+    return _flashed(back or "/raspored", ok="Promjena je spremljena u tjednom rasporedu. Budući termini bez "
+                                            "rezervacija su preračunati; rezervirani ostaju kakvi jesu.")
 
 
 @app.post("/admin/templates/{template_id}/delete")
 def delete_template(request: Request, template_id: int, natrag: str = Form("")):
-    """A weekly slot deleted (db.delete_template); back as its edit."""
+    """"Ukloni za svaki tjedan" ("Obriši stavku" until 17.12.2026): a
+    weekly slot out of the timetable (db.delete_template); back as its
+    edit."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
     db.delete_template(template_id)
-    return _flashed(_raspored_path(natrag) or "/admin", ok="Stavka je obrisana.")
+    return _flashed(_raspored_path(natrag) or "/raspored",
+                    ok="Termin je uklonjen iz tjednog rasporeda. Budući termini bez rezervacija su uklonjeni; "
+                       "rezervirani ostaju na svojim datumima.")
 
 
-@app.post("/admin/templates/{template_id}/toggle")
-def toggle_template(request: Request, template_id: int, active: str = Form("")):
-    """Pauziraj / Aktiviraj a weekly slot. Pausing prunes its future termini
-    nobody booked (db.set_template_active, 29.11.2026), and the flash says
-    so; a slot gone meanwhile, the page with no word."""
+# ---------- the weekly timetable's grid (17.12.2026; db.set_weekly_hours) ----------
+
+# a mark of the grid as its form sends it: "<weekday>-<hour>" (a weekend's
+# parses, db.set_weekly_hours refuses it with its sentence)
+_GRID_MARK = re.compile(r"([0-6])-(1?[0-9]|2[0-3])")
+
+
+@app.post("/raspored/predlozak")
+def save_weekly_hours(request: Request, kind: str = Form(""), otvori: list[str] = Form([]),
+                      zatvori: list[str] = Form([]), natrag: str = Form("")):
+    """"Spremi promjene" of the edit mode (17.12.2026): the kind, its marks
+    (`otvori`, `zatvori`: the cells staff tapped, never the whole grid) and
+    the way back (`natrag`, the edit mode it was drawn on; else that kind's).
+    db.set_weekly_hours writes them in one transaction; the flash counts
+    the cells opened and closed and says how many booked termini of the
+    closed hours stay. A refusal (a weekend's mark, a cell that is none)
+    writes nothing and says why. One log line, counts and ids alone."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    if not db.set_template_active(template_id, active == "1"):
-        return RedirectResponse("/admin", status_code=303)
-    from urllib.parse import quote
-
-    msg = ("Stavka je ponovno aktivna." if active == "1" else
-           "Stavka je pauzirana. Budući termini bez rezervacija su uklonjeni; rezervirani ostaju.")
-    return RedirectResponse("/admin?ok=" + quote(msg), status_code=303)
+    back = _raspored_path(natrag) or f"/raspored?uredi={kind if kind in SESSION_KINDS else 'grupni'}"
+    marks = [[_GRID_MARK.fullmatch(v) for v in values] for values in (otvori, zatvori)]
+    if not all(m for found in marks for m in found):
+        return _flashed(back, error=db.CELL_REFUSAL)
+    opening, closing = ({(int(m[1]), int(m[2])) for m in found} for found in marks)
+    try:
+        done = db.set_weekly_hours(kind, opening, closing)
+    except ValueError as e:
+        return _flashed(back, error=str(e))
+    print(f"[raspored] weekly {kind} by {user.id}: opened {done.opened}, closed {done.closed}, kept {done.kept}")
+    parts = [f"{word} {n}" for word, n in (("otvoreno", done.opened), ("zatvoreno", done.closed)) if n]
+    said = ("Tjedni raspored je promijenjen: " + ", ".join(parts) + "." if parts
+            else "Ništa nije promijenjeno: tjedni raspored je već takav.")
+    if done.kept:
+        said += f" Rezervirani termini zatvorenih sati ostaju u rasporedu: {done.kept}."
+    return _flashed(back, ok=said)
 
 
 @app.get("/admin/session/{session_id}", response_class=HTMLResponse)
@@ -4702,27 +4777,29 @@ def open_day(request: Request, day: str, background: BackgroundTasks, natrag: st
 def add_oneoff(request: Request, title: str = Form(...), day: str = Form(...),
                time: str = Form(...), duration_min: int = Form(60),
                capacity: int = Form(1), note: str = Form(""),
-               kind: str = Form("grupni"), week: str = Form("")):
+               kind: str = Form("grupni"), week: str = Form(""), natrag: str = Form("")):
     """One-off session outside the weekly timetable (extra 1:1, workshop...).
     `capacity` is every kind's but a group's (db.own_places). Back to the
     week of its date; since 15.12.2026 on its day, with a flash, and a
-    refusal from the raspored's "+ Termin" ("Samo ovaj datum") back to the
-    week it showed (`week`)."""
+    refusal from the raspored's dialog ("Samo ovaj datum") back to the week
+    it showed (`week`; none, this week: Termini until 17.12.2026). Since
+    17.12.2026 the dialog in the edit mode sends its address (`natrag`):
+    back there, the termin made or refused."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
-    monday = _week_of(week)
+    back = _raspored_path(natrag)
+    monday = _week_of(week) or _monday_of(config.today())
     try:
         d = date.fromisoformat(day)
         h, m = map(int, time.split(":"))
         starts = datetime(d.year, d.month, d.day, h, m, tzinfo=config.TZ)
         assert starts > datetime.now(config.TZ) and kind in SESSION_KINDS
     except (ValueError, AssertionError):
-        return _flashed(f"/raspored?week={monday.isoformat()}" if monday else "/admin",
-                        error="Neispravan datum ili vrijeme.")
+        return _flashed(back or f"/raspored?week={monday.isoformat()}", error="Neispravan datum ili vrijeme.")
     db.add_oneoff_session(title.strip(), starts, max(15, min(240, duration_min)),
                           max(1, min(40, capacity)), note.strip() or None, kind)
-    return _flashed(f"/raspored?week={(d - timedelta(days=d.weekday())).isoformat()}&day={d.isoformat()}",
+    return _flashed(back or f"/raspored?week={(d - timedelta(days=d.weekday())).isoformat()}&day={d.isoformat()}",
                     ok="Termin je dodan.")
 
 

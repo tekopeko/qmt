@@ -120,7 +120,7 @@ MEMBER_TEMPLATES = (
 # (/kao's page with their own words); since 30.11.2026 the account and its
 # prices.
 STAFF_TEMPLATES = (
-    "admin.html", "clanarine.html", "korisnici.html", "statistika.html", "roster.html", "template_edit.html",
+    "clanarine.html", "korisnici.html", "statistika.html", "roster.html", "template_edit.html",
     "treninzi_admin.html", "trening_edit.html", "trening_day_edit.html", "vjezbe.html", "vjezba.html",
     "tekstovi.html", "kao.html", "kao_zapisi.html", "dvoranski_predlosci.html", "dvoranski_predlozak.html",
     "kartoni.html", "dvoranski_clanovi.html", "uplata_podaci.html",
@@ -131,6 +131,8 @@ STAFF_TEMPLATES = (
     # (15.12.2026) the raspored's admin view: its bar, a day's tools, "+ Termin",
     # and a termin's inside, its page's and its panel's there
     "_raspored_admin.html", "_roster.html",
+    # (17.12.2026) its edit mode, the weekly timetable's grid (Termini, admin.html, went that day)
+    "raspored_uredi.html",
 )
 
 # a sentence built around a value: the fixed words whose grammar hangs on a

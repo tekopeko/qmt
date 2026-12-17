@@ -335,9 +335,10 @@ def test_two_changes_at_once_leave_one_size_and_the_past_as_it_was():
 # ---------- Termini ----------
 
 def test_staff_change_it_on_termini_and_every_page_follows():
-    """"Veličina grupe" on /admin, the owner's and the trainer's: the raspored, a
-    termin's roster and the weekly timetable say the new number, and so
-    does what the flash says of a termin that holds more."""
+    """"Veličina grupe", the owner's and the trainer's, since 17.12.2026 in
+    the raspored's edit mode, the group's grid (on /admin, Termini, until
+    then): the raspored, a termin's roster and the form say the new number,
+    and so does what the flash says of a termin that holds more."""
     make_user("studio@test.local", is_trainer=True, plans=())
     make_user("trener@test.local", plans=())                        # the owner, no trainer's flag
     ana, ivan, sara = (make_user(f"{n}@test.local") for n in ("ana", "ivan", "sara"))
@@ -350,12 +351,12 @@ def test_staff_change_it_on_termini_and_every_page_follows():
         assert c.post("/admin/grupa", data={"size": "5"}, follow_redirects=False).status_code in (303, 403)
         assert db.group_size() == 8
     t, owner = client_for("studio@test.local"), client_for("trener@test.local")
-    assert 'name="size" value="8" min="2" max="40"' in t.get("/admin").text
+    assert 'name="size" value="8" min="2" max="40"' in t.get("/raspored?uredi=grupni").text
     r = t.post("/admin/grupa", data={"size": "12"}, follow_redirects=False)
-    assert r.headers["location"].startswith("/admin?ok=")
+    assert r.headers["location"].startswith("/raspored?uredi=grupni&ok=")
     assert unquote_plus(r.headers["location"]).endswith("Grupni termini sada imaju 12 mjesta.")
-    page = t.get("/admin").text
-    assert 'value="12" min="2" max="40"' in page and "Grupni trening · 12 mj." in page and "8 mj." not in page
+    page = t.get("/raspored?uredi=grupni").text
+    assert 'value="12" min="2" max="40"' in page
     when = datetime.now(config.TZ) + 26 * HOUR
     week = f"/raspored?week={(when.date() - timedelta(days=when.weekday())).isoformat()}"
     assert "3/12 mjesta" in t.get(f"/admin/session/{sid}").text
@@ -370,7 +371,7 @@ def test_staff_change_it_on_termini_and_every_page_follows():
         assert (row.group_size, row.updated_by) == (2, db.get_user_by_email("trener@test.local").id)
     for bad in ("", "1", "41", "0", "-8", "osam", "8.5", "9" * 30):
         r = t.post("/admin/grupa", data={"size": bad}, follow_redirects=False)
-        assert unquote_plus(r.headers["location"]) == "/admin?error=Veličina grupe je od 2 do 40 mjesta.", bad
+        assert unquote_plus(r.headers["location"]) == "/raspored?uredi=grupni&error=Veličina grupe je od 2 do 40 mjesta.", bad
     assert db.group_size() == 2
 
 
@@ -393,7 +394,8 @@ def test_the_forms_take_a_number_for_every_kind_but_a_group():
     tid = next(x.id for x in db.list_templates() if x.kind == "poluindividualni")
     t.post(f"/admin/templates/{tid}/edit", data={"title": "x", "weekday": "2", "time": "18:00", "kind": "grupni", "capacity": "4"})
     assert db.get_template(tid).capacity is None
-    for path, fields in (("/admin", 2), (f"/admin/templates/{tid}", 1)):
+    # the edit mode's dialog ("Dodaj custom termin", Termini's two forms until 17.12.2026) and the slot's form
+    for path, fields in (("/raspored?uredi=grupni", 1), (f"/admin/templates/{tid}", 1)):
         page = t.get(path).text
         assert page.count("data-places>") == fields and page.count("<strong>9</strong> · <a class=\"tlink\"") == fields
 
@@ -488,10 +490,11 @@ def server():
 
 
 def test_the_forms_and_the_editors_reminder_in_a_browser(server):
-    """On a phone (360px, touch) and a desktop, as staff. Termini: for a
-    group each of the three forms shows the size and the way to it in place
-    of its number, as tall as the field, and sends none; any other kind has
-    the number. The editor: a text with {grupa} reads as the number and
+    """On a phone (360px, touch) and a desktop, as staff. The raspored's
+    "Dodaj custom termin" (its edit mode's; Termini's two forms until
+    17.12.2026) and a weekly slot's form: for a group each shows the size
+    and the way to it in place of its number, as tall as the field, and
+    sends none; any other kind has the number. The editor: a text with {grupa} reads as the number and
     opens as the word; a number typed is saved, and the bar says how to
     write the size as a note, its one button "U redu" (nothing is left to
     save or drop), never over a text that was opened since. Nothing
@@ -522,14 +525,15 @@ def test_the_forms_and_the_editors_reminder_in_a_browser(server):
             form.locator("button[type=submit]").click()
             pg.wait_for_url(server + "/")
 
-            pg.goto(server + "/admin")
+            pg.goto(server + "/raspored?uredi=grupni")
+            pg.click("a[data-novi]")
+            pg.wait_for_selector("#noviDlg[open]")
             got = [pg.evaluate(shown)]
-            pg.select_option("#t-kind", "reformer")
-            pg.select_option("#o-kind", "grupni")
+            pg.select_option("#n-kind", "reformer")
             got.append(pg.evaluate(shown))
-            assert got == [[["grupni", False, True, size, True], ["individualni", True, False, "", True]],
-                           [["reformer", True, False, "", True], ["grupni", False, True, size, True]]], (width, got)
+            assert got == [[["grupni", False, True, size, True]], [["reformer", True, False, "", True]]], (width, got)
             assert pg.evaluate(wide) == 0
+            pg.click("#noviDlg [data-novi-close]")
             pg.goto(f"{server}/admin/templates/{tid}")
             got = [pg.evaluate(shown)]
             pg.select_option("#kind", "grupni")

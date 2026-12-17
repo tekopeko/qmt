@@ -195,7 +195,8 @@ STAFF_ROUTES = frozenset({
     ("GET", "/kartoni"), ("POST", "/karton/clan"), ("GET", "/karton/clan"), ("GET", "/karton/{user_id}"),
     ("GET", "/admin"), ("POST", "/admin/grupa"), ("POST", "/admin/templates"), ("GET", "/admin/templates/{template_id}"),
     ("POST", "/admin/templates/{template_id}/edit"), ("POST", "/admin/templates/{template_id}/delete"),
-    ("POST", "/admin/templates/{template_id}/toggle"), ("GET", "/admin/session/{session_id}"),
+    ("POST", "/raspored/predlozak"),                 # the edit mode's save (17.12.2026; "Pauziraj"'s toggle went)
+    ("GET", "/admin/session/{session_id}"),
     ("POST", "/admin/session/{session_id}/cancel"), ("POST", "/admin/session/{session_id}/dodaj"),
     ("POST", "/admin/session/{session_id}/ukloni"), ("POST", "/admin/oneoff"),
     ("POST", "/admin/dan/{day}/zatvori"), ("POST", "/admin/dan/{day}/otvori"),      # a day closed, opened (15.12.2026)
