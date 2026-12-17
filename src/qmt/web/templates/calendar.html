@@ -4,8 +4,9 @@
    month's day under its card, which the week and the month share
    (15.12.2026) #}
 {% import "_raspored_dan.html" as dan with context %}
-{# staff's admin view (15.12.2026): its bar, a day's tools, a termin's
-   panel, "+ Termin" (_raspored_admin.html, staff's own words) #}
+{# staff's admin view (15.12.2026): its bar, a day's tools, "+ Termin"
+   (_raspored_admin.html, staff's own words); a tap on a termin opens its
+   window since 17.12.2026 (a page; its panel here until then) #}
 {% import "_raspored_admin.html" as adm with context %}
 {# a form of the month's page (its day's sheet, a booking's ✕, the repeat
    offered after a booking made there) comes back to the month: its view
@@ -897,7 +898,7 @@
   </div>
 </dialog>
 {% endif %}
-{# the admin view's two dialogs: a termin's panel, "+ Termin" (15.12.2026) #}
+{# the admin view's dialog, "+ Termin" (15.12.2026; a termin's panel too until 17.12.2026) #}
 {% if roster %}{{ adm.dialogs() }}{% endif %}
 
 {% endblock %}

@@ -943,8 +943,16 @@ def _ctx(request: Request, user, copy_texts: dict[str, str] | None = None, **ext
     # out). While staff act as a member it is his, as his page is, and the
     # script leaves the icon alone (body data-kao: the browser is theirs)
     app_badge = chat_unread if member else inbox_unread if user else 0
+    # the tablet's lock (17.12.2026): base.html draws no bar, no bubble, no
+    # card, no editor; and there the member writes himself, so no page drawn
+    # in it names an actor (the training page's buttons are his own). A
+    # termin's window's view: the member's page under the window's head and
+    # names strip (_window_of; a window's own page passes its own `tablet`)
+    locked = _locked(request)
+    window = _window_of(request, acting) if tab and request.session.get("as_scope") == "termin" else None
     return {"request": request, "user": user, "weekdays_short": WEEKDAYS_SHORT,
-            "actor": acting[0] if acting else None, "kao": kao,
+            "locked": locked, "tablet": window,
+            "actor": acting[0] if acting and not locked else None, "kao": kao,
             "kao_tab": tab, "bar_user": bar, "bar_staff": bar_staff, "bar_owner": _is_owner(bar),
             "bar_view": view, "bar_admin": view == "admin",
             "bar_status": bar_status, "kao_status": _status_of(kao, statuses) if kao is not None else None,
@@ -1089,8 +1097,9 @@ def _known(response, email: str):
 def _logged_in(request: Request, u, dest: str):
     """A right password's session and where it lands (login's)."""
     # a new login is a new identity: whatever view as a member the session
-    # held (26.11.2026) ends with the old one
-    for key in _ACTING_KEYS:
+    # held (26.11.2026) ends with the old one, and so does a tablet's lock
+    # (17.12.2026; its guard lets no login through, so this is the rule, not a way)
+    for key in _ACTING_KEYS + _LOCK_KEYS:
         request.session.pop(key, None)
     request.session["user_id"] = u.id
     # its password's marker (29.11.2026, _session_user): a reset elsewhere ends this session
@@ -3953,7 +3962,8 @@ _OWNER_ROUTES = frozenset({
 # runs as the staff member's own; the bar over its pages is staff's own,
 # every link of it the exit (GET /kao/izlaz?kamo=…).
 
-_ACTING_KEYS = ("as_user_id", "as_seen", "as_back", "as_scope")
+# (17.12.2026) as_termin: the termin of a view in its window (as_scope "termin", below)
+_ACTING_KEYS = ("as_user_id", "as_seen", "as_back", "as_scope", "as_termin")
 # the paths that never depend on who asks (the static files, the
 # announcements' photos, the service worker, the healthcheck; since
 # 27.11.2026 the two a browser may fetch on its own, 404 for everyone, so
@@ -4084,7 +4094,20 @@ async def _acting_guard(app_, scope, receive, send) -> None:
     form and fetch of a page drawn while acting): else nothing, back to his
     karton saying so. "Izađi" and the logout always pass. A write that runs
     as the member is recorded with its status (None when the app failed),
-    never failing the request."""
+    never failing the request.
+
+    Since 17.12.2026 a termin's window (as_scope "termin", as_termin its
+    termin: the section "the termin's window and its lock" below): the
+    view's requests are the member's on his training of THAT termin alone
+    (_in_termin_view, its id read with the termin, db.window_view); the
+    window's own routes (_window_route: another name, "Termin", the lock)
+    are the staff account's and end the view before they run, no flash, no
+    marker asked (a prefetch of one ends nothing: 503); a page of a training
+    off the view (the browser's Back to the name before) goes back to the
+    window, no flash; any other request ends it as a tab's view ends. Idle
+    or its member gone, it ends back at its window, not at /kao. And a
+    session the tablet's lock holds (the session's `lock`) is the lock's
+    guard's alone (_lock_guard), before anything else is asked."""
     if scope["type"] != "http" or scope["path"].startswith(_ACTING_FREE):
         await app_(scope, receive, send)
         return
@@ -4094,12 +4117,17 @@ async def _acting_guard(app_, scope, receive, send) -> None:
 
     request = Request(scope)
     session, path, method = request.session, scope["path"], scope["method"]
+    if session.get("lock") is not None:
+        await _lock_guard(app_, scope, receive, send, request)
+        return
     write = method not in ("GET", "HEAD", "OPTIONS")
     leaving = path in _ACTING_EXITS
     marker = request.query_params.get("kao") or request.headers.get("x-qmt-kao") or ""
     member_id = session.get("as_user_id")
     if member_id is None:
-        if write and marker and not leaving:
+        # a window's own write (a name, the lock) is the staff account's
+        # whatever page sent it: a member's page in the window carries his marker
+        if write and marker and not leaving and not _window_route(method, path):
             await RedirectResponse("/kao?error=" + quote(ACTING_ENDED), status_code=303)(scope, receive, send)
             return
         await app_(scope, receive, send)
@@ -4108,16 +4136,35 @@ async def _acting_guard(app_, scope, receive, send) -> None:
     seen, now = session.get("as_seen"), _clock()
     if verdict == "ok" and not (isinstance(seen, (int, float)) and now - seen <= config.ACT_AS_IDLE_MINUTES * 60):
         verdict = "expired"
+    scope_kind = session.get("as_scope")
     if verdict != "ok":
+        # a window's view ends back at its window (17.12.2026), another at /kao
+        window = session.get("as_back") if scope_kind == "termin" and session.get("as_back") else None
         for key in _ACTING_KEYS:
             session.pop(key, None)
         if path == "/logout":
             await app_(scope, receive, send)
             return
-        where = "/" if verdict == "actor" else "/kao?error=" + quote(ACTING_EXPIRED)
+        where = "/" if verdict == "actor" else _safe_next(window or "/kao") + "?error=" + quote(ACTING_EXPIRED)
         await RedirectResponse(where, status_code=303)(scope, receive, send)
         return
-    if "as_scope" in session and not leaving and not _in_member_tab(path):
+    if scope_kind == "termin" and not leaving:
+        if _window_route(method, path):
+            if _prefetch(request):
+                from starlette.responses import Response
+
+                await Response(status_code=503, headers={"Cache-Control": "no-store"})(scope, receive, send)
+                return
+            for key in _ACTING_KEYS:
+                session.pop(key, None)
+            await app_(scope, receive, send)
+            return
+        termin = session.get("as_termin")
+        view = await run_in_threadpool(db.window_view, member_id, termin) if isinstance(termin, int) else None
+        outside = not _in_termin_view(path, termin, view["training"] if view else None)
+    else:
+        outside = scope_kind is not None and not leaving and not _in_member_tab(path)
+    if outside:
         if _prefetch(request):
             # a page the browser asks for on its own (29.11.2026: Chrome's and
             # Safari's address-bar preloading) ends nothing: staff are still on
@@ -4129,19 +4176,28 @@ async def _acting_guard(app_, scope, receive, send) -> None:
             return
         # a tab's view, and a request off the member's two areas: the view
         # ends before anything runs, and the request is the staff member's
+        # (a window's view, 17.12.2026: its window is its picker)
+        window = _safe_next(session["as_back"]) if scope_kind == "termin" and session.get("as_back") else None
         for key in _ACTING_KEYS:
             session.pop(key, None)
         if write and marker:
-            await RedirectResponse("/kao?error=" + quote(ACTING_ENDED), status_code=303)(scope, receive, send)
+            await RedirectResponse((window or "/kao") + "?error=" + quote(ACTING_ENDED),
+                                   status_code=303)(scope, receive, send)
             return
         if not write and _asks_for_page(request):
+            # a training's page off the view (the browser's Back to the name
+            # before, a restored page asked again): back to the window, no flash
+            if window and _GYM_PAGES.fullmatch(path.rstrip("/")):
+                await RedirectResponse(window, status_code=303)(scope, receive, send)
+                return
             await RedirectResponse(_with_flash(request, ACTING_LEFT), status_code=303)(scope, receive, send)
             return
         await app_(scope, receive, send)
         return
     session["as_seen"] = int(now)
     if write and not leaving and marker != str(member_id):
-        await RedirectResponse("/karton?error=" + quote(ACTING_STALE), status_code=303)(scope, receive, send)
+        window = _safe_next(session["as_back"]) if scope_kind == "termin" and session.get("as_back") else "/karton"
+        await RedirectResponse(window + "?error=" + quote(ACTING_STALE), status_code=303)(scope, receive, send)
         return
     if not write:
         await app_(scope, receive, send)
@@ -4158,6 +4214,168 @@ async def _acting_guard(app_, scope, receive, send) -> None:
         await app_(scope, receive, answered)
     finally:
         await run_in_threadpool(_record_acting, actor, member, method, path, status)
+
+
+# ---------- the termin's window and its lock: the guard's part (17.12.2026) ----------
+#
+# A termin's window (`/admin/session/<id>`: the section "the termin's window
+# and its lock" under trainer admin, below) shows a member's training of
+# that termin by a third way of acting as him (as_scope "termin"); locked
+# for the gym ("Zaključaj za dvoranu", the session's `lock`), the tablet is
+# confined by _lock_guard before any route runs. The owner: "I want the
+# lock", "everyone can see the progress of everyone else", "the feedback
+# note is private and should be input from their own phone".
+
+# the window's own routes: its pages ("Termin", or locked the name picker;
+# the day's termini, locked) and its writes (a name, the lock, its PIN)
+_WINDOW_PAGES = re.compile(r"/admin/session/[0-9]+|/admin/danas")
+_WINDOW_WRITES = re.compile(r"/admin/session/[0-9]+/(clan/[0-9]+|zakljucaj|pin)")
+# of them the one write the lock lets run: a name
+_WINDOW_NAME = re.compile(r"/admin/session/[0-9]+/clan/[0-9]+")
+# a training's page and a termin's way into its training (the browser's Back in the window)
+_GYM_PAGES = re.compile(r"/dvoranski/(trening|termin)/[0-9]+")
+_TRAINING_PATH = re.compile(r"/dvoranski/trening/([0-9]+)(/.*)?")
+# the lock's door: the PIN, which runs with the view as it is (a wrong PIN
+# changes nothing on the page it was typed on)
+_LOCK_DOOR = "/admin/otkljucaj"
+# closed in the lock, whoever's (the brief's 8.): the osvrt, its page and
+# its save ("the feedback note is private and should be input from their own
+# phone"), the training's deletion, "Isprazni trening" and its date: on a
+# shared screen one tap must not take a neighbour's whole training
+_LOCK_CLOSED = re.compile(r"/dvoranski/trening/[0-9]+/(osvrt|obrisi|isprazni|datum)")
+# the lock in the session: the staff account's id, and the termin the tablet stands on
+_LOCK_KEYS = ("lock", "lock_termin")
+
+
+def _window_route(method: str, path: str) -> bool:
+    """A termin's window's own route, the staff account's: GET its page or
+    the day's termini (/admin/danas), POST a name, the lock or its PIN."""
+    p = path.rstrip("/") or "/"
+    if method in ("GET", "HEAD"):
+        return bool(_WINDOW_PAGES.fullmatch(p))
+    return method == "POST" and bool(_WINDOW_WRITES.fullmatch(p))
+
+
+def _in_termin_view(path: str, session_id, training_id) -> bool:
+    """In a termin's window, whether a request is the member's: his training
+    of THAT termin (`training_id`, None while it is not made) and every
+    address under it (its writes), the termin's own way into it
+    (/dvoranski/termin/<its id>), and /media (an exercise's clip). A path is
+    read without its trailing slash."""
+    p = path.rstrip("/") or "/"
+    if p.startswith("/media/"):
+        return True
+    if isinstance(session_id, int) and p == f"/dvoranski/termin/{session_id}":
+        return True
+    m = _TRAINING_PATH.fullmatch(p)
+    return m is not None and training_id is not None and int(m.group(1)) == training_id
+
+
+def _locked(request: Request) -> bool:
+    """Whether the tablet's lock holds the session (its `lock`)."""
+    return request.session.get("lock") is not None
+
+
+def _lock_owner(session: dict):
+    """The lock's staff account, checked against the accounts now: the
+    session's own (_session_user: its password's marker), staff still, and
+    the one the lock names; else None."""
+    staff = _session_user(session)
+    if staff is None or not _can_edit_copy(staff) or session.get("lock") != staff.id:
+        return None
+    return staff
+
+
+def _lock_view(member_id, session_id, path: str) -> bool:
+    """Whether the lock lets a request of its view run: the view's member a
+    member (there, not staff), booked on its termin, the termin today's
+    (Zagreb's day) and not removed, and the request his training of it
+    (_in_termin_view)."""
+    if not isinstance(member_id, int) or not isinstance(session_id, int):
+        return False
+    member = db.get_user(member_id)
+    if member is None or _can_edit_copy(member):
+        return False
+    view = db.window_view(member_id, session_id)
+    if view is None or view["canceled"] or not view["booked"]:
+        return False
+    if view["starts_at"].astimezone(config.TZ).date() != config.today():
+        return False
+    return _in_termin_view(path, session_id, view["training"])
+
+
+def _lock_home(session: dict) -> str:
+    """The locked tablet's name picker: the window of the termin it stands
+    on (a termin no longer today's, or removed, sends it on to the day's
+    termini: session_roster)."""
+    termin = session.get("lock_termin")
+    return f"/admin/session/{termin}" if isinstance(termin, int) else "/admin/danas"
+
+
+async def _lock_guard(app_, scope, receive, send, request: Request) -> None:
+    """A session the tablet's lock holds, before any route (_acting_guard
+    hands it here first). The tablet stands in the gym all day: nothing ends
+    the lock but the PIN (POST /admin/otkljucaj) or a logout, never
+    idleness. What runs, in this order:
+
+    - POST /logout, always (the session goes whole);
+    - the lock's account checked first: gone, no longer staff, its password
+      changed, or not the one the lock names: the session is cleared whole,
+      and the request goes to "/";
+    - a prefetch runs nothing and ends nothing (503, not kept);
+    - POST /admin/otkljucaj (the PIN), with the view as it is;
+    - the window's pages and a name, the staff account's, the view ended
+      first: GET /admin/session/<id> (the name picker; a termin not today's
+      or removed sends it on to GET /admin/danas, the day's termini) and
+      POST /admin/session/<id>/clan/<member>;
+    - while the view holds a member (a name tapped): his training of the
+      view's termin, as him, with his own rights (rule 1's window), if he is
+      a member booked on it and the termin is today's and not removed:
+      GET /dvoranski/termin/<that termin>, GET /dvoranski/trening/<his
+      training of it> and its writes, GET /media/…; a write only with his
+      marker (the page drawn for him); never …/osvrt (GET or POST),
+      …/obrisi, …/isprazni, …/datum (_LOCK_CLOSED). No row of the record:
+      the member writes himself;
+    - nothing else: a page asked for goes (303) to the name picker, a write
+      asked as a page (a form) too with ?odbijeno=1 (its sentence there),
+      anything else is a bare 403. Never a staff page, a member's other
+      page, the lock's own writes but the PIN (POST …/zakljucaj, …/pin),
+      "Izađi" (/kao/izlaz), the login."""
+    from starlette.responses import Response
+
+    session, method = request.session, scope["method"]
+    path = scope["path"].rstrip("/") or "/"
+    write = method not in ("GET", "HEAD", "OPTIONS")
+    if path == "/logout":
+        await app_(scope, receive, send)
+        return
+    if await run_in_threadpool(_lock_owner, session) is None:
+        session.clear()
+        await RedirectResponse("/", status_code=303)(scope, receive, send)
+        return
+    if _prefetch(request):
+        await Response(status_code=503, headers={"Cache-Control": "no-store"})(scope, receive, send)
+        return
+    if write and path == _LOCK_DOOR:
+        await app_(scope, receive, send)
+        return
+    if _window_route(method, path) and (not write or _WINDOW_NAME.fullmatch(path)):
+        for key in _ACTING_KEYS:
+            session.pop(key, None)
+        await app_(scope, receive, send)
+        return
+    member_id = session.get("as_user_id")
+    if member_id is not None and session.get("as_scope") == "termin" and not _LOCK_CLOSED.fullmatch(path):
+        marker = request.query_params.get("kao") or request.headers.get("x-qmt-kao") or ""
+        if ((not write or marker == str(member_id))
+                and await run_in_threadpool(_lock_view, member_id, session.get("as_termin"), path)):
+            await app_(scope, receive, send)
+            return
+    if _asks_for_page(request):
+        home = _lock_home(session)
+        await RedirectResponse(home + ("?odbijeno=1" if write else ""), status_code=303)(scope, receive, send)
+        return
+    await Response(status_code=403, headers={"Cache-Control": "no-store"})(scope, receive, send)
 
 
 def _kao_members() -> list[dict]:
@@ -4560,13 +4778,19 @@ def save_weekly_hours(request: Request, kind: str = Form(""), otvori: list[str] 
 
 
 @app.get("/admin/session/{session_id}", response_class=HTMLResponse)
-def session_roster(request: Request, session_id: int, okvir: str | None = None):
-    """A termin's page: who is on it, "Kao član →", "Dodaj člana", removing
-    it for its date or bringing it back. Since 15.12.2026 also its panel
-    on the raspored (?okvir=1, _roster.html alone: the same route, the same
-    guard, its main part, which the admin view's script opens in place when
-    a termin is tapped), whose forms come back to the raspored's week with
-    the panel open again (`natrag`: ?termin=<id>); the page's to itself."""
+def session_roster(request: Request, session_id: int):
+    """A termin's window (17.12.2026; its page since 26.11.2026, and from
+    15.12.2026 until then also its panel on the raspored, ?okvir=1, which
+    went with the panel): its head and the names strip (_window), then
+    "Termin", what the panel was: "Dodaj člana", who is on it with "Kao član
+    →" (into his whole app, "Izađi" back here), a late arrival's "Ukloni",
+    removing the termin for its date or bringing it back, its weekly slot's
+    form. Every form of it comes back here. A tap on a name opens that
+    member's training of the termin in the window (POST …/clan/<id>).
+    Locked for the gym (the session's `lock`): the name picker of a termin
+    of today that is not removed (the tablet then stands on it: its
+    `lock_termin`); any other termin, or none, sends the tablet on to the
+    day's termini (GET /admin/danas)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -4574,10 +4798,17 @@ def session_roster(request: Request, session_id: int, okvir: str | None = None):
         sess = s.get(db.TrainingSession, session_id)
         # the weekly slot it comes from ("Uredi za svaki tjedan", 15.12.2026), None for a one-off or a slot gone
         slot = s.get(db.SessionTemplate, sess.template_id) if sess is not None and sess.template_id else None
+    locked = _locked(request)
+    if locked and (sess is None or not _lock_today(sess)):
+        return RedirectResponse("/admin/danas", status_code=303)
     if sess is None:
         raise HTTPException(status_code=404)
-    now = datetime.now(config.TZ)
     people = db.roster(session_id)
+    if locked:
+        request.session["lock_termin"] = sess.id
+        return templates.TemplateResponse(request, "roster.html", _ctx(
+            request, user, tablet=_window(request, sess, people, own=True), picker=True))
+    now = datetime.now(config.TZ)
     statuses = db.member_statuses(p.id for p in people if not _can_edit_copy(p))
     # "Dodaj člana" (10.12.2026, db.add_late): on a termin that has begun,
     # LATE_DAYS back at most, not cancelled; since 15.12.2026 on one still
@@ -4604,20 +4835,20 @@ def session_roster(request: Request, session_id: int, okvir: str | None = None):
         "kind_label": PLAN_LABELS.get(sess.kind, sess.kind), "slot": slot,
         # a termin of the weekly timetable keeps no note of its own: its slot's
         "note": sess.note or (slot.note if slot else None),
-        # where its forms come back to (the panel: the raspored's week with
-        # it open again; the page: itself) and where its slot's form does
-        "natrag": f"{week}&termin={sess.id}" if okvir else "", "week_back": week,
+        # where its slot's form comes back to ("Uredi za svaki tjedan"):
+        # the raspored's week of the termin, on its day ("← Raspored" too)
+        "week_back": week,
     }
-    if okvir:
-        return templates.TemplateResponse(request, "_roster.html", _ctx(request, user, roster_panel=True, **page))
-    return templates.TemplateResponse(request, "roster.html", _ctx(request, user, **page))
+    return templates.TemplateResponse(request, "roster.html", _ctx(
+        request, user, tablet=_window(request, sess, people, own=True, staff=user, statuses=statuses,
+                                      note=page["note"]), **page))
 
 
-def _termin_back(session_id: int, natrag: str, ok: str | None = None, error: str | None = None) -> RedirectResponse:
-    """Where a form of a termin's panel or page comes back to (15.12.2026):
-    the raspored's week with the panel open again, which the panel's forms
-    carry (`natrag`, _raspored_path); else the termin's page, as ever."""
-    return _flashed(_raspored_path(natrag) or f"/admin/session/{session_id}", ok=ok, error=error)
+def _termin_back(session_id: int, ok: str | None = None, error: str | None = None) -> RedirectResponse:
+    """Where a form of a termin's window comes back to: the window (since
+    17.12.2026 always; from 15.12.2026 until then the raspored's week with
+    the termin's panel open again, `natrag`, when the panel sent it)."""
+    return _flashed(f"/admin/session/{session_id}", ok=ok, error=error)
 
 
 def _told(n: int) -> str:
@@ -4627,8 +4858,7 @@ def _told(n: int) -> str:
 
 
 @app.post("/admin/session/{session_id}/cancel")
-def cancel_session(request: Request, session_id: int, background: BackgroundTasks, undo: str = Form(""),
-                   natrag: str = Form("")):
+def cancel_session(request: Request, session_id: int, background: BackgroundTasks, undo: str = Form("")):
     """The trainer cancels a termin (or restores it, `undo`); since
     15.12.2026 in the admin's words "Ukloni samo ovaj termin" / "Vrati
     termin" (the owner: "an option to remove certain training slots only for
@@ -4639,7 +4869,8 @@ def cancel_session(request: Request, session_id: int, background: BackgroundTask
     after the response, a notification and an email each
     (reminders.tell_changed; the owner: "Yes, notification"), the same when
     it comes back; nobody for one that has begun. One log line, ids alone.
-    Back to the panel or the page with a flash."""
+    Back to the termin's window with a flash (to the raspored's panel, when
+    it sent it, from 15.12.2026 until 17.12.2026)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
@@ -4647,18 +4878,17 @@ def cancel_session(request: Request, session_id: int, background: BackgroundTask
     res = db.set_session_canceled(session_id, removed)
     background.add_task(gcal_sync.soon_holders, session_id)
     if not res.changed:
-        return _termin_back(session_id, natrag, ok="Termin je već uklonjen." if removed else "Termin je već vraćen.")
+        return _termin_back(session_id, ok="Termin je već uklonjen." if removed else "Termin je već vraćen.")
     print(f"[raspored] termin {session_id} {'removed' if removed else 'restored'} by {user.id}; "
           f"members told: {sorted(res.told) or 'none'}")
     if res.told:
         background.add_task(reminders.tell_changed, res.told, removed, f"termin-{session_id}")
     said = "Termin je uklonjen." if removed else "Termin je vraćen."
-    return _termin_back(session_id, natrag, ok=said + (" " + _told(len(res.told)) if res.told else ""))
+    return _termin_back(session_id, ok=said + (" " + _told(len(res.told)) if res.told else ""))
 
 
 @app.post("/admin/session/{session_id}/dodaj")
-def roster_add(request: Request, session_id: int, background: BackgroundTasks, user_id: int = Form(...),
-               natrag: str = Form("")):
+def roster_add(request: Request, session_id: int, background: BackgroundTasks, user_id: int = Form(...)):
     """"Dodaj člana" (10.12.2026; the trainer, through the owner: "Dodati
     mogucnost da ja mogu prijaviti osobu koja je dosla naknadno u termin.
     Samo admin."): staff add a member to a termin that has begun
@@ -4674,7 +4904,7 @@ def roster_add(request: Request, session_id: int, background: BackgroundTasks, u
     synced as after any booking (gcal_sync.soon), and he is told: a
     notification, "Novi termin u tvom rasporedu" (reminders.tell_added).
     Which of the two is the termin's start as read here; the add takes the
-    termin's lock either way. Back to the panel or the page.
+    termin's lock either way. Back to the termin's window.
 
     Since 16.12.2026 a refusal that names the way out through uplate or
     Članarine reads to a Trener "javi adminu da …" (db._late_words: he has
@@ -4694,36 +4924,345 @@ def roster_add(request: Request, session_id: int, background: BackgroundTasks, u
     except LookupError:
         raise HTTPException(status_code=404)
     except db.BookingError as e:
-        return _termin_back(session_id, natrag, error=str(e))
+        return _termin_back(session_id, error=str(e))
     print(f"[roster] member {user_id} added to termin {session_id} by {user.id}")
     if ahead:
         background.add_task(gcal_sync.soon, [user_id])
         background.add_task(reminders.tell_added, user_id, session_id, sess.title, sess.starts_at)
     else:
         background.add_task(gcal_sync.soon_termin, user_id, session_id)
-    return _termin_back(session_id, natrag, ok=f"Dodano u termin: {member.full_name or member.email}.")
+    return _termin_back(session_id, ok=f"Dodano u termin: {member.full_name or member.email}.")
 
 
 @app.post("/admin/session/{session_id}/ukloni")
-def roster_remove(request: Request, session_id: int, background: BackgroundTasks, user_id: int = Form(...),
-                  natrag: str = Form("")):
+def roster_remove(request: Request, session_id: int, background: BackgroundTasks, user_id: int = Form(...)):
     """"Ukloni" on a row staff added (10.12.2026, db.remove_late): the
     booking goes, his paket's place or his bought termin his again; a
     booking he made himself is never removed here. Back to the roster
     saying how it went; his Google calendar follows after the response.
-    Staff alone, as "Dodaj člana". One log line, ids alone. Since
-    15.12.2026 back to the panel when sent from it (`natrag`)."""
+    Staff alone, as "Dodaj člana". One log line, ids alone. Back to the
+    termin's window (from 15.12.2026 until 17.12.2026 to the raspored's
+    panel when sent from it)."""
     user, redirect = _require_trainer(request)
     if redirect:
         return redirect
     try:
         member = db.remove_late(user_id, session_id)
     except db.BookingError as e:
-        return _termin_back(session_id, natrag, error=str(e))
+        return _termin_back(session_id, error=str(e))
     print(f"[roster] member {user_id} removed from termin {session_id} by {user.id}")
     background.add_task(gcal_sync.soon_termin, user_id, session_id)
     name = (member.full_name or member.email) if member is not None else ""
-    return _termin_back(session_id, natrag, ok=f"Uklonjeno iz termina: {name}.")
+    return _termin_back(session_id, ok=f"Uklonjeno iz termina: {name}.")
+
+
+# ---------- the termin's window and its lock (17.12.2026) ----------
+#
+# The owner: "we built a feature where Amir can choose a particular
+# timeslot and see who booked the training on that time slot. What we need
+# to implement is a window which opens when he clicks on a particular
+# training slot … the goal is for him to setup a tablet in the middle of the
+# gym and then people can use the tablet instead of their phones to track
+# their trainings … On one swipe to the left or right or by selecting their
+# names they go to their own training … We would replace the current popup
+# we currently have with that." To three questions: "I want the lock",
+# "everyone can see the progress of everyone else", "the feedback note is
+# private and should be input from their own phone".
+#
+# The window is the termin's page, /admin/session/<id> (session_roster): its
+# head and its names strip, "Termin" (what the panel was), and a name: that
+# member's training of the termin drawn in the window (POST …/clan/<id>,
+# window_enter), a third way of acting as a member, `as_scope` "termin"
+# (the guard: _acting_guard, _in_termin_view). Locked for the gym
+# ("Zaključaj za dvoranu", today's termin alone): the session's `lock` (the
+# staff account's id) and `lock_termin` (the termin the tablet stands on);
+# _lock_guard confines it; the PIN (users.tablet_pin, bcrypt; auth's
+# throttle) or a logout end it. docs/staff.md, docs/gym-training.md.
+
+# the lock's words (staff's own chrome, fixed: the brief's 14.)
+LOCK_TODAY = "Za dvoranu se zaključava termin današnjeg dana koji nije uklonjen."
+PIN_SHAPE = "PIN ima točno 4 znamenke."
+PIN_TWICE = "PIN-ovi se ne podudaraju — upiši isti PIN dvaput."
+PIN_CHANGED = "PIN je promijenjen."
+PIN_OUT = "Previše pogrešnih PIN-ova: tablet je odjavljen. Prijavi se ponovno."
+UNLOCKED = "Tablet je otključan."
+
+
+def _lock_today(sess) -> bool:
+    """Whether a termin may be the lock's (7.): today's, Zagreb's day, and
+    not removed."""
+    return not sess.canceled and sess.starts_at.astimezone(config.TZ).date() == config.today()
+
+
+def _initial(last: str) -> str:
+    """A last name's initial as Croatian writes it: Lj, Nj and Dž are one
+    letter ("Ljubić" → "Lj"), any other its first."""
+    two = last[:2]
+    if two.casefold() in ("lj", "nj", "dž"):
+        return two[0].upper() + two[1].lower()
+    return last[:1].upper()
+
+
+def _plain_names(people) -> dict[int, str]:
+    """The names a locked tablet shows (10.), by account: the first name and
+    the last name's initial, "Ana K."; two alike (folded) get the whole last
+    name. Never an email, never a status."""
+    def short(p) -> str:
+        first, last = (p.name or "").strip(), (p.last_name or "").strip()
+        if not last:
+            return first or "—"
+        return f"{first} {_initial(last)}." if first else last
+
+    shorts = {p.id: short(p) for p in people}
+    seen: dict[str, int] = {}
+    for text in shorts.values():
+        seen[fold(text)] = seen.get(fold(text), 0) + 1
+    return {p.id: (p.full_name or shorts[p.id]) if seen[fold(shorts[p.id])] > 1 else shorts[p.id] for p in people}
+
+
+def _chip_mark(t: dict | None) -> str:
+    """How a training stands on its name's chip (12.): nothing while no set
+    is saved in it, "✓" when every block is done, else "2/6", its blocks done
+    of all (the overview's dock's count)."""
+    if t is None or not t["ticked"] or not t["blocks"]:
+        return ""
+    return "✓" if t["done"] == t["blocks"] else f"{t['done']}/{t['blocks']}"
+
+
+def _window(request: Request, sess, people=None, current=None, own: bool = False, staff=None,
+            statuses: dict | None = None, note: str | None = None) -> dict:
+    """A termin's window, as _tablet.html draws its head: the day, the time
+    and the title; unlocked "← Raspored" (its week, on its day), the facts
+    and the note the panel had, and on its own page the lock (offered on a
+    termin of today that is not removed) or why not; the names strip, first
+    "Termin" (unlocked), then a chip for every member booked on it in the
+    alphabet's order of their names (folded, as qmtFold folds them), the one
+    on screen marked; each its mark (_chip_mark) and its training's id (the
+    pause the tablet keeps for it); the neighbours a swipe leads to ("prev",
+    "next"; unlocked the first name's prev is "Termin"); the name of whose
+    training is on screen. Unlocked the names are staff's, whole and in
+    their status's colour; locked plain (_plain_names). `own`: the window's
+    own page, its title the page's h1 (a training has its own)."""
+    locked = _locked(request)
+    people = db.roster(sess.id) if people is None else people
+    members = sorted((p for p in people if not _can_edit_copy(p)),
+                     key=lambda p: (fold(p.full_name or p.email), p.id))
+    if not locked and statuses is None:
+        statuses = db.member_statuses(p.id for p in members)
+    names = _plain_names(members) if locked else {p.id: p.full_name or p.email for p in members}
+    trainings = db.termin_trainings(sess.id)
+    local = sess.starts_at.astimezone(config.TZ)
+    end = local + timedelta(minutes=sess.duration_min)
+    places = db.places(sess, db.group_size())
+    chips = [{"uid": p.id, "name": names[p.id], "status": None if locked else _status_of(p, statuses or {}),
+              "mark": _chip_mark(trainings.get(p.id)), "training": (trainings.get(p.id) or {}).get("id"),
+              "current": current is not None and p.id == current.id, "swipe": None} for p in members]
+    # the swipe's order (5.): "Termin" (None) first, unlocked; then the names.
+    # A swipe is a member's training's (`current`): its neighbours; at either
+    # end none (`edge`)
+    order = ([None] if not locked else []) + [c["uid"] for c in chips]
+    here, edge = (current.id if current is not None else None), object()
+    prev = nxt = edge
+    if here is not None and here in order:
+        k = order.index(here)
+        prev = order[k - 1] if k > 0 else edge
+        nxt = order[k + 1] if k + 1 < len(order) else edge
+    for c in chips:
+        c["swipe"] = "prev" if c["uid"] == prev else "next" if c["uid"] == nxt else None
+    return {"sess": sess, "local": local, "end": end, "day": f"{WEEKDAYS[local.weekday()]} {local:%-d.%-m.%Y.}",
+            "places": places, "facts": f"{PLAN_LABELS.get(sess.kind, sess.kind)} · {sess.duration_min} min · "
+                                       f"{len(people)}/{places} mjesta",
+            "note": note, "chips": chips, "termin_on": current is None and not locked,
+            "termin_swipe": "prev" if prev is None else None,
+            "current": next((c for c in chips if c["current"]), None),
+            "locked": locked, "own": own, "today": _lock_today(sess),
+            # the lock's dialog asks a PIN twice the first time (6.): the
+            # staff account's own, on the window's own page
+            "pin_set": bool(staff is not None and staff.tablet_pin),
+            "back": f"/raspored?week={_monday_of(local.date()).isoformat()}&day={local.date().isoformat()}"}
+
+
+def _window_of(request: Request, acting) -> dict | None:
+    """The window a member's page is drawn in while its view is a termin's
+    window's (as_scope "termin", _ctx): its termin's (as_termin), the
+    member's chip marked and his name large above his training. None for
+    a termin that is gone."""
+    termin = request.session.get("as_termin")
+    if not isinstance(termin, int):
+        return None
+    with db.session_scope() as s:
+        sess = s.get(db.TrainingSession, termin)
+    return _window(request, sess, current=acting[1]) if sess is not None else None
+
+
+@app.post("/admin/session/{session_id}/clan/{user_id}")
+def window_enter(request: Request, session_id: int, user_id: int):
+    """A name in a termin's window (4.): that member's training of this
+    termin, in the window. The training is made the first time as
+    /dvoranski/termin/<id> makes it (db.gym_training_for: his booking, the
+    termin not removed; unlocked staff's rights, at any time; locked the
+    member's own, rule 1's window); then the session's view is the window's
+    (as_scope "termin", as_termin the termin, as_back the window) and the
+    page his training's. A refusal: the window with its sentence. Staff
+    alone (the guard ends any view before: a window's own route); locked, a
+    termin of today that is not removed (else the day's termini). Unlocked
+    the entry is a row of the record, as any entry; locked none (there the
+    member writes himself). A member no longer on the termin: the window."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    locked = _locked(request)
+    with db.session_scope() as s:
+        sess = s.get(db.TrainingSession, session_id)
+    if locked and (sess is None or not _lock_today(sess)):
+        return RedirectResponse("/admin/danas", status_code=303)
+    if sess is None:
+        raise HTTPException(status_code=404)
+    member = db.get_user(user_id)
+    if member is None or _can_edit_copy(member) or user_id not in {p.id for p in db.roster(session_id)}:
+        return _termin_back(session_id)
+    try:
+        training_id = db.gym_training_for(user_id, session_id, staff=not locked)
+    except db.BookingError as e:
+        return _termin_back(session_id, error=str(e))
+    request.session["as_user_id"] = member.id
+    request.session["as_seen"] = int(_clock())
+    request.session["as_back"] = f"/admin/session/{session_id}"
+    request.session["as_scope"] = "termin"
+    request.session["as_termin"] = session_id
+    request.session.pop("fb_prompt", None)
+    if not locked:
+        _record_acting(user, member, "POST", request.url.path, 303)
+    return RedirectResponse(f"/dvoranski/trening/{training_id}", status_code=303)
+
+
+def _pin_pair(pin: str, pin2: str) -> str | None:
+    """A new PIN typed twice: the refusal's sentence, or None for a PIN of
+    its shape typed alike."""
+    if not auth.pin_ok(pin):
+        return PIN_SHAPE
+    if pin != pin2:
+        return PIN_TWICE
+    return None
+
+
+@app.post("/admin/session/{session_id}/zakljucaj")
+def tablet_lock(request: Request, session_id: int, pin: str = Form(""), pin2: str = Form("")):
+    """"Zaključaj za dvoranu" (6., 7.): a termin of today that is not
+    removed, its window locked for the gym. The first lock of an account
+    sets its PIN, typed twice (4 digits, kept as a password is); a later
+    one asks nothing. The lock lives in the session (`lock`, the staff
+    account's id; `lock_termin`, the termin the tablet stands on), signed as
+    the session is, nothing of the PIN in it; any view ends. One row of the
+    record (who, when); then the name picker. A refusal: back to the
+    window, the lock's dialog open with its sentence. Staff alone; the lock
+    refuses it while it holds (_lock_guard)."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    from urllib.parse import quote
+
+    with db.session_scope() as s:
+        sess = s.get(db.TrainingSession, session_id)
+    if sess is None:
+        raise HTTPException(status_code=404)
+    if not _lock_today(sess):
+        return _termin_back(session_id, error=LOCK_TODAY)
+    if not user.tablet_pin:
+        wrong = _pin_pair(pin.strip(), pin2.strip())
+        if wrong:
+            return RedirectResponse(f"/admin/session/{session_id}?zakljucaj=1&error={quote(wrong)}", status_code=303)
+        db.set_tablet_pin(user.id, auth.hash_password(pin.strip()))
+    for key in _ACTING_KEYS:
+        request.session.pop(key, None)
+    request.session["lock"] = user.id
+    request.session["lock_termin"] = session_id
+    _record_acting(user, None, "POST", request.url.path, 303)
+    print(f"[tablet] termin {session_id} locked by {user.id}")
+    return RedirectResponse(f"/admin/session/{session_id}", status_code=303)
+
+
+@app.post("/admin/session/{session_id}/pin")
+def tablet_pin(request: Request, session_id: int, pin: str = Form(""), pin2: str = Form("")):
+    """"Promijeni PIN" in the lock's dialog (6.): a new one typed twice, no
+    old one asked (whoever is there is in the account already). Back to the
+    window, its flash; a refusal with the dialog open. Staff alone; the lock
+    refuses it while it holds."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    from urllib.parse import quote
+
+    wrong = _pin_pair(pin.strip(), pin2.strip())
+    if wrong:
+        return RedirectResponse(f"/admin/session/{session_id}?zakljucaj=1&promijeni=1&error={quote(wrong)}",
+                                status_code=303)
+    db.set_tablet_pin(user.id, auth.hash_password(pin.strip()))
+    print(f"[tablet] PIN changed by {user.id}")
+    return _termin_back(session_id, ok=PIN_CHANGED)
+
+
+@app.post("/admin/otkljucaj")
+def tablet_unlock(request: Request, pin: str = Form(""), natrag: str = Form("")):
+    """"Otključaj" (11.): the lock's own account's PIN ends the lock and any
+    view, a row of the record (who, when), and the tablet lands on the
+    window of the termin it stood on, "Termin", as the staff account (the
+    raspored for one that is gone). A try is counted before it is checked
+    (auth.pin_try: five wrong ones in a row and every try is refused for a
+    minute, the right one too); a wrong one, or one refused so, changes
+    nothing, back where it was typed (`natrag`, a page of this site) with
+    the dialog open and why. It runs with the view as it is (_lock_guard:
+    a wrong PIN on a member's training leaves him there), so it asks the
+    session's own account itself, not current_user; outside the lock it
+    has nothing to open: the front page."""
+    staff = _session_user(request.session)
+    if staff is None or not _can_edit_copy(staff) or request.session.get("lock") != staff.id:
+        return RedirectResponse("/", status_code=303)
+    back = _safe_next(natrag.split("?")[0]) if natrag.strip() else _lock_home(request.session)
+    attempt = auth.pin_try(staff.id)
+    if attempt is None:
+        return RedirectResponse(f"{back}?otkljucaj=1&pin=cekaj", status_code=303)
+    if not auth.pin_ok(pin.strip()) or not auth.verify_password(pin.strip(), staff.tablet_pin):
+        if auth.pin_wrong(staff.id):
+            # the account's PIN_OUT-th wrong PIN in a row (Fable's review,
+            # 17.12.2026): the session ends whole, as a logout ends it, and
+            # the login page says why. Ten guesses a login, never ten thousand
+            request.session.clear()
+            print(f"[tablet] {auth.PIN_OUT} wrong PINs in a row for {staff.id}: the session ended")
+            return _flashed("/login", error=PIN_OUT)
+        return RedirectResponse(f"{back}?otkljucaj=1&pin=pogresan", status_code=303)
+    auth.pin_right(staff.id)
+    termin = request.session.get("lock_termin")
+    for key in _ACTING_KEYS + _LOCK_KEYS:
+        request.session.pop(key, None)
+    _record_acting(staff, None, "POST", request.url.path, 303)
+    print(f"[tablet] unlocked by {staff.id}")
+    return _flashed(f"/admin/session/{termin}" if isinstance(termin, int) else "/raspored", ok=UNLOCKED)
+
+
+@app.get("/admin/danas", response_class=HTMLResponse)
+def tablet_today(request: Request):
+    """"Termini danas" (9.), the locked tablet's: the day's termini that are
+    not removed (today's week made first, as a week's view makes it), each
+    its time, its title and how many are on it, a tap moving the tablet to
+    that termin's name picker; the one it stands on marked. Unlocked there
+    is nothing of the lock's to show: the raspored's week. Staff alone."""
+    user, redirect = _require_trainer(request)
+    if redirect:
+        return redirect
+    if not _locked(request):
+        return RedirectResponse("/raspored", status_code=303)
+    today = config.today()
+    db.materialize_week(_monday_of(today))
+    start, end = db.day_bounds(today)
+    rows = [r for r in db.sessions_between(start, end) if not r["session"].canceled]
+    termini = [{"id": r["session"].id, "title": r["session"].title, "booked": r["booked"], "places": r["places"],
+                "time": f"{r['session'].starts_at.astimezone(config.TZ):%H:%M}",
+                "end": f"{r['session'].starts_at.astimezone(config.TZ) + timedelta(minutes=r['session'].duration_min):%H:%M}",
+                "here": r["session"].id == request.session.get("lock_termin")} for r in rows]
+    return templates.TemplateResponse(request, "roster.html", _ctx(
+        request, user, danas=termini,
+        tablet={"danas": True, "locked": True, "day": f"{WEEKDAYS[today.weekday()]} {today:%-d.%-m.%Y.}"}))
 
 
 def _day_change(request: Request, day: str, background: BackgroundTasks, natrag: str, removed: bool):
@@ -6942,8 +7481,19 @@ GYM_CLOCK_HOURS = 4
 
 
 def _gym_staff(request: Request) -> bool:
-    """Staff acting as the member (rule 1: they write at any time)."""
-    return _actor(request) is not None
+    """Staff acting as the member (rule 1: they write at any time). Never
+    in the tablet's lock (17.12.2026): there the member writes himself, with
+    his own rights (rule 1's window; rule 15's staff-only parts closed)."""
+    return _actor(request) is not None and not _locked(request)
+
+
+def _window_termin(request: Request) -> int | None:
+    """The termin of a view in its window (17.12.2026: as_scope "termin"),
+    while staff act as its member; else None."""
+    termin = request.session.get("as_termin")
+    if request.session.get("as_scope") != "termin" or not isinstance(termin, int) or _acting(request) is None:
+        return None
+    return termin
 
 
 def _gym_diary_back(request: Request, t, saved: bool = False) -> str | None:
@@ -7247,9 +7797,11 @@ def _gym_page(request: Request, user, t, status_code: int = 200):
         # 27.11.2026 until then the tab, his page whatever his plans). Since
         # 7.12.2026 staff on a training not his to write now go back to its
         # diary row whatever his plans (_gym_diary_back: the tab no longer
-        # lists it for them)
-        back=_gym_diary_back(request, t) or ("/dvoranski" if _has_gym(user) else
-        f"/karton#{'gt-%d' % t.id if t.holds_anything or t.session_id is None else 's-%d' % t.session_id}"),
+        # lists it for them). Since 17.12.2026 in a termin's window: the
+        # window (the name picker, locked), the way there and nowhere else
+        back=(f"/admin/session/{_window_termin(request)}" if _window_termin(request) else
+              _gym_diary_back(request, t) or ("/dvoranski" if _has_gym(user) else
+              f"/karton#{'gt-%d' % t.id if t.holds_anything or t.session_id is None else 's-%d' % t.session_id}")),
         library_rows=[[e.id, e.name, e.tags] for e, _ in db.exercises()] if writable and view in ("station", "circuit") else [],
         tags=_tag_chips() if writable and station else [], max_sets=db.MAX_SETS, first_day=db.FIRST_DAY,
         today=config.today(),
@@ -7709,7 +8261,9 @@ def gym_from_termin(request: Request, session_id: int):
     try:
         training_id = db.gym_training_for(user.id, session_id, staff=_gym_staff(request))
     except db.BookingError as e:
-        return RedirectResponse(f"/karton?error={quote(str(e))}", status_code=303)
+        # in a termin's window (17.12.2026) the refusal is said there
+        where = f"/admin/session/{session_id}" if _window_termin(request) == session_id else "/karton"
+        return RedirectResponse(f"{where}?error={quote(str(e))}", status_code=303)
     return RedirectResponse(f"/dvoranski/trening/{training_id}", status_code=303)
 
 
@@ -7773,7 +8327,10 @@ def gym_osvrt_save(request: Request, training_id: int, effort: str = Form(""), f
     # the tab shows his gate to them too), a termin's training still open
     # there with its napor; the karton's diary row for one who has not, as
     # build 1's; and since 7.12.2026 for staff on a training not his to
-    # write now, whatever his plans (_gym_diary_back)
+    # write now, whatever his plans (_gym_diary_back); in a termin's window
+    # (17.12.2026, staff's: the lock closes the osvrt) his training there
+    if _window_termin(request):
+        return _gym_back(training_id, ok="Trening je spremljen.")
     diary = _gym_diary_back(request, t, saved=True)
     if diary:
         return RedirectResponse(diary, status_code=303)
@@ -9820,6 +10377,13 @@ def media(request: Request, name: str):
         raise HTTPException(status_code=404)
     staff = _is_staff(user)
     owner = db.file_owner(name)
+    if _locked(request) and (owner is not None or not db.gym_clip(name, user.id)):
+        # the gym tablet's lock (17.12.2026, Fable's review): the guard lets
+        # /media through for the member whose training is on screen, for his
+        # exercises' clips ("Kako se izvodi"). His karton's files are his own
+        # by this route's rule, and would be the tablet's too by their name:
+        # never there, whoever knows a name
+        raise HTTPException(status_code=404)
     if owner is not None:
         if not staff and owner != user.id:
             raise HTTPException(status_code=403, detail="Ovo nije tvoj sadržaj.")

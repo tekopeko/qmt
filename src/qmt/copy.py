@@ -1834,6 +1834,20 @@ SLOTS: dict[str, Slot | ListSlot | RowsSlot | FlagSlot | ImageSlot] = {
                                       required=True),
     "gym.confirm.template_cta": Slot("Zamijeni predložak", CAP, "Trening u dvorani · zamjena predloška: gumb",
                                      required=True),
+    # ---- the gym's tablet (17.12.2026): what a member reads on a termin's
+    # window locked for the gym (_tablet.html; the owner: "people can use the
+    # tablet instead of their phones to track their trainings"). Staff's own
+    # chrome there (the lock, "Termin", "Termini danas", "Otključaj") is fixed
+    # text. tablet.*, not gym.*: the training page's own count of gym.* stays
+    # (tests/test_gym.py). The refusal is required, as a failed save's is ----
+    "tablet.pick": Slot("Odaberi svoje ime i upiši svoj trening.", CAP,
+                        "Trening u dvorani · tablet: rečenica iznad imena"),
+    "tablet.nobody": Slot("Na ovom terminu još nema nikoga.", CAP, "Trening u dvorani · tablet: termin bez ikoga"),
+    "tablet.none_today": Slot("Danas nema termina.", CAP, "Trening u dvorani · tablet: dan bez termina"),
+    "tablet.osvrt": Slot("Osvrt na trening upiši na svom mobitelu.", CAP,
+                         "Trening u dvorani · tablet: umjesto gumba Završi trening"),
+    "tablet.refused": Slot("Nije spremljeno — odaberi svoje ime i pokušaj ponovno.", CAP,
+                           "Trening u dvorani · tablet: kad se nešto ne smije spremiti", required=True),
     # ---- the profile (profil.html) ----
     "profil.head.title": Slot("Profil", CAP, "Profil: naslov", required=True),
     "profil.head.lead": Slot("Tvoji osnovni podaci — vidi ih samo trener.", CAP, "Profil: uvodna rečenica"),
@@ -2148,7 +2162,8 @@ _TEXT_RULES = (
         ("Pregled", ("gym.overview.",)),
         ("Kraj treninga", ("gym.done.", "gym.foot.")),
         ("Osvrt", ("gym.osvrt.",)),
-        ("Prozori za potvrdu", ("gym.confirm.",)))),
+        ("Prozori za potvrdu", ("gym.confirm.",)),
+        ("Tablet u dvorani", ("tablet.",)))),
     ("Moja članarina", "/moja-clanarina", False, (
         ("Zaglavlje", ("clanarina.h.title",)),
         ("Planovi", ("clanarina.plan.", "clanarina.chip.", "clanarina.fact.",

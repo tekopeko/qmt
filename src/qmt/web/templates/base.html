@@ -6,6 +6,8 @@
 {%- from "_install.html" import install_steps, install_button with context -%}
 {%- from "_google_button.html" import google_button with context -%}
 {%- import "_status.html" as st -%}
+{#- a termin's window and the tablet's lock (17.12.2026): its head, dialogs and script, drawn where `tablet` is -#}
+{%- import "_tablet.html" as tw with context -%}
 <!doctype html>
 <html lang="hr" data-theme="dark">
 <head>
@@ -1611,6 +1613,7 @@
       *, *::before, *::after { transition: none !important; animation: none !important; }
     }
   </style>
+  {% if tablet %}{{ tw.styles() }}{% endif %}
   {% block head %}{% endblock %}
   {# The designer's layer (7.12.2026, _dizajn.css: her template's section 4):
      the last style of the head, after every page's own (the head block
@@ -1625,7 +1628,45 @@
 {% filter css_bare %}{% include "_dizajn.css" %}{% endfilter %}
   </style>
 </head>
-<body{% if kao %} data-kao="{{ kao.id }}"{% endif %}>
+<body{% if kao %} data-kao="{{ kao.id }}"{% endif %}{% if locked %} data-lock="1"{% endif %}{% if tablet %} data-tw{% endif %}>
+<script>
+  // The tablet's lock and the browser's Back (17.12.2026): a page Back or
+  // Forward brings back asks the server nothing when the browser restores
+  // it from its back-forward cache (pageshow, persisted) or shows the copy
+  // its HTTP cache keeps (a page is "private, no-cache", which a history
+  // navigation does not revalidate: the navigation's type back_forward;
+  // Chromium asks again for one whose session cookie changed since, its
+  // Vary: Cookie, which the lock's own change does, but no rule says so), so
+  // after "Zaključaj za dvoranu" the pages of before (the raspored,
+  // Članarine…) would come back whole, and after the PIN a locked one.
+  // Every page says at its load whether it was drawn locked (body
+  // data-lock), and the last page the server drew is the session's state;
+  // a page brought back either way whose state is not that one is hidden
+  // and asked of the server again (the lock's guard then answers it), and
+  // so is every page of a termin's window (body data-tw: its view may
+  // have moved to another name; the attribute's name is not the payment
+  // window's links' word, which several tests ask a guest's page not to
+  // hold, and this script is in every page). Asked again by its address, a
+  // GET, never a reload: a page a form's POST drew would be posted again.
+  (function () {
+    var drawn = document.body.hasAttribute("data-lock") ? "1" : "0";
+    function stale() {
+      var now = drawn;
+      try { now = localStorage.getItem("qmt-lock") || "0"; } catch (x) {}
+      return now !== drawn || document.body.hasAttribute("data-tw");
+    }
+    function again() {
+      document.documentElement.style.visibility = "hidden";
+      location.replace(location.pathname + location.search);
+    }
+    var nav = null;
+    try { nav = performance.getEntriesByType("navigation")[0] || null; } catch (x) {}
+    var brought = nav ? nav.type === "back_forward" : !!(performance.navigation && performance.navigation.type === 2);
+    if (brought && stale()) { again(); return; }
+    try { localStorage.setItem("qmt-lock", drawn); } catch (e) {}
+    window.addEventListener("pageshow", function (e) { if (e.persisted && stale()) again(); });
+  })();
+</script>
 {% if kao %}
 {# A staff member in a member's account (26.11.2026, "Gledaj kao član"):
    the strip over every page says whose it is and ends it (POST /kao/izlaz).
@@ -1633,11 +1674,15 @@
    member's id (body data-kao): every write it sends names him (the script
    under it), and the server runs none drawn for another identity. Since
    28.11.2026 (build 3 of the admin view) a dark bar in both themes (its
-   data-theme: the dark theme's tokens), his name in his status's colour. #}
+   data-theme: the dark theme's tokens), his name in his status's colour.
+   Since 17.12.2026 not in a termin's window (`tablet`): its head and names
+   strip say whose training it is (_tablet.html), the marker as ever. #}
+{% if not tablet %}
 <div class="kao-bar" role="status" data-theme="dark">
   <p class="kao-as" title="{% if kao.full_name %}{{ kao.full_name }} · {% endif %}{{ kao.email }}">Gledaš kao: <strong>{{ st.name(kao.full_name or kao.email, kao_status) }}</strong></p>
   <form method="post" action="/kao/izlaz"><button type="submit" class="kao-exit">Izađi</button></form>
 </div>
+{% endif %}
 <script>
   // While a staff member acts as a member (the strip above), every write
   // this page sends names the member it was drawn for: a form that posts
@@ -1712,7 +1757,10 @@
    address>, the tabs of the two areas too (they lead to staff's own). This
    tag and the macro's trim the line they stand on: every page is byte for
    byte as before outside a tab's view. #}{% macro bar_href(path) %}{{ ("/kao/izlaz?kamo=" ~ path|urlencode) if kao_tab else path }}{% endmacro %}
-{# a guest's bar is Shape's small pill (.compact): it shrinks to its content #}
+{# a guest's bar is Shape's small pill (.compact): it shrinks to its content.
+   None in the tablet's lock (17.12.2026): no way out of it but the PIN or a
+   logout, both in its "Otključaj" (_tablet.html) #}
+{% if not locked %}
 <header class="topbar{% if not user or solo %} compact{% endif %}">
   <div class="brand-slot"><a href="{{ bar_href('/') }}" class="brand"><img class="mark" src="/static/logo.png" alt="QMT logo">
      <span class="full">Quality Movement Training</span><span class="short">QMT</span></a></div>
@@ -1771,8 +1819,9 @@
       {% set at_clanarine = path.startswith('/clanarine') %}
       {% set at_kao = path == '/kao' or path.startswith('/kao/') %}
       {% set at_korisnici = path.startswith('/korisnici') %}
-      {% set at_raspored = path.startswith('/raspored') or path == '/admin' or path.startswith('/admin/') %}
-      {% set at_dvoranski = path.startswith('/dvoranski/clanovi') or path.startswith('/dvoranski/predlosci') or (kao_tab and path.startswith('/dvoranski')) %}
+      {# a member's training in a termin's window (17.12.2026, `tablet`) lights Raspored, the window's own #}
+      {% set at_raspored = path.startswith('/raspored') or path == '/admin' or path.startswith('/admin/') or (kao_tab and tablet) %}
+      {% set at_dvoranski = path.startswith('/dvoranski/clanovi') or path.startswith('/dvoranski/predlosci') or (kao_tab and not tablet and path.startswith('/dvoranski')) %}
       {% set at_online = path == '/programi' or (path.startswith('/treninzi/') and path.endswith('/uredi')) %}
       {% set at_tekstovi = path.startswith('/tekstovi') %}
       {% set at_pocetna = path == '/' %}
@@ -1955,7 +2004,10 @@
   </div>
   {% endif %}
 </header>
+{% endif %}
 <main class="{% block main_class %}{% endblock %}">
+  {# a termin's window (17.12.2026): its head and its names strip over its page and over a member's training in it #}
+  {% if tablet %}{{ tw.head(tablet) }}{% endif %}
   {# a page may put the error alert elsewhere instead (the upitnik: under its
      title). A flash is a route's sentence, as its reader reads it (the
      slash forms, 27.11.2026: the filter gendered), here and wherever a
@@ -2042,7 +2094,7 @@
   </div>
 </dialog>
 {% endif %}
-{% if can_edit_texts %}
+{% if can_edit_texts and not locked %}
 {# the copy editor: a toggle, and a bar that appears while one text is open;
    data-rod: whose sex this page's slash forms read as (27.11.2026), which a
    save posts, so its answer says the text to show (none for none) #}
@@ -2585,7 +2637,7 @@
 </script>
 {% endif %}
 {% if user and not can_edit_copy and not user.phone and not solo and nudges
-      and not request.url.path.startswith('/profil') and not kao_tab %}
+      and not request.url.path.startswith('/profil') and not kao_tab and not locked %}
 {# the phone reminder (26.11.2026): a member with no phone number, on every
    page but a one-task page and the profile (whose field it leads to),
    while acting too (it is about the member), but in a tab's view (since
@@ -2605,7 +2657,7 @@
 </div>
 {% endif %}
 {% if user and not can_edit_copy and not actor and not solo and nudges
-      and not request.url.path.startswith('/profil') and not kao_tab %}
+      and not request.url.path.startswith('/profil') and not kao_tab and not locked %}
 {# the notifications reminder (5.12.2026, the owner: "send a notification to
    the users just like we notify them to add a phone number and ask them to
    turn on notifications every month"): the phone reminder's card, look and
@@ -2626,7 +2678,7 @@
   <div class="phone-actions"><button type="button" class="btn btn-sm" id="pushCardGo">{{ c.t("app.push.go") }}</button></div>
 </div>
 {% endif %}
-{% if user and not can_edit_copy and not solo and nudges and not request.url.path.startswith('/poruke') %}
+{% if user and not can_edit_copy and not solo and nudges and not request.url.path.startswith('/poruke') and not locked %}
 {# the chat with the trainer (3.12.2026): a member's bubble on his pages but
    a one-task page's (the player, the questionnaire), the gym training's
    (its foot is its own) and the chat's own. Since 5.12.2026 also while
@@ -2710,7 +2762,7 @@
   })();
 </script>
 {% endif %}
-{% if user and not can_edit_copy and not actor and nudges %}
+{% if user and not can_edit_copy and not actor and nudges and not locked %}
 {# the install banner — a PWA nobody installs is a website. JS decides whether
    to show it (phone, browser tab, not the first page, not dismissed in the
    last week, not installed). Since 7.12.2026 it goes first on a phone: on a
@@ -3895,8 +3947,10 @@
       });
     }).catch(function () {});
   }
-  {% if app_badge is defined %}if (!document.body.hasAttribute("data-kao")) qmtBadge({{ app_badge | int }});{% endif %}
+  {% if app_badge is defined and not locked %}if (!document.body.hasAttribute("data-kao")) qmtBadge({{ app_badge | int }});{% endif %}
 </script>
+{# a termin's window (17.12.2026): the lock's dialogs, the swipe, the pauses on the names' chips #}
+{% if tablet %}{{ tw.dialogs(tablet) }}{{ tw.script(tablet) }}{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

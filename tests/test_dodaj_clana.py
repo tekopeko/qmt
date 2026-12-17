@@ -204,7 +204,7 @@ def test_the_places_and_a_closed_termin_are_waived():
     booked(ana, full)
     booked(sara, full)
     assert location(add(t, full, ivan)).endswith("?ok=Dodano u termin: Ivan Test.") and len(bookings(full)) == 3
-    head = t.get(f"/admin/session/{full}").text.split('<p class="hint" style="margin-bottom:20px;">', 1)[1]
+    head = t.get(f"/admin/session/{full}").text.split('<p class="tw-facts">', 1)[1]    # the window's head (17.12.2026)
     assert "min · 3/2 mjesta" in " ".join(head.split("</p>")[0].split())
     starts = now() - timedelta(minutes=30)
     empty = termin(starts, kind="poluindividualni", places=2, title="Poluindividualni")

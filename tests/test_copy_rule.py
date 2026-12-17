@@ -111,6 +111,9 @@ MEMBER_TEMPLATES = (
     # 15.12.2026: the raspored's month's day under its card, and the rows,
     # the plan's dates and the lines under the termini the week shares
     "_raspored_dan.html",
+    # 17.12.2026: a termin's window, which the gym's tablet shows locked to
+    # whoever stands at it (its head, the names, the picker, the day's termini)
+    "_tablet.html",
 )
 # The templates only staff reach: they stay as they are (the owner was told so).
 # Since 27.11.2026 (build 3 of the dvoranski treninzi) Amir's templates' list
@@ -133,6 +136,9 @@ STAFF_TEMPLATES = (
     "_raspored_admin.html", "_roster.html",
     # (17.12.2026) its edit mode, the weekly timetable's grid (Termini, admin.html, went that day)
     "raspored_uredi.html",
+    # (17.12.2026) a termin's window unlocked, staff's alone: "← Raspored",
+    # the lock's dialog, "Termin", the facts (the lock draws none of it)
+    "_tablet_admin.html",
 )
 
 # a sentence built around a value: the fixed words whose grammar hangs on a
@@ -306,6 +312,14 @@ ALLOWED: dict[str, set[str]] = {
         "Link (dev)", "Email nije konfiguriran (dev) — evo linka:",   # the dev server's, never on prod
         "Ako račun za", "postoji, poslali smo link za novu lozinku.",   # around the address typed
     },
+    # (17.12.2026) the gym tablet's lock: its way to the day's termini and its
+    # door, the PIN's dialog with its two refusals and "Odjava" beside it:
+    # staff's own chrome, fixed text (the brief's decision 14), which a member
+    # standing at the tablet sees but never uses. What he reads is a slot (tablet.*)
+    "_tablet.html": {
+        "Termini danas", "Otključaj", "Otključaj tablet", "PIN računa koji je zaključao tablet.", "PIN",
+        "Pogrešan PIN.", "Previše pogrešnih PIN-ova — pokušaj ponovno za minutu.", "Odjava",
+    },
 }
 
 
@@ -364,8 +378,11 @@ def test_a_member_facing_template_prints_no_literal_text_but_the_allowed():
     # for staff; 156 since 5.12.2026: the line under the chat's window
     # while staff act as the member; 157 the same day, the line under the
     # profile's "Obavijesti" while they do; 164 the same evening, the month
-    # view's day lines' seven counted words): a long list means texts were left out
-    assert sum(len(v) for v in ALLOWED.values()) <= 164
+    # view's day lines' seven counted words; 172 since 17.12.2026, the gym
+    # tablet's lock: "Termini danas", its door "Otključaj" and the PIN's
+    # dialog, staff's chrome a member sees on the shared tablet): a long
+    # list means texts were left out
+    assert sum(len(v) for v in ALLOWED.values()) <= 172
 
 
 def test_the_scan_sees_a_new_literal_and_strips_what_is_code():

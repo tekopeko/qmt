@@ -10,9 +10,9 @@ passes (`docs/online.md`). Code comments cite the rules below by number: keep th
 |---|---|---|
 | `GET /dvoranski` | a member with a running gym plan; staff (their own); staff acting as a member | the tab: the open trainings, "Trening" (one outside a termin) |
 | `POST /dvoranski/trening` | as above | makes a training outside a termin |
-| `GET /dvoranski/termin/{session_id}` | the termin's member (or staff acting as him) | makes that termin's training the first time (rule 2) and leads to its page |
+| `GET /dvoranski/termin/{session_id}` | the termin's member (or staff acting as him) | makes that termin's training the first time (rule 2) and leads to its page; a refusal says its sentence on his karton (in a termin's window, since 17.12.2026, on the window) |
 | `GET /dvoranski/trening/{id}` | its member | the training's page |
-| `GET/POST /dvoranski/trening/{id}/osvrt` | its member | its osvrt ("Završi trening") |
+| `GET/POST /dvoranski/trening/{id}/osvrt` | its member | its osvrt ("Završi trening"); closed in the gym tablet's lock, with `…/obrisi`, `…/isprazni`, `…/datum` (below) |
 | `POST /dvoranski/trening/{id}/predlozak`, `…/blok`, `…/blok/{bid}/obrisi`, `…/pomak`, `…/stanica`, `…/odradeno`, `…/ocjena`, `…/plan`, `…/krug/{n}`, `…/krugovi`, `…/poredak`, `…/isprazni`, `…/datum`, `…/obrisi` | its member | the writes (below) |
 | `GET /dvoranski/predlosci`, `GET /dvoranski/predlosci/{id}` and their POSTs (`…/naziv`, `…/pomak`, `…/obrisi`, `…/blok`, `…/blok/{bid}`, `…/blok/{bid}/pomak`, `…/blok/{bid}/obrisi`) | staff | the templates |
 | `GET /dvoranski/clanovi`, `POST /dvoranski/clan` | staff | the admin's list of members and the entry into one member's tab (`docs/staff.md`) |
@@ -41,7 +41,10 @@ empty (`is_slot`).
    its booking's cancel deadline (`db.cancel_deadline`: `CANCEL_CUTOFF_HOURS` before the
    termin, the moment it can no longer be cancelled) until the end of the day after it
    (`db.gym_window`). A training outside a termin, always. Staff acting as him, at any
-   time, before the window and after it. `db.gym_can_write(training, now, staff)` is
+   time, before the window and after it; but in the gym tablet's lock (17.12.2026,
+   `docs/staff.md`) the member writes himself and the window holds: before it the page
+   is as he sees it then, after it read only (`app._gym_staff` false there).
+   `db.gym_can_write(training, now, staff)` is
    asked by every write, under the training's row FOR UPDATE (`_gym_locked`,
    `_gym_block_locked`); refused: `GYM_CLOSED`, nothing changed.
 2. **Made lazily.** `db.gym_training_for(user, session, staff)`: INSERT … ON CONFLICT DO
@@ -211,7 +214,52 @@ card beside (from 1000 px) or above the overview.
 
 **The osvrt** (`…/osvrt`): Napor (needed, 1–10), Osjećaj, Komentar; "Spremi trening" →
 where "← Natrag" leads (the tab; the karton's diary row for a member with no tab, and for
-staff on a training not his to write now). `finished_at` is its first save.
+staff on a training not his to write now; in a termin's window his training there).
+`finished_at` is its first save.
+
+## In a termin's window and on the gym's tablet (17.12.2026)
+
+The owner: "The purpose of this window is to show the window which would show on each
+user's phone when doing a training where they track and add their exercises, but the
+goal is for him to setup a tablet in the middle of the gym and then people can use the
+tablet instead of their phones to track their trainings … On one swipe to the left or
+right or by selecting their names they go to their own training and then track their
+progress there and the exercises that they need to perform next."
+
+- **The page is the same page** (`karton_trening.html`, its routes and rules
+  unchanged), drawn under the termin's window's head and names strip (`docs/booking.md`,
+  "A termin's window"; acting's third way, `docs/staff.md`): a name in the strip opens
+  that member's training of the termin, made the first time as `/dvoranski/termin/{id}`
+  makes it; whose it is stands large above it; "← Natrag" goes to the window.
+- **A swipe** left or right on a member's training goes to the next or the previous
+  name, as the strip orders them (the swipe's targets are its chips' `data-swipe`, the
+  window's; unlocked the first name's previous is "Termin"); it stops at the ends. Mostly
+  horizontal (twice as far across as down), at least 70 px, within a second; never one
+  that starts in a field, on a block's grip or while one is dragged, in an open dialog,
+  at a screen's edge (the browser's own back gesture) or on something that scrolls
+  sideways itself (the names strip). Without the script a tap on a name does it all:
+  the chips are forms, "Termin" a link.
+- **A chip says how its training stands**: nothing while no set is saved in it (or no
+  training), "2/6" its blocks done of all (the dock's count), "✓" when every block is
+  done (`db.termin_trainings`, one read for the termin).
+- **The pause goes on while another name is on screen**: the page keeps its pause in
+  the tab's sessionStorage by its training (`_rest_bar.html`'s `keep`), and the window's
+  script reads every training of the termin's: a running pause counts down on its
+  member's chip (and on the locked picker's button); one that ends while another training
+  is on screen sounds the bar's own three beeps (880 Hz, 180 ms, at a gain of .5, where
+  the browser lets a page sound after a tap on it; an end seen more than 20 s late, none)
+  and its chip says the bar's word, "Kreni", for 12 s. The training on screen is its
+  own bar's, as everywhere: the bar on a member's own page, and outside the window, is
+  as it was.
+- **In the gym's lock** the rights are the member's own (rule 1 above, rule 15's
+  staff-only parts closed), and the osvrt is closed, whoever's (the owner: "the feedback
+  note is private and should be input from their own phone"): its page and its save,
+  and where "Završi trening" stands (the card's pair, the "what next" card; the line's
+  pill is not drawn) the page says the osvrt is written on one's own phone
+  (`tablet.osvrt`); a saved osvrt is not drawn. Closed too: "Isprazni trening", the
+  training's deletion and its date (one tap must not take a neighbour's whole
+  training). Everyone at the tablet may open any booked member's training (the owner:
+  "everyone can see the progress of everyone else").
 
 ## Templates (`/dvoranski/predlosci`)
 
@@ -243,5 +291,6 @@ booking's cancel cutoff (`CANCEL_CUTOFF_HOURS`).
 `GymTemplate`, `GymTemplateBlock`. `db.py`: "the gym training", "Amir's templates".
 `app.py`: "the gym training", "the tab Dvoranski treninzi", "Amir's templates".
 Templates: `dvoranski.html`, `karton_trening.html`, `karton_trening_osvrt.html`,
-`dvoranski_predlosci.html`, `dvoranski_predlozak.html`, `_rest_bar.html`. Tests:
-`tests/test_gym.py`, `test_dvoranski.py`, `test_predlosci.py`.
+`dvoranski_predlosci.html`, `dvoranski_predlozak.html`, `_rest_bar.html`; a termin's
+window, `_tablet.html` (17.12.2026). Tests: `tests/test_gym.py`, `test_dvoranski.py`,
+`test_predlosci.py`; the window and the lock `test_tablet.py`.

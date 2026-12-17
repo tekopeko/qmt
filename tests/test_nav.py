@@ -449,6 +449,7 @@ KINDS = {
     "/kao/izlaz": "admin", "/korisnici": "admin", "/statistika": "admin", "/tekstovi": "admin", "/upitnik": "admin",
     "/vodic": "admin", "/admin": "admin", "/admin/templates/{template_id}": "admin",
     "/admin/session/{session_id}": "admin", "/dvoranski/clanovi": "admin", "/dvoranski/predlosci": "admin",
+    "/admin/danas": "admin",                        # 17.12.2026: the gym tablet's day's termini, in its lock
     "/dvoranski/predlosci/{template_id}": "admin", "/programi": "admin", "/treninzi/vjezbe": "admin",
     "/treninzi/vjezbe/nova": "admin", "/treninzi/vjezbe/{exercise_id}": "admin",
     "/treninzi/{program_id}/uredi": "admin", "/treninzi/{program_id}/dan/{day_id}/uredi": "admin",

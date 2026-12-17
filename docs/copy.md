@@ -165,15 +165,23 @@ questionnaire's health consent (`upitnik.privacy_*`) link them too.
   `treninzi.*`, `program.*`, `dan.*`, `player.*`, `kraj.*`, `leave.*`, `profil.*`,
   `auth.*`, `app.*` (base.html's own pieces: a plan's door, the install banner, the phone
   reminder, the confirm dialog's default words), `period.*`, `landing.*`, `clanarina.*`,
-  `prehrana.*`, `upitnik.*`, `vodic.*`. Where the same words do the same job in two
-  places, ONE slot prints in both (since 8.12.2026 the raspored's Google calendar card,
+  `prehrana.*`, `upitnik.*`, `vodic.*`, and since 17.12.2026 `tablet.*` (what a member
+  reads on the gym's locked tablet: the name picker's sentence, a termin with nobody, a
+  day with no termini, the osvrt's place on a training, a refused write's sentence; on
+  `/tekstovi` under "Trening u dvorani", "Tablet u dvorani"; `tablet.*` and not
+  `gym.*`, so the training page's own count stays). Where the same words do the same
+  job in two places, ONE slot prints in both (since 8.12.2026 the raspored's Google calendar card,
   `raspored.gkal.*`, prints the profile's "Poveži Google kalendar" and "Poveži ponovno",
   `profil.kalendar.g_connect` and `.g_again`).
 - **What stays code**: a sentence built around a value ("3 od 8 mjesta zauzeto", "Krug
   2"); what a model prints (`PLAN_LABELS`, `SECTIONS`, the weekdays and months); the
   routes' flashes and refusals; the emails; every aria-label, alt and `<title>`; the nav
   and the crumbs; the editor's own controls; staff's own chrome (the strip, "Otvori kao
-  član", "Vidi samo trener"); the studio's address, phone and email (but the address a
+  član", "Vidi samo trener"; since 17.12.2026 a termin's window and the gym tablet's
+  lock: "Termin", "Termini danas", "Otključaj" and the PIN's dialog, which a member at
+  the tablet sees, in `_tablet.html` and allowed in `tests/test_copy_rule.py`; the lock's
+  own dialog and "← Raspored", which only staff see, in `_tablet_admin.html`, a staff
+  template); the studio's address, phone and email (but the address a
   member's Google Calendar shows with each termin, a slot since 7.12.2026,
   `profil.kalendar.location`: an event has no page to print code on, and its words are
   all the trainer's to edit, on `/tekstovi`). Staff-only templates are literals.

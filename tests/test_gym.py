@@ -2883,7 +2883,8 @@ def test_every_text_of_the_page_is_a_slot_with_its_words():
     section = tekstovi.split(">Trening u dvorani</h2>")[1].split("<h2")[0]
     assert re.findall(r"<h3>([^<]*)</h3>", section) == ["Dvoranski treninzi", "Zaglavlje", "Predložak",
                                                        "Stanica i kružni set", "Polja", "Stanica", "Kružni set",
-                                                       "Pregled", "Kraj treninga", "Osvrt", "Prozori za potvrdu"]
+                                                       "Pregled", "Kraj treninga", "Osvrt", "Prozori za potvrdu",
+                                                       "Tablet u dvorani"]     # the gym's tablet, 17.12.2026: tablet.*
     assert all(f'data-copy="{k}"' in section for k in GYM_SLOTS)
 
 

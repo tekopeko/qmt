@@ -200,6 +200,10 @@ STAFF_ROUTES = frozenset({
     ("POST", "/admin/session/{session_id}/cancel"), ("POST", "/admin/session/{session_id}/dodaj"),
     ("POST", "/admin/session/{session_id}/ukloni"), ("POST", "/admin/oneoff"),
     ("POST", "/admin/dan/{day}/zatvori"), ("POST", "/admin/dan/{day}/otvori"),      # a day closed, opened (15.12.2026)
+    # a termin's window (17.12.2026): a name, the lock and its PIN, the day's termini (the PIN's
+    # door, POST /admin/otkljucaj, asks the lock's own account itself: no guard, no list)
+    ("POST", "/admin/session/{session_id}/clan/{user_id}"), ("POST", "/admin/session/{session_id}/zakljucaj"),
+    ("POST", "/admin/session/{session_id}/pin"), ("GET", "/admin/danas"),
     ("GET", "/poruke/clanovi"), ("GET", "/poruke/clan/{member_id}"), ("POST", "/poruke/clan/{member_id}"),
     ("GET", "/poruke/postavke"), ("POST", "/poruke/postavke"),
     ("GET", "/dvoranski/clanovi"), ("POST", "/dvoranski/clan"), ("GET", "/dvoranski/predlosci"),

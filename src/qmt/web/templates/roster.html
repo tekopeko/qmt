@@ -1,19 +1,19 @@
 {% extends "base.html" %}
-{# a termin's page; its inside is _roster.html's, which its panel on the
-   raspored shares (15.12.2026) #}
+{# A termin's window (17.12.2026; its page since 26.11.2026). Its head and
+   its names strip are base.html's (_tablet.html, the context's `tablet`);
+   under them "Termin", the termin's inside (_roster.html: what the
+   raspored's panel was from 15.12.2026 until then), or, locked for the gym,
+   the name picker (`picker`) or the day's termini (`danas`) #}
 {% import "_roster.html" as r with context %}
-{% block title %}Polaznici — QMT{% endblock %}
-{% block head %}{{ r.styles() }}{% endblock %}
+{% import "_tablet.html" as tw with context %}
+{% block title %}{% if danas is defined %}Termini danas{% else %}{{ tablet.sess.title }}{% endif %} — QMT{% endblock %}
+{% block head %}{% if not locked %}{{ r.styles() }}{% endif %}{% endblock %}
+{# a refusal of the lock's dialog is said in it (_tablet.html), not over the page too #}
+{% block error_alert %}{% if not request.query_params.get("zakljucaj") %}{{ super() }}{% endif %}{% endblock %}
 {% block content %}
-<nav class="crumbs" aria-label="Putanja"><a href="/raspored">Raspored</a><span class="sep">/</span><span class="here">{{ sess.title }}</span></nav>
-<h1>{{ sess.title }}</h1>
-<p class="hint" style="margin-bottom:20px;">
-  {{ local_time.strftime("%-d.%-m.%Y. %H:%M") }} · {{ sess.duration_min }} min ·
-  {{ people|length }}/{{ places }} mjesta
-  {% if sess.canceled %} · <strong class="cl-off">uklonjen</strong>{% endif %}
-</p>
-{% if note %}<p class="hint roster-note">{{ note }}</p>{% endif %}
-{{ r.body("") }}
+{% if danas is defined %}{{ tw.danas(danas) }}
+{% elif picker is defined %}{{ tw.picker(tablet) }}
+{% else %}{{ r.body() }}{% endif %}
 {% endblock %}
 {% block scripts %}
 {% if can_add %}{{ r.script() }}<script>qmtRosterFind(document);</script>{% endif %}

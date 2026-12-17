@@ -17,18 +17,21 @@ ahead too.
 
 Here: the admin view opens on the week (a member and the member view on the
 month); "Tip termina" (the week, the month's day, the bars, kept in the
-session, cleared, never a member's); a termin's panel (?okvir=1) behind its
-page's guard, "Kao član" from it; "Dodaj člana" ahead (book()'s rules, each
-refusal in staff's words, the notification) and begun (as before); a termin
-removed for its date and back (who is told and with what, nobody for a begun
-one, what a booked member, another member and staff see); a day closed and
-opened (one notification and one email a member, a day past the booking
-window); "+ Termin" both ways and the weekly slot's form back to the
-raspored; the bar without Termini; a Trener does all of it; two staff at
-once; and in a browser the panel on a phone and from 861px, a form of it
-back with the panel open, the filter, a day's question, 360px. Every termin
-is placed relative to today (two days ahead and later: ahead at any hour),
-so each test holds at any hour and on any weekday.
+session, cleared, never a member's); a termin's window (its page since
+17.12.2026, the owner: "We would replace the current popup we currently have
+with that"; its panel, ?okvir=1, until then) behind its guard, "Kao član"
+from it; "Dodaj člana" ahead (book()'s rules, each refusal in staff's words,
+the notification) and begun (as before); a termin removed for its date and
+back (who is told and with what, nobody for a begun one, what a booked
+member, another member and staff see); a day closed and opened (one
+notification and one email a member, a day past the booking window); "+
+Termin" both ways and the weekly slot's form back to the raspored; the bar
+without Termini; a Trener does all of it; two staff at once; and in a
+browser a tap on a termin opening its window on a phone and from 861px, a
+form of it back there, the filter, a day's question, 360px. Every termin is
+placed relative to today (two days ahead and later: ahead at any hour), so
+each test holds at any hour and on any weekday. The window's own tests (the
+names, the lock): tests/test_tablet.py.
 """
 
 from __future__ import annotations
@@ -272,47 +275,51 @@ def test_the_kind_narrows_the_admin_week_the_month_s_day_and_its_bars_kept_and_c
     assert "Grupni jutarnji" in page and "Prikazani su samo" not in page
 
 
-# ---------- a termin's panel ----------
+# ---------- a termin's window (its panel until 17.12.2026) ----------
 
-def test_a_termins_panel_is_its_pages_inside_behind_the_same_guard():
-    """?okvir=1: the termin's inside alone (no page around it), its forms
-    carrying the way back to the raspored's week with the panel open again
-    (?termin=); the page carries none. A member: 403 either way; a guest:
-    the login."""
+def test_a_termins_window_is_its_page_behind_the_same_guard(sent):
+    """The termin's page is its window: its head (the day, the time and the
+    title, its facts, "← Raspored" to its week on its day), "Termin" (what
+    the panel held), every form of it coming back to it: no way back to
+    the raspored's week (no natrag), one a stale page sends coming back to
+    the window all the same; ?okvir=1 answers no fragment any more. A
+    member: 403; a guest: the login."""
     ids = cast()
     d = ahead(3)
     sid = termin(at(d, 18))
     booked(ids["ivan"], sid)
     t = client_for("trener@test.local")
-    back = f"/raspored?week={monday_of(d)}&amp;day={d}&amp;termin={sid}"
-    panel = t.get(f"/admin/session/{sid}?okvir=1").text
-    assert panel.strip().startswith('<div class="tp">') and "<header" not in panel and "<main" not in panel
-    assert f'<h2 id="tpTitle" tabindex="-1">18:00–19:00 · Grupni trening</h2>' in panel
-    assert "Grupni trening · 60 min · 1/8 mjesta" in panel
-    assert f'<input type="hidden" name="natrag" value="{back}">' in panel
-    assert f'action="/admin/session/{sid}/cancel"' in panel and "Ukloni samo ovaj termin" in panel
-    assert "Na njemu je 1 član: dobiva obavijest i email da je otkazan." in panel
     page = t.get(f"/admin/session/{sid}").text
+    assert '<h1 class="tw-title">18:00–19:00 · Grupni trening</h1>' in page
+    assert '<p class="tw-facts">Grupni trening · 60 min · 1/8 mjesta</p>' in page
+    assert f'<a class="act act-quiet" href="/raspored?week={monday_of(d)}&amp;day={d}">← Raspored</a>' in page
     assert 'name="natrag" value="/raspored' not in page and f'name="natrag" value="/admin/session/{sid}"' in page
+    assert f'action="/admin/session/{sid}/cancel"' in page and "Ukloni samo ovaj termin" in page
+    assert "Na njemu je 1 član: dobiva obavijest i email da je otkazan." in page
+    assert 'id="terminDlg"' not in t.get(f"/raspored?week={monday_of(d)}&day={d}").text
+    whole = t.get(f"/admin/session/{sid}?okvir=1").text                            # the page, never a fragment
+    assert whole.startswith("<!doctype html>") and whole.count('<main class="') == 1
+    r = t.post(f"/admin/session/{sid}/cancel", data={"natrag": f"/raspored?week={monday_of(d)}&day={d}&termin={sid}"},
+               follow_redirects=False)
+    assert location(r) == f"/admin/session/{sid}?ok=Termin je uklonjen. 1 član dobiva obavijest i email."
     ci, guest = client_for("ivan@test.local"), TestClient(app)
-    for path in (f"/admin/session/{sid}", f"/admin/session/{sid}?okvir=1"):
-        assert ci.get(path).status_code == 403
-        assert location(guest.get(path, follow_redirects=False)) == "/login"
-    assert t.get("/admin/session/999999999?okvir=1").status_code == 404
+    assert ci.get(f"/admin/session/{sid}").status_code == 403
+    assert location(guest.get(f"/admin/session/{sid}", follow_redirects=False)) == "/login"
+    assert t.get("/admin/session/999999999").status_code == 404
 
 
-def test_kao_clan_from_the_panel_comes_back_to_the_panel():
-    """"Kao član →" in the panel: into his account, landing on his training
-    of the termin; "Izađi" back to the raspored's week with the panel open."""
+def test_kao_clan_from_the_window_comes_back_to_the_window():
+    """"Kao član →" in the window's "Termin": into his whole account,
+    landing on his training of the termin; "Izađi" back to the window."""
     ids = cast()
     d = ahead(2)
     sid = termin(at(d, 18))
     booked(ids["ivan"], sid)
     t = client_for("trener@test.local")
-    panel = t.get(f"/admin/session/{sid}?okvir=1").text
-    form = panel[panel.index(f'action="/kao/{ids["ivan"]}"'):]
+    page = t.get(f"/admin/session/{sid}").text
+    form = page[page.index(f'action="/kao/{ids["ivan"]}"'):]
     natrag = re.search(r'name="natrag" value="([^"]+)"', form).group(1).replace("&amp;", "&")
-    assert natrag == f"/raspored?week={monday_of(d)}&day={d}&termin={sid}"
+    assert natrag == f"/admin/session/{sid}"
     r = t.post(f"/kao/{ids['ivan']}", data={"natrag": natrag, "kamo": f"/dvoranski/termin/{sid}"}, follow_redirects=False)
     assert location(r) == f"/dvoranski/termin/{sid}"
     r = t.post(f"/kao/izlaz?kao={ids['ivan']}", headers={"X-QMT-Kao": str(ids["ivan"])}, follow_redirects=False)
@@ -323,17 +330,17 @@ def test_kao_clan_from_the_panel_comes_back_to_the_panel():
 
 def test_dodaj_clana_ahead_books_him_by_book_s_rules_and_tells_him(sent):
     """A termin still ahead: an ordinary booking (no added_by: no "dodano
-    naknadno"), back to the panel with the flash, and his notification,
-    "Novi termin u tvom rasporedu", the termin's line; no email."""
+    naknadno"), back to the termin's window with the flash, and his
+    notification, "Novi termin u tvom rasporedu", the termin's line; no
+    email."""
     ids = cast()
     device(ids["ivan"], "ivan")
     d = ahead(2)
     starts = at(d, 18)
     sid = termin(starts)
     t = client_for("trener@test.local")
-    back = f"/raspored?week={monday_of(d)}&day={d}&termin={sid}"
-    r = t.post(f"/admin/session/{sid}/dodaj", data={"user_id": ids["ivan"], "natrag": back}, follow_redirects=False)
-    assert location(r) == back + "&ok=Dodano u termin: Ivan Test."
+    r = t.post(f"/admin/session/{sid}/dodaj", data={"user_id": ids["ivan"]}, follow_redirects=False)
+    assert location(r) == f"/admin/session/{sid}?ok=Dodano u termin: Ivan Test."
     assert bookings(sid) == [(ids["ivan"], None)]
     assert sent["push"] == [({ids["ivan"]}, {"title": "Novi termin u tvom rasporedu", "body": line("Grupni trening", starts),
                                              "url": f"/raspored?view=month&day={d}", "tag": f"termin-{sid}"})]
@@ -438,21 +445,20 @@ def test_dodaj_clana_ahead_sends_a_trener_to_an_admin(sent):
     assert sent["push"] == [] and sent["mail"] == []
 
 
-def test_dodaj_clana_on_a_begun_termin_is_as_before_and_comes_back_to_the_panel(sent):
+def test_dodaj_clana_on_a_begun_termin_is_as_before_and_comes_back_to_the_window(sent):
     """One that has begun: add_late's (added_by, "dodano naknadno"), nobody
-    told, back where the panel sent it."""
+    told, back to the termin's window."""
     ids = cast()
     device(ids["ivan"], "ivan")
     sid = termin(datetime.now(config.TZ) - timedelta(minutes=20))
     t = client_for("coach@test.local")
-    panel = t.get(f"/admin/session/{sid}?okvir=1").text
-    assert "Za člana koji je došao, a nije rezervirao" in panel
-    back = re.search(r'name="natrag" value="([^"]+)"', panel).group(1).replace("&amp;", "&")
-    r = t.post(f"/admin/session/{sid}/dodaj", data={"user_id": ids["ivan"], "natrag": back}, follow_redirects=False)
-    assert location(r) == back + "&ok=Dodano u termin: Ivan Test."
+    page = t.get(f"/admin/session/{sid}").text
+    assert "Za člana koji je došao, a nije rezervirao" in page
+    r = t.post(f"/admin/session/{sid}/dodaj", data={"user_id": ids["ivan"]}, follow_redirects=False)
+    assert location(r) == f"/admin/session/{sid}?ok=Dodano u termin: Ivan Test."
     assert bookings(sid) == [(ids["ivan"], ids["coach"])] and sent["push"] == [] and sent["mail"] == []
-    r = t.post(f"/admin/session/{sid}/ukloni", data={"user_id": ids["ivan"], "natrag": back}, follow_redirects=False)
-    assert location(r) == back + "&ok=Uklonjeno iz termina: Ivan Test." and bookings(sid) == []
+    r = t.post(f"/admin/session/{sid}/ukloni", data={"user_id": ids["ivan"]}, follow_redirects=False)
+    assert location(r) == f"/admin/session/{sid}?ok=Uklonjeno iz termina: Ivan Test." and bookings(sid) == []
 
 
 # ---------- a termin removed for its date ----------
@@ -473,9 +479,9 @@ def test_removing_one_date_tells_who_holds_it_and_hides_it_from_every_other_memb
     booked(ids["ivan"], sid)
     booked(ids["ana"], sid)
     t = client_for("trener@test.local")
-    back = f"/raspored?week={monday_of(d)}&day={d}&termin={sid}"
-    r = t.post(f"/admin/session/{sid}/cancel", data={"natrag": back}, follow_redirects=False)
-    assert location(r) == back + "&ok=Termin je uklonjen. 2 člana dobivaju obavijest i email."
+    window = f"/admin/session/{sid}"
+    r = t.post(f"/admin/session/{sid}/cancel", follow_redirects=False)
+    assert location(r) == window + "?ok=Termin je uklonjen. 2 člana dobivaju obavijest i email."
     assert removed(sid)
     assert sent["push"] == [({ids["ivan"]}, {"title": "Termin je otkazan", "body": line("Večernji grupni", starts),
                                              "url": f"/raspored?view=month&day={d}", "tag": f"termin-{sid}"})]
@@ -498,11 +504,11 @@ def test_removing_one_date_tells_who_holds_it_and_hides_it_from_every_other_memb
     staff = t.get(url).text
     assert '<div class="cap"><span class="cl-off">uklonjen</span></div>' in week(staff)
     assert '<span class="no">uklonjen</span>' in week(staff)               # the phone's row
-    panel = t.get(f"/admin/session/{sid}?okvir=1").text
-    assert '<span class="cl-off tp-off">uklonjen</span>' in panel and "Vrati termin" in panel
-    assert "Dodaj člana" not in panel                                       # nobody is added to a removed termin
-    r = t.post(f"/admin/session/{sid}/cancel", data={"natrag": back}, follow_redirects=False)
-    assert location(r) == back + "&ok=Termin je već uklonjen." and len(sent["push"]) == 1   # twice: told once
+    page = t.get(window).text
+    assert '<span class="cl-off tw-off">uklonjen</span>' in page and "Vrati termin" in page
+    assert '<summary class="btn btn-sm">Dodaj člana</summary>' not in page   # nobody is added to a removed termin
+    r = t.post(f"/admin/session/{sid}/cancel", follow_redirects=False)
+    assert location(r) == window + "?ok=Termin je već uklonjen." and len(sent["push"]) == 1   # twice: told once
 
 
 def test_restoring_tells_who_holds_it_and_a_begun_termin_tells_nobody(sent):
@@ -533,8 +539,8 @@ def test_restoring_tells_who_holds_it_and_a_begun_termin_tells_nobody(sent):
     booked(ids["ivan"], begun)
     sent["push"].clear()
     sent["mail"].clear()
-    panel = t.get(f"/admin/session/{begun}?okvir=1").text
-    assert "Termin je već počeo, pa nitko ne dobiva obavijest." in panel
+    page = t.get(f"/admin/session/{begun}").text
+    assert "Termin je već počeo, pa nitko ne dobiva obavijest." in page
     r = t.post(f"/admin/session/{begun}/cancel", follow_redirects=False)
     assert location(r) == f"/admin/session/{begun}?ok=Termin je uklonjen." and removed(begun)
     r = t.post(f"/admin/session/{begun}/cancel", data={"undo": "1"}, follow_redirects=False)
@@ -795,24 +801,22 @@ def server():
 
 
 WIDE = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
-PANEL = r"""() => {
-  const d = document.getElementById('terminDlg'), r = d.getBoundingClientRect();
-  return {open: d.open, left: Math.round(r.left), right: Math.round(innerWidth - r.right),
-          bottom: Math.round(innerHeight - r.bottom), title: (document.getElementById('tpTitle') || {}).textContent || '',
-          alert: (d.querySelector('.tp > .alert') || {}).textContent || '', search: location.search,
-          wide: document.documentElement.scrollWidth - document.documentElement.clientWidth};
-}"""
+WINDOW = r"""() => ({title: (document.querySelector('main h1.tw-title') || {}).textContent || '',
+                     alert: (document.querySelector('main > .alert.ok') || {}).textContent || '',
+                     path: location.pathname, search: location.search,
+                     wide: document.documentElement.scrollWidth - document.documentElement.clientWidth})"""
 
 
-def test_in_a_browser_the_panel_its_form_the_filter_and_a_day_s_question(server):
+def test_in_a_browser_a_termin_opens_its_window_its_form_the_filter_and_a_day_s_question(server):
     """As the owner: on a phone (390 × 844, touch) a tap on a termin's row
-    opens its panel at the bottom; "Ukloni samo ovaj termin" asks, then
-    comes back to the week with the panel open again, the flash at its top
-    and no ?termin= left; nothing scrolls sideways at 360px with it open or
-    with "+ Termin" open; "Zatvori cijeli dan" asks with the day's counts.
-    From 861px the "Polaznici" card opens the panel centred. The filter's
-    choice shows its kind alone at once, "Svi tipovi" all again. No script
-    error."""
+    opens its window, a page (17.12.2026: its panel at the bottom until
+    then); "Ukloni samo ovaj termin" asks, then comes back to the window
+    with the flash; nothing scrolls sideways at 360px there; "← Raspored"
+    leads back to the week on its day, where nothing scrolls sideways at
+    360px with "+ Termin" open; "Zatvori cijeli dan" asks with the day's
+    counts. From 861px the "Polaznici" card opens the window too. The
+    filter's choice shows its kind alone at once, "Svi tipovi" all again.
+    No script error."""
     from playwright.sync_api import sync_playwright
 
     ids = cast()
@@ -835,24 +839,25 @@ def test_in_a_browser_the_panel_its_form_the_filter_and_a_day_s_question(server)
         form.locator("button[type=submit]").click()
         pg.wait_for_load_state()
         pg.goto(url)
-        pg.tap(f'.week .day-col.is-on a.sess-row[href="/admin/session/{sid}"]')
-        pg.wait_for_selector("#terminDlg[open] #tpTitle")
-        st = pg.evaluate(PANEL)
-        assert st["open"] and st["bottom"] == 0 and st["left"] == 0 and "18:00–19:00 · Večernji grupni" in st["title"], st
+        with pg.expect_navigation():
+            pg.tap(f'.week .day-col.is-on a.sess-row[href="/admin/session/{sid}"]')
+        st = pg.evaluate(WINDOW)
+        assert st["path"] == f"/admin/session/{sid}" and "18:00–19:00 · Večernji grupni" in st["title"], st
         for w in (390, 360):
             pg.set_viewport_size({"width": w, "height": 800})
             assert pg.evaluate(WIDE) == 0, w
         pg.set_viewport_size({"width": 390, "height": 844})
-        pg.click("#terminDlg button:has-text('Ukloni samo ovaj termin')")
+        pg.click("main button:has-text('Ukloni samo ovaj termin')")
         pg.wait_for_selector("#confirmDlg[open]")
         assert "Na njemu je 1 član" in pg.locator("#confirmText").inner_text()
         with pg.expect_navigation():
             pg.click("#confirmGo")
-        pg.wait_for_selector("#terminDlg[open] .tp > .alert.ok")
-        st = pg.evaluate(PANEL)
-        assert "Termin je uklonjen." in st["alert"] and "termin=" not in st["search"] and f"day={d}" in st["search"], st
+        st = pg.evaluate(WINDOW)
+        assert "Termin je uklonjen." in st["alert"] and st["path"] == f"/admin/session/{sid}", st
         assert removed(sid)
-        pg.keyboard.press("Escape")
+        with pg.expect_navigation():
+            pg.click("main a:has-text('← Raspored')")
+        assert pg.url.endswith(f"/raspored?week={monday_of(d)}&day={d}")
         pg.click('a[data-novi]')
         pg.wait_for_selector("#noviDlg[open]")
         pg.set_viewport_size({"width": 360, "height": 800})
@@ -883,10 +888,9 @@ def test_in_a_browser_the_panel_its_form_the_filter_and_a_day_s_question(server)
         form.locator("button[type=submit]").click()
         pg.wait_for_load_state()
         pg.goto(url)
-        pg.click(f'.week form[action="/admin/session/{other}"] button')
-        pg.wait_for_selector("#terminDlg[open] #tpTitle")
-        st = pg.evaluate(PANEL)
-        assert st["left"] > 0 and st["right"] > 0 and st["bottom"] > 0 and st["wide"] == 0, st
-        assert pg.url.endswith(f"day={d}")                                  # no page was loaded
+        with pg.expect_navigation():
+            pg.click(f'.week form[action="/admin/session/{other}"] button')
+        st = pg.evaluate(WINDOW)
+        assert st["path"] == f"/admin/session/{other}" and "Reformer jutarnji" in st["title"] and st["wide"] == 0, st
         browser.close()
     assert errors == []

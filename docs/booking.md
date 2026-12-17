@@ -8,7 +8,7 @@ they came to be is in `roadmap/STATUS.md` and git.
 
 | Route | Who | What |
 |---|---|---|
-| `GET /raspored` | member; staff by their view | the month (a day's termini under it; with `?okvir=1` that zone alone, which a tap swaps in) and the week; booking. Since 15.12.2026 staff's admin view opens on the week, `?tip=<kind>` its kind's filter (`?tip=svi` clears it), `?termin=<id>` a termin's panel opened at load (below, "The admin's raspored"); since 17.12.2026 `?uredi=<kind>` (with `day`, where "Gotovo" leads back to) the weekly timetable's edit mode, the admin view's alone (below, "The weekly timetable's edit mode") |
+| `GET /raspored` | member; staff by their view | the month (a day's termini under it; with `?okvir=1` that zone alone, which a tap swaps in) and the week; booking. Since 15.12.2026 staff's admin view opens on the week, `?tip=<kind>` its kind's filter (`?tip=svi` clears it) (a termin's panel opened at load by `?termin=<id>` from 15.12.2026 until 17.12.2026: a tap on a termin opens its window since); since 17.12.2026 `?uredi=<kind>` (with `day`, where "Gotovo" leads back to) the weekly timetable's edit mode, the admin view's alone (below, "The weekly timetable's edit mode") |
 | `POST /raspored/predlozak` | staff | since 17.12.2026 the edit mode's "Spremi promjene": the kind, the cells to open (`otvori`) and to close (`zatvori`), `natrag` |
 | `POST /book/{session_id}` (`series=1` books the weekly repeat too), `POST /book/{session_id}/series` | member | a booking, a weekly series; `view=month` (with `month`, `day`) comes back to the month |
 | `POST /cancel/{session_id}` | member | drops a booking (its gym training with it: `docs/gym-training.md`, rule 3); `view=month` as a booking |
@@ -16,7 +16,8 @@ they came to be is in `roadmap/STATUS.md` and git.
 | `POST /admin/templates`, `POST /admin/oneoff` | staff | "Dodaj custom termin"'s two ways ("+ Termin" 15.–17.12.2026; Termini's two forms until then): `week` back to that week, since 17.12.2026 `natrag` (the edit mode's address) back to the edit mode; with neither, this week (Termini until then) |
 | `GET /admin/templates/{id}`, `POST …/edit`, `…/delete` | staff | a weekly slot's form, "Uredi za svaki tjedan": `natrag` (a termin's panel's, the edit mode's list's) which its edit and "Ukloni za svaki tjedan" carry back; with none, `/raspored`. `…/toggle` ("Pauziraj") went on 17.12.2026: a 404 |
 | `POST /admin/grupa` | staff | "Veličina grupe": how many every group termin takes; since 17.12.2026 in the edit mode of the group (on Termini until then), `natrag` back there |
-| `GET /admin/session/{id}`, `POST …/cancel`, `POST …/dodaj`, `POST …/ukloni` | staff | a termin's roster; cancelling a termin ("Ukloni samo ovaj termin" / "Vrati termin" since 15.12.2026, its members told); since 10.12.2026 "Dodaj člana", a member added to a termin that has begun, and since 15.12.2026 to one still ahead, and "Ukloni" of a row added late (Booking, below). Since 15.12.2026 `?okvir=1` is its panel on the raspored and the three posts take `natrag` (back to the raspored's week, the panel open again) |
+| `GET /admin/session/{id}`, `POST …/cancel`, `POST …/dodaj`, `POST …/ukloni` | staff | a termin's roster; cancelling a termin ("Ukloni samo ovaj termin" / "Vrati termin" since 15.12.2026, its members told); since 10.12.2026 "Dodaj člana", a member added to a termin that has begun, and since 15.12.2026 to one still ahead, and "Ukloni" of a row added late (Booking, below). Since 17.12.2026 the termin's **window** (below, "A termin's window"), every form of it back to it: its panel on the raspored (`?okvir=1`) and the three posts' `natrag` (back to the raspored's week, the panel open again) went, from 15.12.2026 until then |
+| `POST /admin/session/{id}/clan/{member}`, `POST …/zakljucaj`, `POST …/pin`, `POST /admin/otkljucaj`, `GET /admin/danas` | staff (the PIN's door: the lock's own account) | since 17.12.2026 the termin's window: a name (his training in the window), the gym tablet's lock and its PIN, its day's termini (`docs/staff.md`) |
 | `POST /admin/dan/{day}/zatvori`, `POST /admin/dan/{day}/otvori` | staff | since 15.12.2026 "Zatvori cijeli dan" and "Otvori dan" (below, "A termin removed for its date, a day closed"); `natrag` back to the raspored |
 | `GET /clanarine`, `POST /clanarine/{user_id}/uplata`, `…/produlji`, `…/ponisti`, `…/ponisti-produljenje`, `…/odgodi`, `…/treninga`, `…/napomena`, `…/ukloni` | admin | "Trenutne članarine": uplate recorded by hand, a plan extended by some days, the newest of the two undone, a plan's payment day set after its Kraj ("Odgodi uplatu", since 9.12.2026), the number of trainings of the member's own period ("Treninga", since 10.12.2026), staff's note on an uplata ("Napomena", since 10.12.2026), a plan removed |
 | `GET /moja-clanarina` | member; staff see it to edit its texts | a member's own plans, his "Računi" |
@@ -184,8 +185,8 @@ or the owner (`_require_admin`), "staff" any staff. The accounts' routes (`/kori
   - **The page**: on a termin that qualifies, "Dodaj člana" above the roster (Razgovori's
     "Nova poruka": a details whose summary is the button; open, a card with one line on
     what the add does, the search shown by the script, every member not on the roster,
-    each name one submit); since 15.12.2026 in the termin's panel on the raspored too
-    (`_roster.html`, the two share it).
+    each name one submit); from 15.12.2026 in the termin's panel on the raspored too,
+    since 17.12.2026 its window's "Termin" (`_roster.html`, the two share it).
 - **"Dodaj člana" on a termin still ahead** (15.12.2026; the owner: "Dodaj člana" may work
   for a termin still ahead too). The same button, search and route (`POST …/dodaj`), the
   route choosing by the termin's start: one that has begun is `add_late`'s, above, its
@@ -354,8 +355,8 @@ or the owner (`_require_admin`), "staff" any staff. The accounts' routes (`/kori
   `next_payment`**. Otherwise the running period alone is coloured, never a guess. A plan
   removed and added again is a new row.
 - **A staff account follows its view** (`docs/staff.md`): in the admin view the week with
-  its rosters (each termin leads to `/admin/session/<id>`; since 15.12.2026 its panel,
-  below); in the member view the member's calendar with nothing to book and "Admin račun
+  its rosters (each termin leads to `/admin/session/<id>`; since 17.12.2026 its window,
+  its panel from 15.12.2026, below); in the member view the member's calendar with nothing to book and "Admin račun
   ne rezervira termine.". In both: every termin, every week, no window, no gate, no
   series.
 - `?week=` outside 2020–2100, or garbage, is today's week.
@@ -400,28 +401,15 @@ section).
   member's raspored, nor staff's member view (the choice stays for the next admin view).
   A narrowed page says so under the bar: "Prikazani su samo termini tipa **Reformer**."
   and "Prikaži sve". A day's tools count every kind whatever is shown.
-- **A tap on a termin opens its panel in place** (`#terminDlg`, the `.fb-modal` idiom: at
-  the bottom on a phone as `#sheet`, centred from 861px, its inside scrolling under the
-  ✕ and never past the window): the week's rows and cards ("Polaznici n/8", whose look
-  stays) and the month's day's rows lead to `/admin/session/<id>`, and the script fills
-  the panel from that route with `?okvir=1` (the same guard; `_roster.html` alone, its
-  main part); without the script the link opens the page, as before; a failed answer
-  opens it too. The panel: the day (its kicker), the time and the title, the kind, the
-  duration, the places taken and all, its note (a templated termin's slot's: a
-  materialized termin keeps none), "uklonjen" when removed; "Dodaj člana" (Booking,
-  above) for a termin that has begun as before and for one still ahead; who is on it,
-  each the name in its status colour and "Kao član →" (`POST /kao/{id}`, "Izađi" back to
-  the panel), a late arrival marked with its "Ukloni"; "Ukloni samo ovaj termin" (a quiet
-  pill; its question carries the red), for a removed one "Vrati termin"; "Uredi za svaki
-  tjedan" for a termin of the weekly template, to its slot's form
-  (`/admin/templates/{id}?natrag=…`), which comes back to the raspored's week of that
-  termin after a save or a delete.
-- **Every form of the panel comes back to the raspored's week with that termin's panel
-  open again**: they carry `natrag`, `/raspored?week=…&day=…&termin=<id>`
-  (`app._raspored_path`: a local `/raspored` address, else the termin's page, as
-  before), the routes add the flash, and the script opens `?termin=` at load with the
-  page's flash at its top and takes the id out of the address (a reload opens no panel).
-  The page `/admin/session/{id}` keeps coming back to itself.
+- **A tap on a termin opens its window** (since 17.12.2026, the owner: "a window which
+  opens when he clicks on a particular training slot … We would replace the current
+  popup we currently have with that"): the week's rows and cards ("Polaznici n/8", whose
+  look stays) and the month's day's rows lead to `/admin/session/<id>` and simply go
+  there, a page (below, "A termin's window"). From 15.12.2026 until then the tap opened
+  the termin's panel in place (`#terminDlg`, filled from that route with `?okvir=1`), whose
+  forms came back to the raspored's week with it open again (`natrag`,
+  `?termin=<id>`): the dialog, its script, the `?okvir=1` answer and that way back went
+  with it.
 - **A day's tools** (`app._day_tools`, `_raspored_admin.html`'s `day_tools`), under the
   head of each column of the week (from 861px "Zatvori dan", the full words on a phone,
   the head's long and short words' switch) and under the month's day's heading:
@@ -530,6 +518,41 @@ weekly timetable is no week's.
   datumima (…)"; its flashes "Promjena je spremljena u tjednom rasporedu. …" and "Termin
   je uklonjen iz tjednog rasporeda. …".
 
+## A termin's window (17.12.2026)
+
+The owner: "we built a feature where Amir can choose a particular timeslot and see who
+booked the training on that time slot. What we need to implement is a window which opens
+when he clicks on a particular training slot … the goal is for him to setup a tablet in
+the middle of the gym and then people can use the tablet instead of their phones to
+track their trainings … On one swipe to the left or right or by selecting their names
+they go to their own training". The termin's page, `/admin/session/{id}`
+(`app.session_roster`, staff: `_require_trainer`, a Trener too), drawn by `roster.html`
+under the window's head (`_tablet.html`, from base.html's `tablet`):
+
+- **The head**: unlocked "← Raspored" (the termin's week, on its day: `?week=…&day=…`);
+  the day (its kicker), the time and the title (the page's h1), its facts (the kind, the
+  duration, the places taken and all, "uklonjen" when removed) and its note (a templated
+  termin's slot's); on a termin of today that is not removed "Zaključaj za dvoranu" (the
+  gym tablet's lock, `docs/staff.md`), on another a line saying the lock is a termin of
+  today's.
+- **The names strip**: first the chip "Termin", then a chip for every member booked on
+  the termin (staff booked on it have none), in the alphabet's order of their names,
+  folded as `qmtFold` folds them (`models.fold`: Čedo before Cvita); each the whole name
+  in its status's colour, its training's mark ("2/6", "✓") and its pause counting
+  (`docs/gym-training.md`); the one on screen marked (`aria-current`, a ring in the
+  red). With many names the strip scrolls sideways inside itself, never the page; a chip
+  is 44px tall. Each name is a form (`POST /admin/session/{id}/clan/{member}`): his
+  training of the termin in the window, by acting's third way (`docs/staff.md`).
+- **"Termin"** is what the panel was: "Dodaj člana" (Booking, above), who is on it, each
+  the name in its status colour and "Kao član →" (his WHOLE app, `POST /kao/{id}`,
+  "Izađi" back to the window), a late arrival marked with its "Ukloni"; "Ukloni samo ovaj
+  termin" (a quiet pill; its question carries the red), for a removed one "Vrati
+  termin"; "Uredi za svaki tjedan" for a termin of the weekly template, to its slot's
+  form (`/admin/templates/{id}?natrag=…`), which comes back to the raspored's week of that
+  termin after a save or a delete. Every form of it comes back to the window.
+- **Locked for the gym** the window is the tablet's (`docs/staff.md`, "The gym's
+  tablet"): the name picker, "Termini danas" (`GET /admin/danas`), "Otključaj".
+
 ## A termin removed for its date, a day closed (15.12.2026)
 
 The owner: "an option to remove certain training slots only for that particular week";
@@ -560,7 +583,7 @@ cijeli dan" for holidays ("Yes"). The route and the flag are the cancel's of bef
   may drop it ("Tvoj sljedeći termin", "Moje rezervacije", his week and day); **no other
   member sees it at all** (`_termini_days`: not in the week, not in the month's day
   panel; the busy bars never counted one); staff see it "uklonjen" (the week's card and
-  row, the panel) with "Vrati termin". Staff's member view shows it as a member who holds
+  row, the window) with "Vrati termin". Staff's member view shows it as a member who holds
   it would.
 - **Closing a day** ("Zatvori cijeli dan", `POST /admin/dan/{day}/zatvori`,
   `db.set_day_removed`): every termin of that date that has not begun and is not removed,
@@ -1486,8 +1509,10 @@ and `_raspored_dan.html` (since 15.12.2026: the month's day under it, `?okvir=1`
 the termin's row, the plan's dates and the lines the week shares with it),
 `_raspored_admin.html` (since 15.12.2026: the admin view's bar, a day's tools, the two
 dialogs, their styles and script; since 17.12.2026 `novi_dialog` and `novi_script`, the
-edit mode's too), `_roster.html` (since 15.12.2026: a termin's inside,
-its page's and its panel's), `raspored_uredi.html` (since 17.12.2026: the edit mode;
+edit mode's too), `_roster.html` (since 15.12.2026: a termin's inside, its
+window's "Termin" since 17.12.2026, its panel's until then), `_tablet.html` and
+`_tablet_admin.html` (since 17.12.2026: a termin's window's head, names strip, picker
+and lock), `raspored_uredi.html` (since 17.12.2026: the edit mode;
 `admin.html`, Termini, went that day),
 `template_edit.html`, `roster.html`, `clanarine.html`,
 `moja_clanarina.html`, `korisnici.html`, `statistika.html`.
@@ -1500,18 +1525,20 @@ pressed day, the zone alone, a member's day the termini of his week, the week's
 sentences for a day, staff's rows, what a booking and a cancellation come back to),
 `test_termini.py` (the plans held by termini),
 `test_raspored_admin.py` (since 15.12.2026 the admin's raspored: the week it opens on,
-"Tip termina", a termin's panel and its guard, "Kao član" from it, "Dodaj člana" ahead
-with each refusal and begun, a termin removed and back with who is told and who sees it,
+"Tip termina", a termin's window (its panel until 17.12.2026) and its guard, "Kao član"
+from it, "Dodaj člana" ahead with each refusal and begun, a termin removed and back with who is told and who sees it,
 a day closed and opened, one past the window, "+ Termin" ("Dodaj custom termin" since 17.12.2026) both ways and the slot's form
-back, a Trener, two connections at once, and in a browser the panel on a phone and from
-861px, its form back with it open, the filter, a day's question, 360px),
+back, a Trener, two connections at once, and in a browser a tap on a termin opening its
+window on a phone and from 861px, its form back there, the filter, a day's question,
+360px), `test_tablet.py` (since 17.12.2026 the termin's window and the gym tablet's lock:
+`docs/staff.md`),
 `test_raspored_uredi.py` (since 17.12.2026 the edit mode: who gets it and for which
 kinds, the grid from the template, a save's opens and closes by the rule, a mark
 answered first, a paused slot run again, what a closing keeps, the flashes, a weekend's
-mark refused, two connections at once, "Pauziraj" gone and `/admin` a redirect,
-"Veličina grupe" there and back, the slot's form's words, the toolbar and "Dodaj custom
-termin" back, and in a browser at 390 px the taps, the bar, the questions and a save,
-360 px),
+mark refused, two connections at once, a week opened while its hour is closed, "Pauziraj"
+gone and `/admin` a redirect, "Veličina grupe" there and back, the slot's form's words,
+the toolbar and "Dodaj custom termin" back, and in a browser at 390 px the taps, the
+bar, the questions and a save, 360 px),
 `test_uplata.py` (the account, the windows, the confirmation, the login window),
 `test_push.py` (the notifications; since 10.12.2026 the istekla claims' migration and a
 chat message's tag and number), `test_dodaj_clana.py` ("Dodaj člana", 10.12.2026: which

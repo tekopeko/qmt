@@ -225,6 +225,15 @@ class User(Base):
     # without it is a Trener. The owner holds every right by his email, the
     # flag or not; docs/staff.md.
     is_admin: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    # A staff account's PIN for the gym's tablet (17.12.2026, migration
+    # c4e8a1f05b37; the owner: "the goal is for him to setup a tablet in the
+    # middle of the gym and then people can use the tablet instead of their
+    # phones to track their trainings", and of the lock: "I want the lock"):
+    # 4 digits, kept as a password is (auth.hash_password, bcrypt), set the
+    # first time the account locks a termin's window and changed there
+    # ("Promijeni PIN"); NULL for an account that never locked one
+    # (app.tablet_lock, docs/staff.md). Never in a session, never logged.
+    tablet_pin: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # Sign-up proves nothing about inbox ownership until this is true; login
     # refuses unverified accounts (same contract as mojimakrosi).
     email_verified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)

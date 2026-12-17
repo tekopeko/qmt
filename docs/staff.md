@@ -1,8 +1,8 @@
 # Staff: the two views, the admin's lists, acting as a member, a member's status
 
 Read this before touching what a trainer or the owner sees differently from a member:
-the admin bar, the lists of members, "Gledaj kao član", the guard in front of every
-route, or the status colours.
+the admin bar, the lists of members, "Gledaj kao član", a termin's window and the gym
+tablet's lock, the guard in front of every route, or the status colours.
 
 ## Who is who
 
@@ -56,6 +56,8 @@ button.."):
 | `POST /pogled` | staff | switches the account between its admin and member view |
 | `GET /kao`, `POST /kao/{user_id}` | staff | "Gledaj kao član": the list; into a member's account, the whole app |
 | `POST /kao/izlaz`, `GET /kao/izlaz?kamo=…` | anyone | "Izađi"; a bar link out of a tab's view |
+| `POST /admin/session/{id}/clan/{member}` | staff | since 17.12.2026 a name in a termin's window: his training of it, in the window (below) |
+| `POST /admin/session/{id}/zakljucaj`, `POST /admin/session/{id}/pin`, `POST /admin/otkljucaj`, `GET /admin/danas` | staff (the door: the lock's own account) | since 17.12.2026 the gym tablet's lock: "Zaključaj za dvoranu", "Promijeni PIN", "Otključaj", "Termini danas" (below) |
 | `GET /kao/zapisi` | owner | "Radnje u ime članova", the record |
 | `GET /kartoni` | staff | the admin's list of members → one member's karton (`POST /karton/clan`) |
 | `GET /dvoranski/clanovi` | staff | the admin's list → one member's Dvoranski treninzi (`POST /dvoranski/clan`); "Predlošci treninga →" |
@@ -202,12 +204,13 @@ staff route refused. The staff account is the actor beside him (`request.state.a
 tab's view `as_scope`. Only staff act, only as a member (neither a trainer nor the
 owner).
 
-**Two ways in:**
+**Three ways in:**
 
 1. **The whole app** (`app._enter_member`): Članovi → Gledaj kao član; a termin's
-   roster's "Kao član →" (landing on his gym training of that termin; since 15.12.2026
-   its panel on the raspored too, "Izađi" back to the panel); the read-only karton's
-   "Otvori kao član". A termin still ahead was booked for him this way, by every rule of
+   roster's "Kao član →" (landing on his gym training of that termin; from 15.12.2026
+   its panel on the raspored too, since 17.12.2026 the termin's window, its "Termin",
+   "Izađi" back to the window); the read-only karton's "Otvori kao član". A termin still
+   ahead was booked for him this way, by every rule of
    a booking, and one that has begun is not (`book()` refuses it): since 10.12.2026 the
    roster itself adds him to that one, "Dodaj člana", and marks the row it added
    ("dodano naknadno · <who>", its "Ukloni"), and since 15.12.2026 the same button books
@@ -221,14 +224,33 @@ owner).
    the member's marker runs nothing. A browser's prefetch ends nothing (a 503, the
    session untouched). The bar over a tab's view is the staff account's own admin bar,
    and each of its links leaves the view first (`GET /kao/izlaz?kamo=…`).
+3. **A termin's window** (17.12.2026; `as_scope` "termin", `as_termin` the termin): a
+   name in the window's strip (`POST /admin/session/{id}/clan/{member}`,
+   `app.window_enter`) opens his training of that termin, made the first time as
+   `/dvoranski/termin/{id}` makes it, drawn under the window's head and names strip in
+   the place of the "Gledaš kao" strip (`docs/booking.md`, "A termin's window"). The
+   request is the member's on his training of THAT termin alone (`app._in_termin_view`:
+   `/dvoranski/termin/{that id}`, `/dvoranski/trening/{its id}` and its writes,
+   `/media/…`; the training's id read with the termin, `db.window_view`). The window's
+   own routes (`app._window_route`: another name, "Termin", the lock) are the staff
+   account's: they end or move the view before they run, no flash, no marker asked (a
+   prefetch of one ends nothing). The page of another training off the view (the
+   browser's Back to the name before) goes back to the window, no flash; any other
+   request ends the view as a tab's view ends. Its expiry and a stale page's write go
+   back to its window (its `as_back`), not to `/kao` or the karton. Unlocked, the rest is
+   as acting is: staff's rights on the training (rule 1: at any time), the 30 idle
+   minutes, the marker on every write, a row of the record for the entry and each write.
+   Locked for the gym: below, "The gym's tablet".
 
-**What holds either way:**
+**What holds every way:**
 
 - **The strip** (`.kao-bar`) over every page: "Gledaš kao: Ivan Horvat" (the name in his
-  status's colour) and "Izađi", back to where the view was entered.
+  status's colour) and "Izađi", back to where the view was entered. Not in a termin's
+  window: its head and its names strip say whose training it is (his name large).
 - **It ends** at "Izađi", at logout, and after `ACT_AS_IDLE_MINUTES` (30) with no
   request: the first request after that, GET or POST, runs NOTHING and goes back to the
-  picker. The same when the member is gone or has become staff.
+  picker (a termin's window: back to the window). The same when the member is gone or
+  has become staff. Never in the tablet's lock (below).
 - **A write goes only to the identity its page was drawn for**: a page drawn while acting
   carries `<body data-kao="<id>">`, and base.html adds `?kao=<id>` to every form that
   posts and `X-QMT-Kao` to every fetch that is no GET. The guard checks it before every
@@ -248,7 +270,9 @@ owner).
   as his own does.
 - **The record** (`ActingLog`): a row for the entry and for every write that runs while
   acting (the exit too; none for a GET): when, who, as whom, the method, the path, the
-  status. Writing it never fails the request. The owner reads it on `/kao/zapisi`.
+  status. Writing it never fails the request. The owner reads it on `/kao/zapisi`. In
+  the tablet's lock none for a write (below): a row when the lock is set and one when it
+  is opened, as nobody (`member_id` NULL, "—" in the name's column).
 - **The session's password marker** (`pw`, `app._session_user`) is the staff account's:
   a member's own password reset ends no staff view; a reset of the staff account's
   password ends its other sessions, a view with them.
@@ -262,7 +286,80 @@ owner).
   from 27.11.2026 until then and is exactly his own list since), and a training not his to
   write now leads them back there: its page's "← Natrag" and its osvrt's save go to its
   diary row, not to the tab. On his Dvoranski treninzi they plan a counted training
-  outside a termin (rule 15).
+  outside a termin (rule 15). In a termin's window both go back to the window's own:
+  "← Natrag" to the window, the osvrt's save to his training there.
+
+## The gym's tablet: the lock (17.12.2026)
+
+The owner: "the goal is for him to setup a tablet in the middle of the gym and then
+people can use the tablet instead of their phones to track their trainings"; asked, "I
+want the lock" (logged in as Amir, a tablet left open reaches Članarine, Korisnici and
+every karton), "yes that is unavoidable IMO, everyone can see the progress of everyone
+else" (anyone at the tablet opens any booked member's training) and "Yes, the feedback
+note is private and should be input from their own phone".
+
+- **"Zaključaj za dvoranu"** (`POST /admin/session/{id}/zakljucaj`, `app.tablet_lock`):
+  on the window of a termin of today (Zagreb's day) that is not removed; on another
+  day's window the button is not drawn and a line says why. The first lock of an
+  account sets its **PIN**, typed twice: 4 digits, kept on its row as a password is
+  (`users.tablet_pin`, bcrypt, migration `c4e8a1f05b37`); later locks ask nothing, and
+  the lock's dialog offers "Promijeni PIN" (`POST …/pin`: a new one twice, no old one
+  asked: whoever is there is in the account already). The lock lives in the session,
+  signed as the session is: `lock` (the staff account's id) and `lock_termin` (the
+  termin the tablet stands on); nothing of the PIN. Any view ends with it.
+- **Confined by the guard** (`app._lock_guard`, which `_acting_guard` hands a locked
+  session to before anything else). What runs, in this order: `POST /logout`, always;
+  the lock's account checked first (gone, no longer staff, its password changed, or
+  not the one the lock names: the session is cleared whole, the request to "/"); a
+  prefetch runs nothing (503); the PIN's door, `POST /admin/otkljucaj`, with the view as
+  it is; the window's pages and a name, the staff account's, the view ended first (`GET
+  /admin/session/{id}`: the name picker of a termin of today not removed, which the
+  tablet then stands on, any other to `GET /admin/danas`; `POST
+  /admin/session/{id}/clan/{member}`); while a name's view holds: his training of the
+  view's termin, as him, if he is a member booked on it and the termin is today's and
+  not removed (`GET /dvoranski/termin/{that id}`, `GET /dvoranski/trening/{his id}` and
+  its writes, `GET /media/…`: there an exercise's clip of one of his gym trainings
+  alone, `db.gym_clip`; his karton's files, his own by `/media`'s rule, answer 404 in the
+  lock, Fable's review of 17.12.2026), a write only with his marker. **Closed in the lock,
+  whoever's** (`app._LOCK_CLOSED`): the osvrt (`…/osvrt`, GET and POST), the training's
+  deletion (`…/obrisi`), "Isprazni trening" (`…/isprazni`) and its date (`…/datum`).
+  Nothing else: a page asked for goes (303) to the name picker, a form to it with
+  `?odbijeno=1` (its sentence, `tablet.refused`), anything else a bare 403. No admin
+  page, no karton, no member's other training, no `/dvoranski`, no profile, no chat, no
+  raspored, no login, no "Izađi", not the lock's own other writes.
+- **The rights are the member's own**: `app._gym_staff` is false in the lock, so rule
+  1's window holds (before it the page is as he sees it then; after it, read only) and
+  rule 15's staff-only parts stay closed; the training's page is drawn with no actor
+  (its buttons in the member's own order).
+- **What it shows**: no top bar, no chat bubble, no reminder card, no install banner, no
+  "Uredi tekstove"; the head (the day, the time, the title), "Termini danas" (the day's
+  termini not removed, each its time, its title and how many are on it; a tap moves the
+  tablet there), the names strip without "Termin", "Otključaj" (the PIN's dialog: a
+  wrong PIN says so; "Odjava" beside it for a forgotten one). Before a name is tapped,
+  and after "Termini danas", the name picker: the termin's names as large buttons and
+  the sentence to pick one's own (`tablet.pick`); a termin with nobody says so
+  (`tablet.nobody`). **Names are plain**: the first name and the last name's initial
+  ("Ana K."; Lj, Nj and Dž one letter; two alike get the whole last name;
+  `app._plain_names`), no email, no status colour. On a training the saved osvrt is not
+  drawn, and where "Završi trening" stood the page says the osvrt is written on one's
+  own phone (`tablet.osvrt`).
+- **It never ends by idleness**: only the PIN or a logout ends it. The PIN
+  (`app.tablet_unlock`): the lock's own account's; a try is counted before it is
+  checked, and five wrong ones in a row make every try refused for a minute, the right
+  one too (`auth.pin_try`, the login's throttle's way: in memory, a right PIN forgetting
+  the wrong ones); a wrong one changes nothing, back where it was typed with the dialog
+  open; the right one ends the lock and any view and lands on that termin's window,
+  "Termin", as the staff account. **Ten wrong PINs in a row end the session whole**
+  (`auth.PIN_OUT`, `pin_wrong`'s answer; Fable's review, 17.12.2026: five tries a minute
+  are every PIN in a day and a half of the gym's hours, and behind the lock is the
+  admin's account): the tablet is at the login page, which says why, until its account
+  logs in again with its password; the PIN stays as it was.
+- **The record**: no row for a write in the lock (the member writes himself, and a day
+  of ticks would bury staff's actions the record is for); one row when the lock is set
+  and one when it is opened (who, when), as nobody.
+- **The browser's Back** shows nothing of before the lock: base.html asks the server
+  again for a page Back brings from the back-forward cache or the HTTP cache whose lock
+  state is not the session's (`docs/shell.md`).
 
 ## A member's status, one colour
 
@@ -289,7 +386,17 @@ other meanings (the karton's flags, "Nisam bio/la", the trust note).
 
 `models.py`: `User.is_trainer`, `User.is_admin` (migration `b7d41c9e2a60`, which made
 every account that was staff that day an admin, and the CHECK `ck_users_admin_staff`),
-`ActingLog`, `member_status`. `db.py`: "the roles" (`set_trainer_id`, `set_admin_id`,
+`User.tablet_pin` (migration `c4e8a1f05b37`, 17.12.2026), `ActingLog`, `member_status`.
+`auth.py`: "the tablet's PIN" (`pin_ok`, `pin_try`, `pin_right`, `pin_wrong`,
+`THROTTLE_PIN`, `THROTTLE_PIN_BLOCK`). `db.py`: "the termin's window and its lock"
+(`set_tablet_pin`, `window_view`, `termin_trainings`). app.py: "the termin's window and
+its lock: the guard's part" (`_window_route`, `_in_termin_view`, `_lock_guard`,
+`_LOCK_CLOSED`) and "the termin's window and its lock" (`_window`, `_plain_names`,
+`window_enter`, `tablet_lock`, `tablet_pin`, `tablet_unlock`, `tablet_today`).
+Templates: `_tablet.html` (the window's head and strip, the picker, the day's termini,
+"Otključaj", the script), `_tablet_admin.html` (staff's unlocked chrome, the lock's
+dialog), `roster.html`. Tests: `tests/test_tablet.py`.
+`db.py`: "the roles" (`set_trainer_id`, `set_admin_id`,
 `set_trainer`), "staff acting as a member: the record", `member_statuses`,
 `memberships_overview`. `app.py`: "the roles" (`_is_admin`, `_can_edit_texts`), the
 guards (`_require_trainer`, `_require_admin`, `_admin_fetch`, `_require_owner`) and "the

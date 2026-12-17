@@ -452,9 +452,14 @@
 {% macro go(primary=true) %}
 <div class="gt-go">
   <a class="btn{% if not primary %} btn-ghost{% endif %}" href="{{ next_href }}">{{ c.t("gym.next") }}</a>
-  <a class="btn btn-ghost" href="/dvoranski/trening/{{ t.id }}/osvrt">{{ c.t("player.finish") }}</a>
+  {% if locked %}{{ phone_osvrt() }}{% else %}<a class="btn btn-ghost" href="/dvoranski/trening/{{ t.id }}/osvrt">{{ c.t("player.finish") }}</a>{% endif %}
 </div>
 {% endmacro %}
+
+{# in the gym tablet's lock (17.12.2026) the osvrt is closed, whoever's (the
+   owner: "the feedback note is private and should be input from their own
+   phone"): where "Završi trening" stands, the sentence that says so #}
+{% macro phone_osvrt() %}{{ c.opt("tablet.osvrt", "p", ' class="gt-phone"') }}{% endmacro %}
 
 {# a Stanica's ONE form: the exercise (the library's combobox, fixed once
    a set is ticked), Serije, Ponavljanja, Opterećenje (kg), Pauza (s),
@@ -641,7 +646,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
         <span class="pl-clock">0:00</span>
       </span>
-      <a class="act pl-end" href="/dvoranski/trening/{{ t.id }}/osvrt">{{ c.t("player.finish") }}</a>
+      {% if not locked %}<a class="act pl-end" href="/dvoranski/trening/{{ t.id }}/osvrt">{{ c.t("player.finish") }}</a>{% endif %}
       {% endif %}
     </div>
   </div>
@@ -691,7 +696,7 @@
       <section class="card pl-card gt-nextcard">
         {{ c.opt("gym.whatnext", "p", ' class="gt-next-t"') }}
         {% if can_add %}{{ adds() }}{% endif %}
-        <a class="btn" href="/dvoranski/trening/{{ t.id }}/osvrt">{{ c.t("player.finish") }}</a>
+        {% if locked %}{{ phone_osvrt() }}{% else %}<a class="btn" href="/dvoranski/trening/{{ t.id }}/osvrt">{{ c.t("player.finish") }}</a>{% endif %}
       </section>
 
       {% elif view == "station" %}{% set it = shown.item %}
@@ -844,7 +849,8 @@
     {% endif %}
 
     <div class="gt-foot-col">
-      {% if t.finished_at %}
+      {# the saved osvrt is his own, never on the gym's shared tablet (17.12.2026) #}
+      {% if t.finished_at and not locked %}
       <section class="card gt-osvrt" aria-labelledby="gt-osvrt-h">
         <h2 id="gt-osvrt-h">{{ c.t("gym.done.title") }}</h2>
         <p class="gt-facts">{{ t.osvrt_text }}</p>
@@ -860,8 +866,10 @@
       </details>
       {% endif %}
       {# "Obriši trening" outside a termin (a counted one, GymTraining.plan:
-         staff's alone to delete, can_drop) or a termin's "Isprazni trening" #}
-      {% if writable and ((t.session_id is none and can_drop) or (t.session_id is not none and t.blocks)) %}
+         staff's alone to delete, can_drop) or a termin's "Isprazni trening";
+         neither on the gym's tablet in its lock (17.12.2026: one tap must not
+         take a neighbour's whole training) #}
+      {% if writable and not locked and ((t.session_id is none and can_drop) or (t.session_id is not none and t.blocks)) %}
       <div class="gt-foot">
         {% if t.session_id is none %}
         <form method="post" action="/dvoranski/trening/{{ t.id }}/obrisi"

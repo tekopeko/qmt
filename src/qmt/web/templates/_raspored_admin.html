@@ -12,17 +12,16 @@
    week and the month ("Tip termina", "Uredi tjedni raspored", "Dodaj
    custom termin"; "+ Termin" and the weekly template's page until
    17.12.2026), a day's "Zatvori cijeli dan" / "Otvori dan", a removed
-   termin's word, a termin's panel (#terminDlg, filled from its page with
-   ?okvir=1: _roster.html) and "Dodaj custom termin"'s dialog (#noviDlg),
-   their styles and their script; raspored_uredi.html, the weekly
-   timetable's edit mode, the styles, the dialog and its script. Imported,
-   it prints nothing. Staff's own chrome: fixed words, no slot (a member
-   never reads them). -#}
+   termin's word and "Dodaj custom termin"'s dialog (#noviDlg), their
+   styles and their script; raspored_uredi.html, the weekly timetable's
+   edit mode, the styles, the dialog and its script. (A termin's panel,
+   #terminDlg, from 15.12.2026 until 17.12.2026, when a tap on a termin
+   came to open its window, the termin's page: app.session_roster.)
+   Imported, it prints nothing. Staff's own chrome: fixed words, no slot (a
+   member never reads them). -#}
 {% from "_places.html" import places_field, places_script %}
-{% import "_roster.html" as r with context %}
 
 {% macro styles() %}
-{{ r.styles() }}
 <style>
   /* ===== the admin's bar above the week and the month: "Tip termina" (a
      select that shows its kind at once with the script, its "Prikaži"
@@ -70,17 +69,15 @@
     .week.one-day .day-act { padding: 8px 10px 8px 14px; border-top: 0; border-bottom: 1px solid var(--line); }
   }
 
-  /* ===== the two dialogs: a termin's panel (#terminDlg) and "+ Termin"
-     (#noviDlg), the .fb-modal idiom at the bottom on a phone as the sheet
-     (#sheet), centred from 861px; their inside scrolls under the ✕, and
-     never past the window (base.html's 100dvh: a phone on its side) ===== */
+  /* ===== the dialog "Dodaj custom termin" (#noviDlg; a termin's panel, #terminDlg,
+     too until 17.12.2026), the .fb-modal idiom at the bottom on a phone as
+     the sheet (#sheet), centred from 861px; its inside scrolls under the ✕,
+     and never past the window (base.html's 100dvh: a phone on its side) ===== */
   .adm-dlg { width: min(560px, calc(100vw - 32px)); overflow: hidden; }
   .adm-dlg[open] { display: flex; }
   .adm-dlg > .fb-box { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
   .adm-dlg > .fb-x { z-index: 2; }
   .adm-dlg > .fb-x button { min-width: 36px; min-height: 36px; background: var(--surface); }
-  .tp-load { padding: 34px 0; text-align: center; color: var(--muted); }
-  .tp > .alert { margin: 0 40px 14px 0; }
   @media (max-width: 860px) {
     .fb-modal.adm-dlg { margin: auto 0 0; width: 100%; max-width: none; border-width: 1px 0 0;
                         border-radius: var(--r-lg) var(--r-lg) 0 0; }
@@ -182,13 +179,10 @@
 {%- endif %}
 {% endmacro %}
 
-{# the two dialogs: a termin's panel, filled by the script from the
-   termin's page (?okvir=1), and "Dodaj custom termin" (novi_dialog) #}
+{# the week's dialog: "Dodaj custom termin" (novi_dialog). A termin's panel
+   stood beside it from 15.12.2026 until 17.12.2026: a tap on a termin opens
+   its window since, a page #}
 {% macro dialogs() %}
-<dialog id="terminDlg" class="fb-modal adm-dlg" aria-labelledby="tpTitle">
-  <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
-  <div class="fb-box" id="terminBody"></div>
-</dialog>
 {{ novi_dialog() }}
 {% endmacro %}
 
@@ -236,7 +230,6 @@
 {% endmacro %}
 
 {% macro script() %}
-{{ r.script() }}
 {{ places_script() }}
 <script>
   // "Tip termina": a choice shows its kind at once (the form's own submit,
@@ -249,60 +242,9 @@
     tip.addEventListener("change", function () { tip.form.submit(); });
   })();
 
-  // A termin's panel (15.12.2026): a tap on a termin of the week or the
-  // month's day (its link, or the desktop card's "Polaznici" form, to
-  // /admin/session/<id>) opens it in place, filled from the termin's page
-  // with ?okvir=1 (the same route and guard: _roster.html's inside). Only
-  // the newest answer counts; a failed one (or the login page) opens the
-  // page, as the link does without the script. A form of it comes back to
-  // this week with ?termin=<id>: the panel opens at load, the page's flash
-  // at its top, and the address loses the id (a reload opens no panel).
-  (function () {
-    var dlg = document.getElementById("terminDlg"), body = document.getElementById("terminBody"), asked = 0;
-    if (!dlg || !dlg.showModal || !window.fetch) return;
-    var PAGE = /^\/admin\/session\/(\d+)$/;
-    function open(id, flash) {
-      var mine = ++asked, href = "/admin/session/" + id;
-      body.innerHTML = '<p class="tp-load" role="status">Učitavam…</p>';
-      if (!dlg.open) dlg.showModal();
-      fetch(href + "?okvir=1", {credentials: "same-origin"})
-        .then(function (r) { return r.ok && !r.redirected ? r.text() : Promise.reject(); })
-        .then(function (html) {
-          if (mine !== asked || !dlg.open) return;
-          body.innerHTML = html;
-          body.scrollTop = 0;
-          var panel = body.querySelector(".tp");
-          if (flash && panel) panel.insertBefore(flash.cloneNode(true), panel.firstChild);
-          window.qmtRosterFind(body);
-          var title = document.getElementById("tpTitle");
-          if (title) title.focus();
-        })
-        .catch(function () { if (mine === asked && dlg.open) location.href = href; });
-    }
-    document.addEventListener("click", function (e) {
-      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      var a = e.target.closest(".week a[href], .day-zone a[href]"), m = a && PAGE.exec(a.getAttribute("href"));
-      if (!m) return;
-      e.preventDefault();
-      open(m[1]);
-    });
-    document.addEventListener("submit", function (e) {
-      var f = e.target, m = f.closest(".week") && (f.getAttribute("method") || "get").toLowerCase() === "get"
-                            && PAGE.exec(f.getAttribute("action") || "");
-      if (!m) return;
-      e.preventDefault();
-      open(m[1]);
-    });
-    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
-    dlg.addEventListener("close", function () { asked++; body.innerHTML = ""; });
-    var query = new URLSearchParams(location.search), id = query.get("termin") || "";
-    if (/^[0-9]+$/.test(id)) {
-      query.delete("termin");
-      var rest = query.toString();
-      history.replaceState(history.state, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
-      open(id, document.querySelector("main > .alert"));
-    }
-  })();
+  // (a termin's panel, #terminDlg, filled from its page with ?okvir=1, from
+  // 15.12.2026 until 17.12.2026: a tap on a termin, its link or the desktop
+  // card's "Polaznici" form, opens the termin's window now, a page)
 </script>
 {{ novi_script() }}
 {% endmacro %}

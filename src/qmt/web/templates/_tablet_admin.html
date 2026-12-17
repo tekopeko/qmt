@@ -1,0 +1,87 @@
+{#- A termin's window's pieces that staff alone read (17.12.2026): unlocked,
+   on the window and over a member's training in it ("← Raspored", the lock
+   offered or why not, the termin's facts and note, the chip "Termin", the
+   lock's dialog with "Promijeni PIN"). _tablet.html prints them; what a
+   locked tablet shows is its own. Staff's own chrome: fixed words, no slot
+   (a member never reads them: the lock draws none of it). Imported, it
+   prints nothing. -#}
+
+{# the lock's line icon (a padlock), staff's chrome #}
+{% macro lock_icon() %}<svg class="tw-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg>{% endmacro %}
+
+{# the head's first row, unlocked: "← Raspored" (the termin's week, on its
+   day), and on the window's own page the lock, offered on a termin of today
+   that is not removed (7.), or the line that says why not #}
+{% macro top(w) %}
+<a class="act act-quiet" href="{{ w.back }}">← Raspored</a>
+{% if w.own %}
+<div class="tw-top-end">
+  {% if w.today %}
+  <a class="act" href="?zakljucaj=1" data-dialog="lockDlg">{{ lock_icon() }}<span>Zaključaj za dvoranu</span></a>
+  {% else %}
+  <span class="tw-why">Za dvoranu se zaključava termin današnjeg dana koji nije uklonjen.</span>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{# the termin's facts and its note, as its panel had them: the kind, the
+   duration, the places taken of all, "uklonjen" when removed #}
+{% macro facts(w) %}
+<p class="tw-facts">{{ w.facts }}{% if w.sess.canceled %} · <span class="cl-off tw-off">uklonjen</span>{% endif %}</p>
+{% if w.note %}<p class="tw-note">{{ w.note }}</p>{% endif %}
+{% endmacro %}
+
+{# the strip's first chip, "Termin": the window's own page #}
+{% macro termin_chip(w) -%}
+<a class="tw-chip" href="/admin/session/{{ w.sess.id }}"{% if w.termin_on %} aria-current="page"{% endif %}{% if w.termin_swipe %} data-swipe="{{ w.termin_swipe }}"{% endif %}>Termin</a>
+{%- endmacro %}
+
+{# "Zaključaj za dvoranu" (6., 7.): the PIN typed twice the first time,
+   nothing asked later, and "Promijeni PIN" (a new one twice, no old one
+   asked); a refusal's sentence in the dialog, which then comes back open
+   (?zakljucaj=1, and ?promijeni=1 for the change) #}
+{% macro lock_dialog(w) %}
+{% set q = request.query_params %}
+<dialog id="lockDlg" class="fb-modal tw-dlg" aria-labelledby="lockTitle"{% if q.get("zakljucaj") %} open{% endif %}>
+  <div class="fb-box">
+    <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
+    <h2 id="lockTitle">Zaključaj za dvoranu</h2>
+    <p class="fb-lead">Tablet tada pokazuje samo današnje termine i treninge njihovih članova, ništa iz admina. Otključava se tvojim PIN-om.</p>
+    <form method="post" action="/admin/session/{{ w.sess.id }}/zakljucaj" id="lockForm">
+      {% if not w.pin_set %}
+      <div class="tw-pins">
+        <div class="field"><label for="lockPin">PIN (4 znamenke)</label>
+          <input id="lockPin" class="tw-pin" type="password" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"
+                 autocomplete="off" required data-1p-ignore data-lpignore="true" data-bwignore></div>
+        <div class="field"><label for="lockPin2">Ponovi PIN</label>
+          <input id="lockPin2" class="tw-pin" type="password" name="pin2" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"
+                 autocomplete="off" required data-1p-ignore data-lpignore="true" data-bwignore></div>
+      </div>
+      {% endif %}
+      {% if q.get("zakljucaj") and q.get("error") and not q.get("promijeni") %}<p class="tw-err" role="alert">{{ q.get("error") }}</p>{% endif %}
+    </form>
+    <div class="fb-actions">
+      <button type="button" class="btn-ghost btn-sm" data-dialog-close>Odustani</button>
+      <button type="submit" form="lockForm" class="btn btn-sm">Zaključaj</button>
+    </div>
+    {% if w.pin_set %}
+    <details class="tw-change"{% if q.get("promijeni") %} open{% endif %}>
+      <summary class="act act-quiet">Promijeni PIN</summary>
+      <form method="post" action="/admin/session/{{ w.sess.id }}/pin">
+        <div class="tw-pins">
+          <div class="field"><label for="newPin">Novi PIN</label>
+            <input id="newPin" class="tw-pin" type="password" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"
+                   autocomplete="off" required data-1p-ignore data-lpignore="true" data-bwignore></div>
+          <div class="field"><label for="newPin2">Ponovi PIN</label>
+            <input id="newPin2" class="tw-pin" type="password" name="pin2" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"
+                   autocomplete="off" required data-1p-ignore data-lpignore="true" data-bwignore></div>
+        </div>
+        {% if q.get("promijeni") and q.get("error") %}<p class="tw-err" role="alert">{{ q.get("error") }}</p>{% endif %}
+        <button type="submit" class="btn btn-sm">Spremi PIN</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+</dialog>
+{% endmacro %}

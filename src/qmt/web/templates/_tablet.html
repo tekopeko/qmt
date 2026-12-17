@@ -1,0 +1,422 @@
+{#- A termin's window (17.12.2026; the owner: "a window which opens when he
+   clicks on a particular training slot … the goal is for him to setup a
+   tablet in the middle of the gym and then people can use the tablet instead
+   of their phones to track their trainings … On one swipe to the left or
+   right or by selecting their names they go to their own training"; of the
+   lock: "I want the lock"). base.html draws it from the context's `tablet`
+   (app._window): its head and its names strip at the top of main, on the
+   window's own page (roster.html: "Termin", the name picker, the day's
+   termini) and over a member's training drawn in the window (the third way
+   of acting as a member, as_scope "termin"), in the place of the "Gledaš
+   kao" strip; its dialogs and its script at the end of the body. Locked for
+   the gym (the context's `locked`): no top bar, plain names, "Termini
+   danas" and "Otključaj". What a member reads here is a slot (tablet.*);
+   staff's own chrome is fixed text: what the lock shows ("Termini danas",
+   "Otključaj" and its dialog) here, what staff alone read unlocked (the
+   lock's dialog, "Termin", "← Raspored", the facts) _tablet_admin.html's.
+   Imported, it prints nothing. -#}
+{% import "_copy.html" as c with context %}
+{% import "_status.html" as st %}
+{% import "_tablet_admin.html" as ta with context %}
+
+{% macro styles() %}
+<style>
+  /* ===== the termin's window (17.12.2026): its head, its names strip and,
+     over a member's training, his name large. In the place of the "Gledaš
+     kao" strip: the strip's height is none here (--kao-h, base.html) ===== */
+  html:has(> body[data-tw]) { --kao-h: 0px; }
+  .tw { margin: 0 0 clamp(16px, 3vw, 24px); }
+  .tw-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+  .tw-top .act { white-space: normal; text-align: left; }
+  .tw-top-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+                margin-left: auto; min-width: 0; }
+  .tw-why { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+  .tw-ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+           stroke-linecap: round; stroke-linejoin: round; }
+  .tw-kicker { margin-bottom: 4px; font: 700 .74rem var(--font-body); letter-spacing: .16em; text-transform: uppercase;
+               color: var(--muted); overflow-wrap: anywhere; }
+  /* the title: the page's h1 on the window's own page (base's main > h1
+     does not reach it here), a line over a training (which has its own) */
+  .tw-title { font: 700 clamp(1.4rem, 3vw, 1.9rem)/1.15 var(--font-display); text-transform: uppercase;
+              color: var(--title-soft); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  p.tw-title { font-size: clamp(1.05rem, 2.2vw, 1.25rem); }
+  .tw-title .tag-11 { vertical-align: middle; }
+  .tw-facts { margin-top: 4px; color: var(--muted); font-size: .92rem; font-variant-numeric: tabular-nums;
+              overflow-wrap: anywhere; }
+  .tw-off { font-weight: 700; }
+  .tw-note { margin-top: 6px; font-size: .88rem; overflow-wrap: anywhere; }
+
+  /* the names strip: one row that scrolls sideways inside itself, never the
+     page; a chip 44px tall (a tablet in a gym), the one on screen ringed in
+     the red and current (aria-current); each its mark ("2/6", "✓") and,
+     the script's, its member's pause counting */
+  .tw-strip { display: flex; gap: 8px; margin: 14px 0 0; padding: 2px 2px 8px; overflow-x: auto;
+              overscroll-behavior-x: contain; scrollbar-width: thin; }
+  .tw-strip form { flex: none; margin: 0; }
+  .tw-chip { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px;
+             border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--text);
+             box-shadow: none; font: 600 .95rem var(--font-body); white-space: nowrap; text-decoration: none; }
+  a.tw-chip { text-decoration: none; }
+  .tw-chip:hover { background: color-mix(in srgb, var(--text) 8%, var(--surface-2)); color: var(--text); transform: none; }
+  .tw-chip[aria-current] { background: var(--surface); border-color: var(--accent-fill);
+                           box-shadow: inset 0 0 0 1px var(--accent-fill); font-weight: 700; }
+  .tw-mark { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tw-mark.ok { color: var(--good); }
+  .tw-rest { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+             background: var(--accent-dim); color: var(--accent-tint-ink); font: 700 .78rem var(--font-body);
+             font-variant-numeric: tabular-nums; }
+  .tw-rest .tw-ic { width: 12px; height: 12px; }
+  .tw-rest.is-go { background: var(--good-fill); color: var(--good-ink); }
+  /* whose training is on screen: large, over his training ("nobody may
+     write into a neighbour's by mistake") */
+  .tw-who { margin: 16px 0 0; font: 800 clamp(1.7rem, 4.6vw, 2.6rem)/1.1 var(--font-display); text-transform: uppercase;
+            color: var(--text); overflow-wrap: anywhere; }
+
+  /* a training in the lock: where "Završi trening" stood, the sentence
+     that the osvrt is written on one's own phone (karton_trening.html) */
+  .gt-phone { margin: 0; align-self: center; flex: 1 1 180px; color: var(--muted); font-size: .92rem;
+              overflow-wrap: anywhere; }
+  .gt-nextcard > .gt-phone { margin-top: 18px; }
+
+  /* the locked tablet's name picker: the termin's names as large buttons
+     (72px), as many to a row as fit; the sentence over them. A button and
+     a day's row are card-like boxes: the card's own ground, edge and inner
+     set (--card-*), so a round that makes the cards dark makes them dark
+     with their words light */
+  .tw-pick { margin: 6px 0 14px; font-size: 1.05rem; overflow-wrap: anywhere; }
+  .tw-picker { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px;
+               grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+  .tw-picker form { margin: 0; height: 100%; }
+  .tw-pbtn, .tw-day { border: var(--card-edge-w) var(--card-edge-style) var(--card-line); border-radius: var(--r-lg);
+                      background: var(--card-bg); color: var(--card-text); }
+  .tw-pbtn { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 100%;
+             min-height: 72px; padding: 12px 20px; box-shadow: none; font: 700 1.25rem var(--font-body);
+             text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .tw-pbtn:hover { background: var(--card-surface-2); color: var(--card-text); transform: none; }
+  .tw-pbtn .tw-pn { min-width: 0; }
+  .tw-pbtn .tw-ps { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; flex: none; }
+  .tw-pbtn .tw-mark { color: var(--card-muted); }
+  .tw-pbtn .tw-mark.ok { color: var(--card-good); }
+  .tw-pbtn .tw-rest:not(.is-go) { background: var(--card-accent-dim); color: var(--card-accent-tint-ink); }
+  .tw-none { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
+
+  /* the day's termini (locked): a row each, its time, its title, how many
+     are on it; the one the tablet stands on ringed */
+  .tw-days { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .tw-day { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 18px;
+            text-decoration: none; font-variant-numeric: tabular-nums; }
+  .tw-day:hover { background: var(--card-surface-2); color: var(--card-text); }
+  .tw-day[aria-current] { box-shadow: inset 0 0 0 2px var(--accent-fill); }
+  .tw-day-t { flex: none; font-weight: 700; }
+  .tw-day-n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .tw-day-c { flex: none; color: var(--card-muted); font-weight: 600; }
+
+  /* the lock's two dialogs (the .fb-modal idiom): the PIN's fields 56px,
+     their digits large; a refusal's sentence in the dialog; open without
+     the script (a link's ?zakljucaj=1, ?otkljucaj=1) they stand in the page */
+  .tw-dlg { width: min(440px, calc(100vw - 32px)); }
+  .tw-dlg:not(:modal) { position: static; margin: 0 0 18px; }
+  .tw-pins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; margin-top: 14px; }
+  .tw-pins .field { min-width: 0; }
+  .tw-pinf { margin-top: 14px; }
+  .tw-pin { height: 56px; padding: 0 12px; text-align: center; font: 700 1.5rem var(--font-body); letter-spacing: .3em;
+            font-variant-numeric: tabular-nums; }
+  .tw-err { margin-top: 10px; color: var(--alert-ink); font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
+  .tw-dlg .fb-actions { flex-wrap: wrap; }
+  .tw-dlg .fb-actions form { margin: 0 auto 0 0; }
+  .tw-change { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .tw-change > summary { list-style: none; width: fit-content; cursor: pointer; }
+  .tw-change > summary::-webkit-details-marker { display: none; }
+  .tw-change:not([open]) > form { display: none; }
+  @media (max-width: 380px) { .tw-pins { grid-template-columns: minmax(0, 1fr); } }
+</style>
+{% endmacro %}
+
+{# a member's chip: his name, his training's mark, his pause (the script's) #}
+{% macro chip_inside(ch, w) -%}
+<span class="tw-name">{% if w.locked %}{{ ch.name }}{% else %}{{ st.name(ch.name, ch.status) }}{% endif %}</span>
+{%- if ch.mark %}<span class="tw-mark{% if ch.mark == '✓' %} ok{% endif %}">{{ ch.mark }}</span>{% endif -%}
+<span class="tw-rest" hidden><svg class="tw-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M10 3h4"/></svg><span class="tw-rest-t"></span></span>
+{%- endmacro %}
+
+{# The window's head: unlocked "← Raspored" (its week, on its day) and, on
+   its own page, the lock offered on a termin of today that is not removed
+   (or why not); locked "Termini danas" and "Otključaj". The day, the time
+   and the title (the page's h1 on its own page); unlocked its facts and its
+   note on its own page; the names strip ("Termin" first, unlocked); over a
+   training whose it is, large. The day's termini (`w.danas`): its own head #}
+{% macro head(w) %}
+<section class="tw" aria-label="Termin">
+  <div class="tw-top">
+    {% if not w.locked %}{{ ta.top(w) }}
+    {% else %}
+    {% if not w.danas %}<a class="act" href="/admin/danas">Termini danas</a>{% endif %}
+    <div class="tw-top-end">
+      <a class="act" href="?otkljucaj=1" data-dialog="pinDlg">{{ ta.lock_icon() }}<span>Otključaj</span></a>
+    </div>
+    {% endif %}
+  </div>
+  {% if w.danas %}
+  <p class="tw-kicker">{{ w.day }}</p>
+  <h1 class="tw-title">Termini danas</h1>
+  {% else %}
+  <p class="tw-kicker">{{ w.day }}</p>
+  {% set title_tag = "h1" if w.own else "p" %}
+  <{{ title_tag }} class="tw-title">{{ w.local.strftime("%H:%M") }}–{{ w.end.strftime("%H:%M") }} · {{ w.sess.title }}{% if w.places == 1 %} <span class="tag-11">1:1</span>{% endif %}</{{ title_tag }}>
+  {% if w.own and not w.locked %}{{ ta.facts(w) }}{% endif %}
+  {% if not (w.own and w.locked) %}
+  <nav class="tw-strip" aria-label="Članovi termina">
+    {% if not w.locked %}{{ ta.termin_chip(w) }}{% endif %}
+    {% for ch in w.chips %}
+    <form method="post" action="/admin/session/{{ w.sess.id }}/clan/{{ ch.uid }}">
+      <button type="submit" class="tw-chip"{% if ch.current %} aria-current="page"{% endif %}{% if ch.swipe %} data-swipe="{{ ch.swipe }}"{% endif %}{% if ch.training %} data-rest-key="qmt-gym-rest-{{ ch.training }}"{% endif %}>{{ chip_inside(ch, w) }}</button>
+    </form>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  {% if w.current %}<p class="tw-who">{% if w.locked %}{{ w.current.name }}{% else %}{{ st.name(w.current.name, w.current.status) }}{% endif %}</p>{% endif %}
+  {% endif %}
+</section>
+{% endmacro %}
+
+{# The locked tablet's name picker (9.): the sentence to pick one's own,
+   then the termin's names as large buttons (each its mark and its pause),
+   or a termin with nobody on it; a write refused in the lock comes back
+   here with its sentence (?odbijeno=1, _lock_guard) #}
+{% macro picker(w) %}
+{% if request.query_params.get("odbijeno") %}<div class="alert" role="alert"><span>{{ c.t("tablet.refused") }}</span></div>{% endif %}
+{% if w.chips %}
+{{ c.opt("tablet.pick", "p", ' class="tw-pick"') }}
+<ul class="tw-picker">
+  {% for ch in w.chips %}
+  <li><form method="post" action="/admin/session/{{ w.sess.id }}/clan/{{ ch.uid }}">
+    <button type="submit" class="tw-pbtn"{% if ch.training %} data-rest-key="qmt-gym-rest-{{ ch.training }}"{% endif %}><span class="tw-pn">{{ ch.name }}</span><span class="tw-ps">{%- if ch.mark %}<span class="tw-mark{% if ch.mark == '✓' %} ok{% endif %}">{{ ch.mark }}</span>{% endif -%}<span class="tw-rest" hidden><svg class="tw-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M10 3h4"/></svg><span class="tw-rest-t"></span></span></span></button>
+  </form></li>
+  {% endfor %}
+</ul>
+{% else %}
+{{ c.opt("tablet.nobody", "p", ' class="tw-none"') }}
+{% endif %}
+{% endmacro %}
+
+{# "Termini danas" (9.): the day's termini that are not removed, each its
+   time, its title and how many are on it, a tap the tablet's move there #}
+{% macro danas(rows) %}
+{% if request.query_params.get("odbijeno") %}<div class="alert" role="alert"><span>{{ c.t("tablet.refused") }}</span></div>{% endif %}
+{% if rows %}
+<ul class="tw-days">
+  {% for r in rows %}
+  <li><a class="tw-day" href="/admin/session/{{ r.id }}"{% if r.here %} aria-current="page"{% endif %}><span class="tw-day-t">{{ r.time }}–{{ r.end }}</span><span class="tw-day-n">{{ r.title }}</span><span class="tw-day-c">{{ r.booked }}/{{ r.places }}</span></a></li>
+  {% endfor %}
+</ul>
+{% else %}
+{{ c.opt("tablet.none_today", "p", ' class="tw-none"') }}
+{% endif %}
+{% endmacro %}
+
+{# The lock's two dialogs (the .fb-modal idiom), staff's chrome. Unlocked,
+   on the window's own page of a termin of today: "Zaključaj za dvoranu"
+   (_tablet_admin.html). Locked: "Otključaj", the PIN; a wrong one says so;
+   "Odjava" for a forgotten one. Each opens by the script; without it, and
+   when a refusal comes back (?zakljucaj=1, ?otkljucaj=1&pin=…), it is
+   drawn open #}
+{% macro dialogs(w) %}
+{% set q = request.query_params %}
+{% if w.locked %}
+<dialog id="pinDlg" class="fb-modal tw-dlg" aria-labelledby="pinTitle"{% if q.get("otkljucaj") %} open{% endif %}>
+  <div class="fb-box">
+    <form method="dialog" class="fb-x"><button type="submit" aria-label="Zatvori">✕</button></form>
+    <h2 id="pinTitle">Otključaj tablet</h2>
+    <p class="fb-lead">PIN računa koji je zaključao tablet.</p>
+    <form method="post" action="/admin/otkljucaj" id="pinForm">
+      <input type="hidden" name="natrag" value="{{ request.url.path }}">
+      <div class="field tw-pinf"><label for="pinOne">PIN</label>
+        <input id="pinOne" class="tw-pin" type="password" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"
+               autocomplete="off" required data-1p-ignore data-lpignore="true" data-bwignore></div>
+      {% if q.get("pin") == "pogresan" %}<p class="tw-err" role="alert">Pogrešan PIN.</p>
+      {% elif q.get("pin") == "cekaj" %}<p class="tw-err" role="alert">Previše pogrešnih PIN-ova — pokušaj ponovno za minutu.</p>{% endif %}
+    </form>
+    <div class="fb-actions">
+      <form method="post" action="/logout"><input type="hidden" name="uredaj" value=""><button type="submit" class="btn-ghost btn-sm">Odjava</button></form>
+      <button type="submit" form="pinForm" class="btn btn-sm">Otključaj</button>
+    </div>
+  </div>
+</dialog>
+{% elif w.own and w.today %}{{ ta.lock_dialog(w) }}
+{% endif %}
+{% endmacro %}
+
+{% macro script(w) %}
+<script>
+  // A termin's window (17.12.2026): its dialogs, the swipe to the next or
+  // the previous name, the current name's chip in sight, and the pauses of
+  // the termin's trainings on their names' chips.
+  (function () {
+    // the lock's dialogs: an opener (data-dialog) opens its own as a modal;
+    // one drawn open (no script, or a refusal come back: ?zakljucaj=1,
+    // ?otkljucaj=1) is made the modal at load, its first field focused; its
+    // ✕, "Odustani", Escape and the backdrop close it, and the words that
+    // opened it leave the address (a reload opens nothing)
+    function tidy() {
+      try {
+        var u = new URL(location.href), had = false;
+        ["zakljucaj", "otkljucaj", "promijeni", "pin", "error"].forEach(function (k) {
+          if (u.searchParams.has(k)) { u.searchParams.delete(k); had = true; }
+        });
+        if (had) history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      } catch (e) {}
+    }
+    function open(dlg) {
+      if (!dlg || !dlg.showModal) return;
+      if (dlg.open) dlg.close();
+      dlg.showModal();
+      var first = dlg.querySelector("input:not([type=hidden]):not([disabled])") || dlg.querySelector(".btn");
+      if (first) first.focus();
+    }
+    [].forEach.call(document.querySelectorAll("dialog.tw-dlg"), function (dlg) {
+      dlg.addEventListener("click", function (e) {
+        if (e.target === dlg || e.target.closest("[data-dialog-close]")) dlg.close();
+      });
+      dlg.addEventListener("close", tidy);
+      if (dlg.hasAttribute("open")) open(dlg);
+    });
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest ? e.target.closest("[data-dialog]") : null;
+      if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var dlg = document.getElementById(a.getAttribute("data-dialog"));
+      if (!dlg || !dlg.showModal) return;
+      e.preventDefault();
+      open(dlg);
+    });
+
+    // the chip of what is on screen in sight: the strip scrolls to it
+    var strip = document.querySelector(".tw-strip"), on = strip && strip.querySelector("[aria-current]");
+    if (on && strip.scrollWidth > strip.clientWidth) {
+      strip.scrollLeft = Math.max(0, on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2 - strip.offsetLeft);
+    }
+
+    // The swipe (5.): left or right on a member's training goes to the next
+    // or the previous name (the chips app._window marks data-swipe there: a
+    // form's button, or "Termin"'s link), stopping at the ends. Mostly horizontal (twice as
+    // far across as down), at least 70 px, within a second; never one that
+    // starts in a field, on a block's grip or while one is dragged, in an
+    // open dialog, at a screen's edge (the browser's own back gesture), or
+    // on something that scrolls sideways itself (the names strip). A tap on
+    // a name does the same without it: the chips are forms and a link.
+    var prev = document.querySelector('[data-swipe="prev"]'), next = document.querySelector('[data-swipe="next"]');
+    var EDGE = 24, FAR = 70, QUICK = 1000, start = null;
+    function sideways(el) {
+      for (var n = el; n && n !== document.body; n = n.parentElement) {
+        if (n.scrollWidth > n.clientWidth + 1) {
+          var x = getComputedStyle(n).overflowX;
+          if (x === "auto" || x === "scroll") return true;
+        }
+      }
+      return false;
+    }
+    function go(el) {
+      if (!el) return;
+      if (el.tagName === "A") { location.href = el.href; return; }
+      if (el.form && el.form.requestSubmit) el.form.requestSubmit(el);
+      else el.click();
+    }
+    if (prev || next) {
+      document.addEventListener("touchstart", function (e) {
+        start = null;
+        if (e.touches.length !== 1) return;
+        var t = e.touches[0], el = e.target;
+        if (t.clientX < EDGE || t.clientX > window.innerWidth - EDGE) return;
+        if (document.querySelector("dialog[open], .pl-rows.is-dragging")) return;
+        if (el.closest && el.closest("input, textarea, select, [contenteditable], .pl-grip, dialog")) return;
+        if (sideways(el)) return;
+        start = {x: t.clientX, y: t.clientY, at: Date.now()};
+      }, {passive: true});
+      document.addEventListener("touchmove", function (e) { if (e.touches.length !== 1) start = null; }, {passive: true});
+      document.addEventListener("touchcancel", function () { start = null; }, {passive: true});
+      document.addEventListener("touchend", function (e) {
+        var s = start;
+        start = null;
+        if (!s || !e.changedTouches.length || document.querySelector(".pl-rows.is-dragging")) return;
+        var t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+        if (Date.now() - s.at > QUICK || Math.abs(dx) < FAR || Math.abs(dx) < 2 * Math.abs(dy)) return;
+        go(dx < 0 ? next : prev);
+      }, {passive: true});
+    }
+
+    // A pause goes on while another name is on screen (13.): the training
+    // page keeps its pause in this tab's sessionStorage by its training
+    // (_rest_bar.html's keep: qmt-gym-rest-<id>, its end and length). Every
+    // running one of the termin's trainings counts on its member's chip
+    // (and on the picker's button); one that ends while another training is
+    // on screen sounds the bar's own three beeps (880 Hz, 180 ms, at a gain
+    // of .5, where the browser lets a page sound after a tap on it) and the
+    // chip says so for a while (the bar's own word, "Kreni"). The training
+    // on screen is its bar's: its end sounds there.
+    var GO = {{ copy_text("player.rest.go", copy_texts) | tojson }};
+    var LATE = 20000, SAID = 12000, told = {};
+    var page = document.querySelector(".pl.gt"), mine = page ? "qmt-gym-rest-" + page.getAttribute("data-training") : "";
+    var boxes = [].slice.call(document.querySelectorAll("[data-rest-key]"));
+    if (!boxes.length) return;
+    var AC = window.AudioContext || window.webkitAudioContext, audio = null;
+    function arm(e) {
+      if (!e.isTrusted || !AC || (e.type === "pointerdown" && e.pointerType !== "mouse")) return;
+      try {
+        if (!audio) audio = new AC();
+        if (audio.state !== "running") { var p = audio.resume(); if (p && p.catch) p.catch(function () {}); }
+      } catch (x) { audio = null; }
+    }
+    ["pointerdown", "pointerup", "touchend", "keydown", "click"].forEach(function (type) {
+      document.addEventListener(type, arm, {capture: true, passive: true});
+    });
+    function beep() {
+      if (!audio || audio.state !== "running") return;
+      try {
+        var t0 = audio.currentTime + .03;
+        [0, .3, .6].forEach(function (d) {
+          var o = audio.createOscillator(), g = audio.createGain(), t = t0 + d;
+          o.frequency.value = 880;
+          g.gain.setValueAtTime(0, t);
+          g.gain.linearRampToValueAtTime(.5, t + .01);
+          g.gain.setValueAtTime(.5, t + .17);
+          g.gain.linearRampToValueAtTime(0, t + .18);
+          o.connect(g); g.connect(audio.destination);
+          o.start(t); o.stop(t + .19);
+        });
+      } catch (x) {}
+    }
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    function clock(s) { var m = Math.floor(s / 60); return m + ":" + pad(s % 60); }
+    function read(key) {
+      try { return JSON.parse(sessionStorage.getItem(key) || "null"); } catch (x) { return null; }
+    }
+    function draw() {
+      var now = Date.now();
+      boxes.forEach(function (box) {
+        var key = box.getAttribute("data-rest-key"), rest = box.querySelector(".tw-rest");
+        if (!rest) return;
+        var p = read(key);
+        if (p && p.end > now) {
+          delete told[key];                            // a new pause: its end is said again
+          rest.querySelector(".tw-rest-t").textContent = clock(Math.ceil((p.end - now) / 1000));
+          rest.classList.remove("is-go");
+          rest.hidden = false;
+          return;
+        }
+        if (p && key !== mine) {                       // ended: said once, here, and forgotten
+          try { sessionStorage.removeItem(key); } catch (x) {}
+          if (now - p.end <= LATE && !told[key]) { told[key] = now + SAID; beep(); }
+        }
+        if (told[key] > now) {
+          rest.querySelector(".tw-rest-t").textContent = GO;
+          rest.classList.add("is-go");
+          rest.hidden = false;
+        } else {
+          rest.hidden = true;
+        }
+      });
+    }
+    draw();
+    setInterval(draw, 500);
+  })();
+</script>
+{% endmacro %}

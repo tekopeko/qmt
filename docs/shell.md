@@ -251,7 +251,9 @@ button anywhere, and its routes answer 404.
 
 - A floating dark-grey pill (`--bar-bg`, the designer's second round, 7.12.2026; her first
   round's dark blue until then), **one row at every
-  width**: brand left, tabs middle, avatar right. A guest's is the small centred one (brand · Prijava · Cjenik · Kontakt; no Cjenik
+  width**: brand left, tabs middle, avatar right. None in the gym tablet's lock
+  (17.12.2026, `docs/staff.md`): no way out of it but the PIN or a logout. A guest's is
+  the small centred one (brand · Prijava · Cjenik · Kontakt; no Cjenik
   while `PUBLIC_PRICES=off`). A one-task page
   (the questionnaire for a member: `solo_page`) gets the brand alone.
 - **A member's row**: Početna · Raspored · Karton · Dvoranski treninzi (while a gym plan
@@ -368,6 +370,29 @@ button anywhere, and its routes answer 404.
   skill's components.md.
 - **The acting marker** on every form and fetch while staff act as a member
   (`docs/staff.md`).
+- **A termin's window and the gym tablet's lock** (17.12.2026, `docs/staff.md`,
+  `docs/booking.md`): where the context has `tablet` (app's `_window`: the window's own
+  page, or a member's training in the window's view) base.html draws `_tablet.html`'s
+  head and names strip at the top of `main`, its dialogs and its script at the body's
+  end, and marks the body `data-tw`; a member's page there gets no "Gledaš kao"
+  strip (the head says whose it is), its marker as ever. In the lock (`locked`: the
+  session's `lock`; the body `data-lock`) no top bar, no chat bubble, no phone or
+  notifications card, no install banner, no "Uredi tekstove", and the app's icon number
+  is left alone.
+- **The browser's Back after the lock** (17.12.2026): a page Back or Forward brings
+  back asks the server nothing when the back-forward cache restores it, or when the
+  browser shows the copy its HTTP cache keeps (a logged-in page is `private, no-cache`,
+  which a history navigation does not revalidate; Chromium, measured 17.12.2026, asks
+  again for one whose session cookie changed since, by its `Vary: Cookie`, as the lock
+  changes it, but no rule makes every browser do so), so the pages of before "Zaključaj
+  za dvoranu" (the raspored, Članarine…) would come back whole. Every page says at its load
+  whether it was drawn locked (`localStorage` `qmt-lock`, "1" or "0": the last page the
+  server drew is the session's state, for the lock and the PIN each end on a page load),
+  and a page brought back either way (`pageshow` with `persisted`; the navigation's type
+  `back_forward`) whose state is not that one, and every page of a termin's window, is
+  hidden and asked of the server again by its address (`location.replace`, a GET: a
+  reload would post a POST's page again): the lock's guard then answers it (the name
+  picker). The script is the body's first.
 
 ## Error pages (app.py "the error pages")
 
@@ -485,7 +510,9 @@ number of messages that are unread for now"): the account's unread chat messages
 
 ## Code and tests
 
-`base.html` (styles, the bar, every shared script), `_dizajn.css` (the designer's layer), `error.html`, `login.html`,
+`base.html` (styles, the bar, every shared script; since 17.12.2026 `_tablet.html`'s
+window where `tablet` is, and the lock's Back rule), `_dizajn.css` (the designer's
+layer), `error.html`, `login.html`,
 `signup.html`, `forgot.html`, `reset.html`, `verify_sent.html`, `verify.html`, `static/sw.js`,
 `static/manifest.webmanifest`, `_install.html` (the install banner's steps, the profile's
 too), `_google_button.html` and `google_dovrsi.html` (logging in with Google). `auth.py`,

@@ -490,3 +490,72 @@ def is_known(token: str | None, email: str) -> bool:
         return _serializer(_KNOWN_SALT).loads(token, max_age=KNOWN_MAX_AGE_SECONDS) == _email_mark(email)
     except (BadSignature, SignatureExpired):
         return False
+
+
+# ---------- the tablet's PIN (17.12.2026) ----------
+#
+# A staff account locks a termin's window on the gym's tablet (app.py, "the
+# termin's window and its lock"; the owner: "I want the lock") and its own
+# PIN opens it again (users.tablet_pin, kept as a password is: hash_password).
+# Four digits are ten thousand PINs, and the tablet stands in the gym for
+# anyone to try. As the login's throttle (THROTTLE, above): in this
+# process's memory, each try counted as it starts (tries sent at once cannot
+# pass the limit together), a right PIN forgetting the account's wrong ones
+# (they count in a row). PIN_FAILS wrong ones in a row and every try is
+# refused for PIN_BLOCK_S, the right PIN too; then the count starts over.
+# Two instances, each its own window: the wrong ones in a row (THROTTLE_PIN,
+# the login's 15 minutes) and the minute after the fifth (THROTTLE_PIN_BLOCK).
+#
+# And an end to it (Fable's review, 17.12.2026): at five tries a minute a
+# patient hand is through all ten thousand PINs in a day and a half of the
+# gym's hours, and behind the lock is the admin's whole account. PIN_OUT
+# wrong ones in a row (a day's window, THROTTLE_PIN_OUT; the right PIN
+# forgets them) and pin_wrong says so: the caller ends the session whole (a
+# logout), and whoever locked the tablet logs in again with his password.
+# Ten guesses a login, one PIN in a thousand; what it costs is that ten
+# wrong PINs log the tablet out, which is the safe side to fall on.
+
+PIN_DIGITS = 4                   # a PIN is exactly this many digits
+PIN_FAILS = 5                    # wrong PINs in a row for one account …
+PIN_BLOCK_S = 60                 # … then every try refused for this long
+PIN_OUT = 10                     # wrong PINs in a row for one account: its locked session ends
+THROTTLE_PIN = Throttle()
+THROTTLE_PIN_BLOCK = Throttle(window=PIN_BLOCK_S)
+THROTTLE_PIN_OUT = Throttle(window=24 * 3600)
+
+
+def pin_ok(pin: str) -> bool:
+    """Whether a typed PIN has a PIN's shape: PIN_DIGITS digits, 0 to 9."""
+    return len(pin) == PIN_DIGITS and all(ch in "0123456789" for ch in pin)
+
+
+def pin_try(staff_id: int) -> float | None:
+    """One try at an account's PIN, counted before the PIN is checked: its
+    time, or None while the account is blocked (the minute after its
+    PIN_FAILS-th wrong one in a row) or while the tries counted already fill
+    PIN_FAILS (tries at once: one of them was the last allowed)."""
+    if THROTTLE_PIN_BLOCK.count(("pin-block", staff_id)):
+        return None
+    return THROTTLE_PIN.take({("pin", staff_id): PIN_FAILS})
+
+
+def pin_right(staff_id: int) -> None:
+    """The right PIN: the account's wrong ones forgotten (in a row), the
+    ones counted toward PIN_OUT too."""
+    THROTTLE_PIN.forget(("pin", staff_id))
+    THROTTLE_PIN_OUT.forget(("pin-out", staff_id))
+
+
+def pin_wrong(staff_id: int) -> bool:
+    """A wrong PIN, its try counted by pin_try: the PIN_FAILS-th in a row
+    blocks every try for PIN_BLOCK_S, and the count starts over. True when
+    it was the account's PIN_OUT-th wrong one in a row (counted over a day,
+    forgotten then): the caller ends the session."""
+    if THROTTLE_PIN.count(("pin", staff_id)) >= PIN_FAILS:
+        THROTTLE_PIN_BLOCK.take({("pin-block", staff_id): 1})
+        THROTTLE_PIN.forget(("pin", staff_id))
+    THROTTLE_PIN_OUT.take({("pin-out", staff_id): PIN_OUT})
+    if THROTTLE_PIN_OUT.count(("pin-out", staff_id)) < PIN_OUT:
+        return False
+    THROTTLE_PIN_OUT.forget(("pin-out", staff_id))
+    return True

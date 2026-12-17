@@ -1641,7 +1641,10 @@ def test_an_emptied_text_stays_empty_and_only_a_number_gets_its_default_back():
         # 6.12.2026: the links to the legal pages (the sign-up's are NEW's)
         "footer.terms", "footer.privacy", "upitnik.privacy_a", "upitnik.privacy_link",
         *(k for k in copy.SLOTS if k.startswith("poruke.")
-          and k not in ("poruke.lead", "poruke.empty", "poruke.placeholder", "poruke.away"))}
+          and k not in ("poruke.lead", "poruke.empty", "poruke.placeholder", "poruke.away")),
+        # 17.12.2026: the gym tablet's refusal, a failed save's sentence (its
+        # picker's sentence, its empty lines and the osvrt's place are not)
+        "tablet.refused"}
     assert copy.clean("") == "" and copy.clean(" \n\t \n ") == ""             # what an emptied text stores
 
     def line(page: str) -> str:                     # Individualno's line, its markup

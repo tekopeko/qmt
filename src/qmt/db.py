@@ -455,14 +455,17 @@ def set_height(user_id: int, height_cm: int | None) -> bool:
 ACTING_LOG_PAGE = 100            # /kao/zapisi's rows a page
 
 
-def record_acting(actor: User, member: User, method: str, path: str, status: int | None) -> None:
+def record_acting(actor: User, member: User | None, method: str, path: str, status: int | None) -> None:
     """One row of the record: `actor` (the staff member) did `method` `path`
     as `member`, answered `status` (None when unknown). The names as they
     are now (the full name, else the email); the path cut to its column (a
-    path only: the caller never passes a query)."""
+    path only: the caller never passes a query). Since 17.12.2026 `member`
+    None for a row that is as nobody: the tablet's lock set and opened
+    (app.tablet_lock, tablet_unlock), "—" in the name's column."""
     with session_scope() as s:
         s.add(ActingLog(actor_id=actor.id, actor_name=(actor.full_name or actor.email)[:320],
-                        member_id=member.id, member_name=(member.full_name or member.email)[:320],
+                        member_id=member.id if member is not None else None,
+                        member_name=(member.full_name or member.email)[:320] if member is not None else "—",
                         method=method[:10], path=path[:300], status=status))
 
 
@@ -7186,6 +7189,56 @@ def gym_later_termini(user_id: int, now: datetime | None = None) -> list[Trainin
             .where(Booking.user_id == user_id, TrainingSession.canceled.is_(False), TrainingSession.starts_at > now)
             .order_by(TrainingSession.starts_at, TrainingSession.id)))
     return [x for x in rows if now < gym_window(x.starts_at)[0]]
+
+
+# ---------- the termin's window and its lock (17.12.2026) ----------
+#
+# The owner: "a window which opens when he clicks on a particular training
+# slot … the goal is for him to setup a tablet in the middle of the gym and
+# then people can use the tablet instead of their phones to track their
+# trainings" (app.py's section of the same name; docs/staff.md). What the
+# window and the guard in front of every route read here.
+
+def set_tablet_pin(user_id: int, pin_hash: str) -> bool:
+    """A staff account's tablet PIN (users.tablet_pin), hashed by the
+    caller as a password is (auth.hash_password); False for no such
+    account. Its row alone."""
+    with session_scope() as s:
+        u = s.get(User, user_id)
+        if u is None:
+            return False
+        u.tablet_pin = pin_hash
+        return True
+
+
+def window_view(member_id: int, session_id: int) -> dict | None:
+    """What the guard asks of a view in a termin's window (app._acting_guard),
+    in one statement: the termin's start and whether it is removed, whether
+    the member holds a booking of it, and his training of it (its id, None
+    while it is not made); None for no such termin. The view's training is
+    his training of THAT termin; in the lock the termin is also today's,
+    not removed, and booked by him."""
+    booked = select(Booking.id).where(Booking.session_id == session_id, Booking.user_id == member_id).exists()
+    training = (select(GymTraining.id).where(GymTraining.session_id == session_id, GymTraining.user_id == member_id)
+                .scalar_subquery())
+    with session_scope() as s:
+        row = s.execute(select(TrainingSession.starts_at, TrainingSession.canceled, booked, training)
+                        .where(TrainingSession.id == session_id)).first()
+    if row is None:
+        return None
+    starts_at, canceled, held, tid = row
+    return {"starts_at": starts_at, "canceled": canceled, "booked": bool(held), "training": tid}
+
+
+def termin_trainings(session_id: int) -> dict[int, dict]:
+    """A termin's trainings by their member, read in one batch with their
+    blocks and items: {member id: {"id", "done" (its blocks done), "blocks"
+    (all of them), "ticked" (a set saved in it)}}. The window's names strip
+    says from them how each stands: nothing started, "2/6", "✓"."""
+    with session_scope() as s:
+        rows = list(s.scalars(_gym_query().where(GymTraining.session_id == session_id)))
+    return {t.user_id: {"id": t.id, "done": sum(1 for b in t.blocks if b.done), "blocks": len(t.blocks),
+                        "ticked": t.ticked} for t in rows}
 
 
 def _gym_locked(s: Session, training_id: int, user_id: int, staff: bool) -> GymTraining | None:
